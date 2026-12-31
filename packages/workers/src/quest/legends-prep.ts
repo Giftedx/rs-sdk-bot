@@ -47,7 +47,7 @@ import {
 import { mostShopPrice } from '../market/shop-price';
 import { withdrawManyFast } from '../../../core/src/bank-fast';
 import { leaveSkeletons } from '../agility/course-exit';
-import { bySkeletons, COURSES, onCourse } from '../agility/courses';
+import { bySkeletons, COURSES, logClickMayGo, onCourse } from '../agility/courses';
 import { combatTargetFinished, createTaverleyTravel, createYanilleTravel, inYanilleDungeon } from '../combat/melee-gather';
 import { isNpcTargetingMe, isNpcTargetingOtherPlayer, resolveSelfSlot } from '../combat/tick-combat';
 import {
@@ -878,6 +878,8 @@ export interface WildLaps {
     run?: (n: number) => Promise<{ ok: boolean; detail: string }>;
     /** The players now who can reach the course and attack (site-census.ts watchSite). The laps stop for them. */
     hunters?: () => readonly string[];
+    /** The ticks since the world feed sent the players last. The laps go on the log soon after that (courses.ts logClickMayGo). */
+    rosterAge?: () => number | undefined;
     /** The combat level of the account: it says who can attack here. */
     combat?: () => number | undefined;
 }
@@ -943,10 +945,11 @@ async function pullOnlyWhenOpen(q: QuestPrepHandle, inward: boolean, guard?: Lun
  * over the ridge. The pack holds the slash item and food, because Gundai banked the rest. Laps that fail end here: the
  * trip goes on without them.
  */
-export async function wildernessLaps(q: QuestPrepHandle, { left, run, hunters, combat }: WildLaps): Promise<void> {
+export async function wildernessLaps(q: QuestPrepHandle, { left, run, hunters, rosterAge, combat }: WildLaps): Promise<void> {
     const onLaps = () => onCourse('wilderness', q.pos()!) || z(q) > 10000;
     const lapsOf = run ?? (async (n: number) => (await import('../agility/runner')).runAgilitySession(q.s,
-        { course: 'wilderness', targetLevel: 99, maxLaps: n, stopOnMaxLaps: true, maxTicks: 400 + 150 * n, env: {}, ...(hunters ? { stop: () => hunters().length > 0 && !bySkeletons(q.pos()!) } : {}) }));
+        { course: 'wilderness', targetLevel: 99, maxLaps: n, stopOnMaxLaps: true, maxTicks: 400 + 150 * n, env: {}, ...(hunters ? { stop: () => hunters().length > 0 && !bySkeletons(q.pos()!) } : {}),
+            ...(rosterAge ? { mayClick: (step: string) => step !== 'log' || logClickMayGo(rosterAge(), q.pos()!) } : {}) }));
     const start = q.s.tick(), xp0 = q.s.sdk.getSkillXp('Agility') ?? 0;
     let laps = 0, why: string | undefined;
     // A slip at the rope swing costs the bonus of its lap, so count again after the laps.

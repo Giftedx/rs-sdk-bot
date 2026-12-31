@@ -328,6 +328,13 @@ if (import.meta.main) {
             return [slot, name, at.x, at.z, level, combat];
         }).filter((r) => !seen.has(r[1]) && seen.add(r[1]) && playersIn([r], box, exclude).length > 0);
     };
+    /** The ticks since the last roster of the feed. The laps ask on each tick, so its tick is the one that it came on. */
+    let roster = { k: -1, tick: 0 };
+    const rosterAge = (): number | undefined => {
+        if (!q || !radar.fresh()) return undefined;
+        if (radar.tick !== roster.k) roster = { k: radar.tick, tick: q.s.tick() };
+        return q.s.tick() - roster.tick;
+    };
     /** Each hunter with his heading, and the age of his tile in ticks. One in view is on his tile now. The lever of Ardougne
      *  brings a hunter to the way, but not to the course, so the laps do not count him there. */
     const movers = () => {
@@ -368,7 +375,7 @@ if (import.meta.main) {
             return (name: string) => !!flags?.some((f) => f.name === name && f.state === 'complete');
         };
         const laps = lapsTo !== undefined && (q.s.sdk.getSkill('Agility')?.baseLevel ?? 0) >= 52
-            ? { left: (crossings: number) => wildernessLapsTo(q.s.sdk.getSkillXp('Agility') ?? 0, lapsTo!, pendingQuestAgilityXp(questDone(), late), crossings), hunters: () => hunters().map((r) => r[1]), combat: () => me()?.combatLevel }
+            ? { left: (crossings: number) => wildernessLapsTo(q.s.sdk.getSkillXp('Agility') ?? 0, lapsTo!, pendingQuestAgilityXp(questDone(), late), crossings), hunters: () => { rosterAge(); return hunters().map((r) => r[1]); }, rosterAge, combat: () => me()?.combatLevel }
             : undefined;
         const resumed = inLundailCellar(q.pos()) || onLundailWay(q.pos()) || (!!laps && onWildLapsWay(q.pos()));
         let bank = await lundailStartBank(handle, laps, guard);

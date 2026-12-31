@@ -54,6 +54,8 @@ export interface AgilityOptions {
     weave?: boolean;
     alchIds?: readonly number[];
     stop?: () => boolean;
+    /** False holds the click on this obstacle for one tick, and then it is asked again. */
+    mayClick?: (step: string) => boolean;
 }
 
 export interface AgilityEntrySummary {
@@ -124,6 +126,8 @@ export interface AgilityConfig {
     args?: readonly string[];
     env?: Readonly<Record<string, string | undefined>>;
     stop?: () => boolean;
+    /** False holds the click on this obstacle for one tick, and then it is asked again. */
+    mayClick?: (step: string) => boolean;
     deps?: AgilityExternalDeps;
 }
 

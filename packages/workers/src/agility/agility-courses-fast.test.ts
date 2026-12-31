@@ -12,6 +12,7 @@ import {
     barbarianStarted,
     brimhavenPlatformZone,
     bySkeletons,
+    logClickMayGo,
     courseStarted,
     gnomeStarted,
     nextWildernessProgress,
@@ -1151,6 +1152,16 @@ describe('the ground of the skeletons on the Wilderness course', () => {
         });
         try { expect(await leaveSkeletons(c.s)).toBe(true); await Bun.sleep(20); } finally { c.end(); }
         expect(c.at()).toEqual([2995, 3959]);
+    });
+
+    test('the log is clicked so that the account gets there soon after a roster', () => {
+        const stones = { worldX: 2996, worldZ: 3960, level: 0 }, pit = { worldX: 3005, worldZ: 3962, level: 0 };
+        const ages = (p: typeof stones) => Array.from({ length: 10 }, (_, age) => age).filter(age => logClickMayGo(age, p));
+        // 8 ticks from the stones and 17 from the pit ladder.
+        expect(ages(stones)).toEqual([3, 4, 5]);
+        expect(ages(pit)).toEqual([4, 5, 6]);
+        // No feed, or one that went silent, holds nothing.
+        expect([logClickMayGo(undefined, stones), logClickMayGo(13, stones)]).toEqual([true, true]);
     });
 
     test('an account that the log carries over leaves by the rocks', async () => {

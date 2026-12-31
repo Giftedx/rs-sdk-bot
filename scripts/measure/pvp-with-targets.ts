@@ -12,6 +12,7 @@
 import { resolve } from 'node:path';
 import { finish, openBot, settle } from '../../packages/core/src/bot';
 import { isOwnDamage } from '../../packages/core/src/combat-event-cursor';
+import { leaveCombat } from '../../packages/core/src/combat-leave';
 import { parseStep } from '../../packages/core/src/chain-step';
 import { RELOG_PENALTY_TICKS } from '../../packages/core/src/relog-cost';
 import { childResult, streamChildOutput } from '../../packages/core/src/run-child';
@@ -125,7 +126,14 @@ if (mode.endsWith('.ts')) {
             continue;
         }
         waits++;
-        if (!done) { done = true; await settle(targets, true, 'the target logged out'); }
+        if (!done) {
+            done = true;
+            // Monsters of the Wilderness can hold the logout of a target. That is no result of the account under test.
+            await Promise.all(targets.map(async t => {
+                for (let i = 0; i < 4; i++) if ((await leaveCombat(t, { walkTicks: 60, quietTicks: 25, moves: 4 }).catch(() => undefined))?.quiet !== false) return;
+            }));
+            await settle(targets, true, 'the target logged out');
+        }
         // A world in real time (--wall-clock) has no save port: the wait passes on the clock.
         await (port ? practiceOfflineWait(port, wait) : Bun.sleep(wait * LIVE_TICK_MS));
     }
