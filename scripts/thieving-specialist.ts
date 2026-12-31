@@ -250,9 +250,6 @@ const msgMark = (m: { observationId?: number; tick: number }) => m.observationId
 const latestMark = (msgs: readonly { observationId?: number; tick: number }[], fallback: number) =>
     msgs.reduce((max, m) => Math.max(max, msgMark(m)), fallback);
 
-/** The stun of each pocket of the tiers above (pickpocket.dbrow stun_ticks). */
-const STUN_TICKS = 8;
-
 /** Runs Ardougne stun-relog pickpocketing from current Thieving level until goalLevel or stop/cap. */
 export async function runArdougneStunRelogThieving(opts: {
     main: Session;
@@ -260,13 +257,8 @@ export async function runArdougneStunRelogThieving(opts: {
     initialTicks?: number;
     goalLevel?: number;
     refill?: (session: Session, stop: () => boolean) => Promise<boolean>;
-    /** Clears a stun with a relog. Without it the thief waits for the end of the stun: the board adds 6 ticks to each relog (relog-cost.ts). */
-    relogSession?: (current: Session) => Promise<Session>;
+    relogSession: (current: Session) => Promise<Session>;
     isStopped: () => boolean;
-    /** Ends the run with success before the goal level, for example at a coin target. */
-    enough?: (s: Session) => boolean;
-    /** No emergency theft at the Baker's stall: it closes his shop, where `refill` buys. A hurt thief refills too. */
-    noStallFood?: boolean;
 }): Promise<StunRelogThievingResult> {
     let main = opts.main;
     const goalLevel = opts.goalLevel ?? 99;
@@ -282,7 +274,6 @@ export async function runArdougneStunRelogThieving(opts: {
     let lastPickTarget = -1;
     let pickPending = false;
     let pickXpBefore = -1;
-    let stunUntil = 0;
     let stallCooldownUntil = 0;
     let prevHp = main.sdk.getState()?.player?.hp ?? 10;
     const loggedLevels = new Set<number>();
@@ -329,7 +320,7 @@ export async function runArdougneStunRelogThieving(opts: {
                 console.log(`PHASE thieve_lvl_${milestone} tick=${elapsedNow()} relogs=${relogs} stuns=${stuns} attempts=${attempts}`);
             }
         }
-        if (lvl >= goalLevel || opts.enough?.(main)) {
+        if (lvl >= goalLevel) {
             ok = true;
             break;
         }
@@ -338,18 +329,17 @@ export async function runArdougneStunRelogThieving(opts: {
             continue;
         }
 
-        const tier = st.player.worldX >= 3000
-            ? { ...selectPickpocketTier(1), anchor: { x: 3222, z: 3222 } }
+        const tier = lvl < 5 && st.player.worldX >= 3150
+            ? { ...selectPickpocketTier(lvl), anchor: { x: 3222, z: 3222 } }
             : selectPickpocketTier(lvl);
 
         // Detect new stun/guard-alert messages or unexpected HP loss during Market stalls via monotonic watermark.
         const msgs = st.gameMessages ?? [];
         const newMsgs = msgs.filter(m => msgMark(m) > lastMsgMark);
         lastMsgMark = latestMark(msgs, lastMsgMark);
-        const stalls = lvl >= 5 && lvl < 55 && process.env.THIEVING_STALLS !== '0';
-        const stallHit = stalls && st.player.hp < prevHp;
+        const stallHit = lvl >= 5 && lvl < 55 && st.player.hp < prevHp;
         prevHp = st.player.hp;
-        const stallAlert = stalls && (stallHit || newMsgs.some(m => /hands off there|you're the one who stole|guards guards|during combat/i.test(m.text)));
+        const stallAlert = lvl >= 5 && lvl < 55 && (stallHit || newMsgs.some(m => /hands off there|you're the one who stole|guards guards|during combat/i.test(m.text)));
         if (stallAlert) {
             // Guards in Ardougne Market put the player in combat (blocking logout for 16t); eat and step out of guard range instead of logout.
             if (foodBitesCount(main) >= 1 && st.player.hp <= 5) {
@@ -365,20 +355,7 @@ export async function runArdougneStunRelogThieving(opts: {
             lastPickTick = -99;
             continue;
         }
-        if (!opts.relogSession) {
-            // The script of the failed pick runs 2 more ticks, then the stun starts (thieving.rs2 fail_pick_pocket).
-            const failed = newMsgs.some(m => /you fail to pick/i.test(m.text)), stunned = newMsgs.some(m => /you've been stunned/i.test(m.text));
-            if (failed) stuns++;
-            // A click goes out one tick before the server reads it.
-            if (stunned) stunUntil = main.tick() + STUN_TICKS - 1;
-            else if (failed) stunUntil = main.tick() + 2;
-            if (main.tick() < stunUntil) {
-                pickPending = false;
-                lastPickTick = -99;
-                await waitTicks(main, 1);
-                continue;
-            }
-        } else if (newMsgs.some(m => /you fail to pick|you've been stunned/i.test(m.text))) {
+        if (newMsgs.some(m => /you fail to pick|you've been stunned/i.test(m.text))) {
             stuns++;
             pickPending = false;
             const bites = foodBitesCount(main);
@@ -403,13 +380,13 @@ export async function runArdougneStunRelogThieving(opts: {
         // A failed pick at 4/10 HP can put the player on the flee line before the relog.
         const minSafeHp = Math.floor(st.player.maxHp * FLEE_HP) + tier.stunDamage;
         const bites = foodBitesCount(main);
-        if (opts.refill && bites <= 2 && (opts.noStallFood || st.player.hp > minSafeHp) && !st.player.combat?.inCombat &&
+        if (opts.refill && bites <= 2 && st.player.hp > minSafeHp && !st.player.combat?.inCombat &&
             await opts.refill(main, () => opts.isStopped() || elapsedNow() >= opts.cap)) {
             lastPickTick = -99;
             pickPending = false;
             continue;
         }
-        const needRestock = !opts.noStallFood && bites === 0 && st.player.hp <= minSafeHp;
+        const needRestock = bites === 0 && st.player.hp <= minSafeHp;
         if (needRestock && elapsedNow() >= stallCooldownUntil) {
             const restocked = await stealEmergencyStallFood(main, () => opts.isStopped() || elapsedNow() >= opts.cap, 6, 4);
             if (!restocked) {

@@ -5256,11 +5256,12 @@ const RIVER_FIRE_STEPS = 6;
 const RIVER_LIGHT_TICKS = 24;
 const RAW_TROUT = 335, RAW_SALMON = 331;
 const RAW_SARDINE = 327, COOKED_SARDINE = 325, BURNT_SARDINE = 369;
+const RAW_SHRIMPS = 317, SHRIMPS = 315, BURNT_SHRIMPS = 323;
 const SARDINE_COOK_XP = 1000, SARDINE_TARGET_LEVEL = 15, SARDINE_BASE_PRICE = 10;
 /** Cooking XP of a raw fish at 25x (cooking_generic.dbrow). */
 const RIVER_COOK_XP: Readonly<Record<number, number>> = { [RAW_TROUT]: 1750, [RAW_SALMON]: 2250 };
 /** Mean Fishing and Cooking XP of a catch from Fishing 74 to 99: 43 of 100 are salmon (extra:fishing-lumbridge-fly-74-99, 561 fish). */
-const RIVER_SALMON_SHARE = 0.43, RIVER_CATCH_XP = 1465, RIVER_MEAN_COOK_XP = 1965;
+const RIVER_SALMON_SHARE = 0.43, RIVER_CATCH_XP = 1465, RIVER_MEAN_COOK_XP = 1965, RIVER_BEST_COOK_XP = 2050;
 /** Spare catches kept for the last load. Its full pack drops a trout for each of them, so it holds about 22 salmon. */
 const RIVER_LAST_SPARE = 30;
 /** Cooking XP that the last load can miss by a bad share of salmon and still finish the skill. */
@@ -5453,7 +5454,7 @@ export async function waitPastLevelBox(s: Session, landed: () => boolean, timeou
  * passes Port Sarim before. That row does not need the kit, so such a run ends ok with the part that it could get, and
  * names the rest (`unmet=`); the fish row gets the axe and the tinderbox when the bank of that run had none.
  * FISH_KIT_RUNES=<rune id>:<count>,... with it buys that many more runes at Betty. An empty shelf or a short purse there ends
- * the buy and not the run.
+ * the buy and not the run. FISH_COOK_ONLY=1 with FISH_COOK_99=1 ends the run at Cooking 99 at any Fishing level from 20.
  * Bench: extra:fish-cook-lumbridge-fire against extra:fish-cook-shilo-fire.
  */
 export async function runLumbridgeFlyCooking(s: Session, cfg: NormalizedGatherConfig, stop: () => boolean): Promise<GatherOutcome> {
@@ -5464,6 +5465,8 @@ export async function runLumbridgeFlyCooking(s: Session, cfg: NormalizedGatherCo
         throw Error('invalid lumbridge fly fishing level or cap');
     }
     const cook99 = resolveSetting(cfg, 'FISH_COOK_99') === '1';
+    // The Cooking board of a new account: the run ends at Cooking 99, about four Fishing levels before 99.
+    const cookOnly = cook99 && resolveSetting(cfg, 'FISH_COOK_ONLY') === '1';
     const kitFor = parseKitOnly(resolveSetting(cfg, 'FISH_KIT_ONLY')), also = parseKitAlso(resolveSetting(cfg, 'FISH_KIT_ALSO'));
     const kitRunes = Object.entries(kitFor ? parseRunesHeld(resolveSetting(cfg, 'FISH_KIT_RUNES')) : {}).map(([id, count]) => ({ id: Number(id), count }));
     let foodLoads = digits(resolveSetting(cfg, 'FISH_FOOD_LOADS')) ?? 0;
@@ -5481,13 +5484,14 @@ export async function runLumbridgeFlyCooking(s: Session, cfg: NormalizedGatherCo
     const free = () => 28 - inv().length;
     const level = (name: string) => s.sdk.getSkill(name)?.baseLevel ?? 0;
     const left = (name: string, to: number) => Math.max(0, xpForLevel(to) - (s.sdk.getSkillXp(name) ?? 0));
-    const fishingLeft = () => left('Fishing', untilLevel);
+    const fishingLeft = () => (cookOnly ? 0 : left('Fishing', untilLevel));
     // The cooks count for the whole row only: a run to a lower level stops with the raw fish in the pack.
     const cookingLeft = () => (cook99 ? left('Cooking', 99) : 0);
     const done = () => fishingLeft() <= 0 && (untilLevel < 99 || cookingLeft() <= 0);
     const rawHeld = () => held(RAW_TROUT) + held(RAW_SALMON);
     const rawXp = () => held(RAW_TROUT) * RIVER_COOK_XP[RAW_TROUT]! + held(RAW_SALMON) * RIVER_COOK_XP[RAW_SALMON]!;
-    const cooksShort = () => (untilLevel < 99 ? 0 : Math.max(0, Math.ceil((cookingLeft() - rawXp()) / RIVER_COOK_XP[RAW_TROUT]!)));
+    // A run to Cooking 99 alone counts the feathers by a high share of salmon: the pen is 28 ticks away for the last ones.
+    const cooksShort = () => (untilLevel < 99 ? 0 : Math.max(0, Math.ceil((cookingLeft() - rawXp()) / (cookOnly ? RIVER_BEST_COOK_XP : RIVER_COOK_XP[RAW_TROUT]!))));
     const split = tickSplit<'kit' | 'walk' | 'fish' | 'cook' | 'bank'>(['kit', 'walk', 'fish', 'cook', 'bank'], () => s.tick());
     const got = { cooked: 0, burnt: 0, loads: 0, banked: 0, fires: 0 };
 
@@ -5504,7 +5508,9 @@ export async function runLumbridgeFlyCooking(s: Session, cfg: NormalizedGatherCo
     const wornAxe = () => (s.sdk.getState()?.equipment ?? []).find(i => (RIVER_AXES as readonly number[]).includes(i.id));
     const owned = (id: number) => held(id) + (wornAxe()?.id === id ? 1 : 0);
     const bestAxe = () => RIVER_AXES.find(id => owned(id) > 0);
-    const lackAll = () => lumbridgeKitLack(owned, fishingLeft(), cooksShort(), s.sdk.getSkillXp('Cooking') ?? 0, cook99);
+    // Shrimps of the pack give the first cooking levels in the place of the sardines.
+    const kitHeld = (id: number) => owned(id) + (id === RAW_SARDINE ? held(RAW_SHRIMPS) : 0);
+    const lackAll = () => lumbridgeKitLack(kitHeld, fishingLeft(), cooksShort(), s.sdk.getSkillXp('Cooking') ?? 0, cook99);
     /** What the run goes for. A kit-only run takes the axe and the tinderbox from a bank that it visits, and makes no trip for them. */
     const lackNow = () => {
         const lack = lackAll();
@@ -5513,7 +5519,7 @@ export async function runLumbridgeFlyCooking(s: Session, cfg: NormalizedGatherCo
         return rest.rod || rest.feathers > 0 || rest.knife || rest.log || (rest.sardines ?? 0) > 0 ? { ...rest, axe: undefined, tinderbox: undefined } : undefined;
     };
 
-    const KIT = new Set<number>([ROD, RIVER_TINDERBOX, ...RIVER_AXES, FEATHERS, KNIFE, NORMAL_LOGS, COINS, RAW_TROUT, RAW_SALMON, RAW_SARDINE, ...also]);
+    const KIT = new Set<number>([ROD, RIVER_TINDERBOX, ...RIVER_AXES, FEATHERS, KNIFE, NORMAL_LOGS, COINS, RAW_TROUT, RAW_SALMON, RAW_SARDINE, RAW_SHRIMPS, ...also]);
     /** Takes the kit and the coins of the shop from the nearest bank, and leaves everything else there. */
     const kitFromBank = async (coins: number) => {
         const p = pos()!;
@@ -5732,7 +5738,7 @@ export async function runLumbridgeFlyCooking(s: Session, cfg: NormalizedGatherCo
     };
 
     const food = () => inv().filter(i => (RIVER_COOKED as readonly number[]).includes(i.id) || i.id === RIVER_BURNT);
-    const sardineTrash = () => inv().filter(i => i.id === COOKED_SARDINE || i.id === BURNT_SARDINE || (level('Cooking') >= SARDINE_TARGET_LEVEL && i.id === RAW_SARDINE));
+    const sardineTrash = () => inv().filter(i => i.id === COOKED_SARDINE || i.id === BURNT_SARDINE || i.id === SHRIMPS || i.id === BURNT_SHRIMPS || (level('Cooking') >= SARDINE_TARGET_LEVEL && i.id === RAW_SARDINE));
     const cooked = () => RIVER_COOKED.reduce((n, id) => n + held(id), 0);
     const drop = (i: { slot: number }) => s.direct({ type: 'dropItem', slot: i.slot, reason: 'SDK' });
     const locs = () => s.sdk.getState()?.nearbyLocs ?? [];
@@ -5820,10 +5826,11 @@ export async function runLumbridgeFlyCooking(s: Session, cfg: NormalizedGatherCo
             if (last && !drops().length) return;
         }
     };
-    /** Cooks raw sardines until Cooking 15 (trout level), then drops the leftovers. */
+    /** Cooks raw sardines until Cooking 15 (trout level) and all raw shrimps, then drops the leftovers. */
     const cookSardines = async () => {
         if (!riverSpot()) await walkTo(LUMBRIDGE_RIVER, 'the river');
-        await cookOnFire(() => level('Cooking') < SARDINE_TARGET_LEVEL && held(RAW_SARDINE) > 0, () => inv().find(i => i.id === RAW_SARDINE), sardineTrash);
+        await cookOnFire(() => held(RAW_SHRIMPS) > 0 || (level('Cooking') < SARDINE_TARGET_LEVEL && held(RAW_SARDINE) > 0),
+            () => inv().find(i => i.id === RAW_SHRIMPS) ?? inv().find(i => i.id === RAW_SARDINE), sardineTrash);
         if (level('Cooking') >= SARDINE_TARGET_LEVEL) await backToSpots(sardineTrash);
     };
     let wieldTried = false;
@@ -5889,7 +5896,8 @@ export async function runLumbridgeFlyCooking(s: Session, cfg: NormalizedGatherCo
         if (!done()) await split.time('kit', () => ensureKit(kitFor ?? LUMBRIDGE_RIVER));
         if (kitRunes.length && !over()) await split.time('kit', runesFromBetty);
         if (!kitFor && !over() && steelAxePays(cookingLeft(), bestAxe(), held(COINS)) && free() > 0) await split.time('kit', () => toolFromShop('axe'));
-        let faults = 0, idle = 0, seen = fishingLeft();
+        const fishingXp = () => s.sdk.getSkillXp('Fishing') ?? 0;
+        let faults = 0, idle = 0, seen = fishingXp();
         while (!kitFor && !over() && !done()) {
             const tick0 = s.tick();
             // A cooked food load goes to the bank, also in a run that goes on after a stop with it in the pack.
@@ -5897,8 +5905,8 @@ export async function runLumbridgeFlyCooking(s: Session, cfg: NormalizedGatherCo
                 await split.time('bank', bankFood);
                 continue;
             }
-            if (cook99 && level('Cooking') < SARDINE_TARGET_LEVEL) {
-                if (held(RAW_SARDINE) < 1) {
+            if (cook99 && (level('Cooking') < SARDINE_TARGET_LEVEL || held(RAW_SHRIMPS) > 0)) {
+                if (held(RAW_SARDINE) + held(RAW_SHRIMPS) < 1) {
                     await split.time('kit', () => ensureKit(LUMBRIDGE_RIVER));
                     continue;
                 }
@@ -5939,11 +5947,11 @@ export async function runLumbridgeFlyCooking(s: Session, cfg: NormalizedGatherCo
                     // Another load or another spot mends each of these: the pack is full, both schools are out of reach, a
                     // random event or a goblin hit the account, or a late drop changed the pack.
                     const mends = /pack capacity|bait exhausted|no compatible native spot|dispatch limit|health or plane changed|protected assets changed|target unobserved/;
-                    if (fishingLeft() < seen) faults = 0;
+                    if (fishingXp() > seen) faults = 0;
                     if (over() || !mends.test(String(e)) || ++faults > 6) throw e;
                     console.log(`RIVER_FISH_AGAIN ${JSON.stringify({ why: String(e), faults, raw: rawHeld() })}`);
                 }
-                seen = fishingLeft();
+                seen = fishingXp();
             }
             if (!over() && !done() && rawHeld() > 0 && cookingLeft() > 0) await split.time('cook', cookLoad);
             if (s.tick() > tick0) idle = 0;

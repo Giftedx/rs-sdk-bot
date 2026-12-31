@@ -2213,7 +2213,7 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
             { text: `scripts/route/bone-yard.ts 99 CAP=26000 FOOD_PACK=${YARD_CAKES} YARD_ARMOUR=1 YARD_ONLY=1`, trains: { skill: 'Prayer', level: 99 } },
         ] }),
     },
-    // A new account that plays for Cooking 99 alone. Pockets pay the raw sardines of Port Sarim.
+    // A new account that plays for Cooking 99 alone. It fishes and cooks at the Lumbridge river with the feathers of its own chickens.
     'cooking-board': {
         'cook-catherby': spec => ({ ...spec, steps: [{ text: 'scripts/ironman-cooking-specialist.ts CAP=9000', trains: { skill: 'Cooking', level: 99 } }], evidence: 'extra:iron-cooking-full' }),
     },

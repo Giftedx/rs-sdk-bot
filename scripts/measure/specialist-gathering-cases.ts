@@ -42,8 +42,7 @@ const specialistPass = (stdout: string): boolean =>
 
 export const SPECIALIST_GATHERING_CASES: BenchCase[] = [
     ...([
-        ['cook', { position: { x: 3014, z: 3222, level: 0 }, inventory: [{ id: 1351, count: 1 }, { id: 590, count: 1 }, { id: 995, count: 11_600 }] }],
-        ['ardougne', { position: { x: 2654, z: 3296, level: 0 }, skills: { Thieving: 16 }, inventory: [{ id: 1351, count: 1 }, { id: 590, count: 1 }] }],
+        ['river', { position: { x: 3229, z: 3296, level: 0 }, skills: { Fishing: 20 }, inventory: [946, 1511, 309, 1351, 590, 317, 317, 317, 317].map(id => ({ id, count: 1 })).concat({ id: 314, count: 520 }) }],
         ['full', FRESH_TUTORIAL_START],
     ] as [string, SaveConfig][]).map(([from, presetConfig]): BenchCase => ({
         key: `extra:iron-cooking-${from}`,
