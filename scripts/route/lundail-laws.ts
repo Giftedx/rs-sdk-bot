@@ -9,6 +9,7 @@
 //   [RUNES_IF_FUNDED=<rune id>:<bank count>,...: bought only when the self-fund alchs leave the coins for them]
 //   [NATURES_TOTAL=<natures the Superheat row needs> NATURES_LEAVE=<natures to leave on the shelf for the alch row>]
 //   [LAPS_TO_AGILITY=<level>: laps of the Wilderness Agility course on the way out, less the Agility XP of open quests]
+//   [LAPS_OFF=1: no laps, also when LAPS_TO_AGILITY names a level. A hunter who comes at each login leaves no time for a lap]
 //   ["LATE_QUESTS=<journal name>,...": quests whose Magic and Agility XP come too late to count]
 //   [LAWS_MIN=<laws>: a shelf that leaves fewer gets one logged-out wait in the cellar, one law for each 300 ticks]
 //   [LOOK=1 with 0 laws: walk in, record the shelf (SHOP_SEEN, LUNDAIL_LOOK), buy nothing and leave]
@@ -232,8 +233,9 @@ export function parseNaturesToLevel(v: string | undefined): number | undefined {
     return n;
 }
 
-/** LAPS_TO_AGILITY, or undefined when the trip runs no laps. The ridge of the course needs Agility 52. */
-export function parseLapsToAgility(v: string | undefined): number | undefined {
+/** LAPS_TO_AGILITY, or undefined when the trip runs no laps. The ridge of the course needs Agility 52. `off` is LAPS_OFF. */
+export function parseLapsToAgility(v: string | undefined, off?: string): number | undefined {
+    if (off === '1') return undefined;
     if (v === undefined || v === '') return undefined;
     const n = Number(v);
     if (!Number.isSafeInteger(n) || n < 53 || n > 99) throw Error(`LAPS_TO_AGILITY=${v}: expected 53..99 (the course needs Agility 52)`);
@@ -298,7 +300,7 @@ if (import.meta.main) {
         held = parseRunesHeld(process.env.RUNES_HELD);
         funded = parseRunesHeld(process.env.RUNES_IF_FUNDED);
         topUp = parseSuperheatTopUp(process.env);
-        lapsTo = parseLapsToAgility(process.env.LAPS_TO_AGILITY);
+        lapsTo = parseLapsToAgility(process.env.LAPS_TO_AGILITY, process.env.LAPS_OFF);
         packKeep = parsePackKeep(process.env.PACK_KEEP);
         minLaws = parseLawsMin(process.env.LAWS_MIN);
         natureWait = parseNatureWait(process.env.NATURE_WAIT);
