@@ -725,8 +725,6 @@ export interface FastExternalReceiveOpts {
  dropUnwanted?: ReadonlySet<number>;
  minFreeSlots?: number;
  allowSingleModal?: boolean;
- /** Send the confirm click with each accept: the server ignores it until the confirm screen is up. */
- pipelineConfirm?: boolean;
  maxDistance?: number;
  cooldownTicks?: number;
  cooldowns?: Map<string, number>;
@@ -933,7 +931,7 @@ export async function fastTradeExternalReceive(
    if (!st.myAccepted) {
     acts.push(spec.direct({ type: 'clickComponent', componentId: TRADE_MAIN_ACCEPT, reason: 'SDK' }));
    }
-   if ((st.partnerAccepted || opts.pipelineConfirm) && sOffers.length <= 3) {
+   if (st.partnerAccepted && sOffers.length <= 3) {
     sawConfirm = true;
     acts.push(spec.direct({ type: 'clickComponent', componentId: TRADE_CONFIRM_ACCEPT, reason: 'SDK' }));
    }

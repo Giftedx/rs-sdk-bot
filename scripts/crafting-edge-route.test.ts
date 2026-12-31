@@ -1,9 +1,9 @@
 import { expect, test } from 'bun:test';
 import { resolveSupplierKitPlan } from '../packages/workers/src/logistics/specialist-supply';
-import { EDGE_GIVE, EDGE_NOTED_GEMS, opalCuts, planEdgeCuts } from './crafting-edge-route';
+import { EDGE_GIVE, EDGE_GEMS, opalCuts, planEdgeCuts } from './crafting-edge-route';
 import { goalXp, levelForXp } from './fast-skills-lib';
 
-const ladder = EDGE_NOTED_GEMS.flatMap(g => Array.from({ length: g.count }, () => g.xp));
+const ladder = EDGE_GEMS.flatMap(g => Array.from({ length: g.count }, () => g.xp));
 
 test('the supplier hands over the kit that the route expects', () => {
     expect(resolveSupplierKitPlan('crafting-edge').legs[0]!.kit.map(k => ({ id: k.id, count: k.count }))).toEqual([...EDGE_GIVE]);
@@ -11,7 +11,7 @@ test('the supplier hands over the kit that the route expects', () => {
 
 test('each gem tier is unlocked by the tiers before it, and the ladder passes level 99', () => {
     let xp = 3105;
-    for (const g of EDGE_NOTED_GEMS) {
+    for (const g of EDGE_GEMS) {
         expect(levelForXp(xp)).toBeGreaterThanOrEqual(g.level);
         xp += g.xp * g.count;
     }
@@ -22,7 +22,7 @@ test('the bank click goes only on a tick that leaves no level message in the que
     const at90 = 536_412;
     const gems = Array.from({ length: 60 }, () => 3437.5);
     expect(planEdgeCuts(at90, goalXp() * 2, gems, 0, 1).bank).toBe(false);
-    let xp = 3105, i = 0, held = 27, boxes = 0, ticks = 0, banks = 0;
+    let xp = 3105 + 3 * 1250 + 1687.5, i = 4, held = 27, boxes = 0, ticks = 0, banks = 0;
     for (; ticks < 200; ticks++) {
         const plan = planEdgeCuts(xp, goalXp(), ladder.slice(i), held, boxes);
         const before = xp;
@@ -38,13 +38,24 @@ test('the bank click goes only on a tick that leaves no level message in the que
             expect(boxes + gained).toBe(0);
             expect(plan.cuts).toBeLessThanOrEqual(4);
             banks++;
-            held = 27;
+            // The bank tick: two cuts, only of gems that were in the pack.
+            const first = Math.min(2, held);
+            let up = 0;
+            for (const gain of ladder.slice(i, i + first)) {
+                if (levelForXp(xp + gain) > levelForXp(xp)) up++;
+                xp += gain;
+            }
+            i += first;
+            held = Math.min(27, ladder.length - i + first) - first;
+            boxes = Math.max(0, up - 1);
+            ticks++;
+            continue;
         }
         expect(xp).toBeGreaterThanOrEqual(before);
         boxes = Math.max(0, boxes + gained - 1);
     }
     expect(banks).toBeGreaterThanOrEqual(10);
-    expect(ticks).toBeLessThanOrEqual(105);
+    expect(ticks).toBeLessThanOrEqual(97);
 });
 
 test('opals are cut only below level 20', () => {

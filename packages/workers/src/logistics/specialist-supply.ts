@@ -560,24 +560,25 @@ export const CRAFTING_CW_SPECIALIST_KIT: readonly KitSpecItem[] = [
     { id: SPECIALIST_ITEM_IDS.uncut_dragonstone, name: 'Uncut dragonstone', count: 277, stackable: false },
 ];
 
-// scripts/crafting-edge-route.ts EDGE_GIVE: the opals go unnoted, all other gems noted.
-const CRAFTING_EDGE_OPALS = 18;
-const CRAFTING_EDGE_NOTED_ITEMS = [
-    { id: SPECIALIST_ITEM_IDS.uncut_sapphire, certId: 1624, count: 6 },
-    { id: SPECIALIST_ITEM_IDS.uncut_ruby, certId: 1620, count: 5 },
-    { id: SPECIALIST_ITEM_IDS.uncut_diamond, certId: 1618, count: 10 },
-    { id: SPECIALIST_ITEM_IDS.uncut_dragonstone, certId: 1632, count: 277 },
+// scripts/crafting-edge-route.ts EDGE_GIVE: the first gems go unnoted, all other gems noted.
+const CRAFTING_EDGE_KIT = [
+    { id: 1712, name: 'Amulet of glory(4)', count: 1 },
+    { id: SPECIALIST_ITEM_IDS.chisel, name: 'Chisel', count: 1 },
+    { id: SPECIALIST_ITEM_IDS.uncut_opal, name: 'Uncut opal', count: 13 },
+    { id: SPECIALIST_ITEM_IDS.uncut_sapphire, name: 'Uncut sapphire', count: 3 },
+    { id: SPECIALIST_ITEM_IDS.uncut_emerald, name: 'Uncut emerald', count: 2 },
+    { id: SPECIALIST_ITEM_IDS.uncut_opal, name: 'Uncut opal', count: 8, certId: 1626 },
+    { id: SPECIALIST_ITEM_IDS.uncut_ruby, name: 'Uncut ruby', count: 5, certId: 1620 },
+    { id: SPECIALIST_ITEM_IDS.uncut_diamond, name: 'Uncut diamond', count: 10, certId: 1618 },
+    { id: SPECIALIST_ITEM_IDS.uncut_dragonstone, name: 'Uncut dragonstone', count: 277, certId: 1632 },
 ] as const;
 
-export const CRAFTING_EDGE_SPECIALIST_KIT: readonly KitSpecItem[] = [
-    { id: 1712, name: 'Amulet of glory(4)', count: 1, stackable: false },
-    { id: SPECIALIST_ITEM_IDS.chisel, name: 'Chisel', count: 1, stackable: false },
-    { id: SPECIALIST_ITEM_IDS.uncut_opal, name: 'Uncut opal', count: CRAFTING_EDGE_OPALS, stackable: false },
-    { id: SPECIALIST_ITEM_IDS.uncut_sapphire, name: 'Uncut sapphire', count: 6, stackable: false },
-    { id: SPECIALIST_ITEM_IDS.uncut_ruby, name: 'Uncut ruby', count: 5, stackable: false },
-    { id: SPECIALIST_ITEM_IDS.uncut_diamond, name: 'Uncut diamond', count: 10, stackable: false },
-    { id: SPECIALIST_ITEM_IDS.uncut_dragonstone, name: 'Uncut dragonstone', count: 277, stackable: false },
-];
+export const CRAFTING_EDGE_SPECIALIST_KIT: readonly KitSpecItem[] = [...new Set(CRAFTING_EDGE_KIT.map(k => k.id))].map(id => ({
+    id,
+    name: CRAFTING_EDGE_KIT.find(k => k.id === id)!.name,
+    count: CRAFTING_EDGE_KIT.filter(k => k.id === id).reduce((n, k) => n + k.count, 0),
+    stackable: false,
+}));
 
 export const CRAFTING_SPECIALIST_KIT: readonly KitSpecItem[] = [
     { id: SPECIALIST_ITEM_IDS.chisel, name: 'Chisel', count: 1, stackable: false },
@@ -931,12 +932,7 @@ export function resolveSupplierKitPlan(kitName: string | undefined = process.env
         return {
             name: 'crafting-edge',
             legs: [{
-                kit: [
-                    invSpec(1712, 1),
-                    invSpec(SPECIALIST_ITEM_IDS.chisel, 1),
-                    invSpec(SPECIALIST_ITEM_IDS.uncut_opal, CRAFTING_EDGE_OPALS),
-                    ...CRAFTING_EDGE_NOTED_ITEMS.map(g => invSpec(g.certId, g.count)),
-                ],
+                kit: CRAFTING_EDGE_KIT.map(k => invSpec('certId' in k ? k.certId : k.id, k.count)),
                 handoff: LUMBRIDGE_HANDOFF,
                 bank: DEFAULT_STAGE_BANK,
                 noted: false,
@@ -1270,7 +1266,7 @@ async function serveFastBatch(
     t0: number,
     CAP: number,
     stop: () => boolean,
-    opts?: { allowedReturnIds?: readonly number[]; exitAfterAbsenceTicks?: number; insideCheck?: () => boolean; primeOnArrival?: boolean; pipelineConfirm?: boolean },
+    opts?: { allowedReturnIds?: readonly number[]; exitAfterAbsenceTicks?: number; insideCheck?: () => boolean; primeOnArrival?: boolean },
 ): Promise<'ok' | 'finished' | 'aborted'> {
     const specLower = specialist.toLowerCase();
     const specReqRe = new RegExp('^' + specialist.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s+wishes to trade', 'i');
@@ -1355,7 +1351,7 @@ async function serveFastBatch(
         for (const slot of toOffer) acts.push(s.direct({ type: 'clickComponentWithOption', componentId: TRADE_OFFER_INV, optionIndex: 4, slot, reason: 'SDK' }));
         if (allOffered && toOffer.length <= 4 && acceptReturn(ht.theirOffer)) {
             if (!ht.myAccepted) acts.push(s.direct({ type: 'clickComponent', componentId: TRADE_MAIN_ACCEPT, reason: 'SDK' }));
-            if (ht.myAccepted || (toOffer.length <= 3 && (ht.partnerAccepted || opts?.pipelineConfirm))) {
+            if (ht.myAccepted || (toOffer.length <= 3 && ht.partnerAccepted)) {
                 sawConfirm = true;
                 acts.push(s.direct({ type: 'clickComponent', componentId: TRADE_CONFIRM_ACCEPT, reason: 'SDK' }));
             }
@@ -1640,7 +1636,7 @@ export async function runSpecialistServe(args: readonly string[], env: Record<st
             await moveGroundTo(s, LUMBRIDGE_HANDOFF, 2, stop);
             emitReady();
             allDone = (await serveFastBatch(s, specialist, batch, t0, CAP, stop, {
-                primeOnArrival: true, allowedReturnIds: TUTORIAL_PACK_IDS, pipelineConfirm: true,
+                primeOnArrival: true, allowedReturnIds: TUTORIAL_PACK_IDS,
             })) === 'ok';
         } else if (kitName === 'crafting-cw') {
             const earlyUnnotedBatch = [

@@ -384,7 +384,7 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
                 }),
             }];
         },
-        planTicks: 120,
+        planTicks: 122,
         planSource: 'planner estimate for the Edgeville route (<=122t vs #1 125t)',
         targetCap: 122,
     },
