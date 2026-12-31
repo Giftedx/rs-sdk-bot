@@ -6,8 +6,8 @@ import { RETALIATE_ON } from '../../../core/src/retaliate';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { KNIFE, NORMAL_LOGS, OAK_LOGS } from './knife-reset';
 import {
-    FARM_TREES, FIELD_DOOR, FIELD_GATE, idOf, inMap, NO_RAT, oneStep, OPEN_LEAVES, PEN_DOORS, planLure, planRatBeat, RAT_DOOR, RAT_SPAWN, RAT_SWING, ratTick,
-    SHOT_STAND, steelChance, steelWorth, stepToTree, tileOf, type RatBeat, type RatInput, type Tile,
+    FARM_TREES, FIELD_DOOR, FIELD_GATE, firstGuess, follow, idOf, inMap, NO_RAT, oneStep, OPEN_LEAVES, PEN_DOORS, planLure, planRatBeat, RAT_DOOR, RAT_SPAWN, RAT_SWING,
+    SHOT_STAND, steelChance, steelWorth, stepToTree, tileOf, type Guess, type RatBeat, type RatInput, type Seen, type Tile,
 } from './rat-oaks';
 
 const SHORTBOW = 841, ARROWS = 882;
@@ -140,7 +140,7 @@ export async function runRatOaks(s: Session, ratIndex: number, o: { readonly sto
     const res = { rolls: 0, hits: 0, damage: 0, logs: 0, expected: 0, oaks: 0, moves: 0, noTree: 0, lost: false, gaps: {} as Record<number, number> };
     const seen = new Set<number>(), refused: string[] = [];
     for (const e of (s.sdk.getState()?.combatEvents ?? [])) if (e.observationId !== undefined) seen.add(e.observationId);
-    let beat: RatBeat | undefined, sent: { t: number; input: RatInput } | undefined, swing: number | undefined, ratSeen = begin, lastRoll = begin, xp = xpNow(), level = 0, levelAt = -99, off = 0;
+    let guesses: readonly (Guess & { roll?: number })[] = firstGuess(), sent: { t: number; from: number; input: RatInput } | undefined, held = -9, swing: number | undefined, ratSeen = begin, lastRoll = begin, xp = xpNow(), level = 0, levelAt = -99, off = 0;
     while (!o.stop()) {
         const now = s.tick(), st = s.sdk.getState(), at = here(s);
         if (!st || !at || !inMap(...at)) { await waitTicks(s, 1); continue; }
@@ -157,27 +157,22 @@ export async function runRatOaks(s: Session, ratIndex: number, o: { readonly sto
         if (rat) ratSeen = now;
         const lvl = s.sdk.getSkill('Woodcutting')?.baseLevel ?? 1;
         if (lvl !== level) { level = lvl; levelAt = now; }
-        // Play the last tick again with what the server showed: the tile, the rat and the hit.
-        let delay = beat?.delay ?? -1, chop = beat?.chop ?? -1;
-        if (beat && sent && sent.t === now) {
-            const plan = ratTick(beat, sent.input);
-            if (plan.hit !== hit) {
-                off++;
-                // Without the hit that the plan held, the timer of the rolls did not move, and the other way round.
-                const real = ratTick({ ...beat, due: hit ? 0 : NO_RAT }, sent.input);
-                delay = hit && !real.hit && real.chop < 0 && sent.input.move === undefined && beat.delay < 0 && !sent.input.knife ? 0 : real.delay;
-                chop = real.chop;
-                if (real.roll) note(now, real.chop);
-            } else { delay = plan.delay; chop = plan.chop; if (plan.roll) note(now, plan.chop); }
-        } else if (beat) delay = Math.max(-1, delay - 1);
         const up = FARM_TREES.map(t => st.nearbyLocs.find(l => l.x === t.x && l.z === t.z && l.optionsWithIndex.some(q => /chop/i.test(q.text))));
-        if (chop >= 0 && !up[chop]) chop = -1;
+        // Play the last tick again with what the server showed: the tile, the hit, the swing at a tree and the log.
+        const said = (st.gameMessages ?? []).filter(m => m.tick === now).map(m => m.text);
+        if (sent && sent.t === now) {
+            const seen: Seen = { me: idOf(...at), hit, swing: said.some(m => /^You swing your axe/i.test(m)), log: said.some(m => /^You get some/i.test(m)), up: up.map(Boolean) };
+            guesses = follow(guesses, sent.from, sent.input, seen, FARM_TREES.map(t => steelChance(t.oak, level)));
+            if (guesses[0]!.held) { off++; held = now; }
+            if ((guesses[0]!.roll ?? -1) >= 0) note(now, guesses[0]!.roll!);
+        } else if (sent) guesses = guesses.map(g => ({ ...g, delay: Math.max(-1, g.delay - 1), roll: -1 }));
+        const { delay } = guesses[0]!, chop = guesses[0]!.chop >= 0 && !up[guesses[0]!.chop] ? -1 : guesses[0]!.chop;
         const gain = xpNow() - xp;
         if (gain > 0) { xp += gain; res.logs++; if (gain > 900) res.oaks++; }
         if (o.done(res.rolls, xp)) break;
         if (now - ratSeen > 12) { res.lost = true; }
         const due = !rat || (swing !== undefined && now - swing > 25) ? NO_RAT : swing === undefined ? 0 : Math.max(0, swing + RAT_SWING - (now + 1));
-        beat = { me: idOf(...at), rat: rat ? idOf(...rat.at) : idOf(...at), due, delay, chop };
+        const beat: RatBeat = { me: idOf(...at), rat: rat ? idOf(...rat.at) : idOf(...at), due, delay, chop };
         const worth = FARM_TREES.map((t, i) => (up[i] ? steelWorth(t.oak, lvl) : 0)), runs = st.player!.runEnergy >= 4;
         let input = planRatBeat(beat, worth, runs);
         if (chop < 0 && input.click === undefined && input.move === undefined) {
@@ -201,8 +196,8 @@ export async function runRatOaks(s: Session, ratIndex: number, o: { readonly sto
         }
         if (input.move !== undefined) { const to = tileOf(input.move); res.moves++; acts.push({ type: 'walkTo', x: to[0], z: to[1], running: runs && !oneStep(idOf(...at), input.move) }); }
         if (!acts.length && (st.dialog?.isOpen || st.modalOpen || now - levelAt <= 1)) acts.push({ type: 'closeModal' });
-        if (now - begin < (o.trace ?? 0)) console.log(`RAT t=${now - begin} at=${at.join(',')} rat=${rat ? `${rat.at.join(',')}/hp${rat.npc.hp}/${rat.npc.targetIndex}` : '-'} lvl=${lvl} due=${due} delay=${delay} chop=${chop}${hit ? ' HIT' : ''} rolls=${res.rolls} in=${JSON.stringify(input.move === undefined ? input : { ...input, move: tileOf(input.move).join(',') })} up=${up.map(u => (u ? 1 : 0)).join('')} e=${st.player!.runEnergy} inv=${inv.length} off=${off} ${(st.gameMessages ?? []).filter(m => m.tick === now && !/You swing/i.test(m.text)).map(m => m.text).join('|')}`);
-        sent = { t: now + 1, input };
+        if (now - begin < (o.trace ?? 0)) console.log(`RAT t=${now - begin} at=${at.join(',')} rat=${rat ? `${rat.at.join(',')}/hp${rat.npc.hp}/${rat.npc.targetIndex}` : '-'} lvl=${lvl} due=${due} delay=${delay} chop=${chop}${hit ? ' HIT' : ''} rolls=${res.rolls} in=${JSON.stringify(input.move === undefined ? input : { ...input, move: tileOf(input.move).join(',') })} up=${up.map(u => (u ? 1 : 0)).join('')} e=${st.player!.runEnergy} inv=${inv.length} off=${off}${held === now ? ' LATE' : ''} p=${guesses[0]!.p.toFixed(2)} ${said.join('|')}`);
+        sent = { t: now + 1, from: idOf(...at), input };
         for (const a of acts) void send(s, a).then(r => { const q = r as { success?: boolean; message?: string } | undefined; if (q?.success === false) refused.push(`${now - begin} ${String(a.type)}: ${q.message ?? ''}`); }, e => { refused.push(`${now - begin} ${String(a.type)}: ${String(e)}`); });
         await waitTicks(s, 1);
     }

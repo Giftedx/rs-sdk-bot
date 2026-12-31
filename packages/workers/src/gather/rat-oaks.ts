@@ -143,11 +143,53 @@ export const NO_RAT = 99;
 /** Play one tick as the server does: the input, the rat, the hit, then the step or the roll of the player. */
 export function ratTick(s: RatBeat, i: RatInput): RatBeat & { roll: boolean; hit: boolean } {
     const known = s.due !== NO_RAT, rat = known ? ratStep(s.rat, s.me) : s.rat, hit = known && s.due <= 0 && next(rat, s.me);
-    let chop = i.clear || i.move !== undefined ? -1 : i.click ?? s.chop, delay = i.knife && s.delay < 0 ? 2 : s.delay;
+    return { me: i.move ?? s.me, rat, due: known ? (hit ? RAT_SWING - 1 : Math.max(0, s.due - 1)) : NO_RAT, ...timerTick(s, i, hit), hit };
+}
+
+/** The timer of the rolls (woodcut.rs2, cut_logs.rs2, auto_retaliate.rs2). A chop that finds the timer in the past sets it 3 ticks ahead. */
+function timerTick(s: { readonly delay: number; readonly chop: number }, i: RatInput, hit: boolean): { delay: number; chop: number; roll: boolean } {
+    const chop = i.clear || i.move !== undefined ? -1 : i.click ?? s.chop;
+    let delay = i.knife && s.delay < 0 ? 2 : s.delay;
     if (hit && chop < 0 && i.move === undefined && delay < 0) delay = 1;
     const roll = chop >= 0 && delay === 0;
     if (chop >= 0 && delay < 0) delay = 3;
-    return { me: i.move ?? s.me, rat, due: known ? (hit ? RAT_SWING - 1 : Math.max(0, s.due - 1)) : NO_RAT, delay: Math.max(-1, delay - 1), chop, roll, hit };
+    return { delay: Math.max(-1, delay - 1), chop, roll };
+}
+
+/**
+ * One way in which the last ticks can have gone. On the live server a few ticks of clicks arrive one tick late (docs/script-contract.md).
+ * `held` is the input that has not arrived, `fresh` a click whose first message has not come, `p` the chance of this way.
+ */
+export interface Guess { readonly delay: number; readonly chop: number; readonly fresh: boolean; readonly held?: RatInput; readonly p: number }
+export interface Seen { readonly me: number; readonly hit: boolean; readonly swing: boolean; readonly log: boolean; readonly up: readonly boolean[] }
+export const LATE_SHARE = 0.008;
+export const firstGuess = (): Guess[] => [{ delay: -1, chop: -1, fresh: false, p: 1 }];
+const empty = (i: RatInput): boolean => !i.knife && !i.clear && i.click === undefined && i.move === undefined;
+function join(a: RatInput | undefined, b: RatInput): RatInput {
+    if (!a) return b;
+    const last = b.click !== undefined || b.move !== undefined || b.clear ? b : a;
+    return { ...(a.knife || b.knife ? { knife: true } : {}), ...(last.click === undefined ? {} : { click: last.click }), ...(last.move === undefined ? {} : { move: last.move }), ...(last.clear ? { clear: true } : {}) };
+}
+/** The ways that fit what the server showed after one tick, the best first, each with the roll that it holds. `chance` is the chance of a log at each tree. */
+export function follow(guesses: readonly Guess[], from: number, sent: RatInput, seen: Seen, chance: readonly number[]): (Guess & { roll: number })[] {
+    const out = new Map<string, Guess & { roll: number }>();
+    const add = (g: Guess, i: RatInput, p: number, held?: RatInput) => {
+        const n = timerTick(g, i, seen.hit), fresh = n.chop >= 0 && (i.click !== undefined || g.fresh);
+        // attempt_cut_tree: a chop that finds the timer in the past comes back in the next tick, and only then swings.
+        const swing = fresh && !(g.delay < 0 && !i.knife), roll = n.roll ? n.chop : -1;
+        let fit = p * ((i.move ?? from) === seen.me ? 1 : 1e-3) * (swing === seen.swing ? 1 : 0.02);
+        fit *= roll >= 0 ? (seen.log ? chance[roll]! : 1 - chance[roll]!) : seen.log ? 1e-5 : 1;
+        const chop = n.chop >= 0 && !seen.up[n.chop] ? -1 : n.chop, next = { delay: n.delay, chop, fresh: fresh && !swing && chop >= 0, ...(held ? { held } : {}), p: fit, roll };
+        const key = JSON.stringify([next.delay, chop, next.fresh, held]), old = out.get(key);
+        out.set(key, old ? { ...(old.p >= fit ? old : next), p: old.p + fit } : next);
+    };
+    for (const g of guesses) {
+        const late = empty(sent) || g.held ? 0 : LATE_SHARE;
+        add(g, join(g.held, sent), g.p * (1 - late));
+        if (late) add(g, {}, g.p * late, sent);
+    }
+    const best = [...out.values()].sort((a, b) => b.p - a.p).slice(0, 8), sum = best.reduce((a, g) => a + g.p, 0);
+    return sum > 0 ? best.map(g => ({ ...g, p: g.p / sum })) : [{ ...firstGuess()[0]!, roll: -1 }];
 }
 
 const PHASES = 5, DECAY = 0.99;

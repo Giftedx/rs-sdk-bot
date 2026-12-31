@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, test } from 'bun:test';
 import { initPathfinding } from '../../../vendor/rs-sdk/sdk/pathfinding';
 import { longbowsFor, storePays, treeSteps } from '../src/gather/bow-money';
-import { FARM_TREES, idOf, keepsRat, NO_RAT, oneStep, OPEN_LEAVES, planLure, planRatBeat, ratStep, ratTick, RAT_SPAWN, SHOT_STAND, steelWorth, tileOf, type Gate, type RatBeat, type Tile } from '../src/gather/rat-oaks';
+import { FARM_TREES, firstGuess, follow, idOf, keepsRat, NO_RAT, oneStep, OPEN_LEAVES, planLure, planRatBeat, ratStep, ratTick, RAT_SPAWN, SHOT_STAND, steelChance, steelWorth, tileOf, type Gate, type Guess, type RatBeat, type RatInput, type Tile } from '../src/gather/rat-oaks';
 
 beforeAll(() => { initPathfinding(); });
 const steps = (path: readonly Tile[]) => path.slice(1).map((p, i) => Math.max(Math.abs(p[0] - path[i]![0]), Math.abs(p[1] - path[i]![1])));
@@ -51,6 +51,39 @@ describe('the beat of the rolls', () => {
         expect(ratTick({ ...b, chop: 1 }, {})).toMatchObject({ hit: true, delay: 2 });
         expect(ratTick(b, { move: idOf(3003, 3311) })).toMatchObject({ hit: true, delay: -1 });
         expect(ratTick({ ...b, delay: 0 }, { click: 1 })).toMatchObject({ roll: true });
+    });
+});
+
+describe('clicks that arrive one tick late', () => {
+    /** Play the server's rules with late ticks, and let the player see only its tile, the hit, the swing and the log. */
+    const play = (share: number, ticks: number) => {
+        let seed = 7, held: RatInput | undefined, fresh = false, rolls = 0, wrong = 0, guesses: readonly Guess[] = firstGuess();
+        let real: RatBeat = { me: idOf(3003, 3312), rat: idOf(3004, 3312), due: 0, delay: -1, chop: -1 };
+        const random = () => { seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff; return seed / 0x80000000; };
+        const up = FARM_TREES.map(() => true), chance = FARM_TREES.map(t => steelChance(t.oak, 60)), worth = FARM_TREES.map(t => (t.oak ? steelWorth(true, 60) : 0));
+        for (let t = 0; t < ticks; t++) {
+            const sent = planRatBeat({ ...real, delay: guesses[0]!.delay, chop: guesses[0]!.chop }, worth, true), from = real.me;
+            let input: RatInput = sent;
+            if (held) {
+                const last = sent.click !== undefined || sent.move !== undefined || sent.clear ? sent : held;
+                input = { ...last, knife: held.knife || sent.knife };
+                held = undefined;
+            } else if (Object.keys(sent).length && random() < share) { held = sent; input = {}; }
+            const next = ratTick(real, input), first = next.chop >= 0 && (input.click !== undefined || fresh), swing = first && !(real.delay < 0 && !input.knife);
+            fresh = first && !swing;
+            if (next.roll) rolls++;
+            const log = next.roll && random() < chance[next.chop]!;
+            guesses = follow(guesses, from, sent, { me: next.me, hit: next.hit, swing, log, up }, chance);
+            real = next;
+            if (guesses[0]!.delay !== real.delay || guesses[0]!.chop !== real.chop) wrong++;
+        }
+        return { rate: ticks / rolls, wrong };
+    };
+    test('the player knows the timer exactly while each click is on time', () => { expect(play(0, 600)).toEqual({ rate: 2.5, wrong: 0 }); });
+    test('late clicks at the share of the live server cost less than 5%, and the player finds the timer again', () => {
+        const late = play(0.008, 1500);
+        expect(late.rate).toBeLessThan(2.63);
+        expect(late.wrong).toBeLessThan(40);
     });
 });
 

@@ -52,7 +52,7 @@ try {
     for (let round = 0; round < 4 && !stop(); round++) {
         await chopLogs(s, want, STORE, stop, log);
         mark(`logs${round}`);
-        await cutBows(s, 1, stop);
+        await cutBows(s, 1, stop, log);
         mark(`bows${round}`);
         await walkWaypointsSafe(s, [[STORE.x, STORE.z, 2]], stop);
         await openShop(s, STORE_KEEPER, stop);
