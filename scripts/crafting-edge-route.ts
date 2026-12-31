@@ -3,6 +3,7 @@
 // click. The bank loads are planned around that queue, so the click falls on a tick with no box left.
 import { ownTileWalk } from '../packages/core/src/bank-trip';
 import type { Session } from '../packages/core/src/inprocess';
+import { CRAFTING_EDGE_STONES } from '../packages/core/src/specialist-boards';
 import { countItem, GLORY_IDS, ITEM_IDS, levelForXp, playerPos, skillLevel, skillXp, waitTicks } from './fast-skills-lib';
 
 export const EDGE_BANK_STAND = { x: 3094, z: 3491, level: 0 } as const;
@@ -19,8 +20,8 @@ export const EDGE_GEMS: readonly { id: number; certId?: number; level: number; x
  { id: ITEM_IDS.uncut_sapphire, level: 20, xp: 1250, count: 2 },
  { id: ITEM_IDS.uncut_emerald, certId: 1622, level: 27, xp: 1687.5, count: 3 },
  { id: ITEM_IDS.uncut_ruby, certId: 1620, level: 34, xp: 2125, count: 5 },
- { id: ITEM_IDS.uncut_diamond, certId: 1618, level: 43, xp: 2687.5, count: 10 },
- { id: ITEM_IDS.uncut_dragonstone, certId: 1632, level: 55, xp: 3437.5, count: 278 },
+ { id: ITEM_IDS.uncut_diamond, certId: 1618, level: 43, xp: 2687.5, count: CRAFTING_EDGE_STONES.diamond },
+ { id: ITEM_IDS.uncut_dragonstone, certId: 1632, level: 55, xp: 3437.5, count: CRAFTING_EDGE_STONES.dragonstone },
 ];
 /** Opals start at level 1 and half of them break. Thirteen are too few for level 15 in about 1 run of 200. */
 export const EDGE_OPALS = 13;
@@ -40,7 +41,9 @@ const LEVEL_15_XP = 1860;
 const PACK_GEMS = 27;
 const USER_EVENTS = 5;
 const DRAGONSTONE = EDGE_GEMS.find(g => g.id === ITEM_IDS.uncut_dragonstone)!;
-/** The gem types of the first bank load. */
+/** The stones that later loads take from the bank, in level order. */
+const BANK_STONES = EDGE_GEMS.filter(g => g.id === ITEM_IDS.uncut_diamond || g === DRAGONSTONE);
+/** The gem types of the first bank load. The diamonds fill the pack. */
 export const FIRST_LOAD = EDGE_GEMS.filter(g => g.certId !== undefined && g !== DRAGONSTONE).map(g => g.id);
 
 export interface EdgePlan {
@@ -257,8 +260,8 @@ export async function craftAtEdgevilleBank(
  onPhase('crafting_edge_loaded');
 
  let boxes = messages.waiting;
- // The dragonstones that are still in the bank.
- let banked: number | null = null;
+ // How many of each stone are still in the bank.
+ let banked: number[] | null = null;
  while (spec.tick() < deadline && skillLevel(spec, 'Crafting') < target) {
   const st = spec.sdk.getState();
   const inv = spec.sdk.getInventory();
@@ -276,26 +279,36 @@ export async function craftAtEdgevilleBank(
   };
 
   if (st?.bank?.isOpen) {
-   const row = st.bank.items?.find(b => b.id === DRAGONSTONE.id);
-   if (!row) throw Error('crafting: no uncut dragonstones left in the bank');
+   const rows = BANK_STONES.map(g => st.bank!.items?.find(b => b.id === g.id));
+   if (!rows.some(Boolean)) throw Error('crafting: no uncut diamonds or dragonstones left in the bank');
    const seen = new Set<number>();
    const cutKinds = inv.filter(i => i.id !== ITEM_IDS.chisel && !EDGE_GEMS.some(g => g.id === i.id) && !seen.has(i.id) && !!seen.add(i.id));
-   const deposits = cutKinds.slice(0, USER_EVENTS - 2);
+   const slotsOf = (id: number) => inv.filter(i => i.id === id).length;
+   const deposits = cutKinds.sort((a, b) => slotsOf(b.id) - slotsOf(a.id)).slice(0, USER_EVENTS - 3);
    const kept = new Set(inv.filter(i => !deposits.some(d => d.id === i.id)).map(i => i.slot));
-   const free = Array.from({ length: 28 }, (_, s) => s).filter(s => !kept.has(s)).slice(0, row.count);
-   const first = held.slice(0, USER_EVENTS - 2 - deposits.length);
+   // The last diamonds do not fill the pack, so the dragonstones fill the rest of it in the same tick.
+   let free = 28 - kept.size;
+   const left = rows.map(r => r?.count ?? 0);
+   const takes = rows.flatMap((r, i) => {
+    const n = Math.min(free, left[i]!);
+    if (!r || n === 0) return [];
+    free -= n;
+    left[i]! -= n;
+    return [r.slot];
+   });
+   const first = held.slice(0, Math.max(0, USER_EVENTS - 1 - takes.length - deposits.length));
    for (const d of deposits) await spec.direct({ type: 'bankDeposit', slot: d.slot, amount: -1, reason: 'SDK' });
-   await spec.direct({ type: 'bankWithdraw', slot: row.slot, amount: -1, reason: 'SDK' });
+   for (const slot of takes) await spec.direct({ type: 'bankWithdraw', slot, amount: -1, reason: 'SDK' });
    await ownTileWalk(spec);
    await cut(spec, chisel, first.map(h => h.slot));
-   banked = Math.max(0, row.count - free.length);
+   banked = left;
    boxes = Math.max(0, levelsFrom(first.map(h => h.xp)) - 1);
    await waitTicks(spec, 1);
    continue;
   }
-  banked ??= DRAGONSTONE.count - inv.filter(i => i.id === DRAGONSTONE.id).length;
+  banked ??= BANK_STONES.map(g => g.count - inv.filter(i => i.id === g.id).length);
 
-  const gems = [...held.map(h => h.xp), ...Array.from({ length: banked }, () => DRAGONSTONE.xp)];
+  const gems = [...held.map(h => h.xp), ...BANK_STONES.flatMap((g, i) => Array.from({ length: banked![i]! }, () => g.xp))];
   const plan = planEdgeCuts(xp, goal, gems, held.length, boxes);
   if (!Number.isFinite(plan.ticks)) throw Error(`crafting: ${gems.length} gems left at ${xp} xp, too few for ${goal} xp`);
   const now = held.slice(0, plan.cuts);
