@@ -19,12 +19,13 @@ export type Tile = { x: number; z: number };
  * A thug steps straight at his leader and stops at a table or a plant, so the leader waits for him on each tile of `approach`:
  * the first has a free way from both ends of the street, the last lies in front of the curtain. `away` is a free tile down the street.
  */
-export interface Den { npc: RegExp; min: Tile; max: Tile; curtain: Tile; inner?: Tile; within: Tile; approach: readonly Tile[]; away: Tile; deep: Tile; reach: number }
+export interface Den { npc: RegExp; min: Tile; max: Tile; curtain: Tile; inner?: Tile; within: Tile; approach: readonly Tile[]; away: Tile; deep: Tile; furniture: readonly Tile[]; reach: number }
 export const MENAPHITE_DEN: Den = {
     npc: /^menaphite thug$/i,
     min: { x: 3348, z: 2953 }, max: { x: 3351, z: 2956 },
     curtain: { x: 3350, z: 2957 }, inner: { x: 3350, z: 2952 }, within: { x: 3350, z: 2956 }, approach: [{ x: 3351, z: 2958 }, { x: 3350, z: 2958 }, { x: 3350, z: 2957 }],
     away: { x: 3351, z: 2961 }, deep: { x: 3350, z: 2953 }, reach: 16,
+    furniture: [{ x: 3348, z: 2953 }, { x: 3348, z: 2954 }, { x: 3349, z: 2953 }, { x: 3351, z: 2954 }],
 };
 
 type Npc = { index: number; name: string; x: number; z: number; tileX?: number; tileZ?: number; distance: number; animId: number; reachable?: boolean; optionsWithIndex: { text: string; opIndex: number }[] };
@@ -255,7 +256,12 @@ export class KnockoutCrew {
                 if (i !== 1) return;
             }
             const order = [a, b].filter((x): x is number => inside(x) && (x === a || this.go));
-            const target = order.find(x => watch.due(x, next)) ?? order.find(x => this.mayWakeEarly(x, this.mainTick() + 1));
+            // Each thug has two strikers who stay beside him, because a blow that comes one tick late lets him see the next blow on the other one.
+            // Helper 2 takes the one who is due first, and everybody helps with one who is awake.
+            const own = i === 2 ? [...order].sort((x, y) => (watch.since.get(x) ?? -99) - (watch.since.get(y) ?? -99))[0] : order.find(x => x === (i % 3 === 0 ? a : b)) ?? order[0];
+            const beside = (x: number) => { const n = seen.find(k => k.index === x)!, p = npcTile(n), m = me(); return Math.abs(p.x - m.x) + Math.abs(p.z - m.z) <= 1; };
+            const target = [own, ...order.filter(x => x !== own)].find(x => x !== undefined && (x === own || beside(x) || watch.due(x, t)) &&
+                (watch.due(x, next) && !this.tooClose(x, order, watch, next) || this.mayWakeEarly(x, this.mainTick() + 1)));
             if (this.evict === undefined) {
                 if (i === 0 && !inside(a)) { fetch(0); return; }
                 if (i === 1 && !inside(b) && inside(a)) { fetch(1); return; }
@@ -264,8 +270,23 @@ export class KnockoutCrew {
             // Nobody in the room to strike: a wait on purpose for the session stand watch.
             if (!order.length) plannedWait(s);
             const n = target === undefined ? undefined : seen.find(x => x.index === target);
+            if (!n && own !== undefined && !beside(own)) {
+                const p = npcTile(seen.find(x => x.index === own)!);
+                const spot = [[0, 1], [0, -1], [1, 0], [-1, 0]].map(([x, z]) => ({ x: p.x + x!, z: p.z + z! })).filter(q => inDen(den, q) && !den.furniture.some(f => far(f, q) === 0))
+                    .sort((x, y) => far(x, me()) - far(y, me()))[0];
+                if (spot) walk(spot);
+            }
             if (n && click(n, /^knock-out$/i)) { struck = target; this.note(`h${i} ${me().x},${me().z} strikes ${target}`); }
         };
+    }
+
+    /**
+     * True when a blow on `x` in `tick` would come one tick after the one on the other thug. A miss on the first would then leave both
+     * awake at once, and each stops the blow on the other. One tick later there is room for a second try on both sides.
+     */
+    private tooClose(x: number, order: readonly number[], watch: SleepWatch, tick: number): boolean {
+        const other = order.find(o => o !== x), k = other === undefined ? undefined : watch.since.get(other);
+        return k !== undefined && tick === k + 1;
     }
 
     /** Which thug has to go out: a third one in the room, or the second one when both are awake and see each other. */
