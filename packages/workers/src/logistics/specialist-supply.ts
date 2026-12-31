@@ -317,6 +317,12 @@ export const MELEE_PVP_SCIM_KIT: readonly KitSpecItem[] = MELEE_PVP_SPECIALIST_K
         : item.id === 385 ? { ...item, count: 3 } : item,
 );
 
+/** The scimitar kit with an abyssal whip and four super strength potions (meleePvpCoreKit). */
+export const MELEE_PVP_WHIP_KIT: readonly KitSpecItem[] = [
+    ...MELEE_PVP_SCIM_KIT.map(item => (item.id === 1333 ? { id: 4151, name: 'Abyssal whip', count: 1, stackable: false } : item)),
+    { id: 2440, name: 'Super strength(4)', count: 4, stackable: false },
+];
+
 export const STRENGTH_SPECIALIST_KIT: readonly KitSpecItem[] = MELEE_PVP_SPECIALIST_KIT;
 export const DEFENCE_SPECIALIST_KIT: readonly KitSpecItem[] = MELEE_PVP_SPECIALIST_KIT;
 export const ATTACK_PVP_SPECIALIST_KIT: readonly KitSpecItem[] = MELEE_PVP_SPECIALIST_KIT;
@@ -746,6 +752,8 @@ export const SPECIALIST_KITS = {
     'strength-scim': MELEE_PVP_SCIM_KIT,
     defence: DEFENCE_SPECIALIST_KIT,
     'defence-scim': MELEE_PVP_SCIM_KIT,
+    'defence-whip': MELEE_PVP_WHIP_KIT,
+    'attack-whip': MELEE_PVP_WHIP_KIT,
     ranged: RANGED_SPECIALIST_KIT,
     'ranged-msb': RANGED_SPECIALIST_MSB_KIT,
     'ranged-live': RANGED_SPECIALIST_LIVE_KIT,

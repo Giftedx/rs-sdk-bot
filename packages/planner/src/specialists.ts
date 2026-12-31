@@ -107,10 +107,16 @@ export const MELEE_SCIM_SPECIALIST_SUPPLIES = (stage: string): readonly Speciali
     MELEE_PVP_SPECIALIST_SUPPLIES(stage).map(s =>
         s.itemId === 1319 ? supply(1333, 'Rune scimitar', 1, stage) : s.itemId === 385 ? { ...s, count: 3 } : s);
 
+/** The scimitar kit with an abyssal whip and four super strength potions, for a board with an Attack or a Defence style. */
+export const MELEE_WHIP_SPECIALIST_SUPPLIES = (stage: string): readonly SpecialistSupplyItem[] => [
+    ...MELEE_SCIM_SPECIALIST_SUPPLIES(stage).map(s => (s.itemId === 1333 ? supply(4151, 'Abyssal whip', 1, stage) : s)),
+    supply(2440, 'Super strength(4)', 4, stage),
+];
+
 /** Normal swings in duels with two of our tanks. No tank brings potions: the end of each duel refills the prayer points. */
 const DUEL_ENV = { WEAPON_ID: '1333', SWING_MODE: 'normal', SWING_PLACE: 'duel', SWING_POTIONS: '0' } as const;
 export const DUEL_MELEE_ENV = { ...DUEL_ENV, FIRST_BOARDS: 'strength', CAP: '15500' } as const;
-export const DUEL_DEFENCE_ENV = { ...DUEL_ENV, CAP: '7500' } as const;
+export const DUEL_DEFENCE_ENV = { ...DUEL_ENV, WEAPON_ID: '4151', CAP: '7500' } as const;
 /** One supplier with notes and the Castle Wars chest (scripts/magic-specialist.ts). */
 export const MAGIC_BANK_ENV = { MAGIC_KIT: 'bank', CAP: '1600' } as const;
 export const DUEL_RANGED_ENV = { VARIANT: 'duel', SWING_MODE: 'normal', SWING_PLACE: 'duel', SWING_POTIONS: '0', CAP: '5000' } as const;
@@ -558,7 +564,7 @@ export const SPECIALIST_SPECS: readonly SpecialistSpec[] = [
         planTicks: 5745,
         weight: 1.0,
         defaultStagingHolder: null,
-        requiredSupplies: MELEE_SCIM_SPECIALIST_SUPPLIES('Defence'),
+        requiredSupplies: MELEE_WHIP_SPECIALIST_SUPPLIES('Defence'),
     },
     {
         account: 'haggisrange',

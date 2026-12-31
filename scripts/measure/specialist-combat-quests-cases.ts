@@ -29,6 +29,7 @@ import {
     KEEP_POTION_KIT,
     KEEP_SPECIALIST_POST,
     MELEE_PVP_SCIM_KIT,
+    MELEE_PVP_WHIP_KIT,
     SCIMITAR_MELEE_WEAPON_ID,
     SPECIALIST_TARGETS,
     STRENGTH_SPECIALIST_KIT,
@@ -207,7 +208,7 @@ export const COMBAT_BENCH_MODES: Readonly<Record<CombatBenchMode, CombatModeSpec
     'three-boards': { script: 'scripts/strength-specialist.ts', board: 'strength', kit: MELEE_PVP_SCIM_KIT, env: { WEAPON_ID: '1333', NEXT_BOARDS: 'defence,hitpoints', CAP: '18000' }, swingMode: 'normal' },
     'duel-boards': { script: 'scripts/strength-specialist.ts', board: 'strength', kit: MELEE_PVP_SCIM_KIT, env: { WEAPON_ID: '1333', NEXT_BOARDS: 'defence,hitpoints', CAP: '18000', SWING_PLACE: 'duel' }, swingMode: 'normal', place: 'duel' },
     'duel-hitpoints': { script: 'scripts/hp-specialist.ts', board: 'hitpoints', kit: MELEE_PVP_SCIM_KIT, env: DUEL_MELEE_ENV, swingMode: 'normal', place: 'duel' },
-    'duel-defence': { script: 'scripts/defence-specialist.ts', board: 'defence', kit: MELEE_PVP_SCIM_KIT, env: DUEL_DEFENCE_ENV, swingMode: 'normal', place: 'duel' },
+    'duel-defence': { script: 'scripts/defence-specialist.ts', board: 'defence', kit: MELEE_PVP_WHIP_KIT, env: DUEL_DEFENCE_ENV, swingMode: 'normal', place: 'duel' },
     'swing-probe': { script: SELF, board: 'strength', kit: [], env: {}, swingMode: 'normal' },
     'swing-killer': { script: SELF, board: 'strength', kit: [], env: {}, swingMode: 'normal' },
     defence: { script: 'scripts/defence-specialist.ts', board: 'defence', kit: DEFENCE_SPECIALIST_KIT, env: {} },
@@ -253,10 +254,10 @@ const normalSwingCase = (key: string, mode: CombatBenchMode, pass: (s: string) =
     pass: s => ok(s) && pass(s),
 });
 
-/** The levels of the two owned accounts with Defence 1 and the most Hitpoints. */
+/** Two owned accounts with Defence 1 and the fewest Hitpoints that a launch takes (SWING_TANKS.duel). */
 const OWNED_DUEL_TANKS = [
-    { Attack: 99, Strength: 76, Defence: 1, Hitpoints: 91, Prayer: 53, Magic: 45, Ranged: 1 },
-    { Attack: 89, Strength: 90, Defence: 1, Hitpoints: 83, Prayer: 1, Magic: 45, Ranged: 1 },
+    { Attack: 99, Strength: 76, Defence: 1, Hitpoints: SWING_TANKS.duel.minHitpoints, Prayer: 53, Magic: 45, Ranged: 1 },
+    { Attack: 89, Strength: 90, Defence: 1, Hitpoints: SWING_TANKS.duel.minHitpoints, Prayer: 1, Magic: 45, Ranged: 1 },
 ] as const;
 const MAXED_TANK = { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Ranged: 99 } as const;
 // The accounts own sharks and no manta rays.
