@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { xpForLevel } from '../packages/core/src/xp-curve';
-import { GEAR, runePrice, runesShort, SHELF_DEPTH, shelfWait, UNIT_TICKS, visitBuy, WATER_PER_CAST, XP_PER_CAST } from './iron-magic-specialist';
+import { GEAR, runePrice, runesShort, SHELF_DEPTH, shelfWait, SPARE_CASTS, UNIT_TICKS, visitBuy, WATER_PER_CAST, XP_PER_CAST } from './iron-magic-specialist';
 
 test('a rune gets dearer by 1% for each unit that is gone, up to six times the base price', () => {
     expect([1_000, 900, 750, 500, 0].map(stock => runePrice(4, 1_000, stock))).toEqual([4, 8, 14, 24, 24]);
@@ -19,11 +19,11 @@ test('a visit stops at the depth, at the need, at the shelf and at the purse', (
     expect(visitBuy({ ...full, coins: 11 })).toBe(2);
 });
 
-test('the runes short cover the way to 99 and end there', () => {
-    const goal = xpForLevel(99), casts = 100;
+test('the runes short cover the way to 99 with some casts to spare, and end there', () => {
+    const goal = xpForLevel(99), casts = 100 + SPARE_CASTS;
     expect(runesShort(goal, { water: 0, body: 0 })).toEqual({ water: 0, body: 0 });
-    expect(runesShort(goal - casts * XP_PER_CAST, { water: 0, body: 0 })).toEqual({ water: Math.ceil(casts * WATER_PER_CAST), body: casts });
-    expect(runesShort(goal - casts * XP_PER_CAST, { water: 9_999, body: 40 })).toEqual({ water: 0, body: casts - 40 });
+    expect(runesShort(goal - 100 * XP_PER_CAST, { water: 0, body: 0 })).toEqual({ water: Math.ceil(casts * WATER_PER_CAST), body: casts });
+    expect(runesShort(goal - 100 * XP_PER_CAST, { water: 9_999, body: 40 })).toEqual({ water: 0, body: casts - 40 });
 });
 
 test('a wait lasts until the shelf holds what is short, and never longer than the depth needs', () => {

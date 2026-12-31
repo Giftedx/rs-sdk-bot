@@ -3907,11 +3907,11 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       key: `extra:magic-curse-splash-${metal}${tag}`, timeoutMs: 900_000 })),
     // Curse at caged targets from the pack, with the staff of earth, as the Magic order of an Iron Man account casts it: 10
     // hitpoints and no bank. `-set` wears the bronze set of the shops, which makes about half of the casts splash.
-    ...([['jail', { x: 3012, z: 3188 }], ['zoo', { x: 2608, z: 3276 }]] as const).flatMap(([site, tile]) => [false, true].map(set => ({
-      ...skiller('magic', 'splash', 'fresh_lumbridge', ['99', '1000', `SPLASH_SITE=${site}`], { presetConfig: { position: { ...tile, level: 0 }, skills: { Magic: 85, Hitpoints: 10, Thieving: 99 },
+    ...[false, true].map(set => ({
+      ...skiller('magic', 'splash', 'fresh_lumbridge', ['99', '1000', 'SPLASH_SITE=zoo'], { presetConfig: { position: { x: 2607, z: 3275, level: 0 }, skills: { Magic: 85, Hitpoints: 10, Thieving: 99 },
         equipment: [{ id: 1385, count: 1, slot: 3 }, ...(set ? [{ id: 1155, count: 1, slot: 0 }, { id: 1117, count: 1, slot: 4 }, { id: 1189, count: 1, slot: 5 }, { id: 1075, count: 1, slot: 7 }] : [])],
         inventory: [{ id: 559, count: 220 }, { id: 555, count: 600 }] } }),
-      key: `extra:magic-curse-${site}${set ? '-set' : ''}`, timeoutMs: 900_000 }))),
+      key: `extra:magic-curse-zoo${set ? '-set' : ''}`, timeoutMs: 900_000 })),
     // The same door by combat bolts on the Ardougne cows (8 HP, respawn 90, never aggressive) inside the field: a bolt
     // gives its base XP and 2 XP a damage point at xpRate 25. Earth Bolt from Magic 31, Fire Bolt from 35. From the fence
     // tile the walker marks the cows unreachable and the worker finds no target.

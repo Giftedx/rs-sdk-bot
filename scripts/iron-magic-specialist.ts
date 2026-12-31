@@ -5,7 +5,7 @@
 //    magic penalty, so more casts splash. A splash gives the XP of the spell and leaves the target open to the next cast.
 // 3. Betty in Port Sarim sells the body and water runes. The price rises 1% for each unit that is gone, and a unit comes
 //    back each 10 ticks. So the account buys to a fixed depth, waits logged out, and buys again.
-// 4. Curse at the prisoners of the Port Sarim jail, who stand behind bars.
+// 4. The ships go back to Ardougne. Curse at the caged animals of the zoo, who cannot reach the account.
 // Each part starts from what the account holds, so a new login after a lost connection goes on where the last one ended.
 // Usage: bun scripts/iron-magic-specialist.ts <account>
 // Env: CAP (default 14795): the board ticks over all logins at which the run stops, 6 for each login after the first.
@@ -29,14 +29,14 @@ import { runSplash, SPLASH_SITES } from '../packages/workers/src/combat/magic';
 import { attachIronmanShopGuard } from '../packages/workers/src/market/ironman-shop-guard';
 import { keepRunOn, regionOf, RELOG_TICKS } from './iron-fishing-specialist';
 
-const ID = { coins: 995, water: 555, air: 556, earth: 557, mind: 558, body: 559, staff: 1385, helm: 1155, platebody: 1117, ironLegs: 1067, bronzeLegs: 1075, kite: 1189 } as const;
+const ID = { coins: 995, water: 555, air: 556, earth: 557, mind: 558, body: 559, staff: 1385, helm: 1155, platebody: 1117, ironLegs: 1067, kite: 1189 } as const;
 const RUNES = [ID.air, ID.mind, ID.water, ID.earth, ID.body] as const;
 type Spot = { x: number; z: number };
-const ARDOUGNE_BANK: Spot = { x: 2654, z: 3283 }, BARNABY: Spot = { x: 2683, z: 3275 }, MUSA_DOCK: Spot = { x: 2954, z: 3147 };
+const ARDOUGNE_BANK: Spot = { x: 2655, z: 3283 }, BARNABY: Spot = { x: 2683, z: 3275 }, MUSA_DOCK: Spot = { x: 2954, z: 3147 };
 /** The decks that the two ships back stop at (captain_barnaby.rs2, customs_officer.rs2). */
 const BRIMHAVEN_DECK: Spot = { x: 2775, z: 3234 }, SARIM_DECK: Spot = { x: 3032, z: 3217 };
 const BETTY = { npc: /^betty$/i, name: 'Betty', at: { x: 3013, z: 3258 } }, AUBURY = { npc: /^aubury$/i, name: 'Aubury', at: { x: 3253, z: 3401 } };
-type RuneShop = typeof BETTY & { base?: never };
+type RuneShop = { npc: RegExp; name: string; at: Spot };
 /** The full shelf of each shop (port_sarim.inv, varrock.inv). */
 const BASE: Readonly<Record<string, Readonly<Record<number, number>>>> = { Betty: { [ID.water]: 1_000, [ID.body]: 1_000 }, Aubury: { [ID.water]: 2_000, [ID.body]: 1_000 } };
 /** The one-piece purchases of the round trip, in the order of the way. Only the staff is worth a stop of the run. */
@@ -50,8 +50,12 @@ export const GEAR: readonly { npc: RegExp; name: string; at: Spot; ids: readonly
 export const SHELF_DEPTH = 250;
 /** Ticks until a rune shop gets one unit of a rune back (port_sarim.inv). */
 export const UNIT_TICKS = 10;
-/** The Magic XP of a mean cast at the jail, and its water runes: most casts are Curse, the others Weaken. */
-export const XP_PER_CAST = 660, WATER_PER_CAST = 2.35;
+/** The Magic XP of a mean cast at the zoo, and its water runes: nearly all casts are Curse, the others Weaken. */
+export const XP_PER_CAST = 715, WATER_PER_CAST = 2.1;
+/** Casts to buy above the mean: a second trip for runes costs about 900 ticks. */
+export const SPARE_CASTS = 25;
+/** The coins that no shelf gets: two ships to the zoo, two back and two more after one more purchase. */
+export const SHIP_COINS = 180;
 
 /** What a rune shop asks for one unit at `stock` (shop.rs2 calc_shop_value, delta 1%). */
 export const runePrice = (cost: number, base: number, stock: number): number =>
@@ -68,7 +72,7 @@ export function visitBuy(o: { cost: number; base: number; stock: number; want: n
 }
 /** The body and water runes still to buy for 99 with the staff of earth worn. */
 export function runesShort(xp: number, held: { water: number; body: number }): { water: number; body: number } {
-    const casts = Math.ceil(Math.max(0, xpForLevel(99) - xp) / XP_PER_CAST);
+    const left = Math.max(0, xpForLevel(99) - xp), casts = left && Math.ceil(left / XP_PER_CAST) + SPARE_CASTS;
     return { water: Math.max(0, Math.ceil(casts * WATER_PER_CAST) - held.water), body: Math.max(0, casts - held.body) };
 }
 /** The logged-out ticks before the next visit: until the shelf holds what is still short, or its full depth. */
@@ -155,13 +159,13 @@ export async function playIronMagic(account: string, opened: (s: Session) => voi
         }
     };
     /** One visit at a rune shop. The runes with the longest way to go come first when the coins are short. */
-    const visit = async (shop: RuneShop | typeof AUBURY, depth: number) => {
+    const visit = async (shop: RuneShop, depth: number) => {
         await openShopNpc(s, shop.npc, shop.name);
         await waitUntil(s, () => !!shelf(ID.body), { timeoutTicks: 3 });
         for (const [id, cost] of [[ID.body, 3], [ID.water, 4]] as const) {
             const row = shelf(id), want = short()[id === ID.body ? 'body' : 'water'];
             if (!row || want < 1) continue;
-            const n = visitBuy({ cost, base: BASE[shop.name]![id]!, stock: row.count, want, coins: held(ID.coins), depth });
+            const n = visitBuy({ cost, base: BASE[shop.name]![id]!, stock: row.count, want, coins: held(ID.coins) - SHIP_COINS, depth });
             console.log(`IRON_MAGIC_SHELF ${JSON.stringify({ shop: shop.name, rune: id, stock: row.count, want, buy: n, tick: elapsed(), waited })}`);
             if (n > 0) await buy(id, n);
         }
@@ -186,7 +190,9 @@ export async function playIronMagic(account: string, opened: (s: Session) => voi
         if (pos().level === 1) await disembark(s, { stop, attempts: 6, missTicks: 1 });
         if (regionOf(pos().worldX, pos().worldZ) === 'west') {
             await go(ARDOUGNE_BANK, 'Ardougne bank');
-            const open = await ensureBankOpen(s as unknown as FastBankSession, { requireObservation: true, timeoutTicks: 20, stop });
+            // A click in the first ticks of a session can be lost. From this tile the banker is in reach over the counter.
+            if (s.tick() < 4) await waitTicks(s, 4 - s.tick());
+            const open = await ensureBankOpen(s as unknown as FastBankSession, { targetBank: ARDOUGNE_BANK, boundsRadius: 4, requireObservation: true, timeoutTicks: 20, stop });
             if (!open.ok) throw Error(`bank: ${open.message}`);
             const wants = [ID.coins, ...RUNES].map(id => ({ id, amount: countById(s.sdk.getState()?.bank?.items ?? [], id) })).filter(r => r.amount > 0);
             if (wants.length) await withdrawBatchFast(s as unknown as FastBankSession, wants.map(r => ({ id: r.id, amount: -1 })));
@@ -227,13 +233,16 @@ export async function playIronMagic(account: string, opened: (s: Session) => voi
         await go(AUBURY.at, 'Aubury');
         await visit(AUBURY, SHELF_DEPTH);
     };
+    /** No cast of Curse is left in the pack. */
+    const dry = () => held(ID.body) < 1 || held(ID.water) < 2;
+    const inArdougne = () => regionOf(pos().worldX, pos().worldZ) === 'west';
     const enough = () => { const n = short(); return n.water + n.body === 0; };
     const buyRunes = async () => {
         await go(BETTY.at, 'Betty');
         for (let visits = 0; ; visits++) {
             const before = held(ID.water) + held(ID.body), patient = waited < maxWait;
             await visit(BETTY, patient ? SHELF_DEPTH : 1_000);
-            if (enough() || held(ID.coins) < 10) return;
+            if (enough() || held(ID.coins) < SHIP_COINS + 24) return;
             // The patience is over and this visit bought what the shelf had: cast with it and come back.
             if (!patient && held(ID.body) >= 100 && held(ID.water) >= 200) return;
             if (visits > 60) throw Error(`the shelf stays empty: water ${held(ID.water)} body ${held(ID.body)}`);
@@ -246,21 +255,22 @@ export async function playIronMagic(account: string, opened: (s: Session) => voi
 
     const run = async (): Promise<string> => {
         mark('start');
-        await leaveArdougne();
         if (!worn(ID.staff)) await wear(ID.staff);
+        // A login that ended at the zoo goes on there while it has runes.
+        if (!worn(ID.staff) || dry()) await leaveArdougne();
         if (!worn(ID.staff)) await shopRound();
         for (let trip = 0; level() < 99; trip++) {
             live();
-            if (!enough()) {
-                if (held(ID.coins) >= 10) await buyRunes();
-                else if (held(ID.body) < 1 || held(ID.water) < 2) throw Error(`no coins for runes at Magic ${level()}`);
+            if (dry() || (!enough() && !inArdougne())) {
+                if (held(ID.coins) >= SHIP_COINS + 24) await buyRunes();
+                if (dry()) throw Error(`no coins for runes at Magic ${level()}`);
             }
-            await go(SPLASH_SITES.jail!.tile, 'jail');
-            mark('jail');
-            const r = await runSplash(s, { target: 99, cap: Math.max(50, cap - elapsed()), stop, site: SPLASH_SITES.jail });
+            await go(SPLASH_SITES.zoo!.tile, 'zoo');
+            mark('zoo');
+            const r = await runSplash(s, { target: 99, cap: Math.max(50, cap - elapsed()), stop, site: SPLASH_SITES.zoo });
             console.log(`IRON_MAGIC_CASTS ${JSON.stringify(r)}`);
             mark('cast');
-            if (r.casts < 1 && trip > 3) throw Error(`no casts at the jail: ${r.stop} ${r.quiet}`);
+            if (r.casts < 1 && trip > 3) throw Error(`no casts at the zoo: ${r.stop} ${r.quiet}`);
         }
         return `level=${level()} xp=${xp()} ticks=${elapsed()} waited=${waited} coins=${held(ID.coins)} water=${held(ID.water)} body=${held(ID.body)}`;
     };

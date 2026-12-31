@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { BODY, EARTH, WATER, runSplash, type CombatSession } from '../src/combat';
-import { LoweredTargets, MISS_TICKS, REGEN_TICKS } from '../src/combat/magic';
+import { castHolds, castReaches, LoweredTargets, MISS_TICKS, REGEN_TICKS, SPLASH_SITES } from '../src/combat/magic';
 import { xpForLevel } from '../src/combat/xp';
 
 test('runSplash uses fast banker open, batched deposit/withdraw, and zero post-close wait when direct bank is available', async () => {
@@ -327,4 +327,14 @@ test('a target that never answers rests longer each time, and an answer ends tha
     held.splashed(1);
     held.missed(1, 100);
     expect(held.ready(1, 'magic:curse', 100 + MISS_TICKS)).toBe(1);
+});
+
+test('a target at the edge of the range is in reach, but one step can take it out', () => {
+    const { tile } = SPLASH_SITES.zoo!;
+    const edge = { x: 2607, z: tile.z + 9 };
+    expect(castReaches(tile, edge, 9, 1)).toBe(true);
+    expect(castHolds(tile, edge)).toBe(false);
+    // The snakes, the monkeys and the scorpions near the middle stay in reach after each step.
+    for (const [x, z] of [[2610, 3275], [2604, 3277], [2603, 3270]]) expect(castHolds(tile, { x: x!, z: z! })).toBe(true);
+    expect(castHolds(tile, { x: 2607, z: tile.z + 10 })).toBe(false);
 });

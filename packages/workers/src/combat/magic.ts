@@ -673,11 +673,8 @@ export interface SplashSite {
 export const SPLASH_SITES: Readonly<Record<string, SplashSite>> = {
     ardougne: { tile: SPLASH_TILE, target: n => (COWS as readonly number[]).includes(n.id), size: COW_SIZE, bank: true },
     coop: { tile: { x: 3229, z: 3292 }, target: n => /^chicken$/i.test(n.name), size: 1, bank: false, hpFloor: 5 },
-    // The corridor of the Port Sarim jail: the prisoners and the rats stand behind bars, 70 tiles from the rune shop.
-    // Wormbrain is not in the list: only a player in Dragon Slayer may attack him.
-    jail: { tile: { x: 3012, z: 3188 }, target: n => /^(rat|thief|mugger|black knight|pirate)$/i.test(n.name), size: 1, bank: false, hpFloor: 5, debuffs: true },
     // Between the cages of the Ardougne zoo. Most of its monkeys only talk.
-    zoo: { tile: { x: 2608, z: 3276 }, target: n => ZOO_CAGED.includes(n.id), size: 1, bank: false, hpFloor: 5, debuffs: true },
+    zoo: { tile: { x: 2607, z: 3275 }, target: n => ZOO_CAGED.includes(n.id), size: 1, bank: false, hpFloor: 5, debuffs: true },
 };
 
 export function splashSite(name = 'ardougne'): SplashSite {
@@ -910,6 +907,19 @@ export async function prepareSplashStaffAtBank(
 export function castReaches(from: { x: number; z: number }, sw: { x: number; z: number }, range: number = CAST_RANGE, size: number = COW_SIZE): boolean {
     loadPathfinding().initPathfinding();
     return Math.max(Math.abs(sw.x - from.x), Math.abs(sw.z - from.z)) <= range && loadRsmod().hasLineOfSight(0, from.x, from.z, sw.x, sw.z, 1, 1, size, size, 0);
+}
+
+/**
+ * True when a creature of size 1 stays in reach after each step that it can take. The creature moves before the server
+ * handles the click, so a target at the edge can step out of reach, and the player then walks after it.
+ */
+export function castHolds(from: { x: number; z: number }, sw: { x: number; z: number }, range: number = CAST_RANGE): boolean {
+    if (!castReaches(from, sw, range, 1)) return false;
+    const grid = loadRsmod();
+    for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
+        if ((dx || dz) && grid.canTravel(0, sw.x, sw.z, dx, dz, 1, 0, grid.CollisionType.NORMAL) && !castReaches(from, { x: sw.x + dx, z: sw.z + dz }, range, 1)) return false;
+    }
+    return true;
 }
 
 export const QUIET_TICKS = 300;
@@ -1240,7 +1250,9 @@ export async function runSplash(
                 throw Error(`splash: fence tile ${TILE.x},${TILE.z} not reached`);
             }
             const inReach = (st()?.nearbyNpcs ?? []).filter(n => site.target(n) && n.hp !== 0 && reach(n));
-            const pick = pickSplashTarget(inReach, spellsNow(), held, s.tick());
+            const steady = site.size === 1 ? inReach.filter(n => castHolds(TILE, { x: n.tileX ?? n.x, z: n.tileZ ?? n.z })) : [];
+            const sure = pickSplashTarget(steady, spellsNow(), held, s.tick());
+            const pick = sure ?? pickSplashTarget(inReach, spellsNow(), held, s.tick());
             if (!pick) {
                 waited++;
                 await waitTicks(s, 1);
@@ -1277,6 +1289,10 @@ export async function runSplash(
             } else {
                 missed++;
                 held.missed(cow.index, s.tick());
+                if (missed <= 40) {
+                    const now = (st()?.nearbyNpcs ?? []).find(n => n.index === cow.index), me = st()?.player, said = (st()?.gameMessages ?? []).at(-1);
+                    console.log(`SPLASH_MISS ${JSON.stringify({ tick: s.tick(), sent: castTick, npc: cow.name, id: cow.id, spell: spell.component, from: `${cow.tileX ?? cow.x},${cow.tileZ ?? cow.z}`, to: now ? `${now.tileX ?? now.x},${now.tileZ ?? now.z}` : null, me: `${me?.worldX},${me?.worldZ}`, said: said && said.tick >= castTick ? said.text.slice(0, 60) : '' })}`);
+                }
             }
         }
     } finally {

@@ -324,7 +324,7 @@ export const SPECIALIST_GATHERING_EXTERNAL_CASES: BenchCase[] = [
         output: /\bticks=(\d+)/,
     },
     {
-        // Magic 1 to 99 from the coins of the knights: the ships, the staff, the rune shelves and the jail.
+        // Magic 1 to 99 from the coins of the knights: the ships, the staff, the rune shelves and the zoo.
         key: 'extra:specialist-iron-magic',
         script: 'scripts/iron-magic-specialist.ts',
         preset: 'fresh_lumbridge',

@@ -348,7 +348,9 @@ try {
     // The boat route carries no food, and Karamja has aggressive NPCs (scorpions). The bot leaves the mainland only with
     // Hitpoints near full, so that it can walk out of reach of an attack. A Karamja start does not rest there: it leaves
     // at once.
-    const boatHp = () => (s.sdk.getSkill('Hitpoints')?.baseLevel ?? 10) - 2;
+    // Below 10 Hitpoints the danger guard (danger/threat.ts deadly) closes the Musa Point road, where Scorpions (combat 14)
+    // stand: the walker then has no route to Brimhaven. So a start at 10 Hitpoints rests to full.
+    const boatHp = () => Math.max(10, (s.sdk.getSkill('Hitpoints')?.baseLevel ?? 10) - 2);
     if (!inArdougne && !karamjaStart) {
         while (hp() < boatHp() && !died && left() > 0) await rest();
         if (hp() < boatHp()) await end(false, `hitpoints ${hp()} too low for the boat route`);
@@ -358,7 +360,13 @@ try {
     // The Brimhaven leg uses the shared danger-aware walker: the client rejects the fixed waypoint 2850,3175 from Musa
     // Point (2854,3178).
     const toBrimhaven = async (): Promise<void> => {
-        const r = await approach(s, { ...BRIMHAVEN_DOCK, level: 0 }, () => died || left() <= 0);
+        let r = await approach(s, { ...BRIMHAVEN_DOCK, level: 0 }, () => died || left() <= 0);
+        // A hit on the way closes the road too. One Hitpoint comes back each 100 ticks.
+        for (let rests = 0; !r.ok && /no route/.test(r.detail) && hp() < boatHp() && rests < 9 && !died && left() > 0; rests++) {
+            const low = hp();
+            await waitUntil(s, () => died || hp() !== low, { timeoutTicks: 110 });
+            r = await approach(s, { ...BRIMHAVEN_DOCK, level: 0 }, () => died || left() <= 0);
+        }
         if (!r.ok) await end(false, `walk to Brimhaven: ${r.reason} ${r.detail}`);
     };
     if (karamjaStart) {
