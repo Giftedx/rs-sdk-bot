@@ -58,10 +58,11 @@ export const CHARGE_BASE = 77;
 
 type Item = { id: number; slot: number; count: number };
 
-/** The waves, best first. The staff of fire gives the fire runes. Water Wave stays out, because its runes take the slot of a ring. */
+/** The waves, best first. The staff of fire gives the fire runes. */
 const WAVES = [
  { level: 75, spell: 'magic:fire_wave', runes: [] },
  { level: 70, spell: 'magic:earth_wave', runes: [ITEM_IDS.earthrune] },
+ { level: 65, spell: 'magic:water_wave', runes: [ITEM_IDS.waterrune] },
  { level: 62, spell: 'magic:wind_wave', runes: [] },
 ] as const;
 
@@ -88,8 +89,8 @@ export function bestItemSpell(inv: readonly { id: number; slot: number }[], leve
  * level only from the base level or below it (addXp in Player.ts), so the drink of the first spell leaves the level 1 or 2 short.
  */
 const WALK_DOSE_LEVELS: readonly number[] = [7, 21, 49];
-/** The level that is worth a drink in the fight: Fire Wave. */
-const FIGHT_DOSE_LEVELS: readonly number[] = [75];
+/** The levels that are worth a drink in the fight: Water, Earth and Fire Wave. Each one adds 1 to the highest hit. */
+const FIGHT_DOSE_LEVELS: readonly number[] = [65, 70, 75];
 /** The drinks that stay for Charge. The level drops by 1 on each 100th tick, so one drink can be lost. */
 const CHARGE_DRINKS = 2;
 
@@ -307,7 +308,7 @@ async function openGundaiBank(spec: Session, deadline: number): Promise<void> {
 }
 
 const FIGHT_KEEP: ReadonlySet<number> = new Set([
- ITEM_IDS.cosmicrune, ITEM_IDS.airrune, ITEM_IDS.earthrune, NATURE_RUNE, SAPPHIRE_NOTE, ITEM_IDS.wizards_mind_bomb, ITEM_IDS.diamond_ring,
+ ITEM_IDS.cosmicrune, ITEM_IDS.waterrune, ITEM_IDS.airrune, ITEM_IDS.earthrune, NATURE_RUNE, SAPPHIRE_NOTE, ITEM_IDS.wizards_mind_bomb, ITEM_IDS.diamond_ring,
 ]);
 
 const DIAMOND_LEVEL = 57;
