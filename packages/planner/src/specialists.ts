@@ -4,7 +4,6 @@
 import { SPECIALIST_BOARDS } from '../../core/src/specialist-boards';
 import { levelForXp, xpForLevel } from './curve';
 import {
-    FIREMAKING_TIERS,
     haggisActivities,
     haggisTravel,
     loadSnapshot,
@@ -47,47 +46,16 @@ function supply(itemId: number, itemName: string, count: number, stage: string):
     return { itemId, itemName, count, stage };
 }
 
-const FIREMAKING_ITEM_IDS: Readonly<Record<string, { itemId: number; itemName: string }>> = {
-    logs: { itemId: 1511, itemName: 'Logs' },
-    'oak logs': { itemId: 1521, itemName: 'Oak logs' },
-    'willow logs': { itemId: 1519, itemName: 'Willow logs' },
-    'maple logs': { itemId: 1517, itemName: 'Maple logs' },
-    'yew logs': { itemId: 1515, itemName: 'Yew logs' },
-    'magic logs': { itemId: 1513, itemName: 'Magic logs' },
-};
-
-/** Derives canonical 1-99 Firemaking log counts from Haggis's FIREMAKING_TIERS and xp curve. */
-export function firemakingSpecialistSupplies(stage = 'Firemaking'): readonly SpecialistSupplyItem[] {
-    const tiers = FIREMAKING_TIERS.map(t => ({
-        ...FIREMAKING_ITEM_IDS[t.items[0]!.item]!,
-        reqLevel: t.level,
-        xp25x: t.xpPerAction,
-    }));
-    const goalXp = xpForLevel(99);
-    const counts = new Map<number, { itemName: string; count: number }>();
-    let xp = 0;
-    let idx = 0;
-    while (xp < goalXp + 25 && idx < 165) {
-        const lvl = levelForXp(xp);
-        let tier = tiers[0]!;
-        for (let i = tiers.length - 1; i >= 0; i--) {
-            if (lvl >= tiers[i]!.reqLevel) {
-                tier = tiers[i]!;
-                break;
-            }
-        }
-        const prev = counts.get(tier.itemId);
-        if (prev) prev.count += 1;
-        else counts.set(tier.itemId, { itemName: tier.itemName, count: 1 });
-        xp += tier.xp25x;
-        idx++;
-        if (xp >= goalXp && idx >= 157 && xp < goalXp + 10) continue;
-        if (xp >= goalXp) break;
-    }
-    return [...counts.entries()]
-        .sort((a, b) => a[0] - b[0])
-        .map(([itemId, info]) => supply(itemId, info.itemName, info.count, stage));
-}
+/** The items of scripts/firemaking-jogre.ts. Its test compares this bill with the built route. */
+const FIREMAKING_JOGRE_SUPPLIES: readonly SpecialistSupplyItem[] = [
+    supply(1511, 'Logs', 2, 'Firemaking'),
+    supply(1513, 'Magic logs', 100, 'Firemaking'),
+    supply(1515, 'Yew logs', 21, 'Firemaking'),
+    supply(1517, 'Maple logs', 10, 'Firemaking'),
+    supply(1519, 'Willow logs', 6, 'Firemaking'),
+    supply(1521, 'Oak logs', 4, 'Firemaking'),
+    supply(3125, 'Jogre bones', 96, 'Firemaking'),
+];
 
 export const MELEE_PVP_SPECIALIST_SUPPLIES = (stage: string): readonly SpecialistSupplyItem[] => [
     supply(385, 'Shark', 1, stage),
@@ -411,12 +379,27 @@ export const SPECIALIST_SPECS: readonly SpecialistSpec[] = [
         protectedClock: true,
         status: 'reserved',
         variant: 'solo',
-        script: 'scripts/firemaking-specialist.ts',
+        script: 'scripts/firemaking-jogre.ts',
         defaultEnv: { CAP: '900' },
-        planTicks: 749,
+        planTicks: 592,
         weight: 1.0,
         defaultStagingHolder: null,
-        requiredSupplies: firemakingSpecialistSupplies('Firemaking'),
+        requiredSupplies: FIREMAKING_JOGRE_SUPPLIES,
+    },
+    {
+        account: 'haggisfire',
+        board: SPECIALIST_BOARDS.haggisfire!.name,
+        category: SPECIALIST_BOARDS.haggisfire!.category,
+        skill: 'firemaking',
+        protectedClock: true,
+        status: 'reserved',
+        variant: 'solo',
+        script: 'scripts/firemaking-jogre.ts',
+        defaultEnv: { CAP: '900' },
+        planTicks: 592,
+        weight: 1.0,
+        defaultStagingHolder: null,
+        requiredSupplies: FIREMAKING_JOGRE_SUPPLIES,
     },
     {
         account: 'cutmyjewels',
@@ -427,19 +410,45 @@ export const SPECIALIST_SPECS: readonly SpecialistSpec[] = [
         status: 'reserved',
         variant: 'solo',
         script: 'scripts/crafting-specialist.ts',
-        defaultEnv: { CAP: '2500', CRAFTING_MODE: 'cw' },
-        planTicks: 96,
+        defaultEnv: { CAP: '2500', CRAFTING_MODE: 'edge' },
+        planTicks: 118,
         weight: 1.0,
         defaultStagingHolder: null,
         requiredSupplies: [
-            supply(1617, 'Uncut diamond', 9, 'Crafting'),
-            supply(1619, 'Uncut ruby', 3, 'Crafting'),
-            supply(1621, 'Uncut emerald', 6, 'Crafting'),
-            supply(1623, 'Uncut sapphire', 3, 'Crafting'),
-            supply(1625, 'Uncut opal', 18, 'Crafting'),
-            supply(1631, 'Uncut dragonstone', 277, 'Crafting'),
+            supply(1617, 'Uncut diamond', 10, 'Crafting'),
+            supply(1619, 'Uncut ruby', 5, 'Crafting'),
+            supply(1621, 'Uncut emerald', 3, 'Crafting'),
+            supply(1623, 'Uncut sapphire', 2, 'Crafting'),
+            supply(1625, 'Uncut opal', 13, 'Crafting'),
+            supply(1631, 'Uncut dragonstone', 278, 'Crafting'),
+            supply(1712, 'Amulet of glory(4)', 1, 'Crafting'),
             supply(1755, 'Chisel', 1, 'Crafting'),
-            supply(2552, 'Ring of dueling(8)', 1, 'Crafting'),
+            supply(3345, 'Blamish myre shell', 2, 'Crafting'),
+        ],
+    },
+    {
+        account: 'haggiscraft',
+        board: SPECIALIST_BOARDS.haggiscraft!.name,
+        category: SPECIALIST_BOARDS.haggiscraft!.category,
+        skill: 'crafting',
+        protectedClock: true,
+        status: 'reserved',
+        variant: 'solo',
+        script: 'scripts/crafting-specialist.ts',
+        defaultEnv: { CAP: '2500', CRAFTING_MODE: 'edge' },
+        planTicks: 118,
+        weight: 1.0,
+        defaultStagingHolder: null,
+        requiredSupplies: [
+            supply(1617, 'Uncut diamond', 10, 'Crafting'),
+            supply(1619, 'Uncut ruby', 5, 'Crafting'),
+            supply(1621, 'Uncut emerald', 3, 'Crafting'),
+            supply(1623, 'Uncut sapphire', 2, 'Crafting'),
+            supply(1625, 'Uncut opal', 13, 'Crafting'),
+            supply(1631, 'Uncut dragonstone', 278, 'Crafting'),
+            supply(1712, 'Amulet of glory(4)', 1, 'Crafting'),
+            supply(1755, 'Chisel', 1, 'Crafting'),
+            supply(3345, 'Blamish myre shell', 2, 'Crafting'),
         ],
     },
     {

@@ -3,6 +3,7 @@ import type { BenchCase } from './bench-case-types';
 import type { SaveConfig } from '../../packages/practice/src/presets';
 import { COOKING_SPECIALIST_SUPPLIES } from '../cooking-specialist';
 import { buildFiremakingSupplierConfigs } from '../firemaking-specialist';
+import { buildJogreHelperSaves } from '../firemaking-jogre';
 import { FLETCHING_SPECIALIST_SUPPLIES } from '../fletching-specialist';
 import { FISHING_SPECIALIST_SUPPLIES } from '../fishing-specialist';
 import { MINING_BEAT_SUPPLIES, MINING_SPECIALIST_SUPPLIES, MINING_SPECIALIST_LIVE_SUPPLIES } from '../mining-specialist';
@@ -42,6 +43,35 @@ const specialistPass = (stdout: string): boolean =>
     /^LOGOUT (?:logged-out\s*)+$/m.test(stdout)
     && /^RESULT ok .*?\blevel=99\b/m.test(stdout)
     && !/^RESULT fail\b/m.test(stdout);
+
+/** The Jogre bone route of Firemaking, and its timer on 12 logs without helpers. */
+export const FIREMAKING_JOGRE_CASES: BenchCase[] = [
+    {
+        key: 'extra:fm-jogre-specialist',
+        script: 'scripts/firemaking-jogre.ts',
+        preset: 'fresh_lumbridge',
+        presetConfig: FRESH_TUTORIAL_START,
+        scriptArgs: [[...'bcdefghi'].map(x => `{bot:${x}}`).join(',')],
+        companions: buildJogreHelperSaves().map((presetConfig, i) => ({ suffix: 'bcdefghi'[i]!, preset: 'fresh_lumbridge', presetConfig })),
+        pass: specialistPass,
+        timeoutMs: 600_000,
+        output: /\bticks=(\d+)/,
+    },
+    {
+        key: 'extra:fm-jogre-cadence',
+        script: 'scripts/measure/fm-jogre-cadence.ts',
+        preset: 'fresh_lumbridge',
+        presetConfig: {
+            position: { x: 3228, z: 3254, level: 0 },
+            skills: { Firemaking: 75 },
+            inventory: expandSupplyInventory({ 590: 1, 1513: 12, 3125: 14 }),
+        },
+        scriptArgs: [],
+        pass: stdout => /^RESULT ok done logs=12 jogre=7\b/m.test(stdout),
+        timeoutMs: 180_000,
+        output: /\bticks=(\d+)/,
+    },
+];
 
 export const SPECIALIST_GATHERING_CASES: BenchCase[] = [
     {

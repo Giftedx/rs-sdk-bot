@@ -73,9 +73,9 @@ describe('Declarative specialist Campaign specs & manifest loading', () => {
         const boardKeys = Object.keys(SPECIALIST_BOARDS).sort();
         const specKeys = SPECIALIST_CAMPAIGN_SPECS.map((s) => s.account).sort();
         expect(specKeys).toEqual(boardKeys);
-        expect(SPECIALIST_CAMPAIGN_SPECS).toHaveLength(30);
+        expect(SPECIALIST_CAMPAIGN_SPECS).toHaveLength(32);
         expect(RETIRED_SPECIALIST_CAMPAIGN_SPECS).toHaveLength(4);
-        expect(ALL_SPECIALIST_CAMPAIGN_SPECS).toHaveLength(34);
+        expect(ALL_SPECIALIST_CAMPAIGN_SPECS).toHaveLength(36);
 
         for (const name of RESERVED_ACCOUNTS) {
             expect(isReservedSpecialistAccount(name)).toBe(true);
@@ -166,9 +166,9 @@ describe('Declarative specialist Campaign specs & manifest loading', () => {
         expect(mineshafted.requiredSupplies.find((s) => s.itemId === 1275)?.count).toBe(1);
 
         const cutmyjewels = SPECIALIST_CAMPAIGN_BY_ACCOUNT.get('cutmyjewels')!;
-        expect(cutmyjewels.planTicks).toBe(96);
-        expect(cutmyjewels.defaultEnv).toEqual({ CAP: '2500', CRAFTING_MODE: 'cw' });
-        expect(cutmyjewels.requiredSupplies.find((s) => s.itemId === 2552)?.count).toBe(1);
+        expect(cutmyjewels.planTicks).toBe(118);
+        expect(cutmyjewels.defaultEnv).toEqual({ CAP: '2500', CRAFTING_MODE: 'edge' });
+        expect(cutmyjewels.requiredSupplies.find((s) => s.itemId === 1712)?.count).toBe(1);
 
         const stickyfinger = SPECIALIST_CAMPAIGN_BY_ACCOUNT.get('stickyfinger')!;
         expect(stickyfinger.planTicks).toBe(2142);
@@ -201,15 +201,16 @@ describe('Declarative specialist Campaign specs & manifest loading', () => {
         expect(pouchstuffed.requiredSupplies.find((s) => s.itemId === 1436)?.count).toBe(5355);
 
         const lightmylog = SPECIALIST_CAMPAIGN_BY_ACCOUNT.get('lightmylog')!;
-        expect(lightmylog.planTicks).toBe(749);
+        expect(lightmylog.planTicks).toBe(592);
         expect(lightmylog.defaultEnv).toEqual({ CAP: '900' });
         const fmCounts = new Map(lightmylog.requiredSupplies.map((r) => [r.itemId, r.count]));
         expect(fmCounts.get(1511)).toBe(2);
         expect(fmCounts.get(1521)).toBe(4);
-        expect(fmCounts.get(1519)).toBe(7);
-        expect(fmCounts.get(1517)).toBe(13);
-        expect(fmCounts.get(1515)).toBe(24);
-        expect(fmCounts.get(1513)).toBeGreaterThanOrEqual(107);
+        expect(fmCounts.get(1519)).toBe(6);
+        expect(fmCounts.get(1517)).toBe(10);
+        expect(fmCounts.get(1515)).toBe(21);
+        expect(fmCounts.get(1513)).toBe(100);
+        expect(fmCounts.get(3125)).toBe(96);
 
         const retiredFletch = getSpecialistCampaignSpec('justthetip')!;
         expect(retiredFletch.status).toBe('retired');
@@ -220,7 +221,7 @@ describe('Declarative specialist Campaign specs & manifest loading', () => {
         const manifests = loadCampaignManifests({ root: tempRoot, now: NOW });
         // Haggis plus the active specialists: a recycled specialist (it has logged in) gets no specialist campaign.
         expect(manifests).toHaveLength(1 + Object.keys(SPECIALIST_BOARDS).length - RECYCLED_SPECIALISTS.length);
-        expect(manifests).toHaveLength(21);
+        expect(manifests).toHaveLength(23);
         for (const name of RECYCLED_SPECIALISTS) expect(manifests.some((c) => c.account === name)).toBe(false);
 
         const blood = manifests.find((c) => c.account === 'fullblooded')!;
@@ -231,7 +232,7 @@ describe('Declarative specialist Campaign specs & manifest loading', () => {
         expect(blood.state).toBe('staging');
 
         const withRetired = loadCampaignManifests({ root: tempRoot, now: NOW, includeRetiredSpecialists: true });
-        expect(withRetired).toHaveLength(25);
+        expect(withRetired).toHaveLength(27);
         expect(withRetired.some((c) => c.account === 'justthetip' && c.protectedClock)).toBe(true);
         expect(withRetired.some((c) => c.account === 'nockandload' && c.stagingHolder === 'NabTheKnob')).toBe(true);
     });

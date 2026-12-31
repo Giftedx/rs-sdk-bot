@@ -48,6 +48,8 @@ export const READY_SPECIALIST_ACCOUNTS = [
     'HaggisAttack',
     'HaggisMage',
     'HaggisMining',
+    'HaggisFire',
+    'HaggisCraft',
     'HaggisHerb',
     'HaggisSmith',
     'HaggisWood',
@@ -126,7 +128,7 @@ export function aggregateKitBank(items: readonly { id: number; count: number }[]
 }
 
 interface SpecialistSupplierDef {
-    readonly script: 'scripts/aio-logistics.ts' | 'scripts/companion-caster.ts' | 'scripts/companion-thrower.ts' | 'scripts/measure/specialist-combat-quests-cases.ts';
+    readonly script: 'scripts/aio-logistics.ts' | 'scripts/companion-caster.ts' | 'scripts/companion-thrower.ts' | 'scripts/firemaking-jogre.ts' | 'scripts/measure/specialist-combat-quests-cases.ts';
     readonly args: readonly string[];
     readonly env?: Readonly<Record<string, string>>;
     readonly save: () => SaveConfig;
@@ -203,6 +205,8 @@ interface SpecialistSpecDefinition {
     readonly supplier?: SpecialistSupplierDef;
     readonly suppliers?: (env?: Readonly<Record<string, string>>) => readonly SpecialistSupplierDef[];
     readonly defaultSeed?: number;
+    /** 400 ms ticks by the clock. A lockstep engine does not wait for the helpers while the player starts its process. */
+    readonly realtime?: true;
     /** The practice server counts the players of the live server. That count sets the time in which a rock comes back (player_count.rs2). */
     readonly crowd?: true;
     readonly planTicks: number;
@@ -287,20 +291,32 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
     {
         account: 'Lightmylog',
         id: 'lightmylog-firemaking',
-        script: 'scripts/firemaking-specialist.ts',
+        script: 'scripts/firemaking-jogre.ts',
         env: { CAP: '900' },
-        suppliers: () => loadMod<typeof import('../firemaking-specialist')>('../firemaking-specialist').buildFiremakingSupplierConfigs().map((cfg): SpecialistSupplierDef => ({
-            script: 'scripts/aio-logistics.ts',
-            args: ['specialist-supplier', '{ACTOR}', '--kit=firemaking', `--role=${cfg.role}`, '1200'],
-            save: () => ({
-                position: cfg.position,
-                inventory: cfg.inventory,
-                bank: cfg.bank,
-            }),
+        realtime: true,
+        suppliers: () => loadMod<typeof import('../firemaking-jogre')>('../firemaking-jogre').buildJogreHelperSaves().map((save, n): SpecialistSupplierDef => ({
+            script: 'scripts/firemaking-jogre.ts',
+            args: ['{ACTOR}', '--supplier', `--load=${n}`],
+            save: () => save,
         })),
-        planTicks: 749,
-        planSource: '400ms rehearsals 741-757t (waitLogs=0 across 3 seeds vs 667t zero-setup stat_random floor in supply-floors.md)',
-        targetCap: 646,
+        planTicks: 592,
+        planSource: 'hosted-bench extra:fm-jogre-specialist median 592t, 570-630t over 16 seeds (Jogre bone fires between the log fires)',
+        targetCap: 618,
+    },
+    {
+        account: 'HaggisFire',
+        id: 'haggisfire-firemaking',
+        script: 'scripts/firemaking-jogre.ts',
+        env: { CAP: '900' },
+        realtime: true,
+        suppliers: () => loadMod<typeof import('../firemaking-jogre')>('../firemaking-jogre').buildJogreHelperSaves().map((save, n): SpecialistSupplierDef => ({
+            script: 'scripts/firemaking-jogre.ts',
+            args: ['{ACTOR}', '--supplier', `--load=${n}`],
+            save: () => save,
+        })),
+        planTicks: 592,
+        planSource: 'hosted-bench extra:fm-jogre-specialist median 592t, 570-630t over 16 seeds (Jogre bone fires between the log fires)',
+        targetCap: 618,
     },
     {
         account: 'Morningwood',
@@ -375,21 +391,41 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
         account: 'CutMyJewels',
         id: 'cutmyjewels-crafting',
         script: 'scripts/crafting-specialist.ts',
-        env: { CAP: '2500', CRAFTING_MODE: 'cw' },
+        env: { CAP: '2500', CRAFTING_MODE: 'edge' },
         suppliers: () => {
-            const batch = loadMod<typeof import('../crafting-specialist')>('../crafting-specialist').CRAFTING_CW_BATCH;
+            const { EDGE_GIVE } = loadMod<typeof import('../crafting-edge-route')>('../crafting-edge-route');
             return [{
                 script: 'scripts/aio-logistics.ts',
-                args: ['specialist-supplier', '{ACTOR}', '--kit=crafting-cw', '3000'],
+                args: ['specialist-supplier', '{ACTOR}', '--kit=crafting-edge', '3000'],
                 save: () => ({
                     position: { x: 3223, z: 3222, level: 0 },
-                    inventory: expandKitToSave(batch.give),
+                    inventory: expandKitToSave(EDGE_GIVE),
                 }),
             }];
         },
-        planTicks: 132,
-        planSource: 'hosted rehearsal CutMyJewels 131-134t whole-clock / 130-133t board across seeds 7,8,9 (<=134t vs #1 137t)',
-        targetCap: 134,
+        planTicks: 118,
+        planSource: 'hosted specialist rehearsals of the Edgeville route with two shells: 116-120t, mean 117t, on 12 seeds (vs #1 126t)',
+        targetCap: 122,
+    },
+    {
+        account: 'HaggisCraft',
+        id: 'haggiscraft-crafting',
+        script: 'scripts/crafting-specialist.ts',
+        env: { CAP: '2500', CRAFTING_MODE: 'edge' },
+        suppliers: () => {
+            const { EDGE_GIVE } = loadMod<typeof import('../crafting-edge-route')>('../crafting-edge-route');
+            return [{
+                script: 'scripts/aio-logistics.ts',
+                args: ['specialist-supplier', '{ACTOR}', '--kit=crafting-edge', '3000'],
+                save: () => ({
+                    position: { x: 3223, z: 3222, level: 0 },
+                    inventory: expandKitToSave(EDGE_GIVE),
+                }),
+            }];
+        },
+        planTicks: 118,
+        planSource: 'hosted specialist rehearsals of the Edgeville route with two shells: 116-120t, mean 117t, on 12 seeds (vs #1 126t)',
+        targetCap: 122,
     },
     {
         account: 'GrindMyHerb',
@@ -994,11 +1030,17 @@ async function runSingleSeedRehearsal(
     if (existsSync(outAbs)) {
         throw Error(`rehearse-specialist-cli: output directory already exists: ${normOut}`);
     }
-    const crowd = BY_ACCOUNT.get(seg.specialist.toLowerCase())?.crowd === true;
+    const def = BY_ACCOUNT.get(seg.specialist.toLowerCase());
+    const extraEnv: Record<string, string> = {
+        ...(trace ? { SIM_ACTION_FILE: `${outAbs}.actions` } : {}),
+        ...(def?.crowd ? { SIM_LIVE_CROWD: '1' } : {}),
+        ...(def?.realtime ? { REHEARSE_REALTIME: '1' } : {}),
+        ...(seed !== undefined ? { SIM_SEED: String(seed), SIM_SEED_ANCHOR: '^$' } : {}),
+    };
     const exitCode = await spawn(
         ['bun', 'packages/practice/src/rehearse.ts', '--specialist', segFile, '--start', '--out', normOut],
         root,
-        seed !== undefined || crowd || trace ? { ...(trace ? { SIM_ACTION_FILE: `${outAbs}.actions` } : {}), ...(crowd ? { SIM_LIVE_CROWD: '1' } : {}), ...(seed !== undefined ? { SIM_SEED: String(seed), SIM_SEED_ANCHOR: '^$' } : {}) } : undefined,
+        Object.keys(extraEnv).length ? extraEnv : undefined,
     );
     const summary = collectRehearsalSummary(outAbs, seg);
     const boardKey = Object.keys(seg.expect.skills ?? {})[0] ?? '';
