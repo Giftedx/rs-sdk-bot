@@ -962,7 +962,7 @@ export function createPrayerLoopState(opts: {
     };
 }
 
-export function canBlindReload(obs: PrayerLoopObs, state: PrayerLoopState): boolean {
+export function canReloadAhead(obs: PrayerLoopObs, state: PrayerLoopState): boolean {
     if (state.mode !== 'blind' || !obs.bankOpen || !obs.pos) return false;
     // Any non-bone junk in inv would prevent bone #1 from landing in slot 0.
     const hasJunk = obs.inv.some(i => i.id !== CERT_DRAGON_BONES_ID && i.id !== DRAGON_BONES_ID);
@@ -987,7 +987,7 @@ export function resolveBankBoneSlot(obs: PrayerLoopObs, fallbackSlot: number): n
  * - Load #1 (holding noted dragon bones): InvButton4(bank_side) + InvButton4(bank_main) + MoveClick(ownTile) + OpHeld1(slot 0)
  * - Loads #2..#20 (empty pack):          InvButton4(bank_main) + MoveClick(ownTile) + OpHeld1(slot 0)
  */
-export function buildBlindReloadBurst(
+export function buildReloadAheadBurst(
     obs: PrayerLoopObs,
     bankBoneSlot: number,
 ): { readonly packets: readonly PlannedPacket[]; readonly wasFirstLoad: boolean } {
@@ -1200,8 +1200,8 @@ export function stepPrayerLoop(state: PrayerLoopState, obs: PrayerLoopObs): Pray
     };
 
     const fireReloadOrSafe = (base: PrayerLoopState): PrayerLoopStepResult => {
-        if (canBlindReload(obs, base)) {
-            const { packets, wasFirstLoad } = buildBlindReloadBurst(obs, base.bankBoneSlot);
+        if (canReloadAhead(obs, base)) {
+            const { packets, wasFirstLoad } = buildReloadAheadBurst(obs, base.bankBoneSlot);
             return {
                 nextState: {
                     ...base,

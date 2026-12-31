@@ -5,8 +5,8 @@ import {
     BANK_MAIN_COM,
     BANK_SIDE_COM,
     bonesRemainingForTarget,
-    buildBlindReloadBurst,
-    canBlindReload,
+    buildReloadAheadBurst,
+    canReloadAhead,
     CERT_DRAGON_BONES_ID,
     COINS_ID,
     computeHandoffComparison,
@@ -1006,8 +1006,8 @@ describe('pure decision helpers', () => {
         ).toBe(2);
     });
 
-    test('buildBlindReloadBurst stays within USER_EVENT_LIMIT=5 on Load #1 (4 pkts) and Loads #2..#20 (3 pkts)', () => {
-        const load1 = buildBlindReloadBurst(
+    test('buildReloadAheadBurst stays within USER_EVENT_LIMIT=5 on Load #1 (4 pkts) and Loads #2..#20 (3 pkts)', () => {
+        const load1 = buildReloadAheadBurst(
             {
                 tick: 14,
                 pos: EDGEVILLE_BANK_STAND,
@@ -1026,7 +1026,7 @@ describe('pure decision helpers', () => {
         expect(load1.packets[2]).toEqual({ kind: 'moveGameClick', ctrlHeld: 0, waypoints: [{ x: 3094, z: 3491 }] });
         expect(load1.packets[3]).toEqual({ kind: 'opHeld', op: 1, objId: DRAGON_BONES_ID, slot: 0, comId: INVENTORY_COM });
 
-        const load2 = buildBlindReloadBurst(
+        const load2 = buildReloadAheadBurst(
             {
                 tick: 71,
                 pos: EDGEVILLE_BANK_STAND,
@@ -1078,7 +1078,7 @@ describe('pure decision helpers', () => {
             ),
         ).toEqual({ kind: 'none', dueTick: 1143 });
         expect(
-            canBlindReload(
+            canReloadAhead(
                 {
                     tick: 14,
                     pos: EDGEVILLE_BANK_STAND,
