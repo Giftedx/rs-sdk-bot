@@ -804,7 +804,7 @@ export function loadIronmanSeeds(mode: Mode, path = IRONMAN_SEEDS_FILE): string[
 }
 
 /** New runs that play the stored order of an older run. An entry of the account's own wins. */
-export const IRONMAN_ORDER_OF: Readonly<Record<string, string>> = { HaggisBTW: 'HaggisAgain', HaggisNew: 'HaggisAgain', WeeHaggis: 'HardRockCafe', HaggisLuck: 'NextSafe', HaggisUnluck: 'NextSafe', HaggisIronSm: 'SmithOnly', HaggisIronPr: 'PrayOnly', HaggisIronSl: 'SlayOnly', HaggisIronRc: 'RuneOnly', HaggisIronCk: 'CookOnly', HaggisIronFi: 'FishOnly', HaggisIronAt: 'AttackOnly', HaggisSneak: 'SneakOnly', HaggisIronDf: 'DefenceOnly', HaggisFeWood: 'WoodOnly', HaggisFeMine: 'MineOnly', HaggisIronMa: 'MagicOnly' };
+export const IRONMAN_ORDER_OF: Readonly<Record<string, string>> = { HaggisBTW: 'HaggisAgain', HaggisNew: 'HaggisAgain', WeeHaggis: 'HardRockCafe', HaggisLuck: 'NextSafe', HaggisUnluck: 'NextSafe', HaggisIronSm: 'SmithOnly', HaggisIronPr: 'PrayOnly', HaggisIronSl: 'SlayOnly', HaggisIronRc: 'RuneOnly', HaggisIronCk: 'CookOnly', HaggisIronFi: 'FishOnly', HaggisIronAt: 'AttackOnly', HaggisSneak: 'SneakOnly', HaggisIronDf: 'DefenceOnly', HaggisFeWood: 'WoodOnly', HaggisFeMine: 'MineOnly', HaggisIronMa: 'MagicOnly', HaggisIronRa: 'RangeOnly' };
 
 /** The name in the seeds file whose order and cuts `account` plays. Its practice proof in ready-rows.json has this name too. */
 export function ironmanOrderName(account: string, path = IRONMAN_SEEDS_FILE): string {
@@ -1800,6 +1800,13 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
     'early-lundail': { rows: { 'lundail-runes': ({ minLevel: { magic, ...minLevel } = {}, ...row }) => ({ ...row, minLevel, coins: { ...row.coins!, cost: EARLY_LUNDAIL_COINS } }) } },
     // The nails and the axe from the mine under the Grand Tree in place of the Mining Guild.
     'gnome-mine': {},
+    // An account for the Ranged board alone: Hazeel Cult pays the arrows, the cows give Hitpoints 43, and the rock crabs give the rest (extra:iron-ranged-crabs-full-def30-cows).
+    'ranged-board': { rows: {
+        // The row after the crabs. The job of the account ends before it.
+        'knight-coins': ({ coins: _, minLevel: _levels, ...row }) => ({ ...row, requires: [] }),
+        waterfall: ({ coins: _, minLevel: _levels, ...row }) => row,
+        'ranged-dragons': ({ minLevel: _levels, strict: _strict, setupTicks: _setup, ...row }) => ({ ...row, requires: [], train: { ...row.train!, xpPerTick: { ...row.train!.xpPerTick, floor: 125, realistic: 115 } } }),
+    } },
     // An account for the Attack board alone: Fight Arena comes last, because its fights end at the XP that its reward lacks.
     'attack-board': { rows: {
         waterfall: ({ coins: _, minLevel: _levels, ...row }) => row,

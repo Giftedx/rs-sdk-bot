@@ -549,6 +549,12 @@ export const RANGED_30_ARROW_STEP: RowStep = {
     text: `scripts/aio-market.ts ITEMS=^Bronze.arrow$ STOCK_TARGET=${RANGED_30_ARROWS} STOP_AT_TARGET=1 MAX_ITEMS=${RANGED_30_ARROWS} MAX_SPEND=150 FLOAT=150 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy data:archeryshop 600`,
     skipIfOwnedIds: [882], skipIfOwnedMin: RANGED_30_ARROWS, skipAtLevel: { skill: 'Ranged', level: 30 },
 };
+/** The cakes and the arrows of a new account at the rock crabs (cut `ranged-board`). Hickton in Catherby sells both kinds of arrow. */
+const CRAB_CAKES = 3, COW_ARROWS = 150, CRAB_IRON_ARROWS = 120, CRAB_BRONZE_ARROWS = 400;
+const crabArrows = (id: number, count: number, shop = 'hicktons-archery-emporium'): RowStep => ({
+    text: `scripts/route/shelf-buy.ts SHELF_SHOP=${shop} SHELF_ITEM=${id} SHELF_COUNT=${count}`,
+    trains: { skill: 'Ranged', level: 99 }, skipIfOwnedIds: [id], skipIfOwnedMin: count,
+});
 /**
  * Superheat bars from Smithing 87 (434,374 XP; HaggisIron's live status reads 447,422 before its Superheat row) to 99
  * with the 119 bars kept and the arrows-own tips made: planSmithFurnaceLoop gives 684 bars, one nature rune each.
@@ -2254,6 +2260,25 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
             ...spec.steps.map(s => s.text.includes('walk-to 2523 3495') ? { ...s, fundsRest: true as const } : s),
         ] }),
         'fight-arena': spec => stepSetting(spec, ' sweep arena', `ARENA_ATTACK_XP=${ARENA_LAST_XP}`),
+    },
+    // A new account that plays for Ranged 99 alone. Hazeel Cult pays 2,005 coins and Thieving 5 for the cake
+    // stall. The coins buy the arrows that the crabs break, and the starting bow is enough for them.
+    'ranged-board': {
+        'ranged-dragons': spec => ({ ...spec, stockBank: undefined, steps: [
+            // Betty pays the two boats for the runes of the start. The evil side has no fight for the 10 Hitpoints of a new account, and
+            // its Thieving XP opens the cake stall.
+            { text: 'scripts/route/sell-goods.ts betty', quest: 'Hazeel Cult', skipIfOwnedIds: [557], skipIfOwnedMin: 6, fundsRest: true },
+            sweep('hazeelcult', 'Hazeel Cult', ['HAZEEL_SIDE=evil']),
+            { text: `scripts/route/stall-cakes.ts ${CRAB_CAKES}`, trains: { skill: 'Ranged', level: 99 }, skipIfOwnedIds: [1891, 1901], skipIfOwnedMin: CRAB_CAKES },
+            // The wolf on the road to the crabs is deadly below Hitpoints 43: the cows beside the market give them.
+            { text: 'scripts/aio-logistics.ts walk-to 2614 3293 0', trains: { skill: 'Hitpoints', level: 43 }, skipIfOwnedIds: [882], skipIfOwnedMin: COW_ARROWS },
+            { ...crabArrows(882, COW_ARROWS, 'aemads-adventuring-supplies'), trains: { skill: 'Hitpoints', level: 43 } },
+            { text: 'scripts/iron-ranged-crabs.ts COWS=43 CRABS=0', trains: { skill: 'Hitpoints', level: 43 } },
+            // One visit to Hickton with the coins in the pack: the shop buyer goes to the bank after each 50 arrows.
+            { text: 'scripts/aio-logistics.ts walk-to 2822 3442 0', trains: { skill: 'Ranged', level: 99 }, skipIfOwnedIds: [882], skipIfOwnedMin: CRAB_BRONZE_ARROWS },
+            crabArrows(884, CRAB_IRON_ARROWS), crabArrows(882, CRAB_BRONZE_ARROWS),
+            { text: 'scripts/iron-ranged-crabs.ts DEFENCE=30 CAP=12000', trains: { skill: 'Ranged', level: 99 } },
+        ], evidence: 'extra:iron-ranged-crabs-full-def30-cows' }),
     },
     // A new account that plays for Prayer 99 alone: four quests, then the bone yard (extra:solo-prayer-yard). The men give
     // Thieving 5 for the cake stall, Betty the coins and the earth runes of Waterfall Quest, and Aemad the coins of Holy Grail.
