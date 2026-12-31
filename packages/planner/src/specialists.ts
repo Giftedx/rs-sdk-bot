@@ -106,10 +106,10 @@ export const SLAYER_RUN_ENV = { ...SLAYER_MELEE_ENV, CAP: '150000' } as const;
 export const SLAYER_PLAN_TICKS = 60_705;
 /** The kit slayer-run of packages/workers/src/logistics/specialist-supply.ts. */
 const SLAYER_SPECIALIST_SUPPLIES: readonly SpecialistSupplyItem[] = ([
-    [385, 'Shark', 123], [536, 'Dragon bones', 301], [554, 'Fire rune', 250], [555, 'Water rune', 256], [556, 'Air rune', 1_340], [557, 'Earth rune', 256],
-    [558, 'Mind rune', 25], [563, 'Law rune', 250], [564, 'Cosmic rune', 40], [946, 'Knife', 1], [954, 'Rope', 1], [995, 'Coins', 60_000], [1359, 'Rune axe', 1],
+    [385, 'Shark', 123], [536, 'Dragon bones', 301], [554, 'Fire rune', 250], [555, 'Water rune', 280], [556, 'Air rune', 1_400], [557, 'Earth rune', 350],
+    [558, 'Mind rune', 80], [563, 'Law rune', 250], [564, 'Cosmic rune', 40], [946, 'Knife', 1], [954, 'Rope', 1], [995, 'Coins', 60_000], [1359, 'Rune axe', 1],
     [145, 'Super attack(3)', 24], [379, 'Lobster', 6], [1540, 'Anti-dragon shield', 1], [1623, 'Uncut sapphire', 9],
-    [1625, 'Uncut opal', 18], [1637, 'Sapphire ring', 12], [1639, 'Emerald ring', 20], [1725, 'Amulet of strength', 1], [1755, 'Chisel', 1],
+    [1625, 'Uncut opal', 18], [1627, 'Uncut jade', 6], [1637, 'Sapphire ring', 12], [1639, 'Emerald ring', 20], [1725, 'Amulet of strength', 1], [1755, 'Chisel', 1],
     [2434, 'Prayer potion(4)', 62], [2440, 'Super strength(4)', 20], [2552, 'Ring of dueling(8)', 1], [3853, 'Games necklace(8)', 8], [4151, 'Abyssal whip', 1],
 ] as const).map(([id, name, count]) => supply(id, name, count, 'Slayer'));
 /** What the holder brings to scripts/maxed-specialist.ts (packages/workers/src/logistics/maxed-kit.ts). */

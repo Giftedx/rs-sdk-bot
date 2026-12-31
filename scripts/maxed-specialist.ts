@@ -26,7 +26,7 @@ import { fastTradeExternalReceive, GLORY_IDS, parseExternalSuppliers, skillLevel
 import { rubTeleport, skipTutorialFast, dropTutorialJunk, walkWaypointsSafe } from './gathering-specialist-lib';
 import { holdAccount } from './held-legs';
 import { resolveInProcessStep } from './ironman-live-run/plan-row-live';
-import { depositEverything, sessionLeg, warmSlayerTrips } from './slayer-specialist';
+import { depositEverything, monsterGroups, sessionLeg, warmSlayerTrips } from './slayer-specialist';
 import { MAXED_RINGS, maxedBars, maxedGems, maxedHerbs } from './maxed-stock';
 import { runFletch99 } from './measure/haggis-first-five';
 import { seaSlugAndFly } from './measure/haggis-stage4';
@@ -52,6 +52,12 @@ export const MAXED_DUEL_PACK = items([[841, 1], [857, 1], [861, 1], [884, 500], 
 /** The long walks of the quest legs, whose first plan holds a tick for more than 0.2 s. */
 const LONG_WALKS = [[[3222, 3219], [3259, 3382]], [[3222, 3219], [2749, 3497, 1]], [[3222, 3219], [2694, 3461]], [[3222, 3219], [2617, 3308]], [[3222, 3219], [2607, 3209]],
     [[3092, 3244], [2566, 3197]], [[3308, 3120], [2522, 3494]], [[2884, 3398], [2889, 3509, 1]], [[2884, 3398], [2617, 3308]], [[2931, 3536], [3095, 3469]], [[2442, 4429], [2511, 3494]]] as const;
+/** The planner makes other legs for another purse and for other teleport items, so each walk is planned with its pack. */
+const RUNES = ['airrune', 'firerune', 'waterrune', 'staff_of_fire'], KEYS = ['dramen_staff', 'lawrune', 'airrune', 'firerune', 'dusty_key'];
+const WALK_PACKS: readonly { from: readonly number[]; items: readonly string[]; coins: number }[] = [
+    { from: [3222, 3092], items: RUNES, coins: 0 }, { from: [3308], items: [], coins: 0 }, { from: [3308], items: [], coins: 60_000 },
+    { from: [2884], items: KEYS, coins: 0 }, { from: [2931, 2442], items: KEYS, coins: 15_000 },
+];
 const tile = ([x, z, level = 0]: readonly [number, number, number?]) => ({ x, z, level });
 const BLOOD_RUNE = 565, CHARGE_XP = 180 * 25;
 /** One cast of Charge takes 3 blood runes. The pack has the runes up to Magic 99, and 2 casts more. */
@@ -203,7 +209,11 @@ async function runLegs(account: string): Promise<void> {
     const from = process.env.MAXED_FROM ?? MAXED_LEGS[0]!.name, until = process.env.MAXED_UNTIL ?? 'slayer';
     const done = readDone(account).slice(), held = holdAccount(account, { danger });
     await warmSlayerTrips();
-    for (const who of [{ hitpoints: 80, combatLevel: 80, coins: 0 }, { hitpoints: 80, combatLevel: 80 }, { hitpoints: 95, combatLevel: 100 }]) await warmRoutePlans(LONG_WALKS.map(([a, b]) => [tile(a), tile(b)] as const), [], who);
+    const walks = LONG_WALKS.map(([a, b]) => [tile(a), tile(b)] as const);
+    // Combat 81 to 87 with Hitpoints 72 to 96: the levels from the end of the Ranged leg to the first Slayer task.
+    for (const w of WALK_PACKS) for (const who of monsterGroups([87, 81], [96, 72])) {
+        await warmRoutePlans(walks.filter(([from]) => w.from.some(x => x === from.x)), w.items, { ...who, coins: w.coins });
+    }
     let total = 0;
     for (const leg of MAXED_LEGS.slice(MAXED_LEGS.findIndex(l => l.name === from)).filter(l => !done.includes(l.name))) {
         if (hasStopFile(account, ROOT)) return held.end(false, 'stop file');

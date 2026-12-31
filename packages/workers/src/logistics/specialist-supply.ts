@@ -381,10 +381,12 @@ export const MELEE_PVP_WHIP_KIT: readonly KitSpecItem[] = [
     { id: 2440, name: 'Super strength(4)', count: 4, stackable: false },
 ];
 
-/** The Slayer opening: the whip kit with two super strength potions, and the runes for Magic 7 at Lumbridge. */
+const SLAYER_OPENING_COUNTS: Readonly<Record<number, number>> = { 555: 30, 556: 100, 557: 100, 2440: 2 };
+
+/** The Slayer opening: the whip kit with two super strength potions, and the runes for Magic 7 and Hitpoints 15 at Lumbridge. */
 export const SLAYER_MELEE_KIT: readonly KitSpecItem[] = [
-    ...MELEE_PVP_WHIP_KIT.map(item => (item.id === 556 ? { ...item, count: 40 } : item.id === 2440 ? { ...item, count: 2 } : item)),
-    { id: 558, name: 'Mind rune', count: 25, stackable: true },
+    ...MELEE_PVP_WHIP_KIT.map(item => ({ ...item, count: SLAYER_OPENING_COUNTS[item.id] ?? item.count })),
+    { id: 558, name: 'Mind rune', count: 80, stackable: true },
 ];
 
 /** Both weapons, two sharks and five super strength potions: 28 slots (MELEE_PVP_SCIM_WHIP_KIT of combat-quest-specialists.ts). */
@@ -882,7 +884,7 @@ export const FIREMAKING_SPECIALIST_KIT: readonly KitSpecItem[] = [
 /** The supplies of scripts/slayer-specialist.ts: gems, rings and runes for the quest levels, and the stock of the Slayer row. */
 export const SLAYER_KIT_GIVE: readonly { id: number; certId?: number; count: number }[] = [
     // Crafting 31 and Magic 45 at the chest of the Duel Arena.
-    { id: 1755, count: 1 }, { id: 1625, certId: 1626, count: 18 }, { id: 1623, certId: 1624, count: 9 },
+    { id: 1755, count: 1 }, { id: 1625, certId: 1626, count: 18 }, { id: 1627, certId: 1628, count: 6 }, { id: 1623, certId: 1624, count: 9 },
     { id: 1637, certId: 1638, count: 12 }, { id: 1639, certId: 1640, count: 20 }, { id: 564, count: 40 },
     // Woodcutting 36, Lost City and the dusty key.
     { id: 1359, count: 1 }, { id: 946, count: 1 }, { id: 2434, certId: 2435, count: 60 }, { id: 379, certId: 380, count: 6 },

@@ -39,7 +39,11 @@ export type SlayerLeg = (typeof SLAYER_LEGS)[number];
 
 type Item = { id: number; amount: number };
 const CHISEL = 1755, BONES = 536, WHIP = 4151, AMULET = 1725;
-const GEM_ROUND: readonly Item[] = [{ id: CHISEL, amount: 1 }, { id: 1625, amount: 18 }, { id: 1623, amount: 9 }];
+/** Up to 14 of 18 opals broke in rehearsal, and Crafting stopped at 19. The jade brings it to the sapphires then. */
+const GEM_ROUNDS: readonly (readonly Item[])[] = [
+    [{ id: CHISEL, amount: 1 }, { id: 1625, amount: 18 }, { id: 1623, amount: 9 }],
+    [{ id: CHISEL, amount: 1 }, { id: 1627, amount: 6 }, { id: 1623, amount: 9 }],
+];
 const RING_RUNES: readonly Item[] = [{ id: 564, amount: 40 }, { id: 555, amount: 20 }, { id: 556, amount: 100 }];
 const RING_ROUNDS: readonly (readonly Item[])[] = [[{ id: 1637, amount: 12 }, { id: 1639, amount: 13 }], [{ id: 1639, amount: 7 }]];
 /** Woodcutting 36 and Lost City: the axe and the knife, two restores, food and the runes of three teleports. */
@@ -128,8 +132,9 @@ async function kitLeg(s: Session, courier: string, stop: () => boolean): Promise
         await depositEverything(s);
     }
     console.log(`SLAYER_PRAYER level=${skillLevel(s, 'Prayer')} ticks=${s.tick() - prayerStart}`);
-    if (skillLevel(s, 'Crafting') < SLAYER_LEG_LEVELS.Crafting) {
-        await take(s, GEM_ROUND, stop);
+    for (const round of GEM_ROUNDS) {
+        if (skillLevel(s, 'Crafting') >= SLAYER_LEG_LEVELS.Crafting) break;
+        await take(s, round.map(i => ({ id: i.id, amount: Math.min(i.amount, bankCount(s, i.id)) })).filter(i => i.amount > 0), stop);
         await cutUnlockedGems(s, SLAYER_LEG_LEVELS.Crafting, s.tick() + 120);
         await depositEverything(s);
     }
@@ -184,6 +189,16 @@ export function childOf(leg: SlayerLeg, account: string): { args: string[]; env:
     }
 }
 
+/** One pair of levels for each set of monsters that can kill the account, over the ranges [highest, lowest]. */
+export function monsterGroups(combat: readonly [number, number], hits: readonly [number, number]): { hitpoints: number; combatLevel: number }[] {
+    const groups = new Map<string, { hitpoints: number; combatLevel: number }>();
+    for (let combatLevel = combat[0]; combatLevel >= combat[1]; combatLevel -= 3) for (let hitpoints = hits[0]; hitpoints >= hits[1]; hitpoints -= 3) {
+        const key = routeDangerAccountKey({ skills: { magic: 60, prayer: 90, hitpoints }, combatLevel, varps: {}, items: [] });
+        if (!groups.has(key)) groups.set(key, { hitpoints, combatLevel });
+    }
+    return [...groups.values()];
+}
+
 /** Plans the walks to all camps before the login. */
 export async function warmSlayerTrips(): Promise<void> {
     // The camps of all tasks, from the altar of Lumbridge, from the door of Zanaris, from Chaeldar, from Camelot and from Turael.
@@ -191,12 +206,7 @@ export async function warmSlayerTrips(): Promise<void> {
     const camps = [...Object.values(ALL_SLAYER_CAMPS), ...Object.values(STRONG_SLAYER_CAMPS)].map(c => ({ x: c.x, z: c.z, level: c.level }));
     const purse = ['dramen_staff', 'necklace_of_minigames_8', 'lawrune', 'airrune', 'waterrune', 'earthrune', 'firerune'];
     // One pair of levels for each set of deadly monsters, from the last tasks back to the end of the duels.
-    const groups = new Map<string, { hitpoints: number; combatLevel: number }>();
-    for (let combatLevel = 126; combatLevel >= 81; combatLevel -= 3) for (let hitpoints = 99; hitpoints >= 45; hitpoints -= 3) {
-        const key = routeDangerAccountKey({ skills: { magic: 60, prayer: 90, hitpoints }, combatLevel, varps: {}, items: [] });
-        if (!groups.has(key)) groups.set(key, { hitpoints, combatLevel });
-    }
-    for (const who of groups.values()) {
+    for (const who of monsterGroups([126, 81], [99, 45])) {
         await warmRoutePlans([...WARM_HUBS.map(to => [turael, to] as const), ...starts.map(from => [from, turael] as const), ...camps.map(to => [turael, to] as const)], purse, { ...who, coins: 15_000 });
         await warmRoutePlans(starts.flatMap(from => camps.map(to => [from, to] as const)), purse, { ...who, coins: 15_000 });
     }

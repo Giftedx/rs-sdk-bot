@@ -22,7 +22,8 @@ let activePathPolicy: { owner: object; blocked: DoorBlock[] } | null = null;
 // scopes whose nulls are counted. One scope holds about 20 MB. A trip with a bank stop searches two scopes (the account,
 // and the account with the bank's items), so a cap of 1 built both again for each leg search between them: IronKilt's
 // 29 slowest live trips took 27.2 s with 1 and 6.2 s with 4 kept, at a lower peak RSS (1,130 MB against 851 MB).
-const SCOPE_LABEL_NULLS = 64, SCOPE_LABEL_KEEP = 4, SCOPE_NULL_KEYS = 256;
+// A lockstep practice world waits for each plan, and it runs one account for hours, so it keeps the scopes of all its levels.
+const SCOPE_LABEL_NULLS = 64, SCOPE_LABEL_KEEP = process.env.SIM_LOCKSTEP === '1' ? 16 : 4, SCOPE_NULL_KEYS = 256;
 const DYNAMIC_TARGET_LIMIT = 512;
 // The work of every rsPathLength in this thread: legs measured with the pathfinder and their milliseconds, and scope
 // label builds and their milliseconds. The route worker reports the share of each plan (route-worker.ts).
@@ -432,7 +433,7 @@ export async function rsPathLength(opts: { legs?: LegCache; lazyLabels?: boolean
         const seen = recentDanger.find(r => sameTiles(r.lists, lists));
         if (seen) return seen.table;
         const table = tileTable(lists, 2);
-        if (recentDanger.length >= 4) recentDanger.shift();
+        if (recentDanger.length >= SCOPE_LABEL_KEEP) recentDanger.shift();
         recentDanger.push({ lists, table });
         return table;
     };
