@@ -8,6 +8,7 @@
 //   DUEL_KIT=<kit>        the kit (packages/core/src/pk-kits/kits.ts), default duel-plate-open
 //   DUEL_WAIT=<ticks>     how long the account waits for the rival's challenge or answer, default 1500
 //   DUEL_PARTNER=1        practice: the rival is an own account of this process, and it runs the same loop
+//   DUEL_PARTNER_KIT=<kit>  practice: the kit of the partner, default DUEL_KIT
 //   DUEL_CUT=1            practice: the partner loses its connection in the last duel
 import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -18,6 +19,7 @@ import { leaveBank, openBankOrChest, type ChestBankSession } from '../../../core
 import { isGameText } from '../../../core/src/game-messages';
 import { kitItems, kitOf, kitOptions, kitSwitches } from '../../../core/src/pk-kits/kits';
 import { itemId } from '../../../core/src/pk-kits/model';
+import { objPack, objPackIds } from '../../../core/src/obj-pack';
 import { PLANNED_WAIT_MAX_TICKS } from '../../../core/src/planned-wait';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { declarePlannedWait } from '../../../core/src/status';
@@ -43,7 +45,19 @@ const BOOSTS: readonly { name: string; skill?: string; ids: readonly number[] }[
 const FIGHT_CAP = 6000;
 
 type Stack = { id: number; count: number };
+const DOSED: readonly (readonly number[])[] = Object.values(ITEMS).filter(ids => typeof ids !== 'number');
+/**
+ * The ids that do the work of `id`, the best first. Barrows armour changes its id as it wears out (barrows_gear_wear.rs2)
+ * and stays as good until it is broken. The broken id is not in the list.
+ */
+export function formsOf(id: number): readonly number[] {
+    const name = objPack().get(id), ids = objPackIds();
+    return name?.startsWith('barrows_') ? [id, ...['_100', '_75', '_50', '_25'].flatMap(end => ids.get(name + end) ?? [])] : [id];
+}
+/** The doses that can stand in for a full potion, down to two. */
+const bottlesOf = (id: number): readonly number[] => DOSED.find(ids => ids[0] === id)?.slice(0, 3) ?? [id];
 const countOf = (rows: readonly Stack[] | undefined, id: number) => (rows ?? []).reduce((n, r) => n + (r.id === id ? r.count : 0), 0);
+const countAny = (rows: readonly Stack[] | undefined, ids: readonly number[]) => ids.reduce((n, id) => n + countOf(rows, id), 0);
 
 export type DuelPlan = {
     worn: readonly { id: number; count: number; slot: number }[];
@@ -62,29 +76,31 @@ export function duelPlan(kit: string): DuelPlan {
 export function duelNeeds(plan: DuelPlan, pack: readonly Stack[], worn: readonly Stack[], bank: readonly Stack[]): { id: number; amount: number }[] {
     const need: { id: number; amount: number }[] = [];
     const add = (id: number, amount: number) => { if (amount > 0) need.push({ id, amount }); };
-    const take = (id: number, amount: number) => add(id, Math.min(amount, countOf(bank, id)));
+    const take = (ids: readonly number[], amount: number) => {
+        for (const id of ids) {
+            const got = Math.min(Math.max(0, amount), countOf(bank, id));
+            add(id, got);
+            amount -= got;
+        }
+    };
     for (const w of plan.worn) {
-        const have = countOf(pack, w.id) + countOf(worn, w.id);
-        if (w.count > 1 ? have < w.count / 3 : have < 1) take(w.id, w.count - have);
+        const forms = formsOf(w.id), have = countAny(pack, forms) + countAny(worn, forms);
+        // The most used piece first: the wear stays on one piece.
+        if (w.count > 1 ? have < w.count / 3 : have < 1) take([...forms].reverse(), w.count - have);
     }
     for (const c of plan.carried) {
         const have = countOf(pack, c.id) + countOf(worn, c.id);
-        if (c.count > 10 ? have < c.count / 3 : have < c.count) take(c.id, c.count - have);
+        if (c.count > 10 ? have < c.count / 3 : have < c.count) take(bottlesOf(c.id), c.count - have);
     }
-    let food = plan.food - plan.foods.reduce((n, id) => n + countOf(pack, id), 0);
-    for (const id of plan.foods) {
-        const got = Math.min(Math.max(0, food), countOf(bank, id));
-        add(id, got);
-        food -= got;
-    }
+    take(plan.foods, plan.food - countAny(pack, plan.foods));
     return need;
 }
 
-/** The items of the kit that an account no longer has: a duel must cost supplies only. */
+/** The items of the kit that an account no longer has, or that wore out: a duel must cost supplies only. */
 export function duelGearLost(plan: DuelPlan, had: ReadonlySet<number>, pack: readonly Stack[], worn: readonly Stack[]): number[] {
     const recoil = itemId('ring_of_recoil');
     const gear = [...plan.worn.filter(w => w.count === 1 && w.id !== recoil), ...plan.carried.filter(c => c.count === 1)].map(g => g.id);
-    return [...new Set(gear)].filter(id => had.has(id) && !countOf(pack, id) && !countOf(worn, id));
+    return [...new Set(gear)].filter(id => { const forms = formsOf(id); return forms.some(f => had.has(f)) && !countAny(pack, forms) && !countAny(worn, forms); });
 }
 
 export type DuelProfile = { label: string; json: string };
@@ -155,7 +171,7 @@ const packOp = (s: Session, ids: readonly number[], verb: RegExp) => {
 /** Wears each piece of the kit that lies in the pack: a duel puts the arrows that were shot back in the pack. */
 const wearKit = (s: Session, plan: DuelPlan) => useAll(s, () => {
     const worn = s.sdk.getState()?.equipment ?? [];
-    return plan.worn.filter(w => !countOf(worn, w.id) || w.slot === 13).flatMap(w => packOp(s, [w.id], /^(Wield|Wear)$/i) ?? []);
+    return plan.worn.filter(w => !countAny(worn, formsOf(w.id)) || w.slot === 13).flatMap(w => packOp(s, formsOf(w.id), /^(Wield|Wear)$/i) ?? []);
 }, 6);
 
 async function openChest(s: Session): Promise<string | null> {
@@ -196,16 +212,16 @@ async function refit(s: Session, plan: DuelPlan, log: (line: string) => void): P
         shut = await openChest(s);
         if (shut) return shut;
     }
-    const keep = new Set([...plan.carried.map(c => c.id), ...plan.worn.map(w => w.id), ...plan.foods]);
+    const keep = new Set([...plan.carried.map(c => c.id), ...plan.worn.flatMap(w => formsOf(w.id)), ...plan.foods]);
     const waste = [...new Set(state().inventory.map(i => i.id))].filter(id => !keep.has(id) || id === VIAL);
     if (waste.length) await depositAllFast(bankS, waste.map(id => ({ id })) as never);
     const need = duelNeeds(plan, state().inventory, state().equipment, bank());
     if (need.length) await withdrawManyFast(bankS, need);
     await leaveBank(s as never);
     await wearKit(s, plan);
-    const food = plan.foods.reduce((n, id) => n + countOf(state().inventory, id), 0);
+    const food = countAny(state().inventory, plan.foods);
     if (food < Math.ceil(plan.food / 2)) return `only ${food} food for a duel`;
-    const bare = plan.worn.filter(w => w.slot !== 12 && !countOf(state().equipment, w.id));
+    const bare = plan.worn.filter(w => w.slot !== 12 && !countAny(state().equipment, formsOf(w.id)));
     if (bare.length) log(`DUEL not worn: ${bare.map(b => b.id).join(',')}`);
     return null;
 }
@@ -328,7 +344,8 @@ export async function runDuelCli(argv: readonly string[], env: Record<string, st
     if (!account || !rival) { console.log('RESULT fail usage: bun scripts/aio-pvp.ts <account> duel <rival> [duels] [DUEL_KIT=kit]'); return 2; }
     const duels = Number(count ?? 10), kit = env.DUEL_KIT ?? 'duel-plate-open', waitFor = Number(env.DUEL_WAIT ?? 1500);
     if (!Number.isSafeInteger(duels) || duels < 1 || !Number.isSafeInteger(waitFor) || waitFor < 1) { console.log('RESULT fail duel: the duels and DUEL_WAIT must be whole numbers from 1'); return 2; }
-    duelPlan(kit);
+    const partnerKit = env.DUEL_PARTNER_KIT ?? kit;
+    duelPlan(kit); duelPlan(partnerKit);
     const { openBot, finish } = await import('../../../core/src/bot');
     let halted: string | undefined;
     // A lost duel is part of the plan: the account plays on, and it writes no death alert.
@@ -344,14 +361,15 @@ export async function runDuelCli(argv: readonly string[], env: Record<string, st
     const cut = env.DUEL_CUT === '1';
     const [run, other] = await Promise.all([
         runDuels(s, config(s, rival)),
-        partner ? runDuels(partner, { ...config(partner, account), ...(cut ? { onFight: duel => { if (duel === duels) cutSession(partner); } } : {}) }) : null,
+        partner ? runDuels(partner, { ...config(partner, account), kit: partnerKit, ...(cut ? { onFight: duel => { if (duel === duels) cutSession(partner); } } : {}) }) : null,
     ]);
     const { records, stop } = run, wins = records.filter(r => r.verdict === 'win').length, losses = records.filter(r => r.verdict === 'loss').length;
     const gaps = records.flatMap(r => r.gap ?? []).sort((a, b) => a - b);
     const otherOk = !other || other.stop === null || cut && other.records.length >= duels - 1;
     const ok = stop === null && records.length === duels && otherOk;
     await finish(partner && !cut ? [s, partner] : [s], ok, `duels=${records.length} of=${duels} wins=${wins} losses=${losses} draws=${records.length - wins - losses} kit=${kit} `
-        + `gapMedian=${gaps[gaps.length >> 1] ?? 'none'} gapMax=${gaps.at(-1) ?? 'none'} score=${records.length ? Math.round(records.reduce((n, r) => n + r.score, 0) / records.length) : 'none'}`
+        + `gapMedian=${gaps[gaps.length >> 1] ?? 'none'} gapMax=${gaps.at(-1) ?? 'none'} score=${records.length ? Math.round(records.reduce((n, r) => n + r.score, 0) / records.length) : 'none'} `
+        + `nets=${records.map(r => ((r.dealt - r.taken) * 100 / Math.max(1, r.ticks)).toFixed(1)).join(',')}`
         + `${stop ? ` stop=${JSON.stringify(stop)}` : ''}${other?.stop ? ` partnerStop=${JSON.stringify(other.stop)}` : ''}`);
     return ok ? 0 : 1;
 }

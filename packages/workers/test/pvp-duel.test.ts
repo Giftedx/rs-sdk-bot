@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { itemId } from '../../core/src/pk-kits/model';
+import { objPackIds } from '../../core/src/obj-pack';
 import { CHAMPION_PROFILE, duelGearLost, duelNeeds, duelPlan, readDuelProfile, readDuelScreen } from '../src/pvp/duel';
 import { arenaOptions, DUEL_OPTIONS_VARP, DUEL_UI, duelEnd, duelRefusal, duelScore, inReturnArea, NOTHING_STAKED } from '../src/pvp/duel-rules';
 import { bestFood, fightPlayer, type FightOptions } from '../src/pvp/fight';
@@ -65,6 +66,7 @@ test('the refit asks for what the pack lacks and takes the best food first', () 
     expect(plan.foods[0]).toBe(manta);
     const need = duelNeeds(plan, pack, worn, [{ id: manta, count: 5 }, { id: shark, count: 100 }, { id: pray, count: 9 }]);
     expect(need).toEqual([{ id: pray, amount: 2 }, { id: manta, amount: 5 }, { id: shark, amount: plan.food - 5 }]);
+    expect(duelNeeds(plan, pack, worn, [{ id: 139, count: 1 }, { id: 141, count: 9 }])).toEqual([{ id: 139, amount: 1 }, { id: 141, amount: 1 }]);
     const few = worn.map(w => (w.id === arrow ? { ...w, count: 40 } : w));
     expect(duelNeeds(plan, pack, few, [{ id: arrow, count: 1000 }])).toEqual([{ id: arrow, amount: 260 }]);
 });
@@ -75,6 +77,14 @@ test('a lost piece of gear is found, and used supplies are no loss', () => {
     expect(duelGearLost(plan, had, pack, worn)).toEqual([]);
     expect(duelGearLost(plan, had, pack, worn.filter(w => w.id !== whip))).toEqual([whip]);
     expect(duelGearLost(plan, had, pack, worn.filter(w => w.id !== itemId('ring_of_recoil')))).toEqual([]);
+});
+
+test('used Barrows armour is the same piece, and a broken piece is gear to repair', () => {
+    const plan = duelPlan('duel-plate-open'), body = itemId('barrows_torag_body'), had = new Set(plan.worn.map(w => w.id));
+    const wornAs = (name: string) => plan.worn.map(w => ({ id: w.id === body ? objPackIds().get(name)! : w.id, count: w.count }));
+    expect(duelGearLost(plan, had, [], wornAs('barrows_torag_body_25'))).toEqual([]);
+    expect(duelNeeds(plan, plan.carried, wornAs('barrows_torag_body_25'), [{ id: body, count: 1 }])).toEqual([]);
+    expect(duelGearLost(plan, had, [], wornAs('barrows_torag_body_broken'))).toEqual([body]);
 });
 
 test('a win scores over a draw and a draw over a loss', () => {

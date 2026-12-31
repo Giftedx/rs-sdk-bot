@@ -41,9 +41,9 @@ const whipDagger = (more: Partial<KitSpec> = {}): KitSpec => late('abyssal_whip'
 // a boost, so the duel mode drinks them at the bank chest (packages/workers/src/pvp/duel.ts) and the slots hold food.
 // A ring of recoil hits back in a duel as it does in the Wilderness.
 const DUEL = { hat: 'barrows_torag_head', torso: 'barrows_torag_body', legs: 'barrows_torag_legs', cape: 'saradomin_cape', amulet: 'amulet_of_glory_4', feet: 'rune_armoured_boots', ring: 'ring_of_recoil', weapon: 'abyssal_whip', shield: 'dragon_sq_shield', ammo: ['rune_arrow', 300] as [string, number] } as const;
-const duel = (worn: Partial<KitSpec['worn']> = {}, staff = true): KitSpec => {
+const duel = (worn: Partial<KitSpec['worn']> = {}, staff = true, pots: string[] = []): KitSpec => {
     const all = { ...DUEL, ...worn };
-    return { worn: all, carried: [...(staff ? ['mystic_fire_staff'] : []), 'magic_shortbow', 'dragon_dagger_p', ...FREEZE, ...PRAYER_POTS], food: staff ? 19 : 20, foodItem: 'mantaray',
+    return { worn: all, carried: [...(staff ? ['mystic_fire_staff'] : []), 'magic_shortbow', 'dragon_dagger_p', ...FREEZE, ...PRAYER_POTS, ...pots], food: (staff ? 19 : 20) - pots.length, foodItem: 'mantaray',
         switches: { ...(staff ? { magic: ['mystic_fire_staff'] } : {}), ranged: ['magic_shortbow'], melee: ['abyssal_whip', all.shield] },
         options: { rotation: ['ranged', 'melee'], spec: { ...WHIP_SPEC, kit: [itemId('dragon_dagger_p'), itemId(all.shield)] } } };
 };
@@ -51,10 +51,13 @@ const duel = (worn: Partial<KitSpec['worn']> = {}, staff = true): KitSpec => {
 export const TRIBRID_KITS: Readonly<Record<string, KitSpec>> = {
     'duel-plate': duel(),
     'duel-plate-nostaff': duel({}, false),
+    // The boosts in the pack too, to drink again when the first dose has worn off.
+    'duel-plate-pots': duel({}, false, ['4dose2strength', '4dose2attack', '4doserangerspotion']),
+    'duel-plate-vamb': duel({ hands: 'black_dragon_vambraces' }, false),
     'duel-karil': duel({ torso: 'barrows_karil_body', hands: 'black_dragon_vambraces' }),
     'duel-dhide': duel({ torso: 'black_dragonhide_body', legs: 'black_dragonhide_chaps', hands: 'black_dragon_vambraces' }),
     // The same for an account with neither Legends' Quest (shield) nor the Mage Arena (cape).
-    'duel-plate-open': duel({ shield: 'rune_kiteshield', cape: 'black_cape' }),
+    'duel-plate-open': duel({ shield: 'rune_kiteshield', cape: 'black_cape' }, false),
     'duel-dhide-open': duel({ torso: 'black_dragonhide_body', legs: 'black_dragonhide_chaps', hands: 'black_dragon_vambraces', shield: 'rune_kiteshield', cape: 'black_cape' }),
     // The army's kit: rune armour, dragon dagger, magic shortbow, Fire Wave.
     tribrid: { worn: { ...RUNE, weapon: 'dragon_dagger_p', shield: 'rune_kiteshield', ammo: ['rune_arrow', 300] },

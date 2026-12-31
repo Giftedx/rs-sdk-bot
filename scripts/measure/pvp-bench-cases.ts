@@ -377,14 +377,14 @@ export function buildPvpCases(sparEngine: Record<string, string>): BenchCase[] {
   };
 
   // Two own accounts at the bank chest of the Duel Arena, each with the supplies of `count` duels in the bank.
-  const duelCase = (key: string, kit: string, count: number, args: string[] = []): BenchCase => {
-    const side = (x: number): SaveConfig => ({ ...kitFixture(kit, x, 3269), bank: [
+  const duelCase = (key: string, kit: string, count: number, args: string[] = [], partnerKit = kit): BenchCase => {
+    const side = (x: number, kit: string): SaveConfig => ({ ...kitFixture(kit, x, 3269), bank: [
       { id: 391, count: 40 * count }, { id: 892, count: 2000 }, { id: 2434, count: 3 * count }, ...[2436, 2440, 2442, 2444, 3040, 2448].map(id => ({ id, count: count + 1 })),
       { id: 557, count: 2000 }, { id: 555, count: 2000 }, { id: 561, count: 1000 }, { id: 2550, count: 2 * count },
     ] });
-    return { key, engineEnv: sparEngine, script: 'scripts/aio-pvp.ts', preset: 'fresh_lumbridge', pass: ok, presetConfig: side(3378), output: /duels=(\d+)/,
-      scriptArgs: ['duel', '{bot:b}', String(count), `DUEL_KIT=${kit}`, 'DUEL_PARTNER=1', ...args], timeoutMs: 1_200_000,
-      companions: [{ suffix: 'b', preset: 'fresh_lumbridge', presetConfig: side(3376) }] };
+    return { key, engineEnv: sparEngine, script: 'scripts/aio-pvp.ts', preset: 'fresh_lumbridge', pass: ok, presetConfig: side(3378, kit), output: /duels=(\d+)/,
+      scriptArgs: ['duel', '{bot:b}', String(count), `DUEL_KIT=${kit}`, `DUEL_PARTNER_KIT=${partnerKit}`, 'DUEL_PARTNER=1', ...args], timeoutMs: 1_200_000,
+      companions: [{ suffix: 'b', preset: 'fresh_lumbridge', presetConfig: side(3376, partnerKit) }] };
   };
 
   const sparCase = (key: string, a: SaveConfig, b: SaveConfig, args: string[] = []): BenchCase =>
@@ -405,6 +405,9 @@ export function buildPvpCases(sparEngine: Record<string, string>): BenchCase[] {
     sparCase('pvp:spar', sparFixture(3094), sparFixture(3096)),
     duelCase('pvp:duel', 'duel-plate', 3),
     duelCase('extra:duel-10', 'duel-plate', 10, ['DUEL_CUT=1']),
+    // Kit against kit in the arena, with the boosts from the bank, and the same with the sides changed.
+    ...['duel-plate', 'duel-plate-pots', 'duel-plate-vamb', 'duel-plate-nostaff'].flatMap(kit => [
+      duelCase(`extra:duelkit-${kit}-a`, kit, 10, [], 'duel-plate-nostaff'), duelCase(`extra:duelkit-${kit}-b`, 'duel-plate-nostaff', 10, [], kit)]),
     gangCase('pvp:gang', 'tribrid-snare', 'ganker-dds', 1, GANKER_POST, ['SPAR_B=ganker']),
     gangCase('extra:kite-chase-x4', 'tribrid-snare', 'ganker-dds', 4, GANKER_POST, ['SPAR_B=ganker', 'SPAR_A=champion', 'SPAR_CAP=1500', 'SPAR_WAIT=60'], 1),
     gangCase('extra:kite-chase-mage-x4', 'mage', 'ganker-dds', 4, GANKER_POST, ['SPAR_B=ganker', 'SPAR_A=champion', 'SPAR_CAP=1500', 'SPAR_WAIT=60'], 1),
