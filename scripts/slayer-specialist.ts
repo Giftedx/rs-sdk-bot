@@ -84,6 +84,8 @@ async function depositEverything(s: Session): Promise<void> {
 
 /** One trade beside the chest of the Duel Arena, then Crafting 31 and Magic 45 from the bank. */
 async function kitLeg(s: Session, courier: string, stop: () => boolean): Promise<string> {
+    // A duel ends beside the arenas, 20 tiles west of the chest.
+    await walkWaypointsSafe(s, [[3380, 3268, 1]], stop);
     const worn = s.sdk.getEquipment();
     if (worn.length && !await unequipBatchFastOrBot(s, worn.map(i => ({ slot: i.slot, id: i.id })), { stop })) throw Error('worn kit stays on');
     await depositEverything(s);

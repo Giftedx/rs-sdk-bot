@@ -1746,6 +1746,12 @@ export async function runSpecialistServe(args: readonly string[], env: Record<st
             await moveGroundTo(s, LUMBRIDGE_HANDOFF, 2, stop);
             emitReady();
             allDone = (await serveFastBatch(s, specialist, batch, t0, CAP, stop)) === 'ok';
+        } else if (kitName === 'slayer') {
+            const batch = SLAYER_KIT_GIVE.map(g => invSpec(g.certId ?? g.id, g.count));
+            if (!hasExactKit(s.sdk.getInventory(), batch)) await withdrawExactKit(s, batch, bankTile, stop);
+            await moveGroundTo(s, SLAYER_HANDOFF, 2, stop);
+            emitReady();
+            allDone = (await serveFastBatch(s, specialist, batch, t0, CAP, stop)) === 'ok';
         } else {
             throw Error(`unhandled serve kit: ${kitName}`);
         }
