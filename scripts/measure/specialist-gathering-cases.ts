@@ -248,6 +248,19 @@ export const SPECIALIST_GATHERING_EXTERNAL_CASES: BenchCase[] = [
         timeoutMs: 600_000,
         output: /\brate=([\d.]+)/,
     })),
+    ...([['zoo', 2603, 3235, 0], ['sewer', 2670, 9682, 0], ['varrock', 3286, 3367, 0], ['rimmington', 2970, 3240, 0]] as const).map(([site, x, z, level]): BenchCase => ({
+        // One account alone with the bronze pickaxe of the tutorial, from the level that Doric's Quest gives.
+        key: `extra:iron-solo-${site}`,
+        solo: true,
+        script: 'scripts/measure/iron-solo-beat.ts',
+        preset: 'fresh_lumbridge',
+        presetConfig: { position: { x, z, level }, skills: { Mining: 49 }, inventory: expandSupplyInventory({ 1265: 1, 946: 1, 1511: 1 }) },
+        scriptArgs: [`SITE=${site}`, 'BEAT_TRACE=1300'],
+        engineEnv: { SIM_LIVE_CROWD: '1' },
+        pass: stdout => /^RESULT ok /m.test(stdout),
+        timeoutMs: 600_000,
+        output: /\brate=([\d.]+)/,
+    })),
     {
         // The whole Mining run of a new account with the helper of the hobgoblin mine in the same process.
         key: 'extra:specialist-mining-beat',

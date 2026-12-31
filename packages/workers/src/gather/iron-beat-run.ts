@@ -296,12 +296,15 @@ export interface IronBeatOptions {
     readonly link?: CasterLink;
     readonly trace?: number;
     readonly respawn?: number;
+    /** The rocks of another mine, and the tiles beside them where nobody can stand. */
+    readonly rocks?: readonly Spot[];
+    readonly blocked?: ReadonlySet<string>;
 }
 export interface IronBeatResult { made: number; ticks: number; rate: number; misses: number; pairs: number; flips: number; damage: number; minHp: number; gaps: Record<number, number>; backs: Record<number, number>; earlies: number; sendMs: string }
 
 export async function runIronBeat(s: Session, o: IronBeatOptions): Promise<IronBeatResult> {
-    const ROCKS = IRON_BEAT_ROCKS, begin = s.tick(), makeOne = componentId('skill_multi3:make1_a');
-    let respawn = o.respawn ?? 13, plan = new IronBeatPlan(ROCKS, respawn);
+    const ROCKS = o.rocks ?? IRON_BEAT_ROCKS, begin = s.tick(), makeOne = componentId('skill_multi3:make1_a');
+    let respawn = o.respawn ?? 13, plan = new IronBeatPlan(ROCKS, respawn, o.blocked);
     const back = ROCKS.map(() => -Infinity), wasUp = ROCKS.map(() => true), downAt = ROCKS.map(() => -Infinity);
     const dropAt = new Map<number, number>(), gaps: Record<number, number> = {}, backs: Record<number, number> = {};
     // `delay` is the tick on which %action_delay lets a click roll. A click goes out one tick before.
@@ -333,7 +336,7 @@ export async function runIronBeat(s: Session, o: IronBeatOptions): Promise<IronB
                 if (took > 0 && took < 40) {
                     backs[took] = (backs[took] ?? 0) + 1;
                     // The number of players online sets the time of each rock (player_count.rs2).
-                    if (took !== respawn && took >= 8 && took <= 20) { respawn = took; plan = new IronBeatPlan(ROCKS, respawn); }
+                    if (took !== respawn && took >= 8 && took <= 20) { respawn = took; plan = new IronBeatPlan(ROCKS, respawn, o.blocked); }
                 }
                 back[i] = -Infinity;
             }
