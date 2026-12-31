@@ -108,7 +108,8 @@ async function eat(s: Session): Promise<void> {
     if (hp && food && hp.level <= Math.min(6, hp.baseLevel - 1)) await s.direct({ type: 'useInventoryItem', slot: food.slot, optionIndex: 1, reason: 'SDK' });
 }
 
-/** The helper: it protects the miner on the way in and casts on each signal. Without a signal it casts before a monster can start a fight. */
+/** The helper: it protects the miner on the way in and casts on each signal. The miner signals at the latest 7 ticks after the last
+ * cast. Without a signal the helper casts one tick later. */
 export class IronBeatCaster {
     casts = 0;
     private castTick = -99;
@@ -149,7 +150,7 @@ export class IronBeatCaster {
         this.was = t && { x: t.x, z: t.z };
         if (!this.landed && !stands) { if (cheb(at, MEET_FROM) > 0) await go(this.s, MEET_FROM); return; }
         const settled = !!t && t.x <= START.x + 1 && at.x === CAST_FROM.x;
-        if (n + 1 >= this.castTick + (settled ? LOCK_TICKS : CAST_TICKS) && this.cast()) return;
+        if (n + 1 >= this.castTick + (settled ? LOCK_TICKS + 1 : CAST_TICKS) && this.cast()) return;
         const post = this.landed ? CAST_FROM : MEET_FROM;
         if (n > this.castTick && cheb(at, post) > 0) await go(this.s, post);
     }
