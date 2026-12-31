@@ -21,9 +21,12 @@ export type FmOp =
 export interface FmFire { op: 'pack-log' | 'ground-log' | 'jogre'; tick: number; x: number; z: number }
 export interface FmRunResult { ok: boolean; reason: string; fires: FmFire[]; skipped: number }
 
-const LOG_CLOCK = 4, TIMER = 3;
-/** From this level each roll of a fire succeeds (stat_random(firemaking, 64, 512)). */
-const SURE_LEVEL = 43;
+const LOG_CLOCK = 4, TIMER = 3, PACK_SLOTS = 28;
+/** At level 1 a roll fails 3 times in 4, so 12 failed rolls in a row are normal. */
+const MAX_MISSES = 60;
+/** Each roll of a fire succeeds from level 43 (stat_random(firemaking, 64, 512)). The log fire between the start of the timer
+ * and the bone fire gives the last levels. */
+const ARM_LEVEL = 40;
 
 /**
  * Plays the acts in order. The log clock decides: a log click that comes one tick late starts a new attempt and costs 4 ticks,
@@ -85,6 +88,9 @@ export async function runFmOps(s: Session, ops: readonly FmOp[], opt: { stop?: (
             const id = rest.find(k => ground(k, t));
             const at = s.tick() + 1 + Math.max(0, Math.ceil(steps(t) / 2) - 1);
             if (id === undefined || stop() || (due !== -Infinity && at >= due)) return rest;
+            // Lost logs can fill the pack with bones. A log is worth more than a bone.
+            const spare = pack().length >= PACK_SLOTS && id !== OBJ_JOGRE_BONES ? slot(OBJ_JOGRE_BONES) : undefined;
+            if (spare !== undefined) void s.direct({ type: 'dropItem', slot: spare, reason: 'SDK' });
             click(id, t, 3);
             await beat();
             trace(`TAKE ${id} t=${s.tick()} held=${pack().length}`);
@@ -102,17 +108,19 @@ export async function runFmOps(s: Session, ops: readonly FmOp[], opt: { stop?: (
     for (let k = 0; k < ops.length; k++) {
         const o = ops[k]!, at = { x: o.x, z: o.z };
         if (stop()) return done(false, 'stopped');
+        // The XP of a fire shows one tick after the push, and the level decides which log burns. A bone fire can come in that tick.
+        while (o.op !== 'jogre' && s.tick() + 1 < free && !stop()) await beat();
         if (o.op === 'take') {
             const ids = [o.id];
             while (ops[k + 1]?.op === 'take') ids.push((ops[++k] as { id: number }).id);
-            owed = await take(at, ids);
+            owed = await take(at, ids.sort((a, b) => Number(a === OBJ_JOGRE_BONES) - Number(b === OBJ_JOGRE_BONES)));
             if (owed.length) skip(o, `left ${owed.join(',')}`);
             continue;
         }
         if (o.op === 'arm') {
             const next = ops.slice(k + 1).find(q => q.op === 'jogre');
-            // The timer must end after the next log fire, and it must not light a bone below the level of sure rolls.
-            if (level() < SURE_LEVEL || slot(OBJ_JOGRE_BONES) === undefined || packLog(0) === undefined || !next || !ground(OBJ_JOGRE_BONES, next)) { skip(o, 'no bone, log or level'); continue; }
+            // The timer must end after the next log fire, and its roll must succeed.
+            if (level() < ARM_LEVEL || slot(OBJ_JOGRE_BONES) === undefined || packLog(0) === undefined || !next || !ground(OBJ_JOGRE_BONES, next)) { skip(o, 'no bone, log or level'); continue; }
             if (!on(at)) await walk(at);
             while (s.tick() + 1 < Math.max(free, due - 2) && !stop()) await beat();
             if (s.tick() + 1 >= due) { skip(o, 'no tick left'); continue; }
@@ -157,7 +165,7 @@ export async function runFmOps(s: Session, ops: readonly FmOp[], opt: { stop?: (
             fire = bone ? 'jogre' : fromPack ? 'pack-log' : 'ground-log';
             return true;
         };
-        while (misses < 12 && !stop() && !await burned()) {
+        while (misses < MAX_MISSES && !stop() && !await burned()) {
             if (!stood) { if (s.tick() - start > 12) break; continue; }
             if (due < start) due = start + LOG_CLOCK - 1;
             if (s.tick() < due) continue;

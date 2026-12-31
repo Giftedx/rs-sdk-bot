@@ -17,10 +17,10 @@ import { externalSupplierName, skipTutorialFast, slotOfId } from './gathering-sp
 export const JOGRE_ARM_LEVEL = 30, JOGRE_MIN_LEVEL = 43;
 const PACK_ROOM = 27, LOAD = 28;
 /** Logs after the plan. They burn when fires were lost. */
-const SPARE_LOGS = 14;
+const SPARE_LOGS = 22;
 /** The first ground logs of a tier have a log of the tier before beside them, by the level of the new tier. A lost fire leaves
  * the player below that level. */
-const LOWER_LOGS: Readonly<Record<number, number>> = { 45: 2, 60: 3, 75: 5 };
+const LOWER_LOGS: Readonly<Record<number, number>> = { 45: 3, 60: 6, 75: 9 };
 export const JOGRE_FM_HELPERS = 8;
 
 // Rows of the line: z, first x, last x. Each fire pushes the player one tile west. A row starts at most 4 steps from
@@ -29,7 +29,7 @@ const ROWS: readonly (readonly [number, number, number])[] = [
     [3218, 3230, 3230], [3220, 3233, 3233], [3224, 3233, 3232], [3228, 3231, 3230], [3232, 3231, 3228],
     [3234, 3231, 3224], [3237, 3227, 3215], [3240, 3218, 3215], [3243, 3217, 3216], [3245, 3219, 3216],
     [3249, 3219, 3216], [3253, 3219, 3195], [3254, 3198, 3190], [3257, 3190, 3190], [3261, 3191, 3184],
-    [3263, 3187, 3150], [3264, 3153, 3089], [3262, 3095, 3093], [3261, 3095, 3093], [3260, 3095, 3089],
+    [3263, 3187, 3150], [3264, 3153, 3089], [3262, 3095, 3093], [3261, 3095, 3093], [3260, 3095, 3089], [3259, 3095, 3090],
 ];
 export const JOGRE_FM_PATH: readonly { x: number; z: number }[] = ROWS.flatMap(([z, a, b]) => Array.from({ length: a - b + 1 }, (_, i) => ({ x: a - i, z })));
 

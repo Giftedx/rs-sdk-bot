@@ -206,10 +206,10 @@ describe('Declarative specialist Campaign specs & manifest loading', () => {
         const fmCounts = new Map(lightmylog.requiredSupplies.map((r) => [r.itemId, r.count]));
         expect(fmCounts.get(1511)).toBe(2);
         expect(fmCounts.get(1521)).toBe(4);
-        expect(fmCounts.get(1519)).toBe(6);
-        expect(fmCounts.get(1517)).toBe(10);
-        expect(fmCounts.get(1515)).toBe(21);
-        expect(fmCounts.get(1513)).toBe(100);
+        expect(fmCounts.get(1519)).toBe(9);
+        expect(fmCounts.get(1517)).toBe(16);
+        expect(fmCounts.get(1515)).toBe(30);
+        expect(fmCounts.get(1513)).toBe(118);
         expect(fmCounts.get(3125)).toBe(96);
 
         const retiredFletch = getSpecialistCampaignSpec('justthetip')!;
