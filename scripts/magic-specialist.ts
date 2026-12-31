@@ -5,7 +5,7 @@ import { componentId } from '../packages/core/src/logout';
 import { questFlags } from '../packages/core/src/quest-status';
 import { CASTLE_WARS_CHEST_ID, ownTileWalk } from '../packages/core/src/bank-trip';
 import { sessionWalker, walkPath } from '../packages/core/src/walk';
-import { MAGIC_BANK_GIVE, MAGIC_BANK_RINGS } from '../packages/workers/src/logistics/specialist-supply';
+import { MAGIC_BANK_GIVE, MAGIC_BANK_NOTED, MAGIC_BANK_RINGS } from '../packages/workers/src/logistics/specialist-supply';
 import { rubRingOfDueling } from './combat-quest-specialists';
 import {
  assertCatalogItems,
@@ -53,6 +53,15 @@ export const ENCHANT_TIERS: readonly EnchantTier[] = [
  { spell: 'magic:enchant_lvl4', component: componentId('magic:enchant_lvl4'), level: 57, ringId: ITEM_IDS.diamond_ring, xp: 1675 },
  { spell: 'magic:enchant_lvl5', component: componentId('magic:enchant_lvl5'), level: 68, ringId: ITEM_IDS.dragonstone_ring, xp: 1950 },
 ];
+
+/** The held ring that gives the most XP at this level. */
+export function bestRing(inv: readonly { id: number; slot: number }[], level: number): { slot: number; component: number } | undefined {
+ for (const tier of [...ENCHANT_TIERS].reverse()) {
+  const ring = level >= tier.level ? inv.find(i => i.id === tier.ringId) : undefined;
+  if (ring) return { slot: ring.slot, component: tier.component };
+ }
+ return undefined;
+}
 
 export interface MagicBatchPlan {
  give: readonly { id: number; count: number }[];
@@ -324,11 +333,15 @@ export function magicDrink<T extends { id: number }>(inv: readonly T[], base: nu
  return bomb && { item: bomb, adds: 2 + Math.floor((base * 2) / 100) };
 }
 
-/** Drinks only when the drink lifts the current level: a drink never adds to an earlier one. */
+const lastDrinkTick = new WeakMap<Session, number>();
+
+/** Drinks when the drink lifts the level to `needed`. The new level shows after 1 to 2 ticks, so a second drink waits. */
 async function drinkForMagic(spec: Session, needed: number): Promise<boolean> {
+ if (spec.tick() - (lastDrinkTick.get(spec) ?? -99) < 4) return false;
  const base = skillLevel(spec, 'Magic');
  const drink = magicDrink(spec.sdk.getInventory(), base);
  if (!drink || base + drink.adds < needed || (spec.sdk.getSkill('Magic')?.level ?? base) >= needed) return false;
+ lastDrinkTick.set(spec, spec.tick());
  await spec.direct({ type: 'useInventoryItem', slot: (drink.item as unknown as { slot: number }).slot, optionIndex: 1, reason: 'SDK' });
  return true;
 }
@@ -446,7 +459,6 @@ async function completeMageArena(spec: Session, start: number, deadline: number)
  // Fight all 5 Kolodion forms with Fire Blast/Wave + Protect from Magic, enchanting rings inside the 5-tick cooldown.
  const fireWave = componentId('magic:fire_wave');
  const fireBlast = componentId('magic:fire_blast');
- const enchantLvl5 = ENCHANT_TIERS[4]!;
  let prevCastXp = skillXp(spec, 'Magic');
  let lastCastXpTick = -99;
  let lastEnchantSentTick = -99;
@@ -466,11 +478,11 @@ async function completeMageArena(spec: Session, start: number, deadline: number)
   if (boss && sinceCast >= 4) {
    const spell = (spec.sdk.getSkill('Magic')?.level ?? skillLevel(spec, 'Magic')) >= 75 ? fireWave : fireBlast;
    acts.push(spec.direct({ type: 'spellOnNpc', npcIndex: boss.index, spellComponent: spell, reason: 'SDK' }));
-  } else if (sinceCast === 1 && spec.tick() - lastEnchantSentTick >= 4 && skillLevel(spec, 'Magic') >= enchantLvl5.level) {
-   const dRing = spec.sdk.getInventory().find(i => i.id === ITEM_IDS.dragonstone_ring);
-   if (dRing) {
+  } else if (sinceCast === 1 && spec.tick() - lastEnchantSentTick >= 4) {
+   const ring = bestRing(spec.sdk.getInventory(), skillLevel(spec, 'Magic'));
+   if (ring) {
     lastEnchantSentTick = spec.tick();
-    acts.push(spec.direct({ type: 'spellOnItem', slot: dRing.slot, spellComponent: enchantLvl5.component, reason: 'SDK' }));
+    acts.push(spec.direct({ type: 'spellOnItem', slot: ring.slot, spellComponent: ring.component, reason: 'SDK' }));
    }
   }
   if (acts.length) await Promise.all(acts);
@@ -876,7 +888,7 @@ export async function runMagicExternal(
  const start = spec.tick();
  const deadline = start + opts.cap;
  if (process.env.MAGIC_KIT === 'bank') {
-  const give = [...MAGIC_BANK_GIVE, ...MAGIC_BANK_RINGS.map(r => ({ id: r.certId, count: r.count }))];
+  const give = [...MAGIC_BANK_GIVE, ...MAGIC_BANK_NOTED.map(r => ({ id: r.certId, count: r.count }))];
   return executeMagicBank(spec, target, start, deadline, async () => {
    await fastTradeExternalReceive(spec, supplierNames, {
     acceptOffer: offer => give.every(g => countItem(offer, g.id) >= g.count),

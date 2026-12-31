@@ -690,7 +690,6 @@ export const MAGIC_BANK_GIVE: readonly { id: number; count: number }[] = [
     { id: SPECIALIST_ITEM_IDS.shark, count: 1 },
     { id: SPECIALIST_ITEM_IDS.knife, count: 1 },
     { id: SPECIALIST_ITEM_IDS.prayer_potion_4, count: 1 },
-    { id: SPECIALIST_ITEM_IDS.wizards_mind_bomb, count: 3 },
     { id: SPECIALIST_ITEM_IDS.amulet_of_magic, count: 1 },
 ];
 
@@ -701,7 +700,13 @@ export const MAGIC_BANK_RINGS: readonly { id: number; certId: number; count: num
     { id: SPECIALIST_ITEM_IDS.diamond_ring, certId: 1644, count: 79 },
 ];
 
-export const MAGIC_BANK_SPECIALIST_KIT: readonly KitSpecItem[] = [...MAGIC_BANK_GIVE, ...MAGIC_BANK_RINGS].map(({ id, count }) => ({
+/** Each item that the trade brings as a note. */
+export const MAGIC_BANK_NOTED: readonly { id: number; certId: number; count: number }[] = [
+    ...MAGIC_BANK_RINGS,
+    { id: SPECIALIST_ITEM_IDS.wizards_mind_bomb, certId: 1908, count: 4 },
+];
+
+export const MAGIC_BANK_SPECIALIST_KIT: readonly KitSpecItem[] = [...MAGIC_BANK_GIVE, ...MAGIC_BANK_NOTED].map(({ id, count }) => ({
     id,
     name: STATIC_KIT_ITEM_NAMES[id] ?? `Item ${id}`,
     count,
@@ -869,7 +874,7 @@ export function resolveSupplierKitPlan(kitName: string | undefined = process.env
         return {
             name: 'magic-bank',
             legs: [{
-                kit: [...MAGIC_BANK_GIVE.map(g => invSpec(g.id, g.count)), ...MAGIC_BANK_RINGS.map(g => invSpec(g.certId, g.count))],
+                kit: [...MAGIC_BANK_GIVE.map(g => invSpec(g.id, g.count)), ...MAGIC_BANK_NOTED.map(g => invSpec(g.certId, g.count))],
                 handoff: LUMBRIDGE_HANDOFF,
                 bank: DEFAULT_STAGE_BANK,
                 noted: false,

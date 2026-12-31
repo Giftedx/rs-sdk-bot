@@ -614,7 +614,7 @@ export const SPECIALIST_SPECS: readonly SpecialistSpec[] = [
             supply(1641, 'Ruby ring', 16, 'Magic'),
             supply(1643, 'Diamond ring', 79, 'Magic'),
             supply(1727, 'Amulet of magic', 1, 'Magic'),
-            supply(1907, "Wizard's mind bomb", 3, 'Magic'),
+            supply(1907, "Wizard's mind bomb", 4, 'Magic'),
             supply(2434, 'Prayer potion(4)', 1, 'Magic'),
             supply(2552, 'Ring of dueling(8)', 1, 'Magic'),
         ],

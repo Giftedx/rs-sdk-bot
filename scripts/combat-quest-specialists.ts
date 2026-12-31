@@ -737,6 +737,8 @@ export async function rubRingOfDueling(
         const p = posOf(s);
         return !!p && p.level === 0 && d8({ x: p.worldX, z: p.worldZ }, destTile) <= radius;
     };
+    // A hit closes the menu. The wait changes with each try, so that the tries leave the rhythm of an attacker.
+    let tries = 0;
     while (!stop() && s.tick() < deadline) {
         if (arrived()) return;
         const loopTick = s.tick();
@@ -746,7 +748,7 @@ export async function rubRingOfDueling(
             : undefined;
         if (pick) {
             await s.sdk.sendClickDialog(pick.index);
-            await waitUntil(s, () => arrived() || stop(), { timeoutTicks: 8 });
+            await waitUntil(s, () => arrived() || stop(), { timeoutTicks: 8 - (tries++ % 3) });
         } else {
             if (d?.isOpen && !d.isWaiting) {
                 void s.direct({ type: 'closeModal', reason: 'SDK' });
