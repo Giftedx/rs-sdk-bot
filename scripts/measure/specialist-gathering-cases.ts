@@ -1,6 +1,7 @@
 // Bench cases for the fresh-clock gathering specialists, with the helper in process and with an external supplier.
 import type { BenchCase } from './bench-case-types';
-import type { SaveConfig } from '../../packages/practice/src/presets';
+import { PRESETS, type SaveConfig } from '../../packages/practice/src/presets';
+import { STRICT_SWEEP_CASE_ENV } from './quest-sweep-cases';
 import { COOKING_SPECIALIST_SUPPLIES } from '../cooking-specialist';
 import { buildFiremakingSupplierConfigs } from '../firemaking-specialist';
 import { buildJogreHelperSaves } from '../firemaking-jogre';
@@ -71,6 +72,44 @@ export const FIREMAKING_JOGRE_CASES: BenchCase[] = [
         timeoutMs: 180_000,
         output: /\bticks=(\d+)/,
     },
+];
+
+// One Iron Man account alone at the oaks south of Falador.
+export const IRON_WOOD_CASES: BenchCase[] = [
+    ...(['', '-late', '-retry', '-alone'] as const).map((kind): BenchCase => ({
+        // "-retry" ends the first lure after 20 ticks and "-alone" both, as when another player kills the rat.
+        // Oaks south of Falador, played by one Iron Man with a rat that sets the rolls (rat-oaks.ts): the lure and 150 rolls from Woodcutting 50.
+        key: `extra:rat-oaks-short${kind}`,
+        script: 'scripts/measure/rat-oaks.ts',
+        preset: 'fresh_lumbridge',
+        presetConfig: {
+            position: { x: 3030, z: 3288, level: 0 },
+            skills: { Woodcutting: 50 },
+            inventory: [{ id: 1353, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }, { id: 841, count: 1 }, { id: 882, count: 25 }],
+        },
+        scriptArgs: ['ROLLS=150', 'CAP=1100', 'BEAT_TRACE=1000', ...(kind === '-retry' ? ['LURE_LIMITS=20,200'] : kind === '-alone' ? ['LURE_LIMITS=20,20'] : [])],
+        engineEnv: { SIM_LIVE_CROWD: '1', ...(kind === '-late' ? { SIM_LATE_CLICKS: '1' } : {}) },
+        pass: stdout => /^RESULT ok /m.test(stdout),
+        timeoutMs: 600_000,
+        output: /\bbeatTicks=(\d+)/,
+    })),
+    ...(['', '-late', '-axe', '-resume'] as const).map((kind): BenchCase => ({
+        // The whole Woodcutting run of a new Iron Man account alone. "-axe" stops with the steel axe in the pack. "-resume" starts at the
+        // oaks with Woodcutting 97, as after a lost connection.
+        key: `extra:iron-woodcutting-solo${kind}`,
+        script: 'scripts/iron-woodcutting-solo.ts',
+        preset: 'fresh_lumbridge',
+        presetConfig: kind === '-resume' ? {
+            position: { x: 3003, z: 3312, level: 0 }, skills: { Woodcutting: 97, Fletching: 17 },
+            inventory: [{ id: 1353, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }, { id: 841, count: 1 }, { id: 882, count: 24 }],
+        } : FRESH_TUTORIAL_START,
+        scriptArgs: ['TRACE=6000', ...(kind === '-axe' ? ['UNTIL=axe', 'CAP=1500'] : [])],
+        engineEnv: { SIM_LIVE_CROWD: '1', ...(kind === '-late' ? { SIM_LATE_CLICKS: '1' } : {}) },
+        solo: true,
+        pass: kind === '-axe' ? stdout => /^RESULT ok /m.test(stdout) : specialistPass,
+        timeoutMs: 600_000,
+        output: /\bticks=(\d+)/,
+    })),
 ];
 
 export const SPECIALIST_GATHERING_CASES: BenchCase[] = [
@@ -390,7 +429,24 @@ const ironThiefCase = (key: string, presetConfig: SaveConfig, scriptArgs: string
     companions: [{ suffix: 'b', preset: 'fresh_lumbridge' }],
     pass: stdout => /^RESULT ok /m.test(stdout), timeoutMs: 1_200_000, output,
 });
+/** Defence and Strength on the rock crabs (scripts/iron-crabs.ts), with the skills and goods that the quests before them leave. */
+const crabCase = (key: string, presetConfig: SaveConfig, scriptArgs: string[]): BenchCase => ({
+    key, script: 'scripts/iron-crabs.ts', preset: 'fresh_lumbridge', presetConfig, scriptArgs, output: /\bxpPerTick=([\d.]+)/,
+    pass: stdout => /^RESULT ok /m.test(stdout), timeoutMs: 1_800_000,
+});
+const CRAB_CAKE = (count: number) => Array.from({ length: count }, () => ({ id: 1891, count: 1 }));
+export const IRON_CRAB_CASES: BenchCase[] = [
+    crabCase('extra:iron-crabs-defence', { position: { x: 2698, z: 3713, level: 0 }, skills: { Attack: 83, Strength: 83, Defence: 85, Prayer: 60, Hitpoints: 10 },
+        equipment: [{ id: 35, count: 1, slot: 3 }], inventory: CRAB_CAKE(8) }, ['SKILL=defence', 'TICKS=1000']),
+    crabCase('extra:iron-crabs-new', { position: { x: 2698, z: 3713, level: 0 }, skills: { Attack: 83, Strength: 83, Prayer: 47, Hitpoints: 10 },
+        inventory: [{ id: 1277, count: 1 }, { id: 1329, count: 1 }, ...CRAB_CAKE(12)] }, ['SKILL=defence', 'TICKS=3000']),
+    crabCase('extra:iron-crabs-strength', { position: { x: 2698, z: 3713, level: 0 }, skills: { Attack: 83, Strength: 83, Hitpoints: 10 },
+        inventory: [{ id: 1277, count: 1 }, { id: 1329, count: 1 }] }, ['SKILL=strength', 'DEFENCE=25', 'CAP=7000']),
+    crabCase('extra:iron-crabs-walk', { position: { x: 2757, z: 3477, level: 0 }, skills: { Attack: 83, Strength: 83, Defence: 85, Prayer: 60, Hitpoints: 10 },
+        inventory: [{ id: 35, count: 1 }, ...CRAB_CAKE(8)] }, ['SKILL=defence', 'TICKS=100']),
+];
 export const IRON_THIEF_CASES: BenchCase[] = [
+    ironThiefCase('extra:iron-thief-scimitar', {}, ['BUY=scimitar'], /\btotalTicks=(\d+)/),
     ironThiefCase('extra:iron-thief-thugs', { position: { x: 3351, z: 2960, level: 0 }, skills: { Thieving: 65, Hitpoints: 10 }, varps: IRON_THIEF_FEUD,
         equipment: [{ id: 4599, count: 1, slot: 3 }], inventory: IRON_THIEF_WINE }, ['FROM=thugs', 'TICKS=400'], /\bperTick=([\d.]+)/),
     ironThiefCase('extra:iron-thief-bandits', { position: { x: 3357, z: 2997, level: 0 }, skills: { Thieving: 45, Hitpoints: 10 }, varps: IRON_THIEF_FEUD,

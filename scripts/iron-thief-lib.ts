@@ -132,6 +132,29 @@ export async function buyKebabs(s: Session, count: number, check: () => void): P
     }
 }
 
+/** The scimitars of Zeke that beat the starter sword, the best first: mithril (1,040 coins, one on the shelf) and steel (400, two). */
+export const ZEKE_SCIMITARS: readonly number[] = [1329, 1325];
+/** Buys the best scimitar on the shelf of Zeke in Al Kharid. False: another player bought them all, and the starter sword stays. */
+export async function buyScimitar(s: Session, check: () => void): Promise<boolean> {
+    const have = () => s.sdk.getInventory().some(i => ZEKE_SCIMITARS.includes(i.id));
+    for (let i = 0; i < 20 && !have(); i++) {
+        check();
+        const shop = s.sdk.getState()?.shop;
+        if (!shop?.isOpen) {
+            const zeke = people(s, /^zeke$/i)[0];
+            if (zeke) click(s, zeke, /^trade$/i);
+            await waitUntil(s, () => !!s.sdk.getState()?.shop?.isOpen, { timeoutTicks: 10 });
+            continue;
+        }
+        const item = ZEKE_SCIMITARS.map(id => shop.shopItems.find(x => x.id === id && x.count > 0)).find(x => !!x);
+        if (!item) break;
+        await s.bot.buyFromShop(item, 1);
+        await waitUntil(s, have, { timeoutTicks: 4 });
+    }
+    if (s.sdk.getState()?.shop?.isOpen) await s.direct({ type: 'closeModal', reason: 'SDK' });
+    return have();
+}
+
 /** The talk of a kebab goes round these pages: the words of each page, and its answer (R goes on, a number is the component of the choice). */
 const KEBAB_RING: readonly { page: RegExp; answer: 'R' | number }[] = [
     { page: /could i have an extra-hot kebab/i, answer: 2494 }, { page: /^i want a kebab, please/i, answer: 'R' }, { page: /three gold coins/i, answer: 'R' },

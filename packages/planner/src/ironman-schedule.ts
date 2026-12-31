@@ -804,7 +804,7 @@ export function loadIronmanSeeds(mode: Mode, path = IRONMAN_SEEDS_FILE): string[
 }
 
 /** New runs that play the stored order of an older run. An entry of the account's own wins. */
-export const IRONMAN_ORDER_OF: Readonly<Record<string, string>> = { HaggisBTW: 'HaggisAgain', HaggisNew: 'HaggisAgain', WeeHaggis: 'HardRockCafe', HaggisLuck: 'NextSafe', HaggisUnluck: 'NextSafe', HaggisIronSm: 'SmithOnly', HaggisIronPr: 'PrayOnly', HaggisIronSl: 'SlayOnly', HaggisIronRc: 'RuneOnly', HaggisIronCk: 'CookOnly', HaggisIronFi: 'FishOnly', HaggisIronAt: 'AttackOnly', HaggisSneak: 'SneakOnly', HaggisFeMine: 'MineOnly' };
+export const IRONMAN_ORDER_OF: Readonly<Record<string, string>> = { HaggisBTW: 'HaggisAgain', HaggisNew: 'HaggisAgain', WeeHaggis: 'HardRockCafe', HaggisLuck: 'NextSafe', HaggisUnluck: 'NextSafe', HaggisIronSm: 'SmithOnly', HaggisIronPr: 'PrayOnly', HaggisIronSl: 'SlayOnly', HaggisIronRc: 'RuneOnly', HaggisIronCk: 'CookOnly', HaggisIronFi: 'FishOnly', HaggisIronAt: 'AttackOnly', HaggisSneak: 'SneakOnly', HaggisIronDf: 'DefenceOnly', HaggisFeWood: 'WoodOnly', HaggisFeMine: 'MineOnly' };
 
 /** The name in the seeds file whose order and cuts `account` plays. Its practice proof in ready-rows.json has this name too. */
 export function ironmanOrderName(account: string, path = IRONMAN_SEEDS_FILE): string {
@@ -1809,6 +1809,14 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
     'thieving-board': { rows: {
         'thieve-knights': ({ minLevel: _levels, calibration: _calibration, strict: _strict, setupTicks: _setup, ...row }) => ({ ...row, requires: [], coins: { ...row.coins!, cost: 0 }, train: { ...row.train!, xpPerTick: { ...row.train!.xpPerTick, floor: 460, realistic: 420 } } }),
     } },
+    // An account for the Defence board alone: Attack and Strength from Waterfall Quest, then the rock crabs north of Rellekka to
+    // level 99 (scripts/iron-crabs.ts).
+    'defence-board': { rows: {
+        waterfall: ({ coins: _, minLevel: _levels, ...row }) => ({ ...row, xp: { ...row.xp, defence: 1_000_000 } }),
+        'merlins-crystal': ({ coins: _, minLevel: _levels, ...row }) => row,
+        'holy-grail': ({ coins: _, minLevel: _levels, ...row }) => row,
+        'pray-finish': row => ({ ...row, requires: ['holy-grail'] }),
+    } },
     // An account for the Prayer board alone: The Restless Ghost, Waterfall Quest, Merlin's Crystal and Holy Grail pay for their
     // own kit, and the bone yard gives the rest (extra:solo-prayer-yard).
     'prayer-board': { rows: {
@@ -1847,7 +1855,7 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
         // Level 21 guards against an account with Defence 1 and food.
         'body-talisman': ({ minLevel: _, ...row }) => row,
         'rc-fire-yanille': ({ minLevel: _, ...row }) => ({
-            ...row, requires: ['rune-mysteries', 'rune-pickaxe', 'body-talisman', 'plague-city', 'lundail-runes', 'shilo-village', 'knights-sword'],
+            ...row, requires: ['rune-mysteries', 'rune-pickaxe', 'body-talisman', 'plague-city', 'shilo-village', 'knights-sword'],
             train: { ...row.train!, xpPerTick: { floor: 34, realistic: 33, evidence: 'ESTIMATE', source: 'extra:rc-row (hosted run 52634466204) with 2,000 ticks for the troll quests, 1,000 for Magic 51 and 3,000 for low levels' } },
         }),
     } },
@@ -1857,6 +1865,12 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
         'rune-mysteries': row => ({ ...row, qp: 1, ticks: { ...row.ticks!, floor: 460, realistic: 500 } }),
         'family-crest': row => work(SLAY_LATE_QUEST_TICKS)({ ...row, qp: (row.qp ?? 0) + 14 }),
         'slayer-99': row => ({ ...setup(LOST_CITY_TICKS)(row), requires: ['monkey-madness', 'shilo-village', 'knights-sword', 'rune-mysteries', 'wc-36-unlock', 'lundail-runes'] }),
+    } },
+    // An account for the Woodcutting board alone (plan-stages.ts wood-board): the first row takes it from level 1 to 99, and it sells
+    // bows for its axe. The rate is the XP over the ticks of the row.
+    'wood-board': { rows: {
+        'wc-3t-draynor': ({ coins: _, minLevel: _levels, strict: _strict, ...row }) => ({ ...row, requires: [], train: { skill: 'woodcutting', toLevel: 99, xpPerTick: {
+            floor: 210, realistic: 205, evidence: 'ESTIMATE', source: 'extra:iron-woodcutting-solo' } } }),
     } },
     // 38 laws at Lundail, and those of the later rows from Tutab inside Monkey Madness.
     'tutab-laws': { rows: { 'lundail-runes': row => ({ ...row, coins: { ...row.coins!, cost: Math.max(0, (row.coins!.cost ?? 0) - TUTAB_LAWS_LUNDAIL_COINS) } }),
