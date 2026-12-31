@@ -31,8 +31,7 @@ const ID = {
     rod: 309, feather: 314, harpoon: 311, bread: 2309, net: 303, rawTuna: 359, rawSwordfish: 371, pot: 1931,
 } as const;
 const RUNES = [556, 558, 555, 557, 559] as const;
-const TAR = { x: 3193, z: 3181 };
-const ROAD_LOGS = { x: 3089, z: 3266 };
+const TAR = { x: 3164, z: 3187 };
 const BETTY = { x: 3013, z: 3258 }, GERRANT = { x: 3013, z: 3225 }, WYDIN = { x: 3014, z: 3207 };
 const KNIFE_SPAWN = { x: 2903, z: 3148 };
 const HARPOON_SPAWN = { x: 2605, z: 3396 }, ROACHEY = { x: 2597, z: 3400 }, DOCK = { x: 2604, z: 3416 };
@@ -124,12 +123,8 @@ export async function runIronFishing(s: Session, stop: () => boolean, cap: numbe
     await skipTutorialFast(s, stop);
     await dropAll(new Set([ID.axe, ID.tinderbox, ID.bread, ...RUNES]));
     mark('start');
-    await go(TAR, 'swamp tar');
-    await take(ID.tar, TAR);
-    mark('tar');
     await go(LUMBRIDGE_WEST_TREES, 'trees');
-    // The last burned log lights the fire of the paste in Port Sarim, and two lie on the road.
-    await chop(s, BURN_LOGS + KNIFE_LOGS - 1);
+    await chop(s, BURN_LOGS + KNIFE_LOGS);
     mark('chopped');
     const refused = new Set<string>();
     const fireAt = (x: number, z: number) => (s.sdk.getState()?.nearbyLocs ?? []).find(l => /^fire$/i.test(l.name) && l.x === x && l.z === z);
@@ -149,10 +144,12 @@ export async function runIronFishing(s: Session, stop: () => boolean, cap: numbe
     });
     for (let n = 1; n < BURN_LOGS; n++) if (!await light()) throw Error(`log ${n} did not burn`);
     mark('burned');
+    // The last log to burn lights the fire of the paste in Port Sarim.
+    await go(TAR, 'swamp tar');
+    await take(ID.tar, TAR);
+    mark('tar');
 
     // 2. Port Sarim.
-    await via([{ x: 3128, z: 3264, tol: 3 }, { x: 3104, z: 3262, tol: 2 }, { x: ROAD_LOGS.x, z: ROAD_LOGS.z, tol: 1 }]);
-    while (held(ID.logs) < 1 + KNIFE_LOGS && await take(ID.logs, ROAD_LOGS, false)) { /* two spawns, side by side */ }
     await go(BETTY, 'Betty');
     await openShopNpc(s, /^betty$/i, 'Betty');
     await sell(RUNES);
@@ -168,8 +165,11 @@ export async function runIronFishing(s: Session, stop: () => boolean, cap: numbe
     await buy(ID.flour, 1, 'flour');
     await s.direct({ type: 'closeShop', reason: 'SDK' });
     mark('flour');
-    await s.direct({ type: 'useItemOnItem', sourceSlot: slot(ID.tar)!, targetSlot: slot(ID.flour)!, reason: 'SDK' });
-    if (!await waitUntil(s, () => held(ID.rawPaste) > 0, { timeoutTicks: 4 })) throw Error('no raw paste');
+    for (let tries = 0; tries < 4 && !held(ID.rawPaste); tries++) {
+        await s.direct({ type: 'useItemOnItem', sourceSlot: slot(ID.tar)!, targetSlot: slot(ID.flour)!, reason: 'SDK' });
+        await waitUntil(s, () => held(ID.rawPaste) > 0, { timeoutTicks: 2 });
+    }
+    if (!held(ID.rawPaste)) throw Error('no raw paste');
     await via([{ x: 3027, z: 3217, tol: 0 }]);
     const fire = () => (s.sdk.getState()?.nearbyLocs ?? []).filter(l => /^fire$/i.test(l.name) && l.distance <= 6)[0];
     if (!fire() && !await light()) throw Error('no fire for the paste');
