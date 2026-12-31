@@ -6,7 +6,7 @@ import { finish, openBot } from '../packages/core/src/bot';
 import { sessionWalker, walkPath } from '../packages/core/src/walk';
 import { equipBatchFastOrBot } from '../packages/workers/src/combat/tick-combat';
 import { ensureRangedRapidStyle } from '../packages/workers/src/combat/ranged-dragons';
-import { CRAB_BEACH, shootCrabs } from '../packages/workers/src/combat/rock-crabs';
+import { CRAB_BEACH, IdleZones, shootCrabs } from '../packages/workers/src/combat/rock-crabs';
 
 /** The best first: a shortbow takes iron arrows at Ranged 1. */
 const ARROWS = [884, 882], BOWS = [853, 849, 843, 841];
@@ -21,7 +21,9 @@ try {
     const owned = (id: number) => [...s.sdk.getInventory(), ...s.sdk.getEquipment()].filter(i => i.id === id).reduce((n, i) => n + (i.count ?? 1), 0);
     const arrows = () => ARROWS.reduce((n, id) => n + owned(id), 0);
     const over = () => stopped || s.tick() - start >= CAP;
+    const zones = new IdleZones();
     let hpMin = hp(), was = hp(), hurt = 0;
+    s.onTick(() => { const p = s.sdk.getState()?.player; if (p) zones.see({ x: p.worldX, z: p.worldZ }); });
     s.onTick(() => { const now = hp(); hurt += Math.max(0, was - now); was = now; hpMin = Math.min(hpMin, now); });
     const bow = BOWS.find(owned), arrow = ARROWS.find(owned);
     if (!bow || !arrow) throw Error('no bow or no arrows');
@@ -38,7 +40,7 @@ try {
         mark = level();
         console.log(`CRABS_LEVEL ${JSON.stringify({ level: mark, ticks: s.tick() - t0, arrows: arrows(), hp: hp(), food: s.sdk.getInventory().filter(i => !ARROWS.includes(i.id)).length })}`);
     });
-    const camp = await shootCrabs(s, { arrows: ARROWS, goal: () => level() >= GOAL, stop: () => over() || s.tick() - t0 >= TICKS, kite: args.includes('KITE=1'), defence: { from: arg('DEFENCE_FROM', 30), to: arg('DEFENCE', 1) } });
+    const camp = await shootCrabs(s, { arrows: ARROWS, goal: () => level() >= GOAL, stop: () => over() || s.tick() - t0 >= TICKS, zones, kite: args.includes('KITE=1'), defence: { from: arg('DEFENCE_FROM', 30), to: arg('DEFENCE', 1) } });
     const ticks = s.tick() - t0;
     await finish([s], camp.why === 'goal' || (camp.why === 'stop' && ticks >= TICKS), `iron-crabs level=${level()} xpPerTick=${((xp() - xp0) / Math.max(1, ticks)).toFixed(1)} ticks=${ticks} arrowsLost=${arrows0 - arrows()} hpMin=${hpMin} hurt=${hurt} ${JSON.stringify(camp)}`);
 } catch (e) {

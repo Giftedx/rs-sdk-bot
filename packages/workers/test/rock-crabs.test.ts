@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { crabStep, crabStyle, type CrabSeen } from '../src/combat/rock-crabs';
+import { CRAB_BEACH, CRAB_SPOTS, crabStep, crabStyle, IdleZones, type CrabSeen } from '../src/combat/rock-crabs';
 
 const seen = (o: Partial<CrabSeen>) => crabStep({ me: { x: 10, z: 10 }, crabs: [], rocks: [], piles: [], sinceShot: 99, dead: new Set(), ...o });
 const crab = { index: 1, x: 11, z: 10 }, rock = { index: 2, x: 14, z: 10 }, pile = { id: 884, x: 11, z: 10, count: 3 };
@@ -29,4 +29,27 @@ test('after a kill the archer shoots a crab that is awake, or takes the arrows, 
 test('Longrange trains Defence from its Ranged level on, and Rapid does the rest', () => {
     const d = { from: 30, to: 20 };
     expect([crabStyle({ ranged: 29, defence: 1 }, d), crabStyle({ ranged: 30, defence: 19 }, d), crabStyle({ ranged: 40, defence: 20 }, d), crabStyle({ ranged: 40, defence: 1 })]).toEqual([1, 2, 1, 1]);
+});
+
+test('the idle zones are the last two squares, and a way out of them exists from each rock', () => {
+    const z = new IdleZones();
+    z.see(CRAB_BEACH);
+    for (let i = 0; i < 20; i++) z.see({ x: CRAB_BEACH.x + 10, z: CRAB_BEACH.z });
+    expect(z.ticks).toBe(20);
+    z.see({ x: CRAB_BEACH.x + 11, z: CRAB_BEACH.z });
+    expect(z.ticks).toBe(0);
+    z.see(CRAB_BEACH);
+    expect(z.ticks).toBe(1);
+    for (const a of CRAB_SPOTS) for (const b of CRAB_SPOTS) {
+        const two = new IdleZones();
+        two.see(a); two.see(b);
+        const out = two.way(b, CRAB_SPOTS);
+        expect(out && !two.inside(out, 1)).toBe(true);
+    }
+});
+
+test('the archer ends his crab before he leaves the idle zones, and leaves the arrows and the other crabs then', () => {
+    const leave = { x: 30, z: 10 };
+    expect(seen({ crabs: [crab], target: 1, leave }).do).toBe('shoot');
+    expect(seen({ crabs: [crab], piles: [pile], rocks: [rock], leave })).toEqual({ do: 'back', ...leave });
 });

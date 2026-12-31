@@ -11,6 +11,28 @@ import { equipBatchFastOrBot } from './tick-combat';
 export const CRAB_BEACH = { x: 2706, z: 3720, level: 0 };
 export const CRABS: ReadonlySet<number> = new Set([1265, 1267]), CRAB_ROCKS: ReadonlySet<number> = new Set([1266, 1268]);
 export interface CrabTile { x: number; z: number }
+/** The rocks of the field, from its west edge (hobgoblins walk west of it) to the east, and three tiles south of it: the way out of the idle zones. */
+export const CRAB_SPOTS: readonly CrabTile[] = [[2681, 3727], [2684, 3720], [2687, 3724], [2694, 3724], [2700, 3718], [2701, 3728], [2703, 3716], [2704, 3727], [2705, 3725],
+    [2708, 3719], [2711, 3715], [2712, 3719], [2712, 3725], [2715, 3729], [2716, 3721], [2719, 3719], [2700, 3702], [2706, 3702], [2712, 3702]].map(([x, z]) => ({ x: x!, z: z! }));
+const FIELD = 22;
+
+/**
+ * The server's idle zones (Player.ts updateAfkZones): two squares of 21 tiles, around the last two tiles where the player left both. After
+ * 1,000 ticks inside them no monster wakes for the player any more. The first tick outside both starts the count again.
+ */
+export class IdleZones {
+    ticks = 0;
+    private zones: CrabTile[] = [];
+    inside(t: CrabTile, margin = 0): boolean { return this.zones.some(z => far(z, t) <= 10 + margin); }
+    see(at: CrabTile): void {
+        this.ticks++;
+        if (this.inside(at)) return;
+        this.zones = [{ x: at.x, z: at.z }, ...this.zones].slice(0, 2);
+        this.ticks = 0;
+    }
+    /** The nearest of these tiles that is outside both squares, also for a player beside it. */
+    way(me: CrabTile, spots: readonly CrabTile[]): CrabTile | undefined { return nearest(me, spots.filter(t => !this.inside(t, 1))); }
+}
 export interface CrabSeen {
     me: CrabTile;
     crabs: readonly (CrabTile & { index: number; hp?: number | null })[];
@@ -24,6 +46,8 @@ export interface CrabSeen {
     kite?: boolean;
     /** Rocks that did not wake with the account beside them. */
     dead: ReadonlySet<number>;
+    /** The tile outside the idle zones, when the rocks stop waking soon. */
+    leave?: CrabTile;
 }
 export type CrabStep = { do: 'shoot'; index: number } | { do: 'take'; x: number; z: number; id: number } | { do: 'wake'; index: number; x: number; z: number } | { do: 'back'; x: number; z: number } | { do: 'wait' };
 
@@ -56,6 +80,7 @@ export function crabStep(seen: CrabSeen): CrabStep {
         }
         return { do: 'shoot', index: target.index };
     }
+    if (seen.leave) return { do: 'back', x: seen.leave.x, z: seen.leave.z };
     const pile = nearest(me, seen.piles.filter(worth), NEAR_PILE);
     if (pile && !nearest(me, crabs, SHOOT_FROM)) return { do: 'take', x: pile.x, z: pile.z, id: pile.id };
     const awake = nearest(me, crabs, SHOOT_FROM);
@@ -76,9 +101,13 @@ const RAPID = 1, LONGRANGE = 2;
 
 /** A rock counts as dead after this many ticks beside it with no crab, or without a step on the way to it: water shuts some rocks in. */
 const DEAD_ROCK_TICKS = 40, WAKE_TICKS = 5, LOW_QUIVER = 15;
+/** One crab can take 100 ticks at a low level, and the way out of the zones takes about 10. */
+const LEAVE_ZONES_AT = 850, DEAD_ROCKS = 3;
 
 /** Shoots crabs until `goal` or `stop`, or until no arrow is left. The session's guard eats. */
-export async function shootCrabs(s: Session, o: { arrows: readonly number[]; goal: () => boolean; stop: () => boolean; kite?: boolean; defence?: CrabDefence }): Promise<CrabCamp> {
+export async function shootCrabs(s: Session, o: { arrows: readonly number[]; goal: () => boolean; stop: () => boolean; kite?: boolean; defence?: CrabDefence; zones?: IdleZones }): Promise<CrabCamp> {
+    const zones = o.zones ?? new IdleZones(), shut = new Set<CrabTile>();
+    let leave: CrabTile | undefined;
     const start = s.tick(), dead = new Map<number, number>();
     const worn = () => s.sdk.getEquipment().find(i => i.slot === 13 && o.arrows.includes(i.id))?.count ?? 0;
     /** Arrows of the pack that join the quiver, or the next kind when the quiver is empty: two small stacks of two kinds change places for ever. */
@@ -107,7 +136,7 @@ export async function shootCrabs(s: Session, o: { arrows: readonly number[]; goa
         const gained = s.sdk.getSkillXp('Ranged') ?? 0;
         if (gained > xp) { xp = gained; xpAt = now; }
         const npcs = (state.nearbyNpcs ?? []).map(n => ({ index: n.index, id: n.id, hp: n.hp, x: n.tileX ?? n.x, z: n.tileZ ?? n.z }));
-        const crabs = npcs.filter(n => CRABS.has(n.id) && n.hp !== 0), rocks = npcs.filter(n => CRAB_ROCKS.has(n.id));
+        const crabs = npcs.filter(n => CRABS.has(n.id) && n.hp !== 0), rocks = npcs.filter(n => CRAB_ROCKS.has(n.id) && far(n, CRAB_BEACH) <= FIELD);
         const piles = (state.groundItems ?? []).filter(g => o.arrows.includes(g.id)).map(g => ({ id: g.id, x: g.x, z: g.z, count: g.count ?? 1 }));
         if (target !== undefined && !crabs.some(c => c.index === target)) { out.kills++; target = undefined; last = ''; }
         const spare = pack();
@@ -118,13 +147,17 @@ export async function shootCrabs(s: Session, o: { arrows: readonly number[]; goa
         }
         if (!count && !spare && !piles.length) { out.why = 'arrows'; return out; }
         for (const [index, at] of dead) if (now - at > DEAD_ROCK_TICKS) dead.delete(index);
-        const step = crabStep({ me, crabs, rocks, piles, target, sinceShot: now - shotAt, kite: o.kite, dead: new Set(dead.keys()) });
+        if (!o.zones) zones.see(me);
+        if (leave && zones.inside(leave, 1)) { leave = undefined; dead.clear(); }
+        if (target === undefined && (zones.ticks >= LEAVE_ZONES_AT || dead.size >= DEAD_ROCKS)) leave ??= zones.way(me, CRAB_SPOTS.filter(t => !shut.has(t)));
+        const step = crabStep({ me, leave, crabs, rocks, piles, target, sinceShot: now - shotAt, kite: o.kite, dead: new Set(dead.keys()) });
         if (now - xpAt > 20 && target !== undefined) { last = ''; xpAt = now; }
         const key = step.do === 'shoot' || step.do === 'wake' ? `${step.do} ${step.index}` : step.do === 'wait' ? 'wait' : `${step.do} ${step.x},${step.z}`;
         const here = `${me.x},${me.z}`;
-        still = step.do === 'wake' && target === undefined && here === was ? still + 1 : 0;
+        still = (step.do === 'wake' || leave) && target === undefined && here === was ? still + 1 : 0;
         was = here;
         if (step.do === 'wake' && still > WAKE_TICKS) { dead.set(step.index, now); still = 0; continue; }
+        if (leave && still > WAKE_TICKS) { shut.add(leave); leave = undefined; still = 0; continue; }
         if (step.do === 'wait') out.idle++;
         if (key === last && now - sentAt < 8) continue;
         last = key; sentAt = now;

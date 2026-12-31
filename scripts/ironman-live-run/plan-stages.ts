@@ -551,8 +551,8 @@ export const RANGED_30_ARROW_STEP: RowStep = {
 };
 /** The cakes and the arrows of a new account at the rock crabs (cut `ranged-board`). Hickton in Catherby sells both kinds of arrow. */
 const CRAB_CAKES = 4, CRAB_IRON_ARROWS = 120, CRAB_BRONZE_ARROWS = 500;
-const crabArrows = (id: number, metal: string, count: number): RowStep => ({
-    text: `scripts/aio-market.ts ITEMS=^${metal}.arrow$ STOCK_TARGET=${count} STOP_AT_TARGET=1 MAX_ITEMS=${count} MAX_SPEND=1900 FLOAT=1900 COIN_RESERVE=0 OFFLINE_WAIT_TICKS=1000 -- shop-buy data:archeryshop2 900`,
+const crabArrows = (id: number, count: number): RowStep => ({
+    text: `scripts/route/shelf-buy.ts SHELF_SHOP=hicktons-archery-emporium SHELF_ITEM=${id} SHELF_COUNT=${count}`,
     trains: { skill: 'Ranged', level: 99 }, skipIfOwnedIds: [id], skipIfOwnedMin: count,
 });
 /**
@@ -2233,7 +2233,9 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
             { text: 'scripts/route/sell-goods.ts betty', quest: 'Hazeel Cult', skipIfOwnedIds: [557], skipIfOwnedMin: 6, fundsRest: true },
             sweep('hazeelcult', 'Hazeel Cult', ['HAZEEL_SIDE=evil']),
             { text: `scripts/route/stall-cakes.ts ${CRAB_CAKES}`, trains: { skill: 'Ranged', level: 99 }, skipIfOwnedIds: [1891, 1901], skipIfOwnedMin: CRAB_CAKES },
-            crabArrows(884, 'Iron', CRAB_IRON_ARROWS), crabArrows(882, 'Bronze', CRAB_BRONZE_ARROWS),
+            // One visit to Hickton with the coins in the pack: the shop buyer goes to the bank after each 50 arrows.
+            { text: 'scripts/aio-logistics.ts walk-to 2822 3442 0', trains: { skill: 'Ranged', level: 99 }, skipIfOwnedIds: [882], skipIfOwnedMin: CRAB_BRONZE_ARROWS },
+            crabArrows(884, CRAB_IRON_ARROWS), crabArrows(882, CRAB_BRONZE_ARROWS),
             { text: 'scripts/iron-crabs.ts DEFENCE=30 CAP=12000', trains: { skill: 'Ranged', level: 99 } },
         ], evidence: 'extra:iron-crabs-full' }),
     },

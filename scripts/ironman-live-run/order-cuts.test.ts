@@ -910,7 +910,7 @@ describe('the cuts of an account order', () => {
         const cuts = loadIronmanAccountCuts('RangeOnly'), row = loadIronmanAccountOrder('RangeOnly')![0]!, steps = texts(row, cuts);
         expect(row).toBe('ranged-dragons');
         expect(orderRefusal('RangeOnly', false)).toBeNull();
-        expect(steps.map(step => step.match(/hazeelcult|sell-goods|stall-cakes|Iron\.arrow|Bronze\.arrow|iron-crabs/)?.[0])).toEqual(['sell-goods', 'hazeelcult', 'stall-cakes', 'Iron.arrow', 'Bronze.arrow', 'iron-crabs']);
+        expect(steps.map(step => step.match(/hazeelcult|sell-goods|stall-cakes|walk-to|SHELF_ITEM=\d+|iron-crabs/)?.[0])).toEqual(['sell-goods', 'hazeelcult', 'stall-cakes', 'walk-to', 'SHELF_ITEM=884', 'SHELF_ITEM=882', 'iron-crabs']);
         expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('ranged-board')).map(([name]) => name)).toEqual(['RangeOnly']);
     });
 
