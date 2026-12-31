@@ -6,20 +6,12 @@
 import { finish, openBot } from '../packages/core/src/bot';
 import type { Session } from '../packages/core/src/inprocess';
 import { waitTicks, waitUntil } from '../packages/core/src/ticks';
-import { MISSILES_LEVEL, OAK_THROWER_POST, throwerFault } from '../packages/workers/src/gather/oak-plan';
+import { MISSILES_LEVEL, OAK_THROWER_POST } from '../packages/workers/src/gather/oak-plan';
 import { OAK_THROWER_KIT } from '../packages/workers/src/logistics/specialist-supply';
 import { dropTutorialJunk, externalSupplierName, itemQty, receiveTradeFast, rubTeleport, skipTutorialFast } from './gathering-specialist-lib';
-import { GLORY_IDS, inEdgeville, oakPath, runToOaks } from './woodcutting-oak-beat';
+import { GLORY_IDS, inEdgeville, KNIVES, oakPath, runToOaks, throwerFaultOf } from './woodcutting-oak-beat';
 
-const BONES = 536, KNIVES = 864;
-
-const faultOf = (s: Session) => {
-    const st = s.sdk.getState(), p = st?.player;
-    return throwerFault({
-        skills: Object.fromEntries(['Ranged', 'Attack', 'Strength', 'Defence', 'Magic', 'Prayer'].map(k => [k, s.sdk.getSkill(k)?.baseLevel ?? 1])),
-        knives: itemQty(s, KNIVES) + (st?.equipment.find(i => i?.id === KNIVES)?.count ?? 0), at: p ? { x: p.worldX, z: p.worldZ } : undefined,
-    });
-};
+const BONES = 536;
 
 async function prepare(s: Session, stop: () => boolean): Promise<void> {
     if (itemQty(s, KNIVES) === 0) {
@@ -54,7 +46,7 @@ if (import.meta.main) {
     const s = await openBot(helper, { onStop: async () => { stopped = true; } });
     const t0 = s.tick(), stop = () => stopped || s.tick() - t0 > 600;
     try { if (mode === '--prepare') await prepare(s, stop); } catch (e) { detail = String(e); }
-    const fault = detail || faultOf(s);
+    const fault = detail || throwerFaultOf(s);
     if (mode === '--check') console.log(`COMPANION_READY ${JSON.stringify({ role: 'thrower', name: s.name, fault })}`);
     await finish([s], !fault, fault ?? 'helper ready beside the oaks');
     // A rehearsal takes the exit of a companion before the start of the run as a failure.

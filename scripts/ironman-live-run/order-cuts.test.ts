@@ -871,7 +871,7 @@ describe('the cuts of an account order', () => {
         expect(texts('wc-3t-draynor', cuts)[0]).toContain('gnome-mine.ts smith');
         expect(texts('wc-3t-draynor', cuts).slice(1)).toEqual(texts('wc-3t-draynor', ['early-lundail']));
         expect(() => texts('knights-sword', ['gnome-mine'])).toThrow('needs the kit of early-lundail');
-        expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('gnome-mine')).map(([name]) => name)).toEqual(['NextSafe', 'SmithOnly', 'SmithLamps', 'SlayOnly', 'RuneOnly', 'PrayOnly', 'CookOnly', 'FishOnly', 'AttackOnly', 'SneakOnly', 'DefenceOnly', 'WoodOnly', 'HerbOnly']);
+        expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('gnome-mine')).map(([name]) => name)).toEqual(['NextSafe', 'SmithOnly', 'SmithLamps', 'SlayOnly', 'RuneOnly', 'PrayOnly', 'CookOnly', 'FishOnly', 'MineOnly', 'AttackOnly', 'SneakOnly', 'DefenceOnly', 'WoodOnly', 'HerbOnly']);
     });
     test('wood-board plays the first row from level 1 with no kit, coins or quest', () => {
         const cuts = loadIronmanAccountCuts('HaggisFeWood');
@@ -997,6 +997,14 @@ describe('the cuts of an account order', () => {
         // The scripts read their words, not the environment: without the -- the step loses its options (hosted run 52925523528).
         expect([steps[1]!, steps.at(-1)!].map(t => parseStep(t).args)).toEqual([['BUY=scimitar', 'CAP=2500'], ['SKILL=defence', 'CAP=10000']]);
         expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('defence-board')).map(([name]) => name)).toEqual(['DefenceOnly']);
+    });
+    test('mining-board plays one script to Mining 99 in the start stage and in its row, for MineOnly alone', () => {
+        const row = loadIronmanAccountOrder('HaggisFeMine')![0]!, cuts = loadIronmanAccountCuts('HaggisFeMine');
+        expect(row).toBe('mine-zoo-iron');
+        for (const id of ['start', row]) expect(texts(id, cuts)).toEqual(['scripts/iron-mining-solo.ts -- CAP=4095']);
+        expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('mining-board')).map(([name]) => name)).toEqual(['MineOnly']);
+        // The live runner plans the whole order before the first row, so the rows after it must hold too.
+        expect(simulateIronmanSchedule(loadIronmanAccountOrder('HaggisFeMine')!, loadIronmanActivities(), { takenAt: 'none', boards: new Map() }, 'realistic', undefined, cuts).unfinishedBoards).toBe(0);
     });
     test('early-lundail buys the runes of the Smithing rows at Magic 1, and each setting reaches its script', () => {
         const cuts = ['early-lundail'], step = (row: string, script: string, own: string[] = cuts) => parseStep(texts(row, own).find(t => t.includes(script))!);

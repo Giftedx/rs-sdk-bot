@@ -886,6 +886,9 @@ export const SECOND_MELEE_WEAPON_STEP: RowStep = {
     skipIfOwnedIds: [...FIRE_MELEE_WEAPON_IDS, STEEL_SCIMITAR],
 };
 
+/** Mining 1 to 99 alone, from the tutorial or from where the account stands. */
+const MINING_BOARD_STEP: RowStep = { text: 'scripts/iron-mining-solo.ts -- CAP=4095', trains: { skill: 'Mining', level: 99 }, tries: 4, mustPass: true };
+
 /** The start stage: a new account skips the tutorial (scripts/route/strict-start.ts). */
 export const START_ROW = 'start';
 
@@ -2275,6 +2278,12 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
     // connection repeats no part, and its CAP counts the ticks of all tries.
     'fishing-board': {
         'fish-3t-shilo': spec => ({ ...spec, steps: [{ text: 'scripts/iron-fishing-specialist.ts CAP=4067', trains: { skill: 'Fishing', level: 99 }, tries: 4, mustPass: true }], evidence: 'extra:specialist-iron-fishing' }),
+    },
+    // A new account that plays for Mining 99 alone. The script skips the tutorial itself, so the start stage plays the whole run in one login.
+    // The row plays the same script for an account that lost its connection: it goes on from the place and the items of the account.
+    'mining-board': {
+        [START_ROW]: spec => ({ ...spec, steps: [MINING_BOARD_STEP], evidence: 'extra:iron-mining-solo' }),
+        'mine-zoo-iron': ({ checkSaves: _, ...spec }) => ({ ...spec, steps: [MINING_BOARD_STEP], evidence: 'extra:iron-mining-solo' }),
     },
     // An account that plays for Smithing 99 alone: the quests that open One Small Favour, then both of its lamps, in place of the
     // iron. Sheep Shearer and its wool give Crafting 25, Druidic Ritual gives Herblore 28, and the gnome course gives Agility 36.
