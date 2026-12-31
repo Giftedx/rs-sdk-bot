@@ -46,8 +46,7 @@ const wearsSlaveClothes = (s: Session) => SLAVE_CLOTHES.every(id => (s.sdk.getSt
 // mining_slave.rs2 mining_slave_male to mining_slave_male_picklock, up to the first roll.
 const TO_LOCK: readonly PlanToken[] = ['R', 2461, 'R', 'R', 2462, 'R', 'R', 2461, 'R', 'R', 2461, 'R', 'R', 'R', 2461,
     'R', 'R', 'R', 'R', 'R', 'R', 'R', 'R', 'R', 'R', 2461, 'R', 'R'];
-/** The blocked tiles around this slave (m51_47.jm2). */
-const SLAVE_ROCKS = new Set(['3281,3015', '3284,3015', '3287,3015', '3285,3017', '3281,3018', '3284,3014', '3283,3014', '3288,3014', '3289,3014']);
+const SLAVE = { x: 3302, z: 3016 };
 /** The third fail and every later one ends in the cell when a mercenary is this near (mining_slave.rs2:116). */
 const GUARD_RANGE = 10;
 
@@ -66,36 +65,25 @@ export function lockClicks(page: string, rolls: number): PlanToken[] {
 }
 
 /**
- * Opens the lock of the slave nearest to the gate and trades clothes. The talk stays open between two tries, so the
+ * Opens the lock of the slave in the south-east corner and trades clothes. The talk stays open between two tries, so the
  * player tries again only while no mercenary is near. A click that the page does not take does
  * nothing. Returns the ticks from the first page.
  */
 export async function freeSlave(s: Session, q: Quest): Promise<number> {
     const me = () => s.sdk.getState()!.player!;
-    const slave = () => s.sdk.getNearbyNpcs().filter(n => /^male slave$/i.test(n.name) && Math.abs((n.tileX ?? n.x) - 3287) <= 3 && Math.abs((n.tileZ ?? n.z) - 3016) <= 3)[0];
+    const slave = () => s.sdk.getNearbyNpcs().filter(n => /^male slave$/i.test(n.name) && Math.abs((n.tileX ?? n.x) - SLAVE.x) <= 4 && Math.abs((n.tileZ ?? n.z) - SLAVE.z) <= 4)[0];
     const guardNear = () => s.sdk.getNearbyNpcs().some(n => /^mercenary$/i.test(n.name)
         && Math.max(Math.abs((n.tileX ?? n.x) - me().worldX), Math.abs((n.tileZ ?? n.z) - me().worldZ)) <= GUARD_RANGE);
     const fails0 = q.msgCount(/^you fail!/i);
     const fails = () => q.msgCount(/^you fail!/i) - fails0;
     const page = () => JSON.stringify(s.sdk.getDialog() ?? '');
-    // From these tiles the mercenary at the gate (3276,3026) and the one that the helper holds at x 3299 are 11 tiles away.
-    const quiet = (x: number, z: number) => x === 3288 || x < 3288 && z <= 3015;
-    const beside = (n: { tileX?: number; tileZ?: number; x: number; z: number }) => {
-        const nx = n.tileX ?? n.x, nz = n.tileZ ?? n.z;
-        return [[nx + 1, nz], [nx, nz - 1], [nx - 1, nz], [nx, nz + 1]].map(([x, z]) => ({ x: x!, z: z! }))
-            .find(c => quiet(c.x, c.z) && !SLAVE_ROCKS.has(`${c.x},${c.z}`));
-    };
     let start = -1, waits = 0;
     for (let turn = 0; turn < 8 && !wearsSlaveClothes(s); turn++) {
         for (let t = 0; t < 40 && !q.dialogOpen(); t++) {
             await q.guard('slave');
             const n = slave();
-            if (!n) { if (t === 0) await s.direct({ type: 'walkTo', x: 3287, z: 3017, running: true, reason: 'SDK' }); }
-            else {
-                const c = beside(n), at = me();
-                if (c && (at.worldX !== c.x || at.worldZ !== c.z) && t < 25) await s.direct({ type: 'walkTo', x: c.x, z: c.z, running: true, reason: 'SDK' });
-                else await q.talkTo(n);
-            }
+            if (!n) { if (t === 0) await s.direct({ type: 'walkTo', x: SLAVE.x, z: SLAVE.z, running: true, reason: 'SDK' }); }
+            else if (t % 7 === 0) await q.talkTo(n);
             await waitTicks(s, 1);
         }
         if (start < 0) start = s.tick();

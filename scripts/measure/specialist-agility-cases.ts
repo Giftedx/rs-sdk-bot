@@ -128,24 +128,13 @@ export const SPECIALIST_AGILITY_CASES: BenchCase[] = [
         timeoutMs: 900_000,
     },
     {
-        // The metal key with a helper at the captain, then the slave's clothes with a second helper that keeps the mercenary away.
+        // The metal key with a helper at the captain, then the slave's clothes while a second helper kills the two mercenaries.
         key: 'extra:agility-specialist-camp',
         script: 'scripts/measure/agility-camp-case.ts',
         preset: 'fresh_lumbridge',
         presetConfig: CAMP_PLAYER,
-        scriptArgs: ['{bot:c}', '{bot:p}'],
-        companions: [campHelper('c', 3268, 3034), campHelper('p', 3300, 3018)],
-        pass: (out: string) => /^RESULT ok keyTicks=/m.test(out),
-        timeoutMs: 600_000,
-    },
-    {
-        // The metal key with a helper at the captain, then the slave's clothes with nobody near the mercenary.
-        key: 'extra:agility-specialist-camp-nopin',
-        script: 'scripts/measure/agility-camp-case.ts',
-        preset: 'fresh_lumbridge',
-        presetConfig: CAMP_PLAYER,
-        scriptArgs: ['{bot:c}'],
-        companions: [campHelper('c', 3268, 3034)],
+        scriptArgs: ['{bot:c}', '{bot:g}'],
+        companions: [campHelper('c', 3268, 3034), campHelper('g', 3299, 3020)],
         pass: (out: string) => /^RESULT ok keyTicks=/m.test(out),
         timeoutMs: 600_000,
     },

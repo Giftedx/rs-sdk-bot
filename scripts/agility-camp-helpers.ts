@@ -2,8 +2,8 @@
 //   CaptainHelper: an account with the quest complete. It holds the Mercenary Captain at a few hitpoints, and its last
 //     spell flies when the player ends the challenge, so the captain dies while he fights the player and the player gets
 //     the metal key (mercenary_captain.rs2 ai_queue3).
-//   MercenaryPin: an account with the quest complete (the camp guards leave it alone) and a metal key, inside the camp.
-//     It keeps the mercenary away who jails a player that fails at the slave's lock (mining_slave.rs2:116).
+//   MercenaryKiller: an account with the quest complete (the camp guards leave it alone) and a metal key, inside the camp.
+//     It kills the two mercenaries who jail a player that fails at the slave's lock (mining_slave.rs2:116).
 import { openBot, settle } from '../packages/core/src/bot';
 import type { Session } from '../packages/core/src/inprocess';
 import { componentId } from '../packages/core/src/logout';
@@ -140,30 +140,49 @@ export class CaptainHelper extends CampHelper {
     }
 }
 
-export class MercenaryPin extends CampHelper {
-    /** The mercenary near the slave at (3287,3016): spawn, and 3 tiles of wander (quest_desertrescue.npc). */
-    static readonly SPAWN = { x: 3296, z: 3018 };
-    private index: number | null = null;
+/** The two mercenaries within 10 tiles of the slave at (3302,3016) (m51_47.jm2); each wanders 3 tiles. */
+const SLAVE_GUARDS = [{ x: 3296, z: 3018 }, { x: 3301, z: 3022 }];
 
-    // A mercenary follows a player up to 4 tiles from its spawn (Npc.ts targetWithinMaxRange), so beside this post it
-    // stands at x 3299, 12 tiles or more from a player at the slave.
-    constructor(name: string) { super(name, { x: 3300, z: 3018 }); }
+export class MercenaryKiller extends CampHelper {
+    private readonly index: (number | null)[] = SLAVE_GUARDS.map(() => null);
+    private readonly hp: (number | null)[] = SLAVE_GUARDS.map(() => null);
+    private readonly deadAt = SLAVE_GUARDS.map(() => -9999);
+    private kill = false;
 
-    /** The mercenary stands beside the helper. */
-    holds(): boolean {
-        const s = this.session, n = s?.sdk.getNearbyNpcs().find(m => m.index === this.index);
-        return !!n && !this.stopFlag && (n.tileX ?? n.x) >= 3298;
-    }
+    constructor(name: string) { super(name, { x: 3299, z: 3020 }); }
+
+    /** Before this the helper only wounds the two mercenaries, so that the kills are quick. */
+    startKills(): void { this.kill = true; }
+    stopKills(): void { this.kill = false; }
+    /** Both have 20 hitpoints or fewer (one spell can kill) or are dead. */
+    wounded(): boolean { return this.hp.every((hp, i) => this.gone(i) || hp !== null && hp <= 20); }
+    /** Both are dead; each comes back after 100 ticks. */
+    done(): boolean { return this.hp.every((_, i) => this.gone(i)); }
+    state(): string { return `hp=${this.hp.join()} gone=${this.hp.map((_, i) => this.gone(i)).join()}`; }
+    private gone(i: number): boolean { return !!this.session && this.session.tick() - this.deadAt[i]! < 95; }
 
     protected async work(s: Session): Promise<void> {
         await retaliateOff(s);
         while (!this.stopFlag) {
-            const near = s.sdk.getNearbyNpcs().filter(m => /^mercenary$/i.test(m.name) && cheb({ x: m.tileX ?? m.x, z: m.tileZ ?? m.z }, MercenaryPin.SPAWN) <= 3);
-            // Two mercenaries can meet here, so the helper keeps the first one that it saw alone at this spawn.
-            if (this.index === null && near.length === 1) this.index = near[0]!.index;
-            const n = near.find(m => m.index === this.index);
-            // One weak spell makes him come and stay; he is never killed.
-            if (await this.ready(s) && n && !this.holds() && this.castReady(s)) await this.cast(s, n.index, 'magic:wind_strike');
+            const all = s.sdk.getNearbyNpcs().filter(m => /^mercenary$/i.test(m.name));
+            SLAVE_GUARDS.forEach((spawn, i) => {
+                const near = all.filter(m => !this.index.includes(m.index) && cheb({ x: m.tileX ?? m.x, z: m.tileZ ?? m.z }, spawn) <= 3);
+                // The wander squares overlap, so the helper takes a mercenary only when no other one is in the square.
+                if (this.index[i] === null && near.length === 1) this.index[i] = near[0]!.index;
+                const n = all.find(m => m.index === this.index[i]);
+                if (n) this.hp[i] = n.hp;
+                else if (this.hp[i] !== null) {
+                    this.hp[i] = null;
+                    this.deadAt[i] = s.tick();
+                    console.log(`MERC_DEAD ${i} t=${s.tick()}`);
+                }
+            });
+            if (await this.ready(s) && this.castReady(s)) {
+                // In the single combat area the other mercenary must wait 8 ticks after the last hit, so finish one first.
+                const i = SLAVE_GUARDS.findIndex((_, k) => all.some(m => m.index === this.index[k])
+                    && (this.hp[k] === null || this.hp[k]! > 20 || this.kill && this.hp[k]! > 0));
+                if (i >= 0) await this.cast(s, this.index[i]!, 'magic:fire_wave');
+            }
             await waitTicks(s, 1);
         }
     }
