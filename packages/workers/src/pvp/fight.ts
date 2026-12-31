@@ -1617,7 +1617,8 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
         const oppDue = oppChangedAt + (oppStyle === 'magic' ? 5 : oppStyle === 'ranged' ? 3 : 4);
         const shownGuard: Style | null = prayers.activePrayers[PRAYER.melee] ? 'melee' : prayers.activePrayers[PRAYER.missiles] ? 'ranged' : prayers.activePrayers[PRAYER.magic] ? 'magic' : null;
         let countered: Style | null = null;
-        if (o.counterRead && shownGuard && predictor.seen().size === 2) {
+        const steady = o.steadyAfter !== undefined && now - oppChangedAt >= o.steadyAfter;
+        if (o.counterRead && !steady && shownGuard && predictor.seen().size === 2) {
             let otherCount = 0;
             let otherStyle: Style | null = null;
             for (const st of predictor.seen()) {
@@ -1625,7 +1626,7 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
             }
             if (otherCount === 1) countered = otherStyle;
         }
-        const predicted = o.predictPrayer && !hitter && (!o.snapPrayer || now >= oppDue - (o.snapLead ?? 1)) ? countered ?? predictor.predict() : null;
+        const predicted = o.predictPrayer && !steady && !hitter && (!o.snapPrayer || now >= oppDue - (o.snapLead ?? 1)) ? countered ?? predictor.predict() : null;
         const pluralityStyle = (list: readonly NearbyPlayer[]) => {
             const n = new Map<Style, number>();
             for (const p of list) { const w = observePlayer(s.client, p.index); const st = weaponStyle(w?.worn[3]); n.set(st, (n.get(st) ?? 0) + 1); }

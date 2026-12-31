@@ -74,6 +74,10 @@ export type FightOptions = {
     // counterRead: with predictPrayer, against an opponent that has shown two styles, predict the style our overhead
     // does not show now (see the loop). Off by default.
     counterRead?: boolean;
+    // steadyAfter: an opponent that has shown one style for this many ticks has stopped its switches, so the overhead goes
+    // back to the weapon it shows. Without it, one switch early in the fight made predictPrayer and counterRead pray
+    // against the other style for the whole fight. Not set, the predictions never end.
+    steadyAfter?: number;
     // adaptStyles: learn from the overhead each attack met whether to attack with a style the opponent's overhead does
     // not show or with the one it shows (see the loop). Off by default.
     adaptStyles?: boolean;
