@@ -112,7 +112,7 @@ export class KnockoutCrew {
     private helper(s: Session, i: number): () => void {
         const { den } = this;
         const watch = new SleepWatch();
-        let lastMessage = -1, struck: number | undefined, following: number | undefined, lureAt = -99, pages = 0, stagedAt = -1, moved = -99;
+        let lastMessage = -1, struck: number | undefined, following: number | undefined, lureAt = -99, pages = 0, leading = false, stagedAt = -1, moved = -99;
         const st = () => s.sdk.getState() as any;
         const thugsSeen = (): Npc[] => (st()?.nearbyNpcs ?? []).filter((n: Npc) => den.npc.test(n.name));
         const me = (): Tile => ({ x: st().player.worldX, z: st().player.worldZ });
@@ -173,14 +173,14 @@ export class KnockoutCrew {
             }
             // He follows. To the tile in front of the house first, so that he comes to the curtain in a straight line.
             const at = npcTile(mine);
-            if (far(at, me()) > 5) { if (stagedAt < 0) stagedAt = s.tick(); if (s.tick() - stagedAt > 14) { this.note(`h${i} lost thug ${mine.index} at ${at.x},${at.z}`); following = undefined; stagedAt = -1; return; } }
+            if (far(at, me()) > 5) { if (stagedAt < 0) stagedAt = s.tick(); if (s.tick() - stagedAt > 14) { this.note(`h${i} lost thug ${mine.index} at ${at.x},${at.z}`); following = undefined; leading = false; this.entering = false; stagedAt = -1; return; } }
             else stagedAt = -1;
             if (slot === 0) {
                 this.curtainWanted = inDen(den, at) ? 'shut' : 'open';
                 if (inDen(den, at)) return;
-                if (inDen(den, me())) { walk(den.deep); return; }
+                if (leading || inDen(den, me())) { walk(den.deep); return; }
                 if (far(me(), den.stage) > 0) { walk(den.stage); return; }
-                if (far(at, me()) <= 1) walk(den.deep);
+                if (far(at, me()) <= 1) { leading = true; walk(den.deep); }
                 return;
             }
             if (this.go) { walk(den.deep); return; }
