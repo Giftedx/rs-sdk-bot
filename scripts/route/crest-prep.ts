@@ -581,7 +581,8 @@ export async function leaveGoldRooms(q: QuestPrepHandle): Promise<void> {
  */
 export function goldRoomDrops(pack: readonly { id: number; slot: number }[], want: number): number[] {
     const I = CREST_PREP_ITEMS, has = (id: number) => pack.some(i => i.id === id);
-    const raw = new Map<number, number>([[I.rawTuna, I.tuna], [I.rawSwordfish, I.swordfish], [I.rawShrimp, I.shrimp], [I.rawBass, I.bass]]);
+    // The harpoon gives either fish, so only these two leave spare raw ones.
+    const raw = new Map<number, number>([[I.rawTuna, I.tuna], [I.rawSwordfish, I.swordfish]]);
     const gear = new Set<number>([I.smallNet, I.bigNet, I.harpoon]);
     const rank = (i: { id: number; slot: number }): number => {
         const cooked = raw.get(i.id);
