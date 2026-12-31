@@ -113,6 +113,24 @@ export const IRON_WOOD_CASES: BenchCase[] = [
     })),
 ];
 
+// One Iron Man account alone on the logs of the top floor of Lumbridge castle (castle-fire.ts).
+export const IRON_FIRE_CASES: BenchCase[] = [
+    ...(['-short', '', '-late'] as const).map((kind): BenchCase => ({
+        // "-short" plays twelve rounds from Firemaking 50. The others play the whole run of a new account.
+        key: kind === '-short' ? 'extra:castle-fire-short' : `extra:iron-firemaking-solo${kind}`,
+        script: 'scripts/iron-firemaking-solo.ts',
+        preset: 'fresh_lumbridge',
+        presetConfig: kind === '-short' ? { position: { x: 3206, z: 3224, level: 2 }, skills: { Firemaking: 50 }, inventory: [{ id: 590, count: 1 }] } : FRESH_TUTORIAL_START,
+        scriptArgs: kind === '-short' ? ['ROUNDS=12', 'CAP=600'] : ['CAP=8000'],
+        engineEnv: { SIM_LIVE_CROWD: '1', ...(kind === '-late' ? { SIM_LATE_CLICKS: '1' } : {}) },
+        offlineWait: true,
+        solo: true,
+        pass: kind === '-short' ? stdout => /^RESULT ok /m.test(stdout) : specialistPass,
+        timeoutMs: 3_600_000,
+        output: /\bscored=(\d+)/,
+    })),
+];
+
 export const SPECIALIST_GATHERING_CASES: BenchCase[] = [
     {
         key: 'skiller:fletching:specialist',
