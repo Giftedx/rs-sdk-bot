@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { clickLanding, dropSlots, isBesideTree, logChance, nextSwings, OBJ_LOGS, OBJ_WILLOW_LOGS, outOfGuardReach, rankStands, wantsPrayer, TWIN_TREES, WOODCUTTING_SPECIALIST_SUPPLIES } from './woodcutting-specialist';
+import { clickLanding, dropSlots, isBesideTree, knightComes, logChance, nextSwings, OBJ_LOGS, OBJ_WILLOW_LOGS, outOfGuardReach, rankStands, wantsPrayer, TWIN_TREES, WOODCUTTING_SPECIALIST_SUPPLIES } from './woodcutting-specialist';
 
 const NEAR_OAKS = { x: 3117, z: 3242 };
 
@@ -59,4 +59,10 @@ test('a click ends on the side that the client finds first', () => {
     expect(clickLanding({ x: 3089, z: 3231 }, north, blocked)).toEqual({ x: 3089, z: 3233 });
     expect(clickLanding({ x: 3089, z: 3233 }, middle, blocked)).toEqual({ x: 3088, z: 3233 });
     expect(clickLanding({ x: 3095, z: 3231 }, middle, blocked)).toBeUndefined();
+});
+
+test('a tree in the straight way stops the knight', () => {
+    const blocked = (x: number, z: number) => x >= 3092 && x <= 3095 && z >= 3220 && z <= 3223 && !(x >= 3094 && z <= 3221);
+    expect(knightComes({ x: 3094, z: 3220 }, { x: 3089, z: 3231 }, blocked)).toBe(false);
+    expect(knightComes({ x: 3101, z: 3226 }, { x: 3089, z: 3231 }, blocked)).toBe(true);
 });

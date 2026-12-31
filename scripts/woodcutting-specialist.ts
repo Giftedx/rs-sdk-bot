@@ -19,7 +19,6 @@ import {
     OBJ_GLORY_4,
     OBJ_KNIFE,
     OBJ_LOGS,
-    OBJ_SHARK,
     SKILL_MULTI3_MAKE1_A,
 } from './gathering-specialist-lib';
 
@@ -35,6 +34,7 @@ export const OBJ_DRAGON_BONES = 536;
 export const OBJ_PRAYER_POTION_4 = 2434;
 export const PRAYER_POTION_IDS = [2434, 139, 141, 143] as const;
 export const OBJ_AIR_RUNE = 556;
+export const OBJ_CAKE = 1891;
 export const OBJ_MIND_RUNE = 558;
 export const PROTECT_FROM_MELEE_PRAYER = 14;
 const PROTECT_LEVEL = 43;
@@ -42,7 +42,7 @@ const GLORY_IDS = [1712, 1710, 1708, 1706] as const;
 
 // 25 items fit after 4-tick tutorial junk drop (keeping Shortbow + 25 supply slots = 26 occupied slots).
 // 11 dragon bones give Prayer 43. The robes and the symbol slow the drain, and the prayer is on only for the swings, so 6 doses hold it to 99.
-// The sharks are for a swing that a late click leaves open: the HP floor ends a run that has no food.
+// A cake holds 3 meals in one slot, for a swing that a late click leaves open: the HP floor ends a run that has no food.
 export const WOODCUTTING_SPECIALIST_SUPPLIES: Readonly<Record<number, number>> = {
     [OBJ_RUNE_AXE]: 1,
     [OBJ_KNIFE]: 1,
@@ -54,8 +54,8 @@ export const WOODCUTTING_SPECIALIST_SUPPLIES: Readonly<Record<number, number>> =
     [OBJ_AIR_RUNE]: 150,
     [OBJ_MIND_RUNE]: 150,
     [OBJ_DRAGON_BONES]: 11,
-    [OBJ_PRAYER_POTION_4]: 3,
-    [OBJ_SHARK]: 2,
+    [OBJ_PRAYER_POTION_4]: 2,
+    [OBJ_CAKE]: 3,
 };
 
 const WC_KEEP_IDS = new Set<number>([...Object.keys(WOODCUTTING_SPECIALIST_SUPPLIES).map(Number), ...GLORY_IDS, ...PRAYER_POTION_IDS, OBJ_SHORTBOW]);
@@ -108,6 +108,8 @@ const SWING = 5;
 /** The server moves a running player 2 tiles in a tick, then tries the click again in the same tick. */
 const RUN_STEPS = 2;
 
+const blockedTile = (x: number, z: number) => !isTileWalkable(0, x, z);
+
 /** A monster reads the prayer in the tick of its swing, and the prayer drains only in the ticks when it is on. So it is on for a swing, for an overdue swing, and while no beat is known. */
 export function wantsPrayer(attackers: readonly number[], t: number): boolean {
     return attackers.length === 0 || attackers.some(hit => t - hit >= SWING);
@@ -150,6 +152,21 @@ export function clickLanding(from: { x: number; z: number }, tree: Tree, blocked
         }
     }
     return undefined;
+}
+
+/** The knight walks straight towards the player, so a tree or a wall between them stops it. */
+export function knightComes(from: { x: number; z: number }, to: { x: number; z: number }, blocked: (x: number, z: number) => boolean): boolean {
+    let { x, z } = from;
+    for (let i = 0; i < 24; i++) {
+        if (Math.abs(to.x - x) + Math.abs(to.z - z) <= 1) return true;
+        const dx = Math.sign(to.x - x), dz = Math.sign(to.z - z);
+        const east = dx !== 0 && !blocked(x + dx, z), north = dz !== 0 && !blocked(x, z + dz);
+        if (east && north && !blocked(x + dx, z + dz) && Math.max(Math.abs(to.x - x), Math.abs(to.z - z)) > 1) { x += dx; z += dz; }
+        else if (east) x += dx;
+        else if (north) z += dz;
+        else return false;
+    }
+    return false;
 }
 
 export interface TreeStand {
@@ -340,7 +357,7 @@ async function chopTo99(s: Session, stop: () => boolean, stats: ChopStats): Prom
         }
         const steps = target ? Math.max(Math.abs(target.x - pos.x), Math.abs(target.z - pos.z)) : 0;
         // A click may end on another side of the tree than the stand. At the willows the knight must reach that side too.
-        const landing = target && steps <= RUN_STEPS ? (wood === WILLOW_WOOD ? clickLanding(pos, target.tree, (x, z) => !isTileWalkable(0, x, z)) : target) : undefined;
+        const landing = target && steps <= RUN_STEPS ? (wood === WILLOW_WOOD ? clickLanding(pos, target.tree, blockedTile) : target) : undefined;
         const clickable = landing !== undefined && (wood === JAIL_WOOD || inKnightReach(landing.x, landing.z));
         // The walk to the willows takes no longer than the walk to an oak on the other side of the jail.
         farOak = wood === JAIL_WOOD && lvl >= willowFrom - 8 && (!target || steps > 4);
@@ -409,7 +426,7 @@ async function chopTo99(s: Session, stop: () => boolean, stats: ChopStats): Prom
             stats.buried++;
         } else {
             const prey = !attacked && guarded && now - lastTag > 14 && beat.delay < t && itemQty(s, OBJ_MIND_RUNE) > 0
-                ? st.nearbyNpcs.filter(n => /^(black knight|jail guard)$/i.test(n.name) && n.hp !== 0 && n.distance <= (wood === WILLOW_WOOD ? 13 : 9) && !(n.index === tagged && now - lastTag < 25) && (n.distance > 9 || inView(pos, n)))
+                ? st.nearbyNpcs.filter(n => /^(black knight|jail guard)$/i.test(n.name) && n.hp !== 0 && n.distance <= (wood === WILLOW_WOOD ? 13 : 9) && !(n.index === tagged && now - lastTag < 25) && (n.distance > 9 || inView(pos, n)) && (wood === JAIL_WOOD || knightComes(n, pos, blockedTile)))
                     .sort((a, b) => a.distance - b.distance)[0]
                 : undefined;
             if (prey) {
