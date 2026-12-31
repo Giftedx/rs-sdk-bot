@@ -3,8 +3,7 @@
 import type { Session } from '../packages/core/src/inprocess';
 import { componentId } from '../packages/core/src/logout';
 import { hasSessionPrayerGuard } from '../packages/core/src/prayer-guard';
-import { expandPath, type PathTile } from '../packages/core/src/walk/path';
-import { sessionWalker, walkPath } from '../packages/core/src/walk';
+import { expandPath, sessionWalker, walkPath, type PathTile } from '../packages/core/src/walk';
 import { MAGIC_ARENA_GIVE, MAGIC_ARENA_NOTED } from '../packages/workers/src/logistics/specialist-supply';
 import { configureSpecialistGuardEnv } from './combat-quest-specialists';
 import { findLongPath, initPathfinding } from '../vendor/rs-sdk/sdk/pathfinding';

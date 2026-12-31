@@ -262,7 +262,7 @@ export const SPECIALIST_FAST_SKILLS_EXTERNAL_CASES: readonly BenchCase[] = [
   ],
  },
  {
-  key: 'extra:specialist-mage',
+  key: 'skiller:magic:specialist-arena',
   script: 'scripts/measure/specialist-bench.ts',
   preset: 'fresh_lumbridge',
   presetConfig: freshTutorialStart(),

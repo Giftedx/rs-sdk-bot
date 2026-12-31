@@ -686,7 +686,7 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
             }),
         }],
         planTicks: 844,
-        planSource: 'hosted-bench extra:specialist-mage 829-863t on seeds 7 to 30 (<=862t vs #1 880t)',
+        planSource: 'hosted-bench skiller:magic:specialist-arena 829-863t on seeds 7 to 30 (<=862t vs #1 880t)',
         targetCap: 862,
     },
     {
