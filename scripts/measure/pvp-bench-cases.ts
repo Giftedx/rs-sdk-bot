@@ -100,6 +100,25 @@ const DUEL_OPTIONS: Readonly<Record<string, object>> = {
   'stand-off-2': { standOff: 2 }, 'accurate': { meleeStyle: 0 }, 'snap-2': { snapLead: 2 },
 };
 
+const MELEE = { rotation: ['melee'] }, MAGIC = { rotation: ['magic'] };
+const longbow = (below: number) => ({ specReserve: 0, spec: { kit: [itemId('magic_longbow')], bar: 'combat_bow:specbar', cost: 350, below, style: 'ranged' } });
+const whipSpec = { spec: { kit: [itemId('abyssal_whip')], bar: 'combat_whip:specbar', cost: 500, below: 0.65, style: 'melee' } };
+/** name -> [kit, fight options] of a whole duel build. */
+const DUEL_BUILDS: Readonly<Record<string, readonly [string, object]>> = {
+  same: ['duel-verac-food', {}], 'verac-melee': ['duel-verac-food', MELEE], 'verac-nospec': ['duel-verac-food-nospec', MELEE], 'verac-recoil': ['duel-verac-recoil', MELEE],
+  'verac-longbow': ['duel-verac-longbow', { ...MELEE, ...longbow(0.65) }], 'verac-longbow-any': ['duel-verac-longbow', { ...MELEE, ...longbow(1) }],
+  'verac-maul-60': ['duel-verac-maul', { ...MELEE, maulFollow: 0.6, spec: undefined }], 'verac-maul-75': ['duel-verac-maul', { ...MELEE, maulFollow: 0.75, spec: undefined }],
+  'whip-melee': ['duel-plate-food', MELEE], 'whip-whipspec': ['duel-plate-food', { ...MELEE, ...whipSpec }],
+  'ahrim-blood': ['duel-ahrim-blood', { ...MAGIC, damageSpell: 12929 }], 'ahrim-ice': ['duel-ahrim-ice', { ...MAGIC, damageSpell: 12891 }],
+};
+const GUARDS: Readonly<Record<string, object>> = { 0: {}, 4: { guardMelee: 4, provenStyle: 3 }, 6: { guardMelee: 6, provenStyle: 3 }, 10: { guardMelee: 10, provenStyle: 3 }, '6-predict': { guardMelee: 6 } };
+const GUARD_RIVALS: Readonly<Record<string, readonly [string, object]>> = {
+  melee: ['duel-verac-food', MELEE], bow: ['duel-verac-food', { rotation: ['ranged'], spec: undefined }], mix: ['duel-verac-food', {}], mage: ['duel-ahrim-blood', { ...MAGIC, damageSpell: 12929 }],
+};
+const DUEL_RIVALS: Readonly<Record<string, readonly [string, object]>> = {
+  veracmelee: ['duel-verac-food', MELEE], plate: ['duel-plate-nostaff', {}], platemelee: ['duel-plate-food', MELEE], blood: ['duel-ahrim-blood', { ...MAGIC, damageSpell: 12929 }], army: [ARMY_TARGET_KIT, {}],
+};
+
 export const kitFixture = (kit: string, x: number, z = 3555): SaveConfig => ({
   position: { x, z, level: 0 },
   skills: kitSkills(kit),
@@ -980,10 +999,14 @@ export function buildPvpCases(sparEngine: Record<string, string>): BenchCase[] {
     // army's whip kit. The same kit on both sides is the control: the start side counts (pk-spar.ts).
     ...['duel-verac', 'duel-plate-nostaff', 'duel-robes-ice', ARMY_TARGET_KIT].flatMap(rival => Object.keys(KITS).filter(k => k.startsWith('duel-') && !k.endsWith('-open'))
       .map(kit => sparMatrix(`extra:spar-duelkit-${kit}-vs-${rival}-x8`, Array.from({ length: 8 }, (_, i) => ((i >> 1) % 2 ? [rival, kit] : [kit, rival]) as [string, string]), ['SPAR_A=champion', 'SPAR_B=champion']))),
-    // After how many hits of one style the overhead stays on that style: against a rival with one style and one that changes.
-    ...Object.entries({ melee: { rotation: ['melee'] }, bow: { rotation: ['ranged'], spec: undefined }, mix: {} }).flatMap(([rival, theirs]) => [0, 1, 2, 3, 4].map(n =>
-      sparMatrix(`extra:spar-duelopt-proven-${n}-vs-${rival}-x8`, Array.from({ length: 8 }, () => ['duel-verac-food', 'duel-verac-food'] as [string, string]),
-        ['SPAR_A=champion', 'SPAR_B=champion', 'SPAR_SWAP=1', `SPAR_A_OPTS=${JSON.stringify(n ? { provenStyle: n } : {})}`, `SPAR_B_OPTS=${JSON.stringify(theirs)}`]))),
+    // The overhead by the real hits of the rival: against each rival with one style, and one that changes. Both wear the same kit but for the mage.
+    ...Object.entries(GUARD_RIVALS).flatMap(([rival, [theirKit, theirs]]) => Object.entries(GUARDS).map(([name, o]) => sparMatrix(`extra:spar-duelopt-guard-${name}-vs-${rival}-x8`,
+      Array.from({ length: 8 }, (_, i) => ((i >> 1) % 2 ? [theirKit, 'duel-verac-food'] : ['duel-verac-food', theirKit]) as [string, string]),
+      ['SPAR_A=champion', 'SPAR_B=champion', 'SPAR_SWAP=1', `SPAR_A_OPTS=${JSON.stringify(o)}`, `SPAR_B_OPTS=${JSON.stringify(theirs)}`]))),
+    // Whole builds, the kit with its own turns, against five rivals. Every side prays by the real hits (provenStyle).
+    ...Object.entries(DUEL_RIVALS).flatMap(([rival, [theirKit, theirs]]) => Object.entries(DUEL_BUILDS).map(([name, [kit, o]]) => sparMatrix(`extra:spar-duelopt-build-${name}-vs-${rival}-x8`,
+      Array.from({ length: 8 }, (_, i) => ((i >> 1) % 2 ? [theirKit, kit] : [kit, theirKit]) as [string, string]),
+      ['SPAR_A=champion', 'SPAR_B=champion', 'SPAR_SWAP=1', `SPAR_A_OPTS=${JSON.stringify({ provenStyle: 3, ...o })}`, `SPAR_B_OPTS=${JSON.stringify({ provenStyle: 3, ...theirs })}`]))),
     // One fight option changed for the duel kit, on both kits the same, and against the plate. The sides change (SPAR_SWAP).
     ...['duel-verac-food', 'duel-plate-nostaff'].flatMap(rival => Object.entries(DUEL_OPTIONS).map(([name, o]) => sparMatrix(`extra:spar-duelopt-${name}-vs-${rival}-x8`,
       Array.from({ length: 8 }, (_, i) => ((i >> 1) % 2 ? [rival, 'duel-verac-food'] : ['duel-verac-food', rival]) as [string, string]), ['SPAR_A=champion', 'SPAR_B=champion', 'SPAR_SWAP=1', `SPAR_A_OPTS=${JSON.stringify(o)}`]))),

@@ -56,6 +56,14 @@ const duelSet = (brother: 'verac' | 'guthan' | 'dharok', carried: string[] = [],
         carried: pack, food: 27 - pack.length, foodItem: 'mantaray',
         switches: { ranged: ['magic_shortbow'], melee: [weapon] }, options: { rotation: ['ranged', 'melee'], ...(spec ? { spec: { ...WHIP_SPEC, kit: [itemId('dragon_dagger_p')] } } : {}), ...more } };
 };
+// Ahrim's whole set with a barrage each turn: plate has negative Magic defence, and the set takes 5 Strength off at 1 hit in 4.
+const duelMage = (damageSpell: number, runes: [string, number][]): KitSpec => {
+    const { shield: _shield, ...worn } = DUEL;
+    return { worn: { ...worn, hat: 'barrows_ahrim_head', torso: 'barrows_ahrim_body', legs: 'barrows_ahrim_legs', weapon: 'barrows_ahrim_weapon' },
+        carried: ['magic_shortbow', 'dragon_dagger_p', ...runes, ...PRAYER_POTS], food: 20, foodItem: 'mantaray',
+        switches: { magic: ['barrows_ahrim_weapon'], ranged: ['magic_shortbow'], melee: ['dragon_dagger_p'] },
+        options: { rotation: ['magic'], damageSpell, castArmour: 'keep', spec: { ...WHIP_SPEC, kit: [itemId('dragon_dagger_p')] } }, varps: { 439: 1 } };
+};
 // The robe build of the late game: Ancient Magicks with the staff, the bow and the whip.
 const duelRobes = (damageSpell: number, worn: Partial<KitSpec['worn']> = {}): KitSpec => ({
     worn: { ...DUEL, hat: 'barrows_ahrim_head', torso: 'barrows_ahrim_body', legs: 'barrows_ahrim_legs', ...worn },
@@ -83,6 +91,11 @@ export const TRIBRID_KITS: Readonly<Record<string, KitSpec>> = {
     'duel-verac-food-vamb': duelSet('verac', [], {}, { freeze: false, worn: { hands: 'black_dragon_vambraces' } }),
     'duel-verac-food-karam': duelSet('verac', ['tbwt_cooked_karambwan', 'tbwt_cooked_karambwan', 'tbwt_cooked_karambwan'], { comboFood: true }, { freeze: false }),
     'duel-verac-food-nospec': duelSet('verac', [], {}, { freeze: false, spec: false }),
+    'duel-verac-recoil': duelSet('verac', ['ring_of_recoil', 'ring_of_recoil'], {}, { freeze: false }),
+    'duel-verac-longbow': duelSet('verac', ['magic_longbow'], {}, { freeze: false, spec: false }),
+    'duel-verac-maul': duelSet('verac', ['granite_maul'], {}, { freeze: false }),
+    'duel-ahrim-blood': duelMage(SPELLS.bloodBarrage, [['deathrune', 800], ['bloodrune', 800], ['soulrune', 200]]),
+    'duel-ahrim-ice': duelMage(SPELLS.iceBarrage, [['deathrune', 800], ['bloodrune', 400], ['waterrune', 1200]]),
     'duel-guthan': duelSet('guthan'),
     'duel-dharok': duelSet('dharok'),
     'duel-robes-ice': duelRobes(SPELLS.iceBarrage),

@@ -621,6 +621,7 @@ const TURN: Record<Style, number> = { magic: 5, ranged: 4, melee: 4 };
 // A crystal bow attacks each 5 ticks (attackrate in the gear data).
 export const rangedWeaponDelay = (ids: readonly number[] | undefined, rapid: boolean, names = getObjNames()) =>
     ((ids ?? []).some(id => /_(knife|dart)(_p)?$/.test(names.get(id) ?? '')) ? 3 : (ids ?? []).some(id => /crystal_bow/.test(names.get(id) ?? '')) ? 5 : TURN.ranged) - (rapid ? 1 : 0);
+const GRANITE_MAUL = 4153, RING_OF_RECOIL = 2550;
 /** True on the one tick in which the player at `index` starts an attack: an attack animation in its first frame. */
 export function startsAttack(client: unknown, index: number, isAttack: (anim: number) => boolean = isCombatAttackAnim): boolean {
     const p = (client as { players?: ({ primaryAnim?: number; primaryAnimCycle?: number; primaryAnimFrame?: number } | null)[] } | undefined)?.players?.[index];
@@ -1156,6 +1157,7 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
             .catch(error => log(`PK no paths for the escape: ${error instanceof Error ? error.message : String(error)}`));
     }
     const predictor = new StylePredictor(), oppAttacks: Style[] = [];
+    let maulAt = -10;
     let decoySeen = false;
     let oppStyle: Style | null = null, oppChangedAt = start, earlyFreezes = 0;
     // A bench run (BENCH_SEED) with no mixSeed seeds its random choices from the seed and the account name, so a route
@@ -1614,7 +1616,7 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
         const hitter = !o.facedPrayer && lastHit && lastHit.src !== target?.index ? observePlayer(s.client, lastHit.src) : null;
         if (seen) {
             const shown = weaponStyle(seen.worn[3]);
-            if (o.provenStyle && startsAttack(s.client, target!.index)) oppAttacks.push(shown);
+            if ((o.provenStyle || o.guardMelee) && startsAttack(s.client, target!.index)) oppAttacks.push(shown);
             predictor.observe(shown);
             if (shown !== oppStyle) {
                 if (oppStyle === 'magic' && shown === 'melee' && now - oppChangedAt <= DECOY_TICKS && target && adjacent(at, target)) decoySeen = true;
@@ -1624,7 +1626,7 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
         const oppDue = oppChangedAt + (oppStyle === 'magic' ? 5 : oppStyle === 'ranged' ? 3 : 4);
         const shownGuard: Style | null = prayers.activePrayers[PRAYER.melee] ? 'melee' : prayers.activePrayers[PRAYER.missiles] ? 'ranged' : prayers.activePrayers[PRAYER.magic] ? 'magic' : null;
         let countered: Style | null = null;
-        const proven = o.provenStyle && oppAttacks.length >= o.provenStyle && oppAttacks.slice(-o.provenStyle).every(st => st === oppAttacks.at(-1)) ? oppAttacks.at(-1)! : null;
+        const proven = o.guardMelee && (oppAttacks.length < 2 || oppAttacks.slice(-o.guardMelee).includes('melee')) ? 'melee' : o.provenStyle && oppAttacks.length >= o.provenStyle && oppAttacks.slice(-o.provenStyle).every(st => st === oppAttacks.at(-1)) ? oppAttacks.at(-1)! : null;
         if (o.counterRead && shownGuard && predictor.seen().size === 2) {
             let otherCount = 0;
             let otherStyle: Style | null = null;
@@ -1955,6 +1957,17 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
         });
         // Cooldown ticks: never send OpHeld/InvButton (which call clearPendingAction on the server), but configure
         // prayers and one-time combat-style settings once any melee approach walk has finished.
+        const maul = o.maulFollow !== undefined && lastStyle === 'melee' && now < nextAttack && now >= delayedUntil && now === Math.max(lastAttackAt + lastWalkTicks, maulAt) + 1
+            && energy.energy >= 500 && !dying && adjacent(at, target) && sentEvents <= 2 && lowHealth(seen, o.maulFollow)
+            ? state.equipment.some(e => e.id === GRANITE_MAUL) ? 'worn' : slotOf([GRANITE_MAUL]) : undefined;
+        if (maul) {
+            if (maul !== 'worn') use(maul, /^(Wield|Wear)$/i);
+            if (!energy.on) void sdk.sendClickComponent(componentId('combat_blunt:specbar'));
+            void sdk.sendInteractPlayer(target.index, 2);
+            log(`PK maul special energy ${energy.energy} target ${seen?.health}/${seen?.totalHealth}`);
+            maulAt = now; nextAttack = now + 7; result.specs++; result.attacks.melee++;
+            continue;
+        }
         if (now < nextAttack || unattackableSince >= 0) {
             let budget = 5 - sentEvents;
             const walkingToMelee = now <= lastAttackAt + lastWalkTicks;
@@ -2236,7 +2249,9 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
             ? (o.freezeWear ? inv.filter(i => o.freezeWear!.includes(names.get(i.id) ?? '')).map(i => i.id) : autoMagicFreezeIds)
             : [];
         // Prioritize primary weapon and freeze switches ahead of tank pieces, then allocate overhead/Protect Item before style/strip.
-        const orderedWieldIds = [...freezeWear, ...(keepWeapon ? [] : [...turnIds, ...(turn.style === 'melee' ? tankIds : [])])];
+        const orderedWieldIds = [...freezeWear, ...(keepWeapon ? [] : [...turnIds, ...(turn.style === 'melee' ? tankIds : [])]),
+            // A ring of recoil breaks after 40 damage. A spare one costs a slot and no attack time.
+            ...(state.equipment.some(e => e.slot === 12) ? [] : [RING_OF_RECOIL])];
         for (const id of orderedWieldIds) {
             if (state.equipment.some(e => e.id === id)) continue;
             const item = slotOf([id]);
