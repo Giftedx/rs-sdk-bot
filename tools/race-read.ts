@@ -356,7 +356,7 @@ function waitingRows(main: string, account: string, order: readonly PlannedRow[]
 const SITE_WANTS: Readonly<Record<ResourceSite, string>> = {
     'heroes-runite': 'runite ore', 'shilo-gems': 'the gem rocks of Shilo Village', 'yanille-druids': 'the chaos druids at Yanille',
     'taverley-druids': 'the chaos druids at Taverley', 'ardougne-druids': 'the chaos druids at Ardougne',
-    'blue-dragons': 'room at the blue dragons of Taverley Dungeon', 'wild-course': 'an empty Wilderness Agility course', 'bone-yard': 'an empty Wilderness bone yard',
+    'blue-dragons': 'room at the blue dragons of Taverley Dungeon', 'wild-course': 'an empty Wilderness Agility course', 'wild-laps': 'an empty Wilderness Agility course', 'bone-yard': 'an empty Wilderness bone yard',
 };
 /** Why a logged-out run is no fault: its stage rests until a contested place is ready again (contested-defer.ts SiteWait). */
 function restingStage(main: string, account: string, stage: string | undefined, now: number): string[] {

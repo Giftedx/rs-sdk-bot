@@ -665,7 +665,7 @@ test('laps stop for a hunter: the step asks for the logged-out wait at the cours
     const text = await lundailWayOut(world.q, RUNE_SCIMITAR, laps).then(() => '', (e) => String(e));
     expect(text).toContain('Goondelf');
     expect(text).toContain('combat=90');
-    expect(parseSiteToken(text)).toBe('wild-course');
+    expect(parseSiteToken(text)).toBe('wild-laps');
     expect(shouldWaitOffline(text, 0)).toBe(75);
     // The account stays on the course: the ridge and the way to the lever are open to the hunter.
     expect(onWildLapsWay(world.at)).toBe(true);

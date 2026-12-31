@@ -34,7 +34,7 @@ const names = targetList.split(',').filter(Boolean);
 // protection prayer is a duel that a route's short fight cap turns into a coin toss, and the case tests the route.
 // The route's child keeps the environment of this process.
 // The targets come later, so the site is empty at the first login. SITE_CLEARED=no plays a worker that must see that itself.
-const childEnv: Record<string, string | undefined> = { [SITE_CLEARED_ENV]: 'wild-course', ...process.env };
+const childEnv: Record<string, string | undefined> = { [SITE_CLEARED_ENV]: 'wild-laps', ...process.env };
 if (process.env.TARGET_PRAYER_GUARD !== '1') process.env.PRAYER_GUARD = '0';
 const landsAt = process.env.TARGET_LANDS ? new RegExp(process.env.TARGET_LANDS) : undefined;
 const [toX, toZ] = (process.env.TARGET_TO ?? '').split(',').map(Number);
@@ -128,7 +128,7 @@ if (mode.endsWith('.ts')) {
             continue;
         }
         waits++;
-        childEnv[SITE_CLEARED_ENV] = 'wild-course';
+        childEnv[SITE_CLEARED_ENV] = 'wild-laps';
         if (!done && targets.length) {
             done = true;
             // Monsters of the Wilderness can hold the logout of a target. That is no result of the account under test.

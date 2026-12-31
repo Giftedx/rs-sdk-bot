@@ -889,8 +889,8 @@ export interface WildLaps {
 /** The logged-out wait for the players near the course, before the census of the site holds the login (gateRerunLogin). */
 const WILD_HUNTER_OFFLINE_TICKS = 75;
 /** Live, `players` reached the course from Edgeville in 95 s and killed the account. The rerun goes on from the tile of the stop. */
-export const wildHunterError = (players: readonly string[], combat?: number): string =>
-    `lundail: ${players.join(',')} near the Wilderness course ${waitOfflineText(WILD_HUNTER_OFFLINE_TICKS)} ${CONTESTED_WORD} ${siteToken('wild-course')}${combat === undefined ? '' : ` ${combatToken(combat)}`}`;
+export const wildHunterError = (players: readonly string[], combat?: number, site: 'wild-course' | 'wild-laps' = 'wild-course'): string =>
+    `lundail: ${players.join(',')} near the Wilderness course ${waitOfflineText(WILD_HUNTER_OFFLINE_TICKS)} ${CONTESTED_WORD} ${siteToken(site)}${combat === undefined ? '' : ` ${combatToken(combat)}`}`;
 
 /** The way between the two levers, from the east to Lundail's hut, with the ticks that the obstacle at each point takes:
  *  a web breaks on half of the cuts, and a lever moves the player 7 ticks after the click. */
@@ -969,7 +969,7 @@ export async function wildernessLaps(q: QuestPrepHandle, { left, run, hunters, r
     const near = hunters?.() ?? [];
     if (near.length && left(1) > 0) {
         await leaveSkeletons(q.s).catch(() => false);
-        await q.fail(wildHunterError(near, combat?.()));
+        await q.fail(wildHunterError(near, combat?.(), 'wild-laps'));
     }
     // The gate on the north side runs the player over the ridge to the door south of it (open_course_gates). A slip ends
     // in the wolf pit, which is open to the east.
