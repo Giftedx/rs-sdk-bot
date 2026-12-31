@@ -265,6 +265,9 @@ const SLAYER_POTION_MIN_XP = 60_000;
 /** A pack with fewer doses goes to the bank before the next assignment. A long task takes about 12. */
 const SLAYER_LOW_PRAYER_DOSES = 8;
 const SLAYER_PRAYER_VIALS = 7, SLAYER_POTION_PACK = 26;
+/** The kit of quests can fill the pack, and then one vial or none goes in: two of five Maxed rows played half their tasks with no dose,
+ *  6,000 ticks slower. With SLAYER_VIALS_FIRST=1 the vials go in before the boosts, up to this many slots. The new Slayer row keeps the pack that it was measured with. */
+const VIALS_FIRST_PACK = 26, VIALS_FIRST = 5, vialsFirst = () => process.env.SLAYER_VIALS_FIRST === '1';
 /** Points of one dose (consume_effects.dbrow prayer_potion_effect: 7 and 25%). */
 export const prayerDosePoints = (base: number): number => 7 + Math.floor(base / 4);
 export const prayerDoses = (rows: Stock): number => PRAYER_POTION_IDS.reduce((n, id, i) => n + countById(rows, id) * (4 - i), 0);
@@ -3448,8 +3451,10 @@ export function slayerWithdrawals(pack: Stock, bank: Stock, magic = 1, maxCasts 
     }
     // Prayer potions keep the protection and both boosts on for the whole task, so fewer meals and a fuller pack.
     const potions = prayerDoses(pack) + prayerDoses(bank) >= SLAYER_LOW_PRAYER_DOSES;
-    const packRoom = potions ? SLAYER_POTION_PACK - 3 : 20;
-    let need = (potions ? 4 : 6) - countById(pack, PLAIN_FOOD);
+    const first = potions && vialsFirst();
+    // The key, the shield and the gem come last, so the pack keeps a slot for each of them that it lacks.
+    const packRoom = first ? VIALS_FIRST_PACK - [DUSTY_KEY, ANTI_DRAGON_SHIELD, GEM].filter(id => !have(id) && !countById(equipment, id)).length : potions ? SLAYER_POTION_PACK - 3 : 20;
+    let need = (first ? 3 : potions ? 4 : 6) - countById(pack, PLAIN_FOOD);
     for (const id of [385, 373, 379, 365, 361, 329, ...PLAIN_FOOD.filter(n => ![385, 373, 379, 365, 361, 329].includes(n))]) {
         if (need <= 0) break;
         need -= take(id, need);
@@ -3463,13 +3468,14 @@ export function slayerWithdrawals(pack: Stock, bank: Stock, magic = 1, maxCasts 
             want -= take(id, want);
         }
     };
+    if (first) takeBoosts(PRAYER_POTION_IDS, VIALS_FIRST);
     // Attack alone can fill the remaining slots. Keep one of each when both fit, then favour max hit.
     const strength = countById(pack, SUPER_STRENGTH_IDS);
     const room = packRoom - usedSlots;
     const reserveAttack = (room >= 2 || strength > 0) && !countById(pack, SUPER_ATTACK_IDS) && countById(bank, SUPER_ATTACK_IDS) > 0;
     takeBoosts(SUPER_STRENGTH_IDS, Math.min(potions ? 2 : 4, strength + room - Number(reserveAttack)));
     takeBoosts(SUPER_ATTACK_IDS, potions ? 2 : 4);
-    if (potions) takeBoosts(PRAYER_POTION_IDS, SLAYER_PRAYER_VIALS);
+    if (potions && !first) takeBoosts(PRAYER_POTION_IDS, SLAYER_PRAYER_VIALS);
     // A Taverley task needs both items. Use spare room on this visit without displacing food or boosts
     // or forcing a bank trip when the master hands over the gem. A crowded pack gets the kit on assignment.
     // The bank-to-credit cases are extra:slayer-bank-taverley-blue-dragons, extra:slayer-bank-taverley-black-demons
@@ -3477,7 +3483,7 @@ export function slayerWithdrawals(pack: Stock, bank: Stock, magic = 1, maxCasts 
     const needShield = !have(ANTI_DRAGON_SHIELD) && !countById(equipment, ANTI_DRAGON_SHIELD);
     const slots = Number(!have(DUSTY_KEY)) + Number(needShield) + Number(!owned(GEM));
     if (owned(DUSTY_KEY) && (!needShield || owned(ANTI_DRAGON_SHIELD)) &&
-        usedSlots + slots <= (potions ? SLAYER_POTION_PACK : slayerPackLimit(holdsGamesNecklace(pack) || necklace !== undefined))) {
+        usedSlots + slots <= (first ? VIALS_FIRST_PACK : potions ? SLAYER_POTION_PACK : slayerPackLimit(holdsGamesNecklace(pack) || necklace !== undefined))) {
         if (!have(DUSTY_KEY)) take(DUSTY_KEY, 1);
         if (needShield) take(ANTI_DRAGON_SHIELD, 1);
     }
@@ -3517,7 +3523,7 @@ async function provision(s: Session, walk: Walk, stop: () => boolean, forceBank 
     const packOutOfTele = magic >= 25 && countById(inv(), 563) === 0 && countById(bankSnap, 563) >= 4
         && countById(inv(), 556) + countById(bankSnap, 556) >= 12;
     const lowFoodOrPoisoned = !!poison?.poisoned || foodCount === 0 || (foodCount < 2 && hp < 60);
-    const packLimit = prayerDoses(inv()) > 0 ? SLAYER_POTION_PACK : slayerPackLimit(holdsGamesNecklace(inv()));
+    const packLimit = prayerDoses(inv()) > 0 ? vialsFirst() ? VIALS_FIRST_PACK : SLAYER_POTION_PACK : slayerPackLimit(holdsGamesNecklace(inv()));
     if (!forceBank && !lowFoodOrPoisoned && !packOutOfTele && armed(s) && inv().length <= packLimit && countById(inv(), 995) >= slayerMinCoinReserve(ownedIds())) return;
     const cavernTeleport = inLighthouseCavern(s.sdk.getState()?.player) && canCastCamelot(inv(), magic);
     if (!cavernTeleport) await leaveCamp(s, walk, stop);

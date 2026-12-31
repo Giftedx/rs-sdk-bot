@@ -4,7 +4,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { SupplyRequirement } from '../packages/core/src/launch-evidence';
 import { practiceRoot } from '../packages/core/src/practice-paths';
-import { COMPANION_STALL_TICKS, findHolderStatusFile, isPlainRecord, loadHolderBankSnapshot, normalizeItemRows, sumItemId, type CompanionJob } from './specialist-companions';
+import { stallTicksOf, findHolderStatusFile, isPlainRecord, loadHolderBankSnapshot, normalizeItemRows, sumItemId, type CompanionJob } from './specialist-companions';
 
 export interface HolderPlan {
     readonly name: string;

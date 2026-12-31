@@ -23,7 +23,7 @@ let activePathPolicy: { owner: object; blocked: DoorBlock[] } | null = null;
 // and the account with the bank's items), so a cap of 1 built both again for each leg search between them: IronKilt's
 // 29 slowest live trips took 27.2 s with 1 and 6.2 s with 4 kept, at a lower peak RSS (1,130 MB against 851 MB).
 // A lockstep practice world waits for each plan, and it runs one account for hours, so it keeps the scopes of all its levels.
-const SCOPE_LABEL_NULLS = 64, SCOPE_LABEL_KEEP = process.env.SIM_LOCKSTEP === '1' ? 16 : 4, SCOPE_NULL_KEYS = 256;
+const SCOPE_LABEL_NULLS = 64, SCOPE_LABEL_KEEP = process.env.SIM_LOCKSTEP === '1' ? 32 : 4, SCOPE_NULL_KEYS = 256;
 const DYNAMIC_TARGET_LIMIT = 512;
 // The work of every rsPathLength in this thread: legs measured with the pathfinder and their milliseconds, and scope
 // label builds and their milliseconds. The route worker reports the share of each plan (route-worker.ts).

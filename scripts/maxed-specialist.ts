@@ -54,9 +54,10 @@ const LONG_WALKS = [[[3222, 3219], [3259, 3382]], [[3222, 3219], [2749, 3497, 1]
     [[3092, 3244], [2566, 3197]], [[3308, 3120], [2522, 3494]], [[2884, 3398], [2889, 3509, 1]], [[2884, 3398], [2617, 3308]], [[2931, 3536], [3095, 3469]], [[2442, 4429], [2511, 3494]]] as const;
 /** The planner makes other legs for another purse and for other teleport items, so each walk is planned with its pack. */
 const RUNES = ['airrune', 'firerune', 'waterrune', 'staff_of_fire'], KEYS = ['dramen_staff', 'lawrune', 'airrune', 'firerune', 'dusty_key'];
-const WALK_PACKS: readonly { from: readonly number[]; items: readonly string[]; coins: number }[] = [
-    { from: [3222, 3092], items: RUNES, coins: 0 }, { from: [3308], items: [], coins: 0 }, { from: [3308], items: [], coins: 60_000 },
-    { from: [2884], items: KEYS, coins: 0 }, { from: [2931, 2442], items: KEYS, coins: 15_000 },
+const LATE = { magic: 99, ranged: 99, strength: 60, agility: 99, mining: 99, fishing: 99 };
+const WALK_PACKS: readonly { from: readonly number[]; items: readonly string[]; coins: number; skills?: Record<string, number>; drained?: boolean }[] = [
+    { from: [3222, 3092], items: RUNES, coins: 0, skills: { magic: 99, ranged: 99 }, drained: true }, { from: [3308], items: [], coins: 0 }, { from: [3308], items: [], coins: 60_000 },
+    { from: [2884], items: KEYS, coins: 0, skills: LATE, drained: true }, { from: [2931, 2442], items: KEYS, coins: 15_000, skills: LATE },
 ];
 const tile = ([x, z, level = 0]: readonly [number, number, number?]) => ({ x, z, level });
 const BLOOD_RUNE = 565, CHARGE_XP = 180 * 25;
@@ -174,7 +175,7 @@ export const MAXED_LEGS: readonly Leg[] = [
     quest('zanaris'),
     { name: 'slayer-pack', cap: 400, play: slayerPackLeg },
     worker('dusty-key', 'scripts/aio-quester.ts', ['dusty-key']),
-    worker('slayer', 'scripts/route/slayer-training.ts', ['99', 'CAP=150000']),
+    worker('slayer', 'scripts/route/slayer-training.ts', ['99', 'CAP=150000'], { SLAYER_VIALS_FIRST: '1' }),
 ];
 
 const progressFile = (account: string) => join(ROOT, '.practice', 'maxed-specialist', `${account.toLowerCase()}.json`);
@@ -208,11 +209,11 @@ async function runLegs(account: string): Promise<void> {
     for (const key of ['CAP', 'TARGET']) delete process.env[key];
     const from = process.env.MAXED_FROM ?? MAXED_LEGS[0]!.name, until = process.env.MAXED_UNTIL ?? 'slayer';
     const done = readDone(account).slice(), held = holdAccount(account, { danger });
-    await warmSlayerTrips();
+    await warmSlayerTrips(LATE);
     const walks = LONG_WALKS.map(([a, b]) => [tile(a), tile(b)] as const);
-    // Combat 81 to 87 with Hitpoints 72 to 96: the levels from the end of the Ranged leg to the first Slayer task.
-    for (const w of WALK_PACKS) for (const who of monsterGroups([87, 81], [96, 72])) {
-        await warmRoutePlans(walks.filter(([from]) => w.from.some(x => x === from.x)), w.items, { ...who, coins: w.coins });
+    // Combat 80 to 88 with Hitpoints 74 to 92: the levels from the end of the Ranged leg to the first Slayer task.
+    for (const w of WALK_PACKS) for (const prayer of w.drained ? [90, 0] : [90]) for (const who of monsterGroups([88, 80], [92, 74], prayer)) {
+        await warmRoutePlans(walks.filter(([from]) => w.from.some(x => x === from.x)), w.items, { ...who, coins: w.coins, prayer, skills: w.skills });
     }
     let total = 0;
     for (const leg of MAXED_LEGS.slice(MAXED_LEGS.findIndex(l => l.name === from)).filter(l => !done.includes(l.name))) {

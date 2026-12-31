@@ -190,25 +190,25 @@ export function childOf(leg: SlayerLeg, account: string): { args: string[]; env:
 }
 
 /** One pair of levels for each set of monsters that can kill the account, over the ranges [highest, lowest]. */
-export function monsterGroups(combat: readonly [number, number], hits: readonly [number, number]): { hitpoints: number; combatLevel: number }[] {
+export function monsterGroups(combat: readonly [number, number], hits: readonly [number, number], prayer = 90): { hitpoints: number; combatLevel: number }[] {
     const groups = new Map<string, { hitpoints: number; combatLevel: number }>();
-    for (let combatLevel = combat[0]; combatLevel >= combat[1]; combatLevel -= 3) for (let hitpoints = hits[0]; hitpoints >= hits[1]; hitpoints -= 3) {
-        const key = routeDangerAccountKey({ skills: { magic: 60, prayer: 90, hitpoints }, combatLevel, varps: {}, items: [] });
+    for (let combatLevel = combat[0]; combatLevel >= combat[1]; combatLevel--) for (let hitpoints = hits[0]; hitpoints >= hits[1]; hitpoints--) {
+        const key = routeDangerAccountKey({ skills: { magic: 60, prayer, hitpoints }, baseSkills: { prayer: 90 }, combatLevel, varps: {}, items: [] });
         if (!groups.has(key)) groups.set(key, { hitpoints, combatLevel });
     }
     return [...groups.values()];
 }
 
-/** Plans the walks to all camps before the login. */
-export async function warmSlayerTrips(): Promise<void> {
+/** Plans the walks to all camps before the login. The levels open doors, and each set of open doors has its own plans. */
+export async function warmSlayerTrips(skills: Record<string, number> = {}): Promise<void> {
     // The camps of all tasks, from the altar of Lumbridge, from the door of Zanaris, from Chaeldar, from Camelot and from Turael.
     const turael = { x: 2931, z: 3536, level: 0 }, starts = [WARM_HUBS[0]!, { x: 3201, z: 3169, level: 0 }, CHAELDAR_TILE, WARM_HUBS[2]!];
     const camps = [...Object.values(ALL_SLAYER_CAMPS), ...Object.values(STRONG_SLAYER_CAMPS)].map(c => ({ x: c.x, z: c.z, level: c.level }));
     const purse = ['dramen_staff', 'necklace_of_minigames_8', 'lawrune', 'airrune', 'waterrune', 'earthrune', 'firerune'];
     // One pair of levels for each set of deadly monsters, from the last tasks back to the end of the duels.
     for (const who of monsterGroups([126, 81], [99, 45])) {
-        await warmRoutePlans([...WARM_HUBS.map(to => [turael, to] as const), ...starts.map(from => [from, turael] as const), ...camps.map(to => [turael, to] as const)], purse, { ...who, coins: 15_000 });
-        await warmRoutePlans(starts.flatMap(from => camps.map(to => [from, to] as const)), purse, { ...who, coins: 15_000 });
+        await warmRoutePlans([...WARM_HUBS.map(to => [turael, to] as const), ...starts.map(from => [from, turael] as const), ...camps.map(to => [turael, to] as const)], purse, { ...who, skills, coins: 15_000 });
+        await warmRoutePlans(starts.flatMap(from => camps.map(to => [from, to] as const)), purse, { ...who, skills, coins: 15_000 });
     }
     await warmRoutePlans();
 }
