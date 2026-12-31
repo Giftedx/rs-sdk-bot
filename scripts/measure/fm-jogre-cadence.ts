@@ -1,5 +1,5 @@
 // Proof on practice: Jogre bone fires run between the log fires and do not slow the logs. The player lays its own floor
-// items on a row north of Lumbridge, then lights 11 magic logs and 7 Jogre bones.
+// items on a row north of Lumbridge, then lights 12 magic logs and 7 Jogre bones.
 // Usage: bun scripts/measure/fm-jogre-cadence.ts <bot>
 import { finish, openBot } from '../../packages/core/src/bot';
 import { waitTicks } from '../../packages/core/src/ticks';
@@ -48,7 +48,7 @@ if (import.meta.main) {
         const gaps = logs.slice(1).map((f, k) => f.tick - logs[k]!.tick);
         const gain = xp() - before, want = logs.length * MAGIC_XP + bones * JOGRE_XP;
         const ticks = logs.length > 1 ? logs.at(-1)!.tick - logs[0]!.tick : 0;
-        const ok = r.ok && logs.length === 11 && bones === 7 && gain === want && gaps.every(g => g === 4);
+        const ok = r.ok && logs.length === 12 && bones === 7 && gain === want && gaps.every(g => g === 4);
         await finish([s], ok, `${r.reason} logs=${logs.length} jogre=${bones} xp=${gain}/${want} gaps=${gaps.join('/')} ticks=${ticks}`);
     } catch (e) { await finish([s], false, String(e)); }
 }

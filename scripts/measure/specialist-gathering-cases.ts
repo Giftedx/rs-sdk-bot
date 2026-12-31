@@ -47,10 +47,10 @@ export const SPECIALIST_GATHERING_CASES: BenchCase[] = [
         presetConfig: {
             position: { x: 3228, z: 3254, level: 0 },
             skills: { Firemaking: 75 },
-            inventory: expandSupplyInventory({ 590: 1, 1513: 11, 3125: 15 }),
+            inventory: expandSupplyInventory({ 590: 1, 1513: 12, 3125: 14 }),
         },
         scriptArgs: [],
-        pass: stdout => /^RESULT ok done logs=11 jogre=7\b/m.test(stdout),
+        pass: stdout => /^RESULT ok done logs=12 jogre=7\b/m.test(stdout),
         timeoutMs: 180_000,
         output: /\bticks=(\d+)/,
     },
