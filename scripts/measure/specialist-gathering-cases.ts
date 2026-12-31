@@ -460,6 +460,36 @@ export const SPECIALIST_GATHERING_EXTERNAL_CASES: BenchCase[] = [
         output: /\bticks=(\d+)/,
     },
     {
+        // Agility 99 of a new Iron Man account from the tutorial alone: Brimhaven Arena 1 -> 52, Ardougne cakes + lever, Wilderness 52 -> 99.
+        key: 'extra:iron-agility-solo',
+        script: 'scripts/agility-specialist.ts',
+        preset: 'fresh_lumbridge',
+        presetConfig: FRESH_TUTORIAL_START,
+        scriptArgs: ['AGI_ROUTE=solo', 'AGI_PIPE_ALIGN=1', 'CAP=6500'],
+        solo: true,
+        pass: specialistPass,
+        timeoutMs: 1_200_000,
+        output: /\bticks=(\d+)/,
+    },
+    {
+        // The same solo Iron Man Agility route resuming after a relog mid-course on the Wilderness Agility course.
+        key: 'extra:iron-agility-solo-resume',
+        script: 'scripts/agility-specialist.ts',
+        preset: 'fresh_lumbridge',
+        presetConfig: {
+            position: { x: 3004, z: 3950, level: 0 },
+            skills: { Agility: 96, Hitpoints: 10 },
+            varps: { 281: 1000, 173: 1 },
+            equipment: [{ id: 1277, count: 1, slot: 3 }],
+            inventory: Array.from({ length: 12 }, () => ({ id: 1891, count: 1 })),
+        },
+        scriptArgs: ['AGI_ROUTE=solo', 'AGI_PIPE_ALIGN=1', 'CAP=2000'],
+        solo: true,
+        pass: specialistPass,
+        timeoutMs: 600_000,
+        output: /\bticks=(\d+)/,
+    },
+    {
         // The same route when other players hold the nearest swamp tar and the knife.
         key: 'extra:specialist-iron-fishing-rival',
         script: 'scripts/measure/iron-fishing-rival.ts',
