@@ -340,6 +340,26 @@ export const SPECIALIST_GATHERING_EXTERNAL_CASES: BenchCase[] = [
         output: /\bticks=(\d+)/,
     },
     {
+        // The same after two other players bought all runes at Betty and both staves of earth at Zaff.
+        key: 'extra:specialist-iron-magic-rival',
+        script: 'scripts/measure/iron-magic-rival.ts',
+        preset: 'fresh_lumbridge',
+        presetConfig: {
+            position: { x: 2654, z: 3283, level: 0 }, skills: { Thieving: 99, Hitpoints: 10 },
+            inventory: [{ id: 556, count: 25 }, { id: 558, count: 15 }], bank: [{ id: 995, count: 36_000 }],
+        },
+        scriptArgs: ['{bot:b}', '{bot:z}'],
+        companions: [
+            { suffix: 'b', preset: 'fresh_lumbridge', presetConfig: { position: { x: 3013, z: 3258, level: 0 }, inventory: [{ id: 995, count: 1_000_000 }] } },
+            { suffix: 'z', preset: 'fresh_lumbridge', presetConfig: { position: { x: 3203, z: 3432, level: 0 }, inventory: [{ id: 995, count: 1_000_000 }] } },
+        ],
+        solo: true,
+        offlineWait: true,
+        pass: stdout => specialistPass(stdout) && /IRON_MAGIC_RIVAL runes=[1-9]\d{2,}\/[1-9]\d{2,}/.test(stdout) && /IRON_MAGIC_RIVAL staves=2/.test(stdout),
+        timeoutMs: 1_200_000,
+        output: /\bticks=(\d+)/,
+    },
+    {
         // Fishing 99 of a new Iron Man account from the tutorial, without any helper.
         key: 'extra:specialist-iron-fishing',
         script: 'scripts/iron-fishing-specialist.ts',
