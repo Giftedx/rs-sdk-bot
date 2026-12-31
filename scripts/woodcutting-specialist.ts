@@ -200,6 +200,15 @@ function inView(a: { x: number; z: number }, b: { x: number; z: number }): boole
     return true;
 }
 
+/**
+ * The last swing of each attacker, after a hit in `tick`. The client reports the monster that the player faces as the source,
+ * and that is no monster during a chop. So only the beat tells the attackers apart.
+ */
+export function nextSwings(last: readonly number[], tick: number): number[] {
+    const on = last.find(hit => (tick - hit) % SWING === 0) ?? last.find(hit => tick - hit > SWING);
+    return [...last.filter(hit => hit !== on), tick];
+}
+
 interface ChopStats { rolls: number; hits: number; tags: number; moves: number; noTree: number; buried: number; idle: number; trek: number }
 
 /** Chop to 99 beside the jail, then at the willows. A monster that swings each 5 ticks and the knife give 2 rolls in 5 ticks. */
@@ -213,19 +222,19 @@ async function chopTo99(s: Session, stop: () => boolean, stats: ChopStats): Prom
     let beat: HitBeatState = { delay: -1, chopping: false };
     let sent: { t: number; input: HitBeatInput; busy: boolean } = { t: -1, input: 'none', busy: false };
     let applied = s.tick();
-    const attackers = new Map<number, number>();
+    let attackers: number[] = [];
     let target: TreeStand | undefined;
     let walkSent = -99, lastTag = -99, buriedAt = -99, level = 0, levelAt = -99;
     let tagged = -1, tagRunes = -1;
 
-    const hitsUpTo = (): Map<number, number> => {
-        const hits = new Map<number, number>();
+    const hitsUpTo = (): Set<number> => {
+        const hits = new Set<number>();
         for (const e of s.sdk.getState()?.combatEvents ?? []) {
-            const ev = e as { observationId?: number; tick?: number; type?: string; sourceType?: string; sourceIndex?: number };
+            const ev = e as { observationId?: number; tick?: number; type?: string; sourceType?: string };
             if (ev.type !== 'damage_taken' || ev.sourceType !== 'npc' || ev.tick === undefined || ev.observationId === undefined) continue;
             if (seen.has(ev.observationId)) continue;
             seen.add(ev.observationId);
-            hits.set(ev.tick, ev.sourceIndex ?? -1);
+            hits.add(ev.tick);
         }
         return hits;
     };
@@ -243,21 +252,15 @@ async function chopTo99(s: Session, stop: () => boolean, stats: ChopStats): Prom
             beat = next;
         }
         applied = now;
-        for (const [tick, index] of hits) {
-            stats.hits++;
-            attackers.set(index, tick);
-        }
+        for (const tick of hits) stats.hits++, attackers = nextSwings(attackers, tick);
         const lvl = s.sdk.getSkill('Woodcutting')?.baseLevel ?? 1;
         if (lvl !== level) { level = lvl; levelAt = now; }
 
-        // The ticks of the next swings. A swing that is overdue can come in each next tick.
+        attackers = attackers.filter(hit => now - hit <= 14);
         const swings = new Set<number>();
-        for (const [index, hit] of attackers) {
-            const npc = st.nearbyNpcs.find(n => n.index === index);
-            if (now - hit > SWING + 4 || !npc || npc.hp === 0) attackers.delete(index);
-            else for (let k = Math.max(t, hit + SWING); k < t + 14; k += SWING) swings.add(k);
-        }
-        const attacked = attackers.size > 0;
+        // A swing that is overdue has no known tick, so the knife goes on until the next hit shows the beat again.
+        for (const hit of attackers) if (hit + SWING >= t) for (let k = hit + SWING; k < t + 14; k += SWING) swings.add(k);
+        const attacked = attackers.length > 0;
 
         if (wood === JAIL_WOOD && lvl >= willowFrom && beat.delay < t) {
             wood = WILLOW_WOOD;
@@ -269,7 +272,7 @@ async function chopTo99(s: Session, stop: () => boolean, stats: ChopStats): Prom
             sent = { t: -1, input: 'none', busy: false };
             target = undefined;
             hitsUpTo();
-            attackers.clear();
+            attackers = [];
             lastTag = -99;
             continue;
         }
@@ -390,7 +393,7 @@ async function chopTo99(s: Session, stop: () => boolean, stats: ChopStats): Prom
         if (acts.length === 0) stats.idle++;
         if (trace && now - start < trace) {
             const foes = st.nearbyNpcs.filter(n => /^(black knight|jail guard|dark wizard)$/i.test(n.name)).sort((a, b) => a.distance - b.distance);
-            console.log(`WC_TRACE t=${now - start} at=${pos.x},${pos.z} lvl=${level} xp=${s.sdk.getSkillXp('Woodcutting')} delay=${beat.delay - now} chop=${beat.chopping} hit=${[...attackers.values()].map(h => now - h).join('/') || '-'} in=${input}${busy ? '/walk' : ''} n=${acts.map(a => a.type).join('+')} tree=${tree ? `${tree.kind}@${tree.x},${tree.z}` : '-'} pray=${prayer?.level} inv=${inv.length} foe=${foes.slice(0, 3).map(n => `${n.index}:${n.x},${n.z}:${n.hp}`).join('/')} mind=${itemQty(s, OBJ_MIND_RUNE)} hp=${s.sdk.getSkill('Hitpoints')?.level}`);
+            console.log(`WC_TRACE t=${now - start} at=${pos.x},${pos.z} lvl=${level} xp=${s.sdk.getSkillXp('Woodcutting')} delay=${beat.delay - now} chop=${beat.chopping} hit=${attackers.map(h => now - h).join('/') || '-'} in=${input}${busy ? '/walk' : ''} n=${acts.map(a => a.type).join('+')} tree=${tree ? `${tree.kind}@${tree.x},${tree.z}` : '-'} pray=${prayer?.level} inv=${inv.length} foe=${foes.slice(0, 3).map(n => `${n.index}:${n.x},${n.z}:${n.hp}`).join('/')} mind=${itemQty(s, OBJ_MIND_RUNE)} hp=${s.sdk.getSkill('Hitpoints')?.level}`);
         }
         sent = { t, input, busy };
         await Promise.all(acts.map(a => s.direct(a)));

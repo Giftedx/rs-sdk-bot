@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { dropSlots, isBesideTree, logChance, OBJ_LOGS, OBJ_WILLOW_LOGS, outOfGuardReach, rankStands, TWIN_TREES, WOODCUTTING_SPECIALIST_SUPPLIES } from './woodcutting-specialist';
+import { dropSlots, isBesideTree, logChance, nextSwings, OBJ_LOGS, OBJ_WILLOW_LOGS, outOfGuardReach, rankStands, TWIN_TREES, WOODCUTTING_SPECIALIST_SUPPLIES } from './woodcutting-specialist';
 
 const NEAR_OAKS = { x: 3117, z: 3242 };
 
@@ -35,4 +35,12 @@ test('the drops keep three normal logs for the knife', () => {
 test('the first normal trees are out of reach of the guards and the jail oaks are not', () => {
     expect(outOfGuardReach(3111, 3249)).toBe(true);
     expect(outOfGuardReach(3117, 3242)).toBe(false);
+});
+
+test('the beat tells two attackers apart, and an overdue swing keeps its attacker', () => {
+    expect(nextSwings([], 100)).toEqual([100]);
+    expect(nextSwings([100], 105)).toEqual([105]);
+    expect(nextSwings([100], 102)).toEqual([100, 102]);
+    expect(nextSwings([100, 102], 107)).toEqual([100, 107]);
+    expect(nextSwings([100], 108)).toEqual([108]);
 });
