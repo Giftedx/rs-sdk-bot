@@ -415,7 +415,7 @@ describe('tools/specialist-launch CLI', () => {
                 now: NOW,
                 log: () => {},
             }),
-        ).toThrow(/fail 2% margin/);
+        ).toThrow(/fail the margin of 2t/);
 
         // Restore 54t receipt, then put items in inventory instead of bank to verify clear bank error.
         writeFullRehearsalFixture(tempRoot, {

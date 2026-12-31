@@ -69,6 +69,12 @@ export const SPECIALIST_BOARDS: Readonly<Record<string, {name:string; category:n
     ...Object.fromEntries(Object.entries(SECOND_NAMES).map(([second, first]) => [second, FIRST_NAMES[first]!])),
 };
 
+/**
+ * The ticks by which a route must beat a rank 1 at the top level before it starts: 2 % of the record. The owner set 1 tick for
+ * Prayer alone (31 December 2026): burying 555 bones leaves no route 2 % under the record.
+ */
+export const recordMargin = (board: string, leaderTicks: number): number => board === 'Prayer' ? 1 : Math.ceil(leaderTicks * 0.02);
+
 /** The skills that the board Overall counts. */
 export const BOARD_SKILLS: readonly string[] = [...new Set(Object.values(SPECIALIST_BOARDS).map(b => b.name))].filter(name => name !== 'Overall');
 /** The total level of an account with level 99 in all 20 skills: the best value of the board Overall. */

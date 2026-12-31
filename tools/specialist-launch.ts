@@ -17,6 +17,7 @@ import {
     isActiveSpecialist,
     MAX_SPECIALIST_RUN_MS,
     SPECIALIST_BOARDS,
+    recordMargin,
     topLevel,
     specialistContext,
     specialistTokenPath,
@@ -426,11 +427,11 @@ export function validateHostedRehearsalReceipt(
         ? receipt.planTicks
         : (spec.planTicks ?? boardTicks);
 
-    const marginRequired = leader.level === topLevel(board.name) ? Math.ceil(leader.ticks * 0.02) : 1;
+    const marginRequired = leader.level === topLevel(board.name) ? recordMargin(board.name, leader.ticks) : 1;
     const marginObserved = leader.ticks - Math.max(planTicks, boardTicks);
     if (marginObserved < marginRequired) {
         throw Error(
-            `${board.name} clocks (${Math.max(planTicks, boardTicks)}t) fail 2% margin (${marginRequired}t) against #1 ${leader.name} (${leader.ticks}t)`,
+            `${board.name} clocks (${Math.max(planTicks, boardTicks)}t) fail the margin of ${marginRequired}t against #1 ${leader.name} (${leader.ticks}t)`,
         );
     }
 
