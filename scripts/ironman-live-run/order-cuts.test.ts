@@ -877,6 +877,9 @@ describe('the cuts of an account order', () => {
         const cuts = loadIronmanAccountCuts('HaggisFeWood');
         expect(loadIronmanAccountOrder('HaggisFeWood')![0]).toBe('wc-3t-draynor');
         expect(texts('wc-3t-draynor', cuts)).toEqual(['scripts/iron-woodcutting-solo.ts -- CAP=5600']);
+        // The live runner plans the whole order before the first row, so the rows after it must hold too.
+        const plan = simulateIronmanSchedule(loadIronmanAccountOrder('HaggisFeWood')!, loadIronmanActivities(), { takenAt: 'none', boards: new Map() }, 'realistic', undefined, cuts);
+        expect(plan.unfinishedBoards).toBe(0);
         expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('wood-board')).map(([name]) => name)).toEqual(['WoodOnly']);
     });
     test('slay-board steals the food of Lost City, and leaves out the river trip and the nail kit', () => {
