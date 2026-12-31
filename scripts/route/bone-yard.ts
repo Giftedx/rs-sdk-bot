@@ -19,7 +19,7 @@ import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { isLiveWorld } from '../../packages/core/src/websocket-proxy';
 import { bonesToKeep, boneYardSpawns, keepWaitOver, mealToDrop, nextYardBone, PLAIN_BONES, VISITOR_CLEAR_MS, yardHunterError, yardMeals, YardVisitors, YardWatch } from '../../packages/workers/src/gather/bone-yard';
 import { PACK_SLOTS } from '../../packages/workers/src/logistics/loadout-space';
-import { bankCounts, depositAllExcept, fromBank, openBankChecked, prepHandle, unequipAll, withdrawIdsChecked, type QuestPrepHandle } from '../../packages/workers/src/quest/prep-utils';
+import { bankCounts, closeBankChecked, depositAllExcept, fromBank, openBankChecked, prepHandle, unequipAll, withdrawIdsChecked, type QuestPrepHandle } from '../../packages/workers/src/quest/prep-utils';
 import { buyFromShops } from '../../packages/workers/src/quest/sweep-travel';
 import { equipBatchFastOrBot } from '../../packages/workers/src/combat/tick-combat';
 import { connectRadar, Radar } from '../../packages/workers/src/pvp/wild-rules';
@@ -49,6 +49,9 @@ const SLOW_WINDOW = 500;
 const VISITOR_WAIT = 300;
 /** The logged-out waits for players near the yard. After them the row trains on the dragons or the giants. */
 const HUNTER_WAITS = 12;
+/** YARD_ONLY=1: the order has no other Prayer method, so a visit or a slow window never ends the training. The account waits
+ *  logged out as soon as a visitor blocks the bones. */
+const YARD_ONLY = process.env.YARD_ONLY === '1', ONLY_VISITOR_WAIT = 10, ONLY_WAITS = 200;
 /** The longest wait before the login for the first frame of the feed. */
 const FEED_START_MS = 10_000;
 /** A practice run plays a hunter at this tick, one time (PRACTICE_HUNTER_AT), to prove the logout and the way back. */
@@ -70,9 +73,14 @@ async function goToYard(q: QuestPrepHandle): Promise<void> {
     const shops = YARD_ARMOUR ? ARMOUR_SHOPS.filter(shop => !shop.items.some(i => armour.includes(i))) : [];
     const coins = shops.length ? Math.min(ARMOUR_COINS, owned[COINS] ?? 0) : 0;
     await withdrawIdsChecked(q, [...runes, ...armour.map(({ id }) => ({ id, amount: 1 })), ...(coins ? [{ id: COINS, amount: coins }] : []), ...meals]);
-    if (armour.length) await equipBatchFastOrBot(s, armour.map(i => i.id), { timeoutTicks: 6 });
     console.log(`BONE_YARD_KIT ${JSON.stringify({ meals, teleport, bank: Object.keys(bank).length })}`);
     await fromBank(q, async () => {
+        if (armour.length) {
+            // With the bank open the pack has no wear click.
+            await closeBankChecked(q);
+            await equipBatchFastOrBot(s, armour.map(i => i.id), { timeoutTicks: 6 });
+            console.log(`BONE_YARD_ARMOUR ${JSON.stringify({ shop: 'bank', worn: s.sdk.getEquipment().map(i => i.id), tick: s.tick() })}`);
+        }
         if (teleport && ((q.st() as any)?.prayers?.prayerPoints ?? 0) < YARD_PRAYER) {
             const altar = await rechargePrayerNearest(s, await getWorld(), { altars: WAY_ALTARS, maxCost: ALTAR_COST, legTimeoutTicks: 150 });
             // Without the points the trip still pays: the skeletons hit for 3 at most.
@@ -116,7 +124,7 @@ async function yardTrip(q: QuestPrepHandle, targetXp: number, keep: number, dead
         if (xp() < targetXp && s.tick() - windowAt >= SLOW_WINDOW) {
             const rate = (xp() - windowXp) / (s.tick() - windowAt);
             console.log(`BONE_YARD_RATE ${JSON.stringify({ xpPerTick: Number(rate.toFixed(1)), buried: result.buried, scale: Number(watch.scale.toFixed(2)), prayer: xp() })}`);
-            if (rate < SLOW_XP_A_TICK) { result.stop = 'slow'; return; }
+            if (rate < SLOW_XP_A_TICK && !YARD_ONLY) { result.stop = 'slow'; return; }
             windowAt = s.tick(); windowXp = xp();
         }
         look();
@@ -130,7 +138,7 @@ async function yardTrip(q: QuestPrepHandle, targetXp: number, keep: number, dead
             continue;
         }
         if (!yardClear()) {
-            if (++blockedTicks > VISITOR_WAIT) { result.stop = 'visitors'; return; }
+            if (++blockedTicks > (YARD_ONLY ? ONLY_VISITOR_WAIT : VISITOR_WAIT)) { result.stop = 'visitors'; return; }
             await waitTicks(s, 1);
             continue;
         }
@@ -179,13 +187,14 @@ export async function runBoneYard(account: string, level = 99, cap = 12_000, kee
         if (live) hunters = radar.fresh() ? playersIn([...radar.tracks.values()].map(t => [0, t.name, t.x, t.z, 0, t.combatLevel]), box, own) : [];
         else if (practiceHunterAt > 0 && s.tick() - start >= practiceHunterAt) { practiceHunterAt = 0; hunters = ['practice']; }
     });
+    const waitOut = (names: readonly string[]) => (nextWait(`${account}:bone-yard`, YARD_ONLY ? ONLY_WAITS : HUNTER_WAITS) > 0 ? yardHunterError(names, combat) : 'visitors');
     while (!result.stop && result.trips < MAX_TRIPS) {
         result.trips++;
         const q = await openQuest({ session: s, ownsSession: false, name: account, cap: cap + 1000, eatAt: Math.min(40, Math.floor((s.sdk.getSkill('Hitpoints')?.baseLevel ?? 99) / 2)), food: [...mealIds()], stop: () => hunters.length > 0 });
         try {
             await yardTrip(prepHandle(q), targetXp, keep, start + cap, result, yardClear);
         } catch (e) {
-            if (hunters.length) { result.stop = nextWait(`${account}:bone-yard`, HUNTER_WAITS) > 0 ? yardHunterError(hunters, combat) : 'visitors'; break; }
+            if (hunters.length) { result.stop = waitOut(hunters); break; }
             // A death keeps the banked goods: the next trip takes new food and walks back.
             if (!/died/i.test(String(e))) { result.stop = String(e).slice(0, 300); break; }
             result.deaths++;
@@ -196,6 +205,7 @@ export async function runBoneYard(account: string, level = 99, cap = 12_000, kee
     }
     offRadar();
     closeRadar();
+    if (YARD_ONLY && result.stop === 'visitors') { hunters = hunters.length ? hunters : ['visitor']; result.stop = waitOut(hunters); }
     if (hunters.length && result.stop !== 'visitors') { await finish([s], false, result.stop); return; }
     const gained = (s.sdk.getSkillXp('Prayer') ?? 0) - startXp, ticks = s.tick() - start;
     // A slow or visited yard is no failure: the next steps of the row train the rest.

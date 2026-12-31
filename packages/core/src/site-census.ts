@@ -13,7 +13,7 @@ import { isLiveWorld, LIVE_SERVER, LIVE_TICK_MS } from './websocket-proxy';
 
 export { readWorldRoster, type RosterRow };
 
-export type SiteBox = { /** Players in this part of the box do not count: they need longer to the site than a safe logout takes. */ readonly far?: Omit<SiteBox, 'far' | 'all' | 'minCombat'>; readonly minX: number; readonly maxX: number; readonly minZ: number; readonly maxZ: number; readonly level: number; /** Players below this combat level do not count. */ readonly minCombat?: number; /** The other players that leave room for one more: the site counts as free with them. 0 where not named. */ readonly room?: number; /** The deepest Wilderness level of the site: siteBox takes minCombat from it. */ readonly wildLevel?: number; /** In here each player counts. */ readonly all?: Omit<SiteBox, 'minCombat' | 'all'> };
+export type SiteBox = { /** Players in this part of the box do not count: they need longer to the site than a safe logout takes. */ readonly far?: Omit<SiteBox, 'far' | 'all' | 'minCombat' | 'maxCombat' | 'neighbours'>; readonly minX: number; readonly maxX: number; readonly minZ: number; readonly maxZ: number; readonly level: number; /** Players below this combat level do not count. */ readonly minCombat?: number; /** Players above it do not count. */ readonly maxCombat?: number; /** Lower-case names that count only in `all`. */ readonly neighbours?: ReadonlySet<string>; /** The other players that leave room for one more: the site counts as free with them. 0 where not named. */ readonly room?: number; /** The deepest Wilderness level of the site: siteBox takes minCombat and maxCombat from it. */ readonly wildLevel?: number; /** In here each player counts. */ readonly all?: Omit<SiteBox, 'minCombat' | 'maxCombat' | 'neighbours' | 'all'> };
 
 // Each box holds the resource tiles with 3 tiles of margin: a player close enough to take the resource on its respawn.
 // heroes-runite: HEROES_RUNITE_ROCKS 2937,9882 and 2941,9884 (workers/src/gather/mining.ts). shilo-gems: the gem rocks
@@ -73,11 +73,17 @@ const parseCombatToken = (result: string): number | undefined => {
     return m ? Number(m[1]) : undefined;
 };
 
+/** Players who train beside a site with an `all` part, by name with commas. They count only inside that part. A look at the
+ *  recorded feed must show first that they stay outside it. */
+export const SITE_NEIGHBOURS_ENV = 'SITE_NEIGHBOURS';
+
 /** The box of a site for an account of level `combat`. A Wilderness level of L permits a fight between two players at
- *  most L combat levels apart, so a weaker player does not count. With no known level each player counts. */
+ *  most L combat levels apart, so a weaker or a stronger player does not count. With no known level each player counts. */
 export function siteBox(site: ResourceSite, combat?: number): SiteBox {
     const box: SiteBox = RESOURCE_SITES[site];
-    return box.wildLevel === undefined || combat === undefined ? box : { ...box, minCombat: combat - box.wildLevel };
+    const neighbours = (process.env[SITE_NEIGHBOURS_ENV] ?? '').toLowerCase().split(',').map(n => n.trim()).filter(Boolean);
+    const near = box.all && neighbours.length ? { ...box, neighbours: new Set(neighbours) } : box;
+    return box.wildLevel === undefined || combat === undefined ? near : { ...near, minCombat: combat - box.wildLevel, maxCombat: combat + box.wildLevel };
 }
 
 const inBox = (box: Omit<SiteBox, 'minCombat' | 'all'>, x: number, z: number, level: number): boolean =>
@@ -89,8 +95,9 @@ export function playersIn(rows: readonly RosterRow[], box: SiteBox, exclude: Rea
     for (const [, name, x, z, level, combat] of rows) {
         if (exclude.has(String(name).toLowerCase())) continue;
         if (box.far && inBox(box.far, x, z, level)) continue;
-        const strong = box.minCombat === undefined || combat >= box.minCombat;
-        if (strong ? inBox(box, x, z, level) : box.all && inBox(box.all, x, z, level)) out.push(String(name));
+        const attacks = (box.minCombat === undefined || combat >= box.minCombat) && (box.maxCombat === undefined || combat <= box.maxCombat)
+            && !box.neighbours?.has(String(name).toLowerCase());
+        if (attacks ? inBox(box, x, z, level) : box.all && inBox(box.all, x, z, level)) out.push(String(name));
     }
     return out.sort();
 }
