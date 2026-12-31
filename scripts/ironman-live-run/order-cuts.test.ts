@@ -13,7 +13,7 @@ import { deathLawFarm, SLAYER_DAGGER_COINS, type AccountView, afterFailure, alch
 import {
     ARROWS_OWN_GOAL, HUNT_PICKUP_ARROWS, IRON_ARROW_NEED, FIRE_MELEE_WEAPON_STEP, SECOND_MELEE_WEAPON_STEP,
     AGILITY_25_STEP, AGILITY_99_STEP, ALMERA_WALK_STEP, BONE_YARD_STEP, CAMP_99_STEP, ECTO_STEP, LATE_NAIL_RUNES, LATE_QUEST_LAWS, MAGIC_99_STEP, QUESTS_FIRST_LAWS, QUESTS_FIRST_RUNES, TUTAB_CUT_LAWS_MIN, TUTAB_CUT_LAW_FLOOR, TUTAB_CUT_LUNDAIL_LAWS, TUTAB_QUEST_LAWS, PLAN_ACCOUNT_ENV, PLAN_ROWS, PRAYER_DRAGON_STEP, RIVER_KIT_STEP, RUNECRAFT_LAWS, RUNE_HOLDS, WITCH_GLOVES_CARRY, lateQuests,
-    LATE_OWNED_LAWS, LATE_QUEST_STEPS, laterIronBars, laterQuestHerbs, legendsPrayerPickMinShortXp, lundailRowBuy, planCuts, planHolds, planOrder, planRowInfo, planRowSpec, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, resumableQuestOf, usePlanAccount, type RowStep, TELEGRAB_GLASS, LAW_TOPUP_STEP,
+    LATE_OWNED_LAWS, LATE_QUEST_STEPS, laterIronBars, laterQuestHerbs, legendsPrayerPickMinShortXp, lundailRowBuy, orderRefusal, planCuts, planHolds, planOrder, planOrderFor, planRowInfo, planRowSpec, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, resumableQuestOf, usePlanAccount, type RowStep, TELEGRAB_GLASS, LAW_TOPUP_STEP,
 } from './plan-stages';
 import { DRAGON_SCIMITAR_COINS, MM_GLIDER_TOLL, MM_MEAL_COINS, tutabLawPlan } from '../../packages/workers/src/quest/mm-helpers';
 import { mostShopPrice } from '../../packages/workers/src/market/shop-price';
@@ -871,7 +871,16 @@ describe('the cuts of an account order', () => {
         expect(texts('wc-3t-draynor', cuts)[0]).toContain('gnome-mine.ts smith');
         expect(texts('wc-3t-draynor', cuts).slice(1)).toEqual(texts('wc-3t-draynor', ['early-lundail']));
         expect(() => texts('knights-sword', ['gnome-mine'])).toThrow('needs the kit of early-lundail');
-        expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('gnome-mine')).map(([name]) => name)).toEqual(['NextSafe', 'SmithOnly', 'SmithLamps', 'SlayOnly', 'RuneOnly', 'PrayOnly', 'CookOnly', 'FishOnly', 'HerbOnly']);
+        expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('gnome-mine')).map(([name]) => name)).toEqual(['NextSafe', 'SmithOnly', 'SmithLamps', 'SlayOnly', 'RuneOnly', 'PrayOnly', 'CookOnly', 'FishOnly', 'AttackOnly', 'SneakOnly', 'DefenceOnly', 'WoodOnly', 'HerbOnly']);
+    });
+    test('wood-board plays the first row from level 1 with no kit, coins or quest', () => {
+        const cuts = loadIronmanAccountCuts('HaggisFeWood');
+        expect(loadIronmanAccountOrder('HaggisFeWood')![0]).toBe('wc-3t-draynor');
+        expect(texts('wc-3t-draynor', cuts)).toEqual(['scripts/iron-woodcutting-solo.ts -- CAP=5600']);
+        // The live runner plans the whole order before the first row, so the rows after it must hold too.
+        const plan = simulateIronmanSchedule(loadIronmanAccountOrder('HaggisFeWood')!, loadIronmanActivities(), { takenAt: 'none', boards: new Map() }, 'realistic', undefined, cuts);
+        expect(plan.unfinishedBoards).toBe(0);
+        expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('wood-board')).map(([name]) => name)).toEqual(['WoodOnly']);
     });
     test('slay-board steals the food of Lost City, and leaves out the river trip and the nail kit', () => {
         const cuts = loadIronmanAccountCuts('SlayOnly'), steps = texts('slayer-99', cuts), at = (part: string) => steps.findIndex(t => t.includes(part));
@@ -894,18 +903,39 @@ describe('the cuts of an account order', () => {
         expect(parseStep(steps.at(-1)!).env.EXIT ?? steps.at(-1)).toContain('stay');
         expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('herb-board')).map(([name]) => name)).toEqual(['HerbOnly']);
     });
-    test('rune-board fishes for its fights, and repeats the guard fight with cakes until it owns the talisman', () => {
+    test('rune-board fishes for its fights, and repeats the guard fight with fish until it owns the talisman', () => {
         const cuts = loadIronmanAccountCuts('RuneOnly'), steps = (planRowSpec('body-talisman', loadIronmanAccountOrder('RuneOnly')!, cuts) as { steps: RowStep[] }).steps;
         const fights = steps.filter(s => s.text.includes('ardougne_guard'));
-        expect(steps.every(s => s.skipIfOwnedIds?.includes(1446))).toBe(true);
-        expect(fights.map(s => s.tries)).toEqual([1, 1, 1, 1, undefined]);
-        // The first fight eats the fish of the river trip, and each later one the cakes of the step before it.
-        expect(steps[0]).toBe(fights[0]!);
-        fights.slice(1).forEach(fight => expect(steps[steps.indexOf(fight) - 2]!.text).toContain('stall-cakes.ts'));
+        const talisman = fights.filter(s => s.text.includes('UNTIL_ITEM=body talisman'));
+        expect(talisman.every(s => s.skipIfOwnedIds?.includes(1446))).toBe(true);
+        expect(talisman.map(s => s.tries)).toEqual([...Array(9).fill(1), undefined]);
+        // The entry check counts fish alone as cover, so the river comes first and each fight takes 12.
+        expect(steps.findIndex(s => s.text.includes('river-trout.ts'))).toBeLessThan(steps.indexOf(fights[0]!));
+        expect(fights.every(s => s.text.includes('COMBAT_FOOD=12 COMBAT_STYLE=defence'))).toBe(true);
+        // Then short fights to Hitpoints 60, before Shilo Village.
+        const train = fights.filter(s => !talisman.includes(s));
+        expect(train.length).toBeGreaterThan(0);
+        expect(train.every(s => s.skipAtLevel?.skill === 'Hitpoints' && s.tries === 1)).toBe(true);
+        // The row plays a text once after it passed: equal texts gave one fight of five on seed 9 of hosted run 52929663863.
+        expect(new Set(train.map(s => s.text)).size).toBe(train.length);
+        const between = steps.filter(s => /eat-to-full|morytania-prep/.test(s.text)).map(s => s.text);
+        expect(new Set(between).size).toBe(between.length);
+        const order = loadIronmanAccountOrder('RuneOnly')!;
+        expect(order.indexOf('rune-pickaxe')).toBeLessThan(order.indexOf('body-talisman'));
+        expect(order.indexOf('body-talisman')).toBeLessThan(order.indexOf('shilo-village'));
+        // Player killers stand on the way to Lundail, so the account ends before that row.
+        expect(order.indexOf('lundail-runes')).toBeGreaterThan(order.indexOf('rc-fire-yanille'));
+        expect(texts('rc-fire-yanille', cuts).some(t => t.includes('magic teleport'))).toBe(false);
+        expect(texts('shilo-village', cuts).some(t => t.includes('agility order gnome 60'))).toBe(true);
         const shilo = texts('shilo-village', cuts);
-        expect(shilo.findIndex(t => t.includes('river-trout.ts'))).toBeLessThan(shilo.findIndex(t => t.includes('sweep zombiequeen')));
+        // It eats from the bank before the course. The baker's stall belongs to other accounts at that time.
+        const first = (part: string) => shilo.findIndex(t => t.includes(part));
+        expect(first('eat-to-full.ts AT=58 BANK=1')).toBeLessThan(first('agility order gnome 60'));
+        expect(first('morytania-prep.ts meals')).toBeLessThan(first('sweep zombiequeen'));
+        expect(['body-talisman', 'shilo-village', 'rc-fire-yanille'].flatMap(row => texts(row, cuts)).some(t => t.includes('stall-cakes.ts'))).toBe(false);
         const loop = texts('rc-fire-yanille', cuts);
-        expect(loop.findIndex(t => t.includes('sweep death'))).toBeLessThan(loop.findIndex(t => t.includes('sweep troll')));
+        expect(loop.filter(t => t.includes('rc-body-loop.ts')).every(t => t.includes('BODY_BATCH=1'))).toBe(true);
+        expect(loop.some(t => /sweep (death|troll)/.test(t))).toBe(false);
         expect(loop.some(t => t.includes('LAMP_SKILL=runecraft'))).toBe(true);
         expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('rune-board')).map(([name]) => name)).toEqual(['RuneOnly']);
     });
@@ -915,6 +945,22 @@ describe('the cuts of an account order', () => {
         expect(texts('smith-iron-furnace', loadIronmanAccountCuts('SmithOnly')).some(t => t.includes('LAMP_SKILL'))).toBe(false);
         expect(loadIronmanAccountOrder('SmithLamps')).toEqual(loadIronmanAccountOrder('SmithOnly')!);
         expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('smith-lamps')).map(([name]) => name)).toEqual(['SmithLamps']);
+    });
+    test('attack-board plays four quests, and Fight Arena fights until its reward makes level 99', () => {
+        const rows = loadIronmanAccountOrder('AttackOnly')!.slice(0, 4), cuts = loadIronmanAccountCuts('AttackOnly'), steps = rows.flatMap(row => texts(row, cuts));
+        expect(rows).toEqual(['restless-ghost', 'waterfall', 'tree-gnome-village', 'fight-arena']);
+        expect(planOrderFor('AttackOnly').slice(0, 4)).toEqual(rows);
+        expect(orderRefusal('AttackOnly', false)).toBeNull();
+        // The imps of the next row give the XP that a short arena fight leaves open.
+        expect(texts(planOrderFor('AttackOnly')[4]!, cuts)[0]).toContain('STRICT_IMP_ATTACK=99');
+        expect(steps.filter(t => !t.includes('aio-quester.ts')).map(t => t.split(' ').slice(0, 2).join(' ').split('/').at(-1))).toEqual(['quest-priest.ts GHOST_ROUTE_LOGS=1', 'fm-unlock.ts 1', 'aio-logistics.ts walk-to']);
+        // Six logs for Tree Gnome Village and no fire.
+        expect(parseStep(steps[1]!).env.FM_UNLOCK_SPARE_LOGS).toBe('6');
+        // The walk to Almera pays no boat, so no step before the quest asks for coins.
+        expect((planRowSpec('waterfall', rows, cuts) as { steps: RowStep[] }).steps.map(s => s.fundsRest)).toEqual([true, true, undefined]);
+        expect(parseStep(steps.at(-1)!).env.ARENA_ATTACK_XP).toBe('694083');
+        expect(texts('fight-arena', loadIronmanAccountCuts('PrayOnly')).some(t => t.includes('ARENA_ATTACK_XP'))).toBe(false);
+        expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('attack-board')).map(([name]) => name)).toEqual(['AttackOnly']);
     });
     test('prayer-board plays four quests that pay for their own kit, then the bone yard to 99, for PrayOnly alone', () => {
         const rows = loadIronmanAccountOrder('PrayOnly')!.slice(0, 5), cuts = loadIronmanAccountCuts('PrayOnly'), steps = rows.flatMap(row => texts(row, cuts));
@@ -937,6 +983,20 @@ describe('the cuts of an account order', () => {
         expect(row).toBe('fish-3t-shilo');
         expect(steps).toEqual(['scripts/iron-fishing-specialist.ts CAP=4067']);
         expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('fishing-board')).map(([name]) => name)).toEqual(['FishOnly']);
+    });
+    test('thieving-board plays one script to Thieving 99, for SneakOnly alone', () => {
+        const row = loadIronmanAccountOrder('SneakOnly')![0]!, steps = texts(row, loadIronmanAccountCuts('SneakOnly'));
+        expect(row).toBe('thieve-knights');
+        expect(steps.map(t => t.split(' ')[0])).toEqual(['scripts/iron-thief.ts']);
+        expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('thieving-board')).map(([name]) => name)).toEqual(['SneakOnly']);
+    });
+    test('defence-board buys the scimitar, plays two quests that pay for their own kit, then the rock crabs to 99, for DefenceOnly alone', () => {
+        const rows = loadIronmanAccountOrder('DefenceOnly')!.slice(0, 2), cuts = loadIronmanAccountCuts('DefenceOnly'), steps = rows.flatMap(row => texts(row, cuts));
+        expect(rows).toEqual(['restless-ghost', 'waterfall']);
+        expect(steps.map(t => t.split(' ')[0]!.split('/').at(-1))).toEqual(['quest-priest.ts', 'iron-thief.ts', 'sell-goods.ts', 'aio-quester.ts', 'iron-crabs.ts']);
+        // The scripts read their words, not the environment: without the -- the step loses its options (hosted run 52925523528).
+        expect([steps[1]!, steps.at(-1)!].map(t => parseStep(t).args)).toEqual([['BUY=scimitar', 'CAP=2500'], ['SKILL=defence', 'CAP=10000']]);
+        expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('defence-board')).map(([name]) => name)).toEqual(['DefenceOnly']);
     });
     test('early-lundail buys the runes of the Smithing rows at Magic 1, and each setting reaches its script', () => {
         const cuts = ['early-lundail'], step = (row: string, script: string, own: string[] = cuts) => parseStep(texts(row, own).find(t => t.includes(script))!);
