@@ -9,7 +9,7 @@ import type { openQuest } from './quest-lib';
 const HUNTERS: Readonly<Record<number, number>> = { 62: 1, 122: 1, 113: 2, 191: 1 };
 const SCENE = 104;
 /** The ticks that one walk may stand for a monster to pass. */
-const HOLD_TICKS = 12;
+const HOLD_TICKS = 20;
 type QuietQuest = Pick<Awaited<ReturnType<typeof openQuest>>, 's' | 'pos' | 'waitTicks' | 'fail'>;
 
 export async function quietWay(q: QuietQuest, label: string, points: readonly KiteTile[], tol = 0): Promise<void> {

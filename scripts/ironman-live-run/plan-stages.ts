@@ -2452,7 +2452,7 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
         ] }),
         'herb-druids': spec => ({ ...spec, steps: [
             { text: 'scripts/route/herb-board.ts coast', quest: 'Jungle Potion' },
-            { text: 'scripts/generated/quest-junglepotion.ts JP_LOW_COMBAT=1', quest: 'Jungle Potion' },
+            { text: 'scripts/generated/quest-junglepotion.ts JP_LOW_COMBAT=1 JP_STOP=purse', quest: 'Jungle Potion' },
             { text: `${HERB_PURSE_STEP} EXIT=stay`, trains: { skill: 'Herblore', level: 99 } },
         ] }),
     },

@@ -8,6 +8,7 @@ import { countById } from '../../packages/core/src/inventory-count';
 import { componentId } from '../../packages/core/src/logout';
 import { canStepLocal } from '../../packages/core/src/reach';
 import { KARAMJA_SHIP_FARE } from '../../packages/core/src/walk';
+import { inPurseCave } from '../../packages/workers/src/bank-artisan/purse';
 import { kiteGap, kiteMove, kiteShotSafe, type CanStep } from '../../packages/workers/src/quest/kite';
 import { openQuest } from '../generated/quest-lib';
 
@@ -144,6 +145,9 @@ if (import.meta.main) {
             for (const prey of MEATS) await hunt(q, prey);
             await q.travel('to Kaqemeex', { ...KAQEMEEX, tol: 3 });
             await q.end(MEATS.every(m => held(m.drop) > 0), 'meats');
+        } else if (inPurseCave(q.pos())) {
+            // A second start at the wall: the way is done.
+            await q.end(true, 'in the cave');
         } else {
             if (held(COINS) < KARAMJA_SHIP_FARE) {
                 await q.travel('to Betty', { ...BETTY, tol: 3 });

@@ -27,6 +27,9 @@ const HERBS: Array<[string, number, { x: number; z: number }, number, number]> =
 const SNAKE_WEED_WAY = [{ x: 2772, z: 3060 }, { x: 2789, z: 3042 }, { x: 2782, z: 3021 }, { x: 2779, z: 3009 }, { x: 2767, z: 3004 }, { x: 2761, z: 3010 }];
 const SITO_WAY = [{ x: 2786, z: 3067 }];
 const CAVE_IN = { x: 2831, z: 9521 };
+// JP_STOP=purse: ends when Trufitus asks for the rogue's purse (stage 9). The cave wall gives herbs from that stage on
+// (quest_junglepotion.rs2:32), and the hand-in takes a weak account past the jogres two more times.
+const STOP_AT_PURSE = process.env.JP_STOP === 'purse';
 const LOW_COMBAT = process.env.JP_LOW_COMBAT === '1';
 
 const q = await openQuest({ cap: 3000, burst: true });
@@ -49,6 +52,7 @@ try {
     for (const [i, [label, locId, spot, unid, clean]] of HERBS.entries()) {
         if (FROM > 2 * i + 2) continue;
         const cave = locId === 2583;
+        if (cave && STOP_AT_PURSE) break;
         // A stop can come between the pick and Trufitus: the pack then holds the herb.
         const picked = FROM > 0 && (q.has(unid) || q.has(clean));
         if (cave && !picked && z() < 9000) {
@@ -82,8 +86,10 @@ try {
     }
 
     // 2. All 5 herbs given (11): the last talk queues the completion (trufitus.rs2:421-423).
-    await q.talk('trufitus end', truf, [], () => questDone, TRUFITUS, 40);
-    q.milestone(100);
+    if (!STOP_AT_PURSE) {
+        await q.talk('trufitus end', truf, [], () => questDone, TRUFITUS, 40);
+        q.milestone(100);
+    }
     off();
-    await q.end(questDone, 'qp=1');
+    await q.end(questDone || STOP_AT_PURSE, STOP_AT_PURSE ? 'stage=purse' : 'qp=1');
 } catch (e) { await q.fail(String(e)); }
