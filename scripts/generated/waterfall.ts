@@ -172,7 +172,15 @@ export function waterfallLoneRat<T extends { name: string }>(npcs: readonly T[],
 }
 /** Whether the walk with the skeleton goes on: to its end tile, there until a fresh hit, and never past its ticks or its floor of points. */
 export function skeletonWalkGoesOn({ ticks, points, age, there }: { ticks: number; points: number; age: number; there: boolean }): boolean {
-    return ticks < SKELETON_WALK && points >= WATERFALL_CROSS_PRAYER && (there ? age > 1 && age < 5 : age < 6);
+    return ticks < SKELETON_WALK && points >= WATERFALL_CROSS_PRAYER && (there ? age > 1 && age < 7 : age < 7);
+}
+/**
+ * Whether the account takes the next step of that walk. A skeleton hits every 4 ticks when it is one tile away. With a step at each tick it
+ * stayed two or three tiles behind after the corner of the hall, and the last hit was 6 ticks old in the four plays of hosted runs
+ * 52964527360 and 52964531677 that then paid for the altar. So the account stands still when the next hit is due.
+ */
+export function skeletonWalkSteps(gap: number, age: number): boolean {
+    return gap <= 2 && age < 4;
 }
 /** One step on the way from the crate in the east to the hall, for a walk with a skeleton beside the player. */
 export function crateWayStep(x: number, z: number): { x: number; z: number } {
@@ -1594,9 +1602,9 @@ try {
             const there = near(2579, 9876, 0), next = skeletons()[0];
             if (!skeletonWalkGoesOn({ ticks: s.tick() - start, points: prayerPoints(), age: age(), there })) break;
             const here = `${pos()!.worldX},${pos()!.worldZ}`;
-            still = here === was ? still + 1 : 0;
+            still = here === was && age() < 4 ? still + 1 : 0;
             was = here;
-            if (!there && next && gapTo(next) <= 2) { const to = still >= 2 ? { x: 2584, z: 9876 } : crateWayStep(pos()!.worldX, pos()!.worldZ); await s.direct({ type: 'walkTo', x: to.x, z: to.z, running: true, reason: 'SDK' }); }
+            if (!there && next && skeletonWalkSteps(gapTo(next), age())) { const to = still >= 2 ? { x: 2584, z: 9876 } : crateWayStep(pos()!.worldX, pos()!.worldZ); await s.direct({ type: 'walkTo', x: to.x, z: to.z, running: true, reason: 'SDK' }); }
             await waitTicks(s, 1);
         }
         console.log(`WATERFALL_SKELETON_LEAD ${led ? 'led' : 'none'} ticks=${s.tick() - from} hit=${hit() - from} points=${points}->${prayerPoints()} at=${pos()?.worldX},${pos()?.worldZ} hp=${hp()}`);

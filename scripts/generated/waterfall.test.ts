@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { skeletonWalkGoesOn, fallsWayOut, goOnInFalls, runWaterfall, TOMB_COFFIN_STAND, tombGoesOn, waterfallFood, prepareWaterfallPack, waterfallConserved, waterfallDialogue, waterfallResumeAtBookcase, dropWaterfallRunes, needsAlmeraTravel, talkToAlmera, waterfallPreRaftMissing, tombBanned, prayerAfterSpiders, waterfallEntryNeedsAltar, crateWayStep, waterfallLoneRat, waterfallShieldRat, waterfallLedgeMissing, WATERFALL_CROSS_PRAYER, WATERFALL_ALMERA_BURST, WATERFALL_HUDON_BURST, WATERFALL_BOLREN_START_PLAN, canUseBolrenMazeExit, sendWaterfallDialogBurst } from './waterfall';
+import { skeletonWalkGoesOn, skeletonWalkSteps, fallsWayOut, goOnInFalls, runWaterfall, TOMB_COFFIN_STAND, tombGoesOn, waterfallFood, prepareWaterfallPack, waterfallConserved, waterfallDialogue, waterfallResumeAtBookcase, dropWaterfallRunes, needsAlmeraTravel, talkToAlmera, waterfallPreRaftMissing, tombBanned, prayerAfterSpiders, waterfallEntryNeedsAltar, crateWayStep, waterfallLoneRat, waterfallShieldRat, waterfallLedgeMissing, WATERFALL_CROSS_PRAYER, WATERFALL_ALMERA_BURST, WATERFALL_HUDON_BURST, WATERFALL_BOLREN_START_PLAN, canUseBolrenMazeExit, sendWaterfallDialogBurst } from './waterfall';
 import type { Session } from '../../packages/core/src/inprocess';
 import { waterfallApproach } from './waterfall';
 import { installHpFloor } from '../../packages/core/src/hp-floor';
@@ -551,5 +551,23 @@ test('the walk with the skeleton ends, also when each hit starts the cover again
     while (skeletonWalkGoesOn({ ticks, points, age: ticks % 4, there: false }) && ticks < 200) if (++ticks % 5 === 0) points--;
     expect([ticks, points]).toEqual([24, 21]);
     expect(skeletonWalkGoesOn({ ticks: 3, points: 7, age: 1, there: false })).toBe(false);
-    expect([0, 1, 2, 4, 5].map(age => skeletonWalkGoesOn({ ticks: 3, points: 20, age, there: true }))).toEqual([false, false, true, true, false]);
+    expect([0, 1, 2, 6, 7].map(age => skeletonWalkGoesOn({ ticks: 3, points: 20, age, there: true }))).toEqual([false, false, true, true, false]);
+});
+
+test('the skeleton comes up for each hit on the walk through the hall', () => {
+    // It walks a tile a tick, stands still in the tick of its hit, and starts 3 tiles behind as after the corner of the hall.
+    const walk = (steps: (gap: number, age: number) => boolean) => {
+        let me = 0, it = -3, hit = 0, oldest = 0;
+        for (let tick = 1; tick <= 24; tick++) {
+            oldest = Math.max(oldest, tick - hit);
+            if (me - it > 1) it++; else if (tick - hit >= 4) hit = tick;
+            if (steps(me - it, tick - hit)) me++;
+        }
+        return { me, oldest };
+    };
+    const now = walk(skeletonWalkSteps);
+    expect(now.oldest).toBeLessThan(8);
+    expect(now.me).toBeGreaterThanOrEqual(8);
+    // The rule before.
+    expect(walk(gap => gap <= 2).oldest).toBeGreaterThanOrEqual(8);
 });
