@@ -422,6 +422,9 @@ export async function runHaggisStageSeq(
 }
 
 /** A public Overall rehearsal has a fixed opponent. No fleet inventory or credentials enter practice. */
+/** Prayer potion(4), Super strength(4) and Super attack(3) for the Slayer leg. */
+export const SLAYER_POTIONS = [{ id: 2434, count: 60 }, { id: 2440, count: 18 }, { id: 145, count: 18 }] as const;
+
 export function buildStagingPlan(opener = false, sendCarriers = false, stageFires = false, drops = false) {
     const row = (board: string, level: number) => ({ board, rows: [{ name: 'leader', level, ticks: 99_854 }] });
     const boards = boardsFromSnapshot({ takenAt: '', boards: [row('Overall', 1980), row('Quest Points', 147)] });
@@ -437,6 +440,11 @@ export function buildStagingPlan(opener = false, sendCarriers = false, stageFire
         if (!item?.tradeable || !Number.isSafeInteger(r.count) || r.count < 1) throw Error(`Cannot stage ${r.item} x${r.count}`);
         return { id: item.id, count: r.count };
     }));
+    // The Slayer leg drinks these with both attack prayers on.
+    if (stageFires) for (const extra of SLAYER_POTIONS) {
+        const row = stock.find(i => i.id === extra.id);
+        if (row) row.count += extra.count; else stock.push({ ...extra });
+    }
     const player = stock.map(i => ({ ...i }));
     const fires = stageFires ? buildStage2Plan().helperChunks : [];
     for (const log of fires.flat()) {
