@@ -11,7 +11,9 @@ import { RETALIATE_OFF, RETALIATE_ON } from '../../../core/src/retaliate';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 
 export type Tile = readonly [x: number, z: number];
-export const CHOP_STAND: Tile = [2648, 3437];
+export const CHOP_STAND: Tile = [2648, 3436];
+/** A tile from which a punch reaches the chickens of the farm. */
+const TAG_STAND: Tile = [2651, 3439];
 export const OAK: Tile = [2645, 3435];
 const SHORTBOW = 841, TINDERBOX = 590, OAK_LOGS = 1521;
 
@@ -42,6 +44,8 @@ export type Hits = ReturnType<typeof hitLog>;
 /** One punch each at two chickens, then the tree with the bow and no arrows, so that nothing hurts them again. */
 export async function tagChickens(s: Session, hits: Hits, log: (l: string) => void = () => {}): Promise<number[]> {
     await send(s, { type: 'clickComponent', componentId: RETALIATE_OFF });
+    await walk(s, TAG_STAND);
+    await waitUntil(s, () => here(s)[0] === TAG_STAND[0] && here(s)[1] === TAG_STAND[1], { timeoutTicks: 20 });
     const tagged: number[] = [];
     for (let i = 0; i < 8 && tagged.length < 2; i++) {
         const at = here(s);
@@ -57,8 +61,6 @@ export async function tagChickens(s: Session, hits: Hits, log: (l: string) => vo
     }
     const bow = s.sdk.getInventory().find(i => i.id === SHORTBOW);
     if (bow) await send(s, { type: 'useInventoryItem', slot: bow.slot, optionIndex: bow.optionsWithIndex!.find(o => /^wield$/i.test(o.text))!.opIndex });
-    await walk(s, CHOP_STAND);
-    await waitUntil(s, () => { hits.read(); return here(s)[0] === CHOP_STAND[0] && here(s)[1] === CHOP_STAND[1]; }, { timeoutTicks: 30 });
     await send(s, { type: 'setCombatStyle', style: 1 });
     await send(s, { type: 'clickComponent', componentId: RETALIATE_ON });
     await waitTicks(s, 1);
@@ -73,28 +75,104 @@ function clear(s: Session): Promise<unknown> | undefined {
     return tinder && axe ? send(s, { type: 'useItemOnItem', sourceSlot: axe.slot, targetSlot: tinder.slot }) : undefined;
 }
 
-/** The gap of the two chickens in ticks, mod 4, from their last hits. -1 while one of them has none. */
-export function gapOf(ticks: Hits['ticks'], pair: readonly number[], since: number): number {
-    const [a, b] = pair.map(i => ticks.filter(h => h.from === i && h.tick > since).at(-1)?.tick);
-    return a === undefined || b === undefined ? -1 : (((a - b) % 4) + 4) % 4;
+export type Flagged = (x: number, z: number, level: number, mask: number) => boolean;
+const X0 = 2638, X1 = 2662, Z0 = 3426, Z1 = 3450, W = X1 - X0 + 1, N = W * (Z1 - Z0 + 1);
+const idOf = (x: number, z: number) => (z - Z0) * W + x - X0;
+const tileOf = (i: number): Tile => [i % W + X0, Math.floor(i / W) + Z0];
+/** The tiles beside the oak (2645..2647 by 3435..3437). */
+const BESIDE_OAK: readonly Tile[] = [[2648, 3435], [2648, 3436], [2648, 3437], [2645, 3434], [2646, 3434], [2647, 3434], [2644, 3435], [2644, 3436], [2644, 3437]];
+
+/** The step rule of a monster that follows the player (PathingEntity), with another monster as a wall. */
+export function theGrid(flagged: Flagged) {
+    const near: number[][] = [];
+    const open = (x: number, z: number, dx: number, dz: number) => {
+        const nx = x + dx, nz = z + dz;
+        if (nx < X0 || nx > X1 || nz < Z0 || nz > Z1 || flagged(nx, nz, 0, 0x100 | 0x40000 | 0x200000)) return false;
+        const side = (ex: number, ez: number) => (ex > 0 ? 0x80 : ex < 0 ? 0x8 : 0) | (ez > 0 ? 0x20 : ez < 0 ? 0x2 : 0);
+        if (!dx || !dz) return !flagged(nx, nz, 0, side(dx, dz));
+        const corner = dx > 0 ? (dz > 0 ? 0x40 : 0x1) : dz > 0 ? 0x10 : 0x4;
+        return !flagged(nx, nz, 0, corner | side(dx, dz)) && !flagged(nx, z, 0, 0x100 | 0x40000 | 0x200000 | side(dx, 0)) && !flagged(x, nz, 0, 0x100 | 0x40000 | 0x200000 | side(0, dz));
+    };
+    for (let i = 0; i < N; i++) {
+        const [x, z] = tileOf(i), to: number[] = [];
+        for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) if ((dx || dz) && open(x, z, dx, dz)) to.push(idOf(x + dx, z + dz));
+        near.push(to);
+    }
+    const step = (npc: number, me: number, other: number): number => {
+        const [x, z] = tileOf(npc), [a, b] = tileOf(me), dx = x - a, dz = z - b;
+        if (Math.abs(dx) + Math.abs(dz) === 1) return npc;
+        const sum = dx + dz, diff = dx - dz;
+        let wx = a, wz = b;
+        if (diff < 0 && sum < 0) wx--; else if (sum >= 0 && diff <= 0) wz++; else if (diff > 0 && sum > 0) wx++; else wz--;
+        const sx = Math.sign(wx - x), sz = Math.sign(wz - z), free = (ex: number, ez: number) => idOf(x + ex, z + ez) !== other && near[npc]!.includes(idOf(x + ex, z + ez));
+        if (sx && sz && free(sx, sz) && free(sx, 0) && free(0, sz)) return idOf(x + sx, z + sz);
+        if (sx && free(sx, 0)) return idOf(x + sx, z);
+        if (sz && free(0, sz)) return idOf(x, z + sz);
+        return npc;
+    };
+    const beside = (npc: number, me: number) => { const [x, z] = tileOf(npc), [a, b] = tileOf(me); return Math.abs(x - a) + Math.abs(z - b) === 1; };
+    return { near, step, beside };
+}
+export type Grid = ReturnType<typeof theGrid>;
+
+/** `due` is the ticks until each chicken can swing again. */
+export interface Pair { readonly me: Tile; readonly npcs: readonly [Tile, Tile]; readonly due: readonly [number, number] }
+/**
+ * The walked tiles that bring both chickens beside the player at the oak with their swings 2 ticks apart.
+ * The player stays near their spawn, so that neither gives up. Undefined when no way is found.
+ */
+export function planBeat(grid: Grid, from: Pair, limit = 400_000): Tile[] | undefined {
+    const stands = new Set(BESIDE_OAK.map(t => idOf(...t)));
+    const key = (m: number, a: number, b: number, da: number, db: number) => (((m * N + a) * N + b) * 4 + da) * 4 + db;
+    const span = (a: number, b: number) => { const [x, z] = tileOf(a), [u, v] = tileOf(b); return Math.max(Math.abs(x - u), Math.abs(z - v)); };
+    const corner = idOf(2648, 3436), home = idOf(2650, 3441);
+    const rank = (m: number, a: number, b: number) => span(a, m) + span(b, m) + span(m, corner);
+    interface Node { m: number; a: number; b: number; da: number; db: number; spent: number; was?: Node }
+    const first: Node = { m: idOf(...from.me), a: idOf(...from.npcs[0]), b: idOf(...from.npcs[1]), da: from.due[0], db: from.due[1], spent: 0 };
+    const seen = new Set<number>([key(first.m, first.a, first.b, first.da, first.db)]), buckets: Node[][] = [[first]];
+    for (let p = 0; p < buckets.length; p++) for (let n = buckets[p]?.pop(); n; n = buckets[p]?.pop()) {
+        if (stands.has(n.m) && grid.beside(n.a, n.m) && grid.beside(n.b, n.m) && ((n.da - n.db + 4) % 4) === 2) {
+            const path: Tile[] = [];
+            for (let k: Node | undefined = n; k; k = k.was) path.unshift(tileOf(k.m));
+            return path;
+        }
+        if (seen.size > limit) return undefined;
+        const a = grid.step(n.a, n.m, n.b), b = grid.step(n.b, n.m, a);
+        const hitA = n.da === 0 && grid.beside(a, n.m), hitB = n.db === 0 && grid.beside(b, n.m);
+        const da = hitA ? 3 : Math.max(0, n.da - 1), db = hitB ? 3 : Math.max(0, n.db - 1);
+        for (const m of [n.m, ...grid.near[n.m]!]) {
+            if (span(m, home) > 7) continue;
+            const k = key(m, a, b, da, db);
+            if (seen.has(k)) continue;
+            seen.add(k);
+            (buckets[Math.max(p, n.spent + 1 + rank(m, a, b))] ??= []).push({ m, a, b, da, db, spent: n.spent + 1, was: n });
+        }
+    }
+    return undefined;
 }
 
-/** Moves one step and back until the two chickens hit 2 ticks apart. Returns the tries. */
-export async function setPhase(s: Session, hits: Hits, pair: readonly number[], log: (l: string) => void = () => {}, tries = 12): Promise<number> {
-    const steps: Tile[] = [[0, 1], [1, 0], [1, 1], [0, -1], [1, -1]];
-    for (let i = 0; i <= tries; i++) {
-        const since = s.tick();
-        for (let t = 0; t < 9; t++) { await waitTicks(s, 1); hits.read(); void clear(s); }
-        const gap = gapOf(hits.ticks, pair, since);
-        log(`phase try ${i} gap=${gap} chickens=${chickens(s).filter(n => pair.includes(n.index)).map(n => `${n.tileX},${n.tileZ}`).join(' ')}`);
-        if (gap === 2 || i === tries) return i;
-        const [dx, dz] = steps[i % steps.length]!, me = here(s);
-        await walk(s, [me[0] + dx, me[1] + dz]);
-        await waitTicks(s, 2 + (i % 3));
-        await walk(s, CHOP_STAND);
-        await waitTicks(s, 2);
+const tileOfNpc = (n: { tileX?: number; tileZ?: number; x: number; z: number }): Tile => [n.tileX ?? n.x, n.tileZ ?? n.z];
+
+/** Leads the two chickens to the oak and sets their swings 2 ticks apart. Returns the ticks that it took. */
+export async function gather(s: Session, grid: Grid, hits: Hits, pair: readonly number[], log: (l: string) => void = () => {}, limit = 150): Promise<number> {
+    const begin = s.tick();
+    for (let t = 0; t < limit; t++) {
+        hits.read();
+        const now = s.tick(), npcs = pair.map(i => s.sdk.getState()?.nearbyNpcs.find(n => n.index === i));
+        const last = pair.map(i => hits.ticks.filter(h => h.from === i).at(-1)?.tick);
+        if (!npcs[0] || !npcs[1]) throw Error('a chicken is gone');
+        const at = [tileOfNpc(npcs[0]), tileOfNpc(npcs[1])] as const, me = here(s);
+        const due = last.map(h => (h === undefined || now - h > 8 ? 0 : Math.max(0, h + 4 - (now + 1)))) as [number, number];
+        const path = planBeat(grid, { me, npcs: at, due });
+        if (t % 10 === 0 || (path && path.length === 1)) log(`gather me=${me} npcs=${at.join(' ')} due=${due} left=${path?.length ?? '-'}`);
+        const gaps = last.every(h => h !== undefined && now - h < 4) && (Math.abs(last[0]! - last[1]!) % 4) === 2;
+        if (path?.length === 1 && gaps) return s.tick() - begin;
+        const to = path?.[1] ?? (path ? me : CHOP_STAND);
+        if (to[0] !== me[0] || to[1] !== me[1]) await walk(s, to);
+        else void clear(s);
+        await waitTicks(s, 1);
     }
-    return tries;
+    return s.tick() - begin;
 }
 
 /**

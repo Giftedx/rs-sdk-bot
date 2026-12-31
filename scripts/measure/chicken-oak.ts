@@ -3,7 +3,8 @@
 // Bench: extra:iron-fm-chickens, and extra:iron-fm-chickens-late with late clicks.
 import { finish, openBot } from '../../packages/core/src/bot';
 import { waitTicks } from '../../packages/core/src/ticks';
-import { chopBeat, hitLog, oakTree, setPhase, tagChickens } from '../../packages/workers/src/gather/chicken-oak';
+import { initPathfinding, isFlagged } from '../../vendor/rs-sdk/sdk/pathfinding';
+import { chopBeat, gather, hitLog, oakTree, tagChickens, theGrid } from '../../packages/workers/src/gather/chicken-oak';
 
 const name = process.argv[2];
 if (!name) throw Error('usage: bun scripts/measure/chicken-oak.ts <account>');
@@ -14,8 +15,10 @@ let ok = false, detail = '';
 try {
     await waitTicks(s, 3);
     const start = s.tick(), hits = hitLog(s), log = (l: string) => console.log(`${s.tick() - start} ${l}`);
+    initPathfinding();
+    const grid = theGrid(isFlagged);
     const pair = await tagChickens(s, hits, log);
-    const tries = await setPhase(s, hits, pair, log);
+    const led = await gather(s, grid, hits, pair, log);
     const setup = s.tick() - start, xp0 = s.sdk.getSkillXp('Woodcutting') ?? 0, from = s.tick(), seenHits = hits.ticks.length;
     let chop = 0, down = 0, swings = 0, logs = 0, xp = xp0;
     while (chop < TICKS && s.tick() - from < 3 * TICKS) {
@@ -35,7 +38,7 @@ try {
     const stay = pair.filter(i => ran.some(h => h.from === i && h.tick > s.tick() - 45)).length;
     const perTick = swings / Math.max(1, chop);
     ok = chop >= TICKS && pair.length === 2 && perTick >= 0.44 && hits.damage() === 0;
-    detail = `chopTicks=${chop} downTicks=${down} rolls=${swings} rollsPerTick=${perTick.toFixed(3)} logs=${logs} xp=${xp - xp0} damage=${hits.damage()} hits=${share.join('/')} stay=${stay} setup=${setup} phaseTries=${tries} level=${s.sdk.getSkill('Woodcutting')?.baseLevel}`;
+    detail = `chopTicks=${chop} downTicks=${down} rolls=${swings} rollsPerTick=${perTick.toFixed(3)} logs=${logs} xp=${xp - xp0} damage=${hits.damage()} hits=${share.join('/')} stay=${stay} setup=${setup} gather=${led} level=${s.sdk.getSkill('Woodcutting')?.baseLevel}`;
 } catch (e) {
     detail = `error=${e instanceof Error ? e.stack ?? e.message : String(e)}`;
 }
