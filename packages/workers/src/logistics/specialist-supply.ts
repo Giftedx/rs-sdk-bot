@@ -11,7 +11,7 @@ import { baseId } from '../../../core/src/obj-pack';
 import { resolveBotEnvPath } from '../../../core/src/practice-paths';
 import { itemsById as catalogItemsById } from '../../../knowledge/src/runtime-catalog';
 import { planTripOffThread } from '../../../core/src/route-plan';
-import { RESERVED_ACCOUNTS } from '../../../core/src/specialist-boards';
+import { CRAFTING_EDGE_STONES, RESERVED_ACCOUNTS } from '../../../core/src/specialist-boards';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { goTo, sessionWalker, walkPath, walkRoute, withoutTeleports } from '../../../core/src/walk';
 import { ACCOUNT_NAME_RE } from './admission';
@@ -607,8 +607,8 @@ const CRAFTING_EDGE_KIT = [
     { id: SPECIALIST_ITEM_IDS.uncut_sapphire, name: 'Uncut sapphire', count: 2 },
     { id: SPECIALIST_ITEM_IDS.uncut_emerald, name: 'Uncut emerald', count: 3, certId: 1622 },
     { id: SPECIALIST_ITEM_IDS.uncut_ruby, name: 'Uncut ruby', count: 5, certId: 1620 },
-    { id: SPECIALIST_ITEM_IDS.uncut_diamond, name: 'Uncut diamond', count: 10, certId: 1618 },
-    { id: SPECIALIST_ITEM_IDS.uncut_dragonstone, name: 'Uncut dragonstone', count: 278, certId: 1632 },
+    { id: SPECIALIST_ITEM_IDS.uncut_diamond, name: 'Uncut diamond', count: CRAFTING_EDGE_STONES.diamond, certId: 1618 },
+    { id: SPECIALIST_ITEM_IDS.uncut_dragonstone, name: 'Uncut dragonstone', count: CRAFTING_EDGE_STONES.dragonstone, certId: 1632 },
 ] as const;
 
 export const CRAFTING_EDGE_SPECIALIST_KIT: readonly KitSpecItem[] = [...new Set(CRAFTING_EDGE_KIT.map(k => k.id))].map(id => ({

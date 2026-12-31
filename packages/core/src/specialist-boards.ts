@@ -43,6 +43,15 @@ export const SPECIALIST_BOARDS: Readonly<Record<string, {name:string; category:n
     haggissmith: {name:'Smithing', category:14},
 };
 
+/**
+ * The two stones of the Crafting run that decide its length and its price. Each pair must pass 99 from level 43.
+ * 80 and 222 take 1 tick more than 10 and 278. 105 and 206 take 2 ticks more, and 160 and 160 take 5.
+ */
+export const CRAFTING_EDGE_STONES = {
+    diamond: 80,
+    dragonstone: 222,
+} as const;
+
 // Specialist accounts that have logged in: the owner recycles them into the fleet. They keep their board row (the
 // board and its route spec stay), but no specialist launch gate, reservation or campaign applies to them; their board
 // needs a new, never-logged-in account.

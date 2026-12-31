@@ -1,7 +1,7 @@
 // Canonical specialist specifications shared across planner reporting and fleet campaigns.
 // Keeps solo specialist variants (schedule with sacrificed other boards, pvp-relog-combat disabled)
 // explicitly distinct from Haggis Overall route variants (scheduleOverall with full trick/lever graph).
-import { SPECIALIST_BOARDS } from '../../core/src/specialist-boards';
+import { CRAFTING_EDGE_STONES, SPECIALIST_BOARDS } from '../../core/src/specialist-boards';
 import { levelForXp, xpForLevel } from './curve';
 import {
     haggisActivities,
@@ -415,12 +415,12 @@ export const SPECIALIST_SPECS: readonly SpecialistSpec[] = [
         weight: 1.0,
         defaultStagingHolder: null,
         requiredSupplies: [
-            supply(1617, 'Uncut diamond', 10, 'Crafting'),
+            supply(1617, 'Uncut diamond', CRAFTING_EDGE_STONES.diamond, 'Crafting'),
             supply(1619, 'Uncut ruby', 5, 'Crafting'),
             supply(1621, 'Uncut emerald', 3, 'Crafting'),
             supply(1623, 'Uncut sapphire', 2, 'Crafting'),
             supply(1625, 'Uncut opal', 13, 'Crafting'),
-            supply(1631, 'Uncut dragonstone', 278, 'Crafting'),
+            supply(1631, 'Uncut dragonstone', CRAFTING_EDGE_STONES.dragonstone, 'Crafting'),
             supply(1712, 'Amulet of glory(4)', 1, 'Crafting'),
             supply(1755, 'Chisel', 1, 'Crafting'),
             supply(3345, 'Blamish myre shell', 2, 'Crafting'),
@@ -440,12 +440,12 @@ export const SPECIALIST_SPECS: readonly SpecialistSpec[] = [
         weight: 1.0,
         defaultStagingHolder: null,
         requiredSupplies: [
-            supply(1617, 'Uncut diamond', 10, 'Crafting'),
+            supply(1617, 'Uncut diamond', CRAFTING_EDGE_STONES.diamond, 'Crafting'),
             supply(1619, 'Uncut ruby', 5, 'Crafting'),
             supply(1621, 'Uncut emerald', 3, 'Crafting'),
             supply(1623, 'Uncut sapphire', 2, 'Crafting'),
             supply(1625, 'Uncut opal', 13, 'Crafting'),
-            supply(1631, 'Uncut dragonstone', 278, 'Crafting'),
+            supply(1631, 'Uncut dragonstone', CRAFTING_EDGE_STONES.dragonstone, 'Crafting'),
             supply(1712, 'Amulet of glory(4)', 1, 'Crafting'),
             supply(1755, 'Chisel', 1, 'Crafting'),
             supply(3345, 'Blamish myre shell', 2, 'Crafting'),
