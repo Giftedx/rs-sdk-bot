@@ -165,4 +165,23 @@ export const SPECIALIST_GATHERING_EXTERNAL_CASES: BenchCase[] = [
     externalCase('cooking', COOKING_SPECIALIST_SUPPLIES, /\bticks=(\d+)/, true),
     externalCase('woodcutting', WOODCUTTING_SPECIALIST_SUPPLIES, /\bticks=(\d+)/),
     externalCase('woodcutting', WOODCUTTING_SPECIALIST_SUPPLIES, /\bticks=(\d+)/, true),
+    {
+        // The runner stands where an Amulet of glory puts it, so the board time is these ticks plus the tutorial, one trade and the rub.
+        key: 'woodcutting:player-beat',
+        script: 'scripts/measure/wc-player-beat.ts',
+        preset: 'fresh_lumbridge',
+        presetConfig: {
+            position: { x: 3087, z: 3496, level: 0 },
+            inventory: [...expandSupplyInventory({ 1359: 1, 841: 1, 556: 1, 1117: 1, 1075: 1, 1155: 1, 379: 12 })],
+        },
+        scriptArgs: ['{bot:b}'],
+        companions: [{
+            suffix: 'b',
+            preset: 'fresh_lumbridge',
+            presetConfig: { position: { x: 3014, z: 3535, level: 0 }, inventory: [{ id: 806, count: 2500 }, { id: 1117, count: 1 }, { id: 1075, count: 1 }, { id: 1155, count: 1 }] },
+        }],
+        pass: specialistPass,
+        timeoutMs: 600_000,
+        output: /\bticks=(\d+)/,
+    },
 ];
