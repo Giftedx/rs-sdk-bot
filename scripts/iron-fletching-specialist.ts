@@ -1380,7 +1380,8 @@ export interface RuntimeDeps {
     approveShopBuy: typeof import('../packages/core/src/ironman-loss-gate').approveShopBuy;
     skipTutorialFast: typeof import('./gathering-specialist-lib').skipTutorialFast;
     attachIronmanShopGuard?: (s: Session) => () => void;
-    stealAtBakerTuck?: (s: Session, opts: Record<string, unknown>) => Promise<{ stolen: number; refused: number; why?: string }>;
+    stealAtBakerTuck?: typeof import('../packages/workers/src/gather/baker-tuck').stealAtBakerTuck;
+    accountOf?: typeof import('../packages/core/src/bot').accountOf;
 }
 
 function hasCompleteRuntime(d?: Partial<RuntimeDeps>): d is RuntimeDeps {
@@ -1402,22 +1403,24 @@ async function loadRuntime(): Promise<RuntimeDeps> {
         import('../packages/core/src/ironman-loss-gate'),
         import('./gathering-specialist-lib'),
     ]);
-    let attachIronmanShopGuard: RuntimeDeps['attachIronmanShopGuard'];
-    let stealAtBakerTuck: RuntimeDeps['stealAtBakerTuck'];
-    try {
-        const mod = await import('../packages/workers/src/market/ironman-shop-guard');
-        attachIronmanShopGuard = mod.attachIronmanShopGuard;
-    } catch { /* fallback uses approveShopBuy from core/ironman-loss-gate directly */ }
-    try {
-        const mod = await import('../packages/workers/src/gather/baker-tuck');
-        stealAtBakerTuck = mod.stealAtBakerTuck;
-    } catch { /* built-in tucked baker stall loop used below */ }
+    const [shopGuard, loot, tuck] = await Promise.all([
+        import('../packages/workers/src/market/ironman-shop-guard'),
+        import('../packages/core/src/loot'),
+        import('../packages/workers/src/gather/baker-tuck'),
+    ]);
+    // The two guards of a solo run: only spawns and own piles from the ground, and no shop buy that ends the status.
+    const attachIronmanShopGuard = (s: Session): (() => void) => {
+        loot.attachOwnKillLootGuard(s);
+        return gateMod.hasIronmanLossGate(s.client) ? shopGuard.attachIronmanShopGuard(s, { account: s.name }) : () => {};
+    };
+    const stealAtBakerTuck = tuck.stealAtBakerTuck;
     return {
         openBot: bot.openBot,
         finish: bot.finish,
         relogSession: bot.relogSession,
         logoutSession: bot.logoutSession,
         getWorld: bot.getWorld,
+        accountOf: bot.accountOf,
         waitTicks: ticks.waitTicks,
         waitUntil: ticks.waitUntil,
         offlineClock: waitOff.offlineClock,
@@ -1627,7 +1630,7 @@ export async function runIronFletchingSpecialist(
                 stop: isStopped,
             });
             if (!res.ok && cheb(readSnapshot(s), to) > tol + 2 && !isStopped()) {
-                await rt.goTo(s, await rt.getWorld(), { x: to.x, z: to.z, level: to.level ?? 0 }, account, { legTimeoutTicks: 220 });
+                await rt.goTo(s, await rt.getWorld(), { x: to.x, z: to.z, level: to.level ?? 0 }, rt.accountOf!(s), { legTimeoutTicks: 220 });
             }
         } finally {
             offWeave?.();

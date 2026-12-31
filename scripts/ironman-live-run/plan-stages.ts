@@ -2239,6 +2239,11 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
     'cooking-board': {
         'cook-catherby': spec => ({ ...spec, steps: [{ text: 'scripts/ironman-cooking-specialist.ts CAP=9000', trains: { skill: 'Cooking', level: 99 } }], evidence: 'route ironman-plan-stages cook-catherby with the order CookOnly' }),
     },
+    // A new account that plays for Fletching 99 alone. The script goes on from what the account holds and logs out while a
+    // shelf is thin, so a try after a lost connection repeats no part.
+    'fletching-board': {
+        'fletch-willow': spec => ({ ...spec, steps: [{ text: 'scripts/iron-fletching-specialist.ts CAP=10125 MAX_WALL_MIN=345', trains: { skill: 'Fletching', level: 99 }, tries: 4, mustPass: true }], evidence: 'extra:iron-fletching-specialist' }),
+    },
     // A new account that plays for Fishing 99 alone. The script goes on from what the account holds, so a try after a lost
     // connection repeats no part, and its CAP counts the ticks of all tries.
     'fishing-board': {
