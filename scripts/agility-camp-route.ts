@@ -37,7 +37,7 @@ export const CAMP_TRADE_2: readonly SupplyEntry[] = [
 export const CAMP_TRADE_3: readonly SupplyEntry[] = [
     entry(3032, 'Agility potion(4)', 6), entry(1897, 'Chocolate cake', 3), entry(2434, 'Prayer potion(4)', 1), entry(3016, 'Super energy(4)', 2),
 ];
-export const LUMBRIDGE_POST = { x: 3222, z: 3219 }, ANVIL_POST = { x: 2915, z: 3573 }, EDGEVILLE_POST = { x: 3087, z: 3495 };
+export const LUMBRIDGE_POST = { x: 3222, z: 3219 }, ANVIL_POST = { x: 2920, z: 3573 }, EDGEVILLE_POST = { x: 3087, z: 3495 };
 const EDGEVILLE = { x: 3087, z: 3496 }, AL_KHARID = { x: 3293, z: 3163 }, GAMES_ROOM = { x: 2207, z: 4940 };
 const ANVIL = { id: 2783, x: 2918, z: 3573 };
 
@@ -194,6 +194,7 @@ export async function runCampRoute(s: Session, crew: CampCrew, tools: Tools, cap
             if (t === 0) wear([ID.shirt, ID.robe, ID.boots, 1712]);
             const heads = find(ID.heads), tips = find(ID.tips);
             if (t >= 2 && lvl('Fletching') < 10 && heads && tips) for (let k = 0; k < 3; k++) send({ type: 'useItemOnItem', sourceSlot: tips.slot, targetSlot: heads.slot, reason: 'SDK' });
+            else if (t >= 4 && lvl('Fletching') >= 10) drop([ID.arrow, ID.heads, ID.tips], 3);
             const bone = find(ID.bones);
             if (!bone) break;
             send({ type: 'useInventoryItem', slot: bone.slot, optionIndex: 1, reason: 'SDK' });
@@ -208,10 +209,9 @@ export async function runCampRoute(s: Session, crew: CampCrew, tools: Tools, cap
         });
         await teleport('games room', ID.games, 2461, GAMES_ROOM);
         const junk = [...ID.games, ID.arrow, ID.heads, ID.tips];
-        let dropped = false;
-        await act('stairs up', { send: () => { if (!dropped) drop(junk, 4); dropped = true; opLoc({ id: 4622, x: 2207, z: 4935 }, 1); }, ok: () => me().level === 1 });
+        await act('stairs up', { send: () => opLoc({ id: 4622, x: 2207, z: 4935 }, 1), ok: () => me().level === 1 });
         await act('stairs to burthorpe', { send: () => opLoc({ id: 4627, x: 2205, z: 4935 }, 1), ok: () => me().z < 4000 });
-        await run(2917, 3573, 0, 90);
+        await run(2919, 3573, 0, 90);
         step('run to the anvil');
         drop(junk, 5);
         await give(crew.b, CAMP_TRADE_2, 60);
