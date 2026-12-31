@@ -145,6 +145,25 @@ export const LUNDAIL_WAY_WORD = 'lundail-way';
 const LUNDAIL_WAY_TILES: readonly Tile[] = [{ x: 3154, z: 3924 }, { x: 3158, z: 3951 }, { x: 3129, z: 3957 }, { x: 3090, z: 3956 }];
 export const lundailWayOf = (result: string): readonly Tile[] | undefined =>
     result.split(/\s+/).includes(LUNDAIL_WAY_WORD) ? LUNDAIL_WAY_TILES : undefined;
+/** The levers that end on the way, and the side of the end where nobody else comes from. The one of Ardougne ends at the Deserted
+ *  Keep (content wilderness_lever.rs2), the one of Lundail's cellar in his hut. A hunter runs through the cellar to teleport out:
+ *  nobody can attack or stop him there. A lever moves a player 7 ticks after the click. */
+const WAY_LEVERS = [
+    { from: { x: 2561, z: 3311 }, within: HUNTER_COMES_WITHIN, to: LUNDAIL_WAY_TILES[0]!, side: 1 },
+    { from: { x: 2539, z: 4712 }, within: 30, to: LUNDAIL_WAY_TILES.at(-1)!, side: -1 },
+] as const;
+const LEVER_TICKS = 7;
+/** The players who hunt in the Wilderness and count at these levers too. Many strong players use Ardougne's bank or Lundail's shop, and
+ *  they hunt nobody. */
+export const LEVER_HUNTERS: ReadonlySet<string> = new Set(['goondelf', 'ligma', 'sugma']);
+/** The tile of `h` for the Lundail way: a hunter near a lever stands as many tiles beside its end as he must run to pull it. */
+export function throughLever(name: string, h: Mover): Mover {
+    const lever = LEVER_HUNTERS.has(name.toLowerCase()) ? WAY_LEVERS.find(l => tileGap(h, l.from) <= l.within) : undefined;
+    if (!lever) return h;
+    const x = (at: Tile) => lever.to.x + lever.side * (tileGap(at, lever.from) + 2 * LEVER_TICKS), { vx, vz } = h;
+    const tile = { x: x(h), z: lever.to.z };
+    return vx === undefined || vz === undefined ? tile : { ...tile, vx: (x({ x: h.x + 10 * vx, z: h.z + 10 * vz }) - tile.x) / 10, vz: 0 };
+}
 /** The looks at the hunters of a way: this many in a row with none who comes, this far apart. Two looks give a heading. */
 const WAY_LOOKS = 3;
 const WAY_LOOK_MS = 15_000;
@@ -221,7 +240,11 @@ export async function waitSiteClear(o: SiteGateOptions): Promise<SiteGateResult>
     for (;;) {
         if (o.stop?.()) return { end: 'stopped', samples, waitedMs: now() - start, others };
         try {
-            const rows = await read();
+            let rows = await read();
+            if (o.way) rows = rows.map(([slot, name, x, z, level, combat]): RosterRow => {
+                const at = level === 0 ? throughLever(String(name), { x, z }) : { x, z };
+                return [slot, name, at.x, at.z, level, combat];
+            });
             others = playersIn(rows, siteBox(o.site, o.combat), o.exclude);
             if (o.way) others = comers(rows, others, o.way);
             errors = 0;

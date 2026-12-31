@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { createRequire } from 'node:module';
 import { join, relative, resolve } from 'node:path';
 import { SPECIALIST_BOARDS } from '../../packages/core/src/specialist-boards';
-import { DUEL_DEFENCE_ENV, DUEL_MELEE_ENV } from '../../packages/planner/src/specialists';
+import { DUEL_DEFENCE_ENV, DUEL_MELEE_ENV, DUEL_RANGED_ENV } from '../../packages/planner/src/specialists';
 import { checkSpecialistSegment, type RehearsalReport, type Segment, type SupplierSpec } from '../../packages/practice/src/rehearse';
 import type { SaveConfig } from '../../packages/practice/src/presets';
 import { playerSavePath } from '../../packages/practice/src/save-library';
@@ -42,6 +42,7 @@ export const READY_SPECIALIST_ACCOUNTS = [
     'FullBlooded',
     'HaggisMelee',
     'HaggisDef',
+    'HaggisRange',
 ] as const;
 
 export type ReadySpecialistAccount = (typeof READY_SPECIALIST_ACCOUNTS)[number];
@@ -187,7 +188,7 @@ function combatPvpSuppliers(mode: CombatPvpMode, rangedTank = false): readonly S
 }
 
 /** Two duel tanks with the levels of our own tanks. The first one hands over the kit too. */
-function duelSuppliers(mode: 'duel-hitpoints' | 'duel-defence'): readonly SpecialistSupplierDef[] {
+function duelSuppliers(mode: 'duel-hitpoints' | 'duel-defence' | 'ranged-duel'): readonly SpecialistSupplierDef[] {
     const { COMBAT_BENCH_MODES, duelTankSaves } = loadMod<typeof import('./specialist-combat-quests-cases')>('./specialist-combat-quests-cases');
     return (['supplier-tank', 'tank'] as const).map((role, i): SpecialistSupplierDef => ({
         script: 'scripts/measure/specialist-combat-quests-cases.ts',
@@ -607,8 +608,8 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
         env: DUEL_MELEE_ENV,
         suppliers: () => duelSuppliers('duel-hitpoints'),
         defaultSeed: 7,
-        planTicks: 14450,
-        planSource: 'hosted-bench extra:specialist-duel-hitpoints 14529/14377/14434t, Strength 4392/4350/4243t on the way (<=15532t vs #1 15849t)',
+        planTicks: 12530,
+        planSource: 'hosted-bench extra:specialist-duel-hitpoints 12418/12478/12625t, Strength 3888/3838/3772t on the way (<=15532t vs #1 15849t)',
         targetCap: 15532,
     },
     {
@@ -618,9 +619,20 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
         env: DUEL_DEFENCE_ENV,
         suppliers: () => duelSuppliers('duel-defence'),
         defaultSeed: 7,
-        planTicks: 6430,
-        planSource: 'hosted-bench extra:specialist-duel-defence 6397/6465/6419t (<=6855t vs #1 6995t)',
+        planTicks: 5745,
+        planSource: 'hosted-bench extra:specialist-duel-defence 5713/5695/5749t (<=6855t vs #1 6995t)',
         targetCap: 6855,
+    },
+    {
+        account: 'HaggisRange',
+        id: 'haggisrange-ranged',
+        script: 'scripts/ranged-specialist.ts',
+        env: DUEL_RANGED_ENV,
+        suppliers: () => duelSuppliers('ranged-duel'),
+        defaultSeed: 7,
+        planTicks: 4195,
+        planSource: 'hosted-bench extra:specialist-duel-ranged 4241/4219/4211t (<=4391t vs #1 4481t)',
+        targetCap: 4391,
     },
 ];
 

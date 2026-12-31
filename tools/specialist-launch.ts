@@ -930,7 +930,7 @@ export function runSpecialistLaunch(
     } = {},
 ): SpecialistLaunchResult {
     const root = resolve(opts.root ?? resolve(import.meta.dir, '..'));
-    const now = opts.now ?? Date.now();
+    let now = opts.now ?? Date.now();
     const spawn = opts.spawn ?? defaultSpawnSync;
     const log = opts.log ?? console.log;
     const parsed = parseSpecialistLaunchArgs(argv);
@@ -956,6 +956,8 @@ export function runSpecialistLaunch(
             if (scout.exitCode !== 0) {
                 throw Error(`scout-cli failed (${scout.exitCode}): ${scout.stderr.trim() || scout.stdout.trim()}`);
             }
+            // The snapshot is newer than the start of this tool, and a snapshot from the future is refused.
+            now = opts.now ?? Date.now();
         }
     }
 

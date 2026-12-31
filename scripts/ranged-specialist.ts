@@ -1,6 +1,7 @@
 // Continuous fresh-clock Ranged 1->99 specialist route from Tutorial Island through Prayer 43, Dwarf Cannon, and Poison Spiders.
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { countWhere } from '../packages/core/src/inventory-count';
 import { accountOf, closeWithin, finish, getWorld, logoutSession, openBot, serverFromEnv } from '../packages/core/src/bot';
 import type { Session } from '../packages/core/src/inprocess';
 import { isLocalServer } from '../packages/core/src/localserver';
@@ -33,17 +34,25 @@ import {
 } from '../packages/workers/src/combat';
 import { runDwarfCannon } from './generated/dwarfcannon';
 import {
+    duelStage,
+    formatSwingReport,
+    goToDuelLobby,
+    inDuelPit,
     KEEP_SPECIALIST_POST,
     pullArdougneLeverToWildy,
+    runMeleeSpecialistMain,
     runWildyPvpRelogLoop,
+    runWildyPvpSwings,
     setAutoRetaliate,
     walkWaypoints as walkKeepWaypoints,
+    type DuelPlay,
 } from './combat-quest-specialists';
 import { leaveRuneStarter, onStarterIsland } from './rune-starter';
 
 import {
     EDGEVILLE_SUPPLIER_STAND,
     LUMBRIDGE_HANDOFF,
+    RANGED_DUEL_KIT,
     RANGED_SPECIALIST_KIT,
     RANGED_SPECIALIST_LIVE_KIT,
     RANGED_SPECIALIST_LIVE_TRADE1,
@@ -71,7 +80,7 @@ export {
     type KitSpecItem,
 };
 
-export type RangedKitVariant = 'knives' | 'msb' | 'live' | 'pvp' | 'pvp-glory';
+export type RangedKitVariant = 'knives' | 'msb' | 'live' | 'pvp' | 'pvp-glory' | 'duel';
 
 // 25 slots exact: single-trade Keep 1-tick PvP relog kit (Crossbow + Barbed bolts 1->49, MSB + Rune arrows 50->99, Def-1 BiS; infinite run enabled).
 export const RANGED_PVP_SPECIALIST_KIT: readonly KitSpecItem[] = [
@@ -101,6 +110,7 @@ export const RANGED_PVP_GLORY_KIT: readonly KitSpecItem[] = [
 ] as const;
 
 export function variantTrades(variant: RangedKitVariant = 'knives'): { trade1: readonly KitSpecItem[]; trade2: readonly KitSpecItem[] } {
+    if (variant === 'duel') return { trade1: RANGED_DUEL_KIT, trade2: [] };
     if (variant === 'pvp-glory') return { trade1: RANGED_PVP_GLORY_KIT, trade2: [] };
     if (variant === 'pvp') return { trade1: RANGED_PVP_SPECIALIST_KIT, trade2: [] };
     if (variant === 'msb') return { trade1: RANGED_SPECIALIST_MSB_TRADE1, trade2: RANGED_SPECIALIST_MSB_TRADE2 };
@@ -109,6 +119,7 @@ export function variantTrades(variant: RangedKitVariant = 'knives'): { trade1: r
 }
 
 export function variantKit(variant: RangedKitVariant = 'knives'): readonly KitSpecItem[] {
+    if (variant === 'duel') return RANGED_DUEL_KIT;
     if (variant === 'pvp-glory') return RANGED_PVP_GLORY_KIT;
     if (variant === 'pvp') return RANGED_PVP_SPECIALIST_KIT;
     if (variant === 'msb') return RANGED_SPECIALIST_MSB_KIT;
@@ -1269,6 +1280,80 @@ export async function ensureRangedPvpGear(sess: Session): Promise<void> {
     if (acts.length > 0) await Promise.all(acts);
 }
 
+/** The bow and the arrows of a Ranged level for the duels, best first. A magic shortbow takes the same arrows as a yew one. */
+export function duelBowGear(rangedLevel: number): readonly number[] {
+    return rangedLevel >= 50 ? [ITEM_IDS.msb, ITEM_IDS.runeArrow] : rangedLevel >= 40 ? [ITEM_IDS.yewShortbow, ITEM_IDS.runeArrow] : [841, 884];
+}
+
+/** One dose for each duel: the end of a duel restores the levels. */
+export function duelDoseDue(baseLevel: number, level: number): boolean {
+    return level - baseLevel <= Math.floor((4 + Math.floor(baseLevel / 10)) / 2);
+}
+
+function prepareDuelShot(s: Session, quiet: boolean): boolean {
+    if (!quiet) return false;
+    const inv = s.sdk.getInventory() as InvItem[];
+    const worn = new Set((s.sdk.getEquipment() as WornItem[]).map(w => w.id));
+    const stat = skillInfo(s, 'Ranged');
+    let sent = false;
+    for (const id of duelBowGear(stat.baseLevel)) {
+        const item = worn.has(id) ? undefined : inv.find(i => i.id === id);
+        if (item?.slot === undefined) continue;
+        const op = (item.optionsWithIndex ?? []).find(o => /wield|wear|equip/i.test(o.text ?? ''))?.opIndex ?? 2;
+        void s.direct({ type: 'useInventoryItem', slot: item.slot, optionIndex: op, reason: 'SDK' });
+        sent = true;
+    }
+    const dose = duelDoseDue(stat.baseLevel, stat.level)
+        ? [...ITEM_IDS.rangingPot].reverse().map(id => inv.find(i => i.id === id)).find((x): x is InvItem => x?.slot !== undefined)
+        : undefined;
+    if (dose) {
+        const op = (dose.optionsWithIndex ?? []).find(o => /drink/i.test(o.text ?? ''))?.opIndex ?? 1;
+        void s.direct({ type: 'useInventoryItem', slot: dose.slot!, optionIndex: op, reason: 'SDK' });
+        sent = true;
+    }
+    return sent;
+}
+
+/** Ranged from level 1 to 99 in duels with normal shots. A session that comes back after a lost connection still has its bow. */
+const playRangedDuels: DuelPlay = async (s, o) => {
+    const elapsed = () => s.tick() - o.t0;
+    const milestone = (step: string, extra = '') => console.log(`MILESTONE ${step} tick=${elapsed()}${extra ? ' ' + extra : ''}`);
+    const bows: readonly number[] = [ITEM_IDS.msb, ITEM_IDS.yewShortbow, 841];
+    if ([...s.sdk.getInventory(), ...s.sdk.getEquipment()].some(i => bows.includes(i.id))) {
+        milestone('return', `at=${posOf(s)?.worldX},${posOf(s)?.worldZ} pit=${inDuelPit(posOf(s))}`);
+    } else {
+        milestone('start', 'variant=duel');
+        await leaveRuneStarter(s, o.stop);
+        if (onStarterIsland(posOf(s)) || posOf(s)?.level !== 0) throw Error('still on Tutorial Island after leaveRuneStarter');
+        const keep = new Set<number>(RANGED_DUEL_KIT.map(k => k.id));
+        await dropItemsMatching(s, i => !keep.has(i.id), o.stop, 'tutorial junk', 28 - kitSlotTotal(RANGED_DUEL_KIT));
+        milestone('tutorial');
+        await receiveSupplyKit(s, o.supplierName, RANGED_DUEL_KIT, o.stop, LUMBRIDGE_HANDOFF);
+        milestone('kit', `slots=${s.sdk.getInventory().length}`);
+    }
+    if (!inDuelPit(posOf(s))) {
+        prepareDuelShot(s, true);
+        const amulet = (s.sdk.getInventory() as InvItem[]).find(i => i.id === 1731);
+        if (amulet?.slot !== undefined) void s.direct({ type: 'useInventoryItem', slot: amulet.slot, optionIndex: 2, reason: 'SDK' });
+        await waitTicks(s, 1);
+        await goToDuelLobby(s, o.stop);
+    }
+    const setup = elapsed();
+    milestone('duel_arena', `at=${posOf(s)?.worldX},${posOf(s)?.worldZ}`);
+    const stage = {
+        board: 'ranged', attackRate: 3, styleIndex: 1, prepare: prepareDuelShot, tankNames: o.tankNames, supplierName: o.supplierName,
+        place: 'duel', shouldStop: duelStage(s, o.stop),
+    } as const;
+    const r = await runWildyPvpSwings(s, { ...stage, targetLevel: 99 });
+    const done = elapsed(), stat = skillInfo(s, 'Ranged');
+    const arrows = countWhere([...s.sdk.getInventory(), ...s.sdk.getEquipment()], i => i.id === ITEM_IDS.runeArrow);
+    const detail = `ranged=${stat.baseLevel}@${done} rangedXp=${stat.experience} variant=duel ticks=${done} setup=${setup} dosesLeft=${totalDoses(s.sdk.getInventory() as InvItem[], ITEM_IDS.rangingPot)} runeArrowsLeft=${arrows} ${formatSwingReport(r)}`;
+    milestone('board_ranged', detail);
+    if (stat.baseLevel < 99) throw Error(`Ranged stopped at ${detail}`);
+    await runWildyPvpSwings(s, { ...stage, targetLevel: 100, until: () => !inDuelPit(posOf(s)) });
+    return { session: s, message: detail };
+};
+
 async function runRangedPvpSpecialist(opts: RangedSpecialistOptions, root: string, CAP: number): Promise<void> {
     const serverHost = readServerHost(root, opts.bot);
     const retired = new WeakSet<Session>();
@@ -1441,7 +1526,7 @@ export async function runRangedSpecialist(opts: RangedSpecialistOptions): Promis
 
     const CAP = opts.cap ?? Number(process.env.CAP ?? 4800);
     const variantRaw = opts.variant ?? process.env.VARIANT;
-    const variant: RangedKitVariant = variantRaw === 'pvp-glory' || (variantRaw === 'pvp' && process.env.RANGED_GLORY === '1')
+    const variant: RangedKitVariant = variantRaw === 'duel' ? 'duel' : variantRaw === 'pvp-glory' || (variantRaw === 'pvp' && process.env.RANGED_GLORY === '1')
         ? 'pvp-glory'
         : variantRaw === 'pvp'
           ? 'pvp'
@@ -1451,6 +1536,10 @@ export async function runRangedSpecialist(opts: RangedSpecialistOptions): Promis
               ? 'live'
               : 'knives';
     const root = resolve(import.meta.dir, '..');
+    if (variant === 'duel') {
+        await runMeleeSpecialistMain({ board: 'ranged', defaultCap: CAP, play: playRangedDuels });
+        return;
+    }
     if (variant === 'pvp' || variant === 'pvp-glory') {
         await runRangedPvpSpecialist(opts, root, CAP);
         return;
@@ -1622,7 +1711,7 @@ export function parseSpecialistArgs(argv: readonly string[]): RangedSpecialistOp
         }
     }
     const variantRaw = kv.get('VARIANT') ?? process.env.VARIANT;
-    const variant: RangedKitVariant = variantRaw === 'pvp-glory' ? 'pvp-glory' : variantRaw === 'pvp' ? 'pvp' : variantRaw === 'msb' ? 'msb' : variantRaw === 'live' ? 'live' : 'knives';
+    const variant: RangedKitVariant = variantRaw === 'duel' ? 'duel' : variantRaw === 'pvp-glory' ? 'pvp-glory' : variantRaw === 'pvp' ? 'pvp' : variantRaw === 'msb' ? 'msb' : variantRaw === 'live' ? 'live' : 'knives';
     const tanksRaw = (kv.get('TANKS') ?? process.env.PRACTICE_TANKS ?? process.env.TANKS ?? '').trim();
     const tanks = tanksRaw ? tanksRaw.split(',').map(x => x.trim()).filter(Boolean) : undefined;
     const sx = Number(kv.get('SPOT_X') ?? process.env.SPOT_X ?? SPIDERS_CENTRE.x);
