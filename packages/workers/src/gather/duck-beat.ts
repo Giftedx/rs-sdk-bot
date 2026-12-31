@@ -17,6 +17,7 @@ export const DUCK_SWING = 4;
 const SHORTBOW = 841, ARROWS = 882, BOW_RANGE = 7;
 /** A shortbow on rapid shoots each 3 ticks, and the shot sets the timer of the rolls too. */
 const SHOT = 3;
+const WILLOW_XP = 1687.5;
 
 export interface BeatTree { readonly x: number; readonly z: number }
 /** The tile between two willows of the river north of Lumbridge. Water is west of it. */
@@ -47,14 +48,18 @@ export async function readyBow(s: Session): Promise<void> {
     await s.direct({ type: 'clickComponent', componentId: RETALIATE_ON, reason: 'SDK' });
 }
 
-export interface DuckBeatResult { rolls: number; hits: number; shots: number; ticks: number; noTree: number; idle: number; damage: number; gaps: Record<number, number> }
+/** The chance of a log in one roll at a willow with a steel axe (woodcut.dbrow 32 to 100 of 256, stat_random). */
+const willowChance = (level: number): number => Math.min(1, (Math.floor(32 * (99 - level) / 98) + Math.floor(100 * (level - 1) / 98) + 1) / 256);
+
+export interface DuckBeatResult { rolls: number; hits: number; shots: number; ticks: number; noTree: number; idle: number; damage: number; logs: number; expected: number; gaps: Record<number, number> }
 
 export async function runDuckBeat(s: Session, o: { readonly stop: () => boolean; readonly done: (rolls: number, xp: number) => boolean; readonly trace?: number }): Promise<DuckBeatResult> {
     const begin = s.tick(), makeOne = componentId('skill_multi3:make1_a');
-    const res = { rolls: 0, hits: 0, shots: 0, noTree: 0, idle: 0, damage: 0, gaps: {} as Record<number, number> };
+    const res = { rolls: 0, hits: 0, shots: 0, noTree: 0, idle: 0, damage: 0, logs: 0, expected: 0, gaps: {} as Record<number, number> };
+    const xp0 = s.sdk.getSkillXp('Woodcutting') ?? 0;
     const seen = new Set<number>(), refused: string[] = [], tried = new Map<number, number>();
     let beat: HitBeatState = { delay: -1, chopping: false }, sent: { t: number; input: HitBeatInput } = { t: -1, input: 'none' };
-    let applied = begin, swing: number | undefined, tree: BeatTree | undefined, shotAt = -99, lastRoll = begin, level = 0, levelAt = -99, walkAt = -99;
+    let applied = begin, swing: number | undefined, tree: BeatTree | undefined, shotAt = -99, tagged = -1, lastRoll = begin, level = 0, levelAt = -99, walkAt = -99;
     while (!o.stop()) {
         const now = s.tick(), t = now + 1, st = s.sdk.getState(), me = st?.player;
         if (!st || !me) { await waitTicks(s, 1); continue; }
@@ -67,15 +72,14 @@ export async function runDuckBeat(s: Session, o: { readonly stop: () => boolean;
             res.hits++;
             res.damage += e.damage ?? 0;
         }
-        const swung = (k: number) => (st.gameMessages ?? []).some(m => m.tick === k && /You swing your axe/i.test(m.text));
         for (let k = applied + 1; k <= now; k++) {
             const next = hitBeatTick(beat, k, sent.t === k ? sent.input : 'none', hits.has(k));
-            if (swung(k)) {
+            // The server prints "You swing your axe" for each click, so only the timer tells a roll. `expected` checks it against the logs.
+            if (next.roll) {
                 res.rolls++;
+                res.expected += willowChance(level);
                 res.gaps[k - lastRoll] = (res.gaps[k - lastRoll] ?? 0) + 1;
                 lastRoll = k;
-                // The server showed a roll that the plan did not hold.
-                if (!next.roll) next.delay = k;
             }
             beat = { delay: next.delay, chopping: next.chopping };
         }
@@ -113,11 +117,12 @@ export async function runDuckBeat(s: Session, o: { readonly stop: () => boolean;
         if (!home) {
             if (now - walkAt > 4) { walkAt = now; acts.push({ type: 'walkTo', x: WILLOW_STAND.x, z: WILLOW_STAND.z, running: true }); }
             input = 'clear';
-        } else if (swing === undefined && now - shotAt > 12 && beat.delay < t && ducks[0]) {
+        } else if (swing === undefined && now - shotAt > 24 && beat.delay < t && ducks[0]) {
             const duck = ducks[0];
-            acts.push({ type: 'interactNpc', npcIndex: duck.index, optionIndex: duck.op, approach: false });
+            acts.push({ type: 'interactNpc', npcIndex: duck.index, optionIndex: duck.op  });
             tried.set(duck.index, now);
             shotAt = now;
+            tagged = duck.index;
             res.shots++;
             beat = { delay: t + SHOT, chopping: false };
             note = ` SHOT ${duck.index} d${duck.d}`;
@@ -141,12 +146,13 @@ export async function runDuckBeat(s: Session, o: { readonly stop: () => boolean;
         }
         if (!acts.length) res.idle++;
         if (now - begin < (o.trace ?? 0)) {
-            console.log(`DUCK t=${now - begin} at=${me.worldX},${me.worldZ} lvl=${level} delay=${beat.delay - now} chop=${beat.chopping} swing=${swing === undefined ? '-' : now - swing}${hits.size ? ` hit@${[...hits].map(h => h - now)}` : ''} rolls=${res.rolls} in=${input}${note} n=${acts.map(a => a.type).join('+')} up=${up.map(u => (u ? 1 : 0)).join('')} near=${ducks.slice(0, 3).map(d => `${d.index}:${d.d}`).join('/')} face=${me.combat?.targetType ?? '-'} inv=${inv.length} ${(st.gameMessages ?? []).filter(m => m.tick === now).map(m => m.text).join('|')}`);
+            console.log(`DUCK t=${now - begin} at=${me.worldX},${me.worldZ} lvl=${level} delay=${beat.delay - now} chop=${beat.chopping} swing=${swing === undefined ? '-' : now - swing}${hits.size ? ` hit@${[...hits].map(h => h - now)}` : ''} rolls=${res.rolls} in=${input}${note} n=${acts.map(a => a.type).join('+')} up=${up.map(u => (u ? 1 : 0)).join('')} near=${ducks.slice(0, 3).map(d => `${d.index}:${d.d}`).join('/')} tag=${st.nearbyNpcs.filter(n => n.index === tagged).map(n => `${n.tileX ?? n.x},${n.tileZ ?? n.z} hp${n.hp} ${JSON.stringify({ a: n.animId, t: (n as { targetIndex?: number }).targetIndex, c: (n as { inCombat?: boolean }).inCombat })}`).join() || '-'} ev=${(st.combatEvents ?? []).filter(e => e.tick === now).map(e => `${e.type}/${e.sourceType}>${e.targetType}:${e.damage}`).join('/')} face=${me.combat?.targetType ?? '-'} inv=${inv.length} ${(st.gameMessages ?? []).filter(m => m.tick === now).map(m => m.text).join('|')}`);
         }
         sent = { t, input };
         for (const a of acts) void s.direct({ ...a, reason: 'SDK' } as never).then(r => { const q = r as { success?: boolean; message?: string } | undefined; if (q?.success === false) refused.push(`${now - begin} ${String(a.type)}: ${q.message ?? ''}`); }, e => { refused.push(`${now - begin} ${String(a.type)}: ${String(e)}`); });
         await waitTicks(s, 1);
     }
     if (o.trace && refused.length) console.log(`REFUSED ${refused.length} ${refused.slice(0, 20).join(' | ')}`);
+    res.logs = Math.round(((s.sdk.getSkillXp('Woodcutting') ?? 0) - xp0) / WILLOW_XP);
     return { ...res, ticks: s.tick() - begin };
 }
