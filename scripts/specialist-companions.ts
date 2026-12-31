@@ -65,7 +65,7 @@ export function sumItemId(items: readonly ItemEntry[], itemId: number): number {
     return total;
 }
 
-function findHolderStatusFile(root: string, holder: string): string | null {
+export function findHolderStatusFile(root: string, holder: string): string | null {
     const targetLower = `${holder.toLowerCase()}.json`;
     for (const dir of statusReadDirs(root)) {
         if (!existsSync(dir)) continue;
@@ -126,6 +126,7 @@ export function loadHolderBankSnapshot(
     }
     for (const rel of [
         `.practice/specialist-launch/${account}/bank.json`,
+        `.practice/specialist-launch/${account}/${holder.toLowerCase()}/bank.json`,
         `.practice/specialist-launch/${account}.bank.json`,
     ]) {
         const abs = join(root, rel);
@@ -183,7 +184,7 @@ export function supplierKitFor(board: string, requirements: readonly SupplyRequi
 const MELEE_BOARD_NAMES: readonly string[] = ['attack', 'strength', 'defence', 'hitpoints'];
 /** A tank waits at its place for about 1,100 ticks until the specialist comes, and the holder waits for its first login.
  *  The default stall limit is 900. */
-const COMPANION_STALL_TICKS = '3000';
+export const COMPANION_STALL_TICKS = '3000';
 
 /** The place of the normal swings of a rehearsed environment, or null for a route with no such swings. */
 export function swingPlaceOf(board: string, env: Readonly<Record<string, string>>): SwingPlace | null {
@@ -333,6 +334,8 @@ export function planLaunchCompanions(o: {
     readonly account: string;
     readonly board: string;
     readonly holder?: string;
+    /** The jobs of several holders (scripts/specialist-holders.ts), in place of the one job of `holder`. */
+    readonly holderJobs?: readonly CompanionJob[];
     readonly tanks?: string;
     readonly requirements: readonly SupplyRequirement[];
     readonly env: Readonly<Record<string, string>>;
@@ -340,17 +343,21 @@ export function planLaunchCompanions(o: {
     readonly freeGB: number;
     readonly now: number;
 }): CompanionJob[] {
-    const { root, account, board, holder, tanks, runId } = o;
-    const companions = companionJobs({
+    const { root, account, board, tanks, runId } = o;
+    const holderJobs = o.holderJobs ?? [];
+    const tankNames = tanks ? tanks.toLowerCase().split(',') : [];
+    const both = holderJobs.find((j) => tankNames.includes(j.account.toLowerCase()));
+    if (both) throw Error(`holder ${both.account} cannot also be a tank: one account runs one job`);
+    const companions = [...holderJobs, ...companionJobs({
         account,
         board,
-        holder,
+        holder: holderJobs.length > 0 ? undefined : o.holder,
         tanks,
         requirements: o.requirements,
         runId,
         cap: o.env.CAP ?? '1600',
         swingEnv: o.env,
-    });
+    })];
     assertSwingTanks(root, board, tanks, o.env, o.now);
     assertCaster(root, board, tanks, o.env);
     const swarmPath = join(root, 'swarm.json');

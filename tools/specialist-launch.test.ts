@@ -702,6 +702,136 @@ describe('tools/specialist-launch CLI', () => {
     });
 });
 
+describe('a launch with several holders', () => {
+    const SKILLS = { Magic: 90 };
+    const RUNES = { id: 566, count: 4 };
+    type Row = { item: string; count: number; itemId: number };
+
+    /** Two rehearsed suppliers: the first brings the arrowtips, the second the headless arrows and four soul runes. */
+    function setup(change: { short?: number; magic?: number; runes?: number; rehearsed?: number; grounded?: boolean } = {}): { script: string; argv: string[] } {
+        const fx = setupWorkerTree(tempRoot, 'tipmyshaft');
+        writeHiscoresFixture(tempRoot);
+        // Items that lie on the ground are in no trade, so the receipt lists no supplies.
+        writeFullRehearsalFixture(tempRoot, change.grounded
+            ? { context: specialistContext('tipmyshaft', fx.source, fx.rehearsalMission, []), requirements: [] }
+            : { context: fx.context, requirements: fx.requirements });
+        const parts = [fx.requirements.slice(0, 6), fx.requirements.slice(6)];
+        const rows = (lines: readonly Row[]) => lines.map((r) => ({ id: r.itemId, count: r.count }));
+        writeJsonRel(tempRoot, '.practice/hosted-rehearse/tipmyshaft.segment.json', {
+            script: fx.script,
+            env: { CAP: '200' },
+            suppliers: parts.map((lines, i) => ({
+                script: 'scripts/aio-logistics.ts',
+                args: ['specialist-supplier', '{ACTOR}', `--runner=${i}/2`, '2000'],
+                env: { EAT_GUARD: '0', STALL_TICKS: '0' },
+                save: {
+                    ...(i === 1 ? { skills: SKILLS } : {}),
+                    inventory: i === 1 ? [RUNES] : [],
+                    bank: rows(lines).map((r, n) => (i === 0 && n === 0 ? { ...r, count: r.count + (change.rehearsed ?? 0) } : r)),
+                },
+            })),
+        });
+        for (const [i, name] of ['TipsFirst', 'ArrowsNext'].entries()) {
+            const items = rows(parts[i]!);
+            // The first holder also owns what the second one must bring, so only a check of each part finds a gap.
+            const bank = i === 0 ? rows(fx.requirements) : items.map((r) => ({ ...r, count: r.count - (change.short ?? 0) }));
+            writeJsonRel(tempRoot, `.practice/live/status/${name}.json`, {
+                name, server: 'rs-sdk-demo.fly.dev', at: NOW - 15_000, bankAt: NOW - 20_000, bank,
+                inventory: i === 1 ? [{ id: RUNES.id, count: change.runes ?? RUNES.count }] : [],
+                skills: [{ name: 'Magic', level: i === 1 ? (change.magic ?? 90) : 1 }],
+            });
+            writeJsonRel(tempRoot, `.practice/specialist-launch/tipmyshaft/${name.toLowerCase()}/delivery.json`, {
+                ok: true, observed: true, server: 'rs-sdk-demo.fly.dev', from: 'Dipstick', to: name, at: NOW - 30_000, before: [], after: items, items,
+            });
+        }
+        const live = { side: 'local', server: 'rs-sdk-demo.fly.dev' };
+        writeJsonRel(tempRoot, 'fleet/owners.json', { accounts: { TipsFirst: live, ArrowsNext: live, Dipstick: live } });
+        writeJsonRel(tempRoot, 'swarm.json', { maxBots: 17, minFreeGB: 4, jobs: [] });
+        // A ready line of an older run must not count.
+        for (const name of ['TipsFirst', 'ArrowsNext']) writeFileRel(tempRoot, `.practice/swarm-logs/${name}.log`, 'SUPPLIER_READY {}\n');
+        return { script: fx.script, argv: ['tipmyshaft', '--holder', 'TipsFirst, ArrowsNext', '--skip-hiscores', '--launch', '--run-id', 'launch-two-1'] };
+    }
+    const launch = (argv: string[], sleep: (ms: number) => void = () => { throw Error('no holder may start'); }) =>
+        runSpecialistLaunch(argv, { root: tempRoot, now: NOW, log: () => {}, freeGB: 64, sleep });
+    const swarmJobs = () => (JSON.parse(readFileSync(join(tempRoot, 'swarm.json'), 'utf8')) as { jobs: Array<{ account: string; script: string; args?: string[]; enabled: boolean; env: Record<string, string> }> }).jobs;
+    const ready = (name: string) => writeFileRel(tempRoot, `.practice/swarm-logs/${name}.log`, 'SUPPLIER_READY {}\nJOB\nSUPPLIER_READY {"holder":1}\n');
+
+    test('the holders start first with their rehearsed jobs, and the specialist starts when both are ready', () => {
+        const { script, argv } = setup();
+        const seen: string[][] = [];
+        const res = launch(argv, () => {
+            seen.push(swarmJobs().map((j) => j.account));
+            expect(existsSync(join(tempRoot, specialistTokenPath('tipmyshaft')))).toBe(false);
+            ready(seen.length === 1 ? 'TipsFirst' : 'ArrowsNext');
+        });
+        expect(seen).toEqual([['TipsFirst', 'ArrowsNext'], ['TipsFirst', 'ArrowsNext']]);
+        const jobs = swarmJobs();
+        expect(jobs.map((j) => [j.account, j.script, ...(j.args ?? [])])).toEqual([
+            ['TipsFirst', 'scripts/aio-logistics.ts', 'specialist-supplier', 'tipmyshaft', '--runner=0/2', '2000'],
+            ['ArrowsNext', 'scripts/aio-logistics.ts', 'specialist-supplier', 'tipmyshaft', '--runner=1/2', '2000'],
+            ['tipmyshaft', script],
+        ]);
+        expect(jobs[0]!.env).toEqual({ EAT_GUARD: '0', STALL_TICKS: '3000', FLEET_RUN_ID: 'launch-two-1' });
+        expect(jobs[2]!.env).toEqual({ CAP: '200', SUPPLIER: 'TipsFirst,ArrowsNext', FLEET_RUN_ID: 'launch-two-1' });
+        expect(jobs.every((j) => j.enabled)).toBe(true);
+        const staging = JSON.parse(readFileSync(join(tempRoot, res.stagingPath!), 'utf8')) as { allocations: Array<{ holder: string; itemId: number }> };
+        expect(staging.allocations.map((a) => `${a.holder}:${a.itemId}`)).toEqual([39, 40, 41, 42, 43, 44].map((id) => `TipsFirst:${id}`).concat('ArrowsNext:53'));
+        expect(existsSync(join(tempRoot, specialistTokenPath('tipmyshaft')))).toBe(true);
+    });
+
+    test('a holder that is not ready turns the holder jobs off, and the specialist gets no job and no ticket', () => {
+        const { argv } = setup();
+        expect(() => launch(argv, () => ready('TipsFirst'))).toThrow(/^ArrowsNext printed no SUPPLIER_READY/);
+        expect(swarmJobs().map((j) => [j.account, j.enabled])).toEqual([['TipsFirst', false], ['ArrowsNext', false]]);
+        expect(existsSync(join(tempRoot, specialistTokenPath('tipmyshaft')))).toBe(false);
+    });
+
+    test('suppliers that lay their items on the ground leave no supply line, and their holders are still required and checked', () => {
+        const { argv } = setup({ grounded: true });
+        const alone = argv.filter((a) => a !== '--holder' && a !== 'TipsFirst, ArrowsNext');
+        expect(() => launch(alone)).toThrow(/had 2 suppliers: name one holder for each/);
+        const res = launch(argv, () => { ready('TipsFirst'); ready('ArrowsNext'); });
+        expect(res.stagingPath).toBeUndefined();
+        expect(swarmJobs().map((j) => j.account)).toEqual(['TipsFirst', 'ArrowsNext', 'tipmyshaft']);
+        const short = setup({ grounded: true, short: 1 });
+        expect(() => launch(short.argv)).toThrow(/holder ArrowsNext has 3599 of 3600 of item 53/);
+    });
+
+    test('evidence that changes while the holders start turns their jobs off again', () => {
+        const { argv } = setup();
+        expect(() => launch(argv, () => {
+            ready('TipsFirst');
+            ready('ArrowsNext');
+            writeHiscoresFixture(tempRoot, { leaderTicks: 50 });
+        })).toThrow(/need a 1-tick margin against the record/);
+        expect(swarmJobs().map((j) => [j.account, j.enabled])).toEqual([['TipsFirst', false], ['ArrowsNext', false]]);
+        expect(existsSync(join(tempRoot, specialistTokenPath('tipmyshaft')))).toBe(false);
+    });
+
+    test('each holder must own its own part, although another holder has the missing items', () => {
+        for (const [change, message] of [
+            [{ short: 1 }, /holder ArrowsNext bank short for tipmyshaft: Headless arrow \(53\): bank 3599\/3600/],
+            [{ magic: 89 }, /holder ArrowsNext has Magic 89, and the rehearsal needs 90/],
+            [{ runes: 3 }, /holder ArrowsNext has 3 of 4 of item 566/],
+            [{ rehearsed: 1 }, /the rehearsed suppliers of tipmyshaft hold 61 Bronze arrowtips, and the rehearsal used 60/],
+        ] as const) {
+            const { argv } = setup(change);
+            expect(() => launch(argv)).toThrow(message);
+            expect(swarmJobs()).toEqual([]);
+        }
+    });
+
+    test('the names of --holder are one for each rehearsed supplier, without a repeat, a tank or a single bank file', () => {
+        const { argv } = setup();
+        const named = (holder: string, ...extra: string[]) => () => launch([argv[0]!, '--holder', holder, ...argv.slice(3), ...extra]);
+        expect(named('TipsFirst,ArrowsNext,Dipstick')).toThrow(/had 2 suppliers, and --holder names 3/);
+        expect(named('TipsFirst,tipsfirst')).toThrow(/names one account twice/);
+        expect(named('TipsFirst,ArrowsNext', '--bank', 'x.json')).toThrow(/--bank is the bank of one holder/);
+        expect(named('TipsFirst,ArrowsNext', '--tanks', 'arrowsnext')).toThrow(/cannot also be a tank/);
+        expect(swarmJobs()).toEqual([]);
+    });
+});
+
 describe('specialist launch companions', () => {
     test('the supplier kit is the kit whose lines equal the rehearsed supplies, the board name first', () => {
         expect(supplierKitFor('Strength', MELEE_KIT_LINES)).toBe('strength');
