@@ -1709,7 +1709,7 @@
    ]
   },
   "AgilityOnly": {
-   "practice": "none yet",
+   "practice": "hosted route chains 53035199682 (seeds 7 to 12) and 53035203328 (the same seeds with SIM_LATE_CLICKS=1), commit f3e3589abe, both IRONMAN_ELIGIBLE=1, a world without random events, --to start: 12/12 green, Agility 99 in 7137/6660/6665/6464/6610/6894 and 6982/6752/6605/6590/6524/6643 logged-in ticks, 0 deaths; 8 of 12 are under the 6,705 of rank 1; the account ends after that row",
    "cuts": [
     "camp-99",
     "bone-yard",
