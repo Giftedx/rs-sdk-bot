@@ -2416,8 +2416,9 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
     'rune-board': {
         // Plague City ends beside the knights. One farm pays the rune pickaxe, the rod, the talks of the troll quests and the staff.
         'plague-city': spec => ({ ...spec, steps: [...spec.steps, { text: `scripts/aio-skiller.ts thieving knights TARGET_COINS=${RUNE_BOARD_COINS} TICKS=6000`, skipIfOwnedIds: [1275], skipIfCoins: RUNE_BOARD_COINS }] }),
-        // The fish of the river feed the fight. Without them each try steals cakes, eats to full and fights until the Hitpoints are low.
-        'body-talisman': spec => ({ ...spec, steps: [0, 1, 2, 3, 4].flatMap((_, i, all) => [...(i ? BODY_TALISMAN_CAKES : []),
+        // Each try steals cakes, eats to full and fights until the Hitpoints are low, 12 to 85 kills. 3 kills of 128 drop the
+        // talisman, and seed 9 of hosted run 52919535799 had none in 240 kills. Ten tries miss it once in some 10,000 rows.
+        'body-talisman': spec => ({ ...spec, steps: Array.from({ length: 10 }).flatMap((_, i, all) => [...BODY_TALISMAN_CAKES,
             ...spec.steps.map(s => ({ ...s, skipIfOwnedIds: [BODY_TALISMAN], ...(i < all.length - 1 && { tries: 1 }) }))]) }),
         'knights-sword': withoutNailKit, 'grand-tree': withoutNailKit,
         'rune-mysteries': spec => ({ ...spec, steps: spec.steps.filter(s => s.quest === 'Rune Mysteries Quest') }),

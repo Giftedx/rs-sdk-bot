@@ -47,7 +47,10 @@ export async function runRiverTrout(account: string, want = 10, meals = 0): Prom
     try {
         const h = prepHandle(q);
         const bank = await openBankChecked(h, 'river trout kit');
-        const short = () => Math.max(0, want - (bank[TROUT] ?? 0) - q.cnt(TROUT) - q.cnt(RAW_TROUT));
+        // A fire at Cooking 15 burned 2 of 10 trout (hosted run 52919535799, seed 8).
+        const spare = (q.s.sdk.getSkill('Cooking')?.baseLevel ?? 1) < 30 ? 6 : 0;
+        const owned = () => (bank[TROUT] ?? 0) + q.cnt(TROUT);
+        const short = () => (owned() >= want ? 0 : Math.max(0, want + spare - owned() - q.cnt(RAW_TROUT)));
         const more = () => fishShort((id) => q.cnt(id) + (id === RAW_TROUT || id === RAW_SALMON ? 0 : bank[id] ?? 0), want, meals);
         const tools = [ROD, TINDERBOX, LOGS].every((id) => q.has(id) || (bank[id] ?? 0) > 0);
         if (!short() && more() && !tools) console.log('RIVER_TROUT no tools for the meals');
@@ -80,16 +83,23 @@ export async function runRiverTrout(account: string, want = 10, meals = 0): Prom
         const raw = () => q.cnt(RAW_TROUT) + q.cnt(RAW_SALMON);
         const locs = () => q.s.sdk.getState()?.nearbyLocs ?? [], refused = new Set<string>();
         const fireAt = (x: number, z: number) => litFires(locs()).find((l) => l.x === x && l.z === z);
+        let lit: { x: number; z: number } | undefined;
         for (let tries = 0; raw() && tries < 4; tries++) {
             // The box of a Fishing level holds the light until it is closed, and lightRiverFire closes it.
-            const lit = await lightRiverFire(q.s, {
+            if (!lit || !fireAt(lit.x, lit.z)) lit = await lightRiverFire(q.s, {
                 log: LOGS, over: () => false, fireAt, refused,
                 tile: (me, level) => planFireTile({ me, spot: undefined, blocked: (x, z) => refused.has(`${x},${z}`) || tileKnownBlocked(level, x, z) || locs().some((l) => l.x === x && l.z === z) }),
             });
             if (!lit) break;
-            for (const [food, id] of [['trout', RAW_TROUT], ['salmon', RAW_SALMON]] as const) {
-                const n = q.cnt(id);
-                if (n) await runSessionCookingBatch(q.s, foodRecipe(food)!, 'fire', n, 8 * n + 20);
+            try {
+                for (const [food, id] of [['trout', RAW_TROUT], ['salmon', RAW_SALMON]] as const) {
+                    const n = q.cnt(id);
+                    if (n) await runSessionCookingBatch(q.s, foodRecipe(food)!, 'fire', n, 8 * n + 20);
+                }
+            } catch (e) {
+                // A meal that the guard eats from the pack ends the count of the batch. The next try cooks the rest.
+                if (!/does not reconcile/.test(String(e))) throw e;
+                console.log(`RIVER_TROUT batch again: ${e}`);
             }
         }
         const have = countById(q.inv(), TROUT) + (bank[TROUT] ?? 0);

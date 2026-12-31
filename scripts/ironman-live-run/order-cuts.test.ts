@@ -888,10 +888,8 @@ describe('the cuts of an account order', () => {
         const cuts = loadIronmanAccountCuts('RuneOnly'), steps = (planRowSpec('body-talisman', loadIronmanAccountOrder('RuneOnly')!, cuts) as { steps: RowStep[] }).steps;
         const fights = steps.filter(s => s.text.includes('ardougne_guard'));
         expect(steps.every(s => s.skipIfOwnedIds?.includes(1446))).toBe(true);
-        expect(fights.map(s => s.tries)).toEqual([1, 1, 1, 1, undefined]);
-        // The first fight eats the fish of the river trip, and each later one the cakes of the step before it.
-        expect(steps[0]).toBe(fights[0]!);
-        fights.slice(1).forEach(fight => expect(steps[steps.indexOf(fight) - 2]!.text).toContain('stall-cakes.ts'));
+        expect(fights.map(s => s.tries)).toEqual([...Array(9).fill(1), undefined]);
+        fights.forEach(fight => expect(steps[steps.indexOf(fight) - 2]!.text).toContain('stall-cakes.ts'));
         const shilo = texts('shilo-village', cuts);
         expect(shilo.findIndex(t => t.includes('river-trout.ts'))).toBeLessThan(shilo.findIndex(t => t.includes('sweep zombiequeen')));
         const loop = texts('rc-fire-yanille', cuts);
