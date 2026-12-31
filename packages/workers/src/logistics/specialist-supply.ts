@@ -560,6 +560,25 @@ export const CRAFTING_CW_SPECIALIST_KIT: readonly KitSpecItem[] = [
     { id: SPECIALIST_ITEM_IDS.uncut_dragonstone, name: 'Uncut dragonstone', count: 277, stackable: false },
 ];
 
+// scripts/crafting-edge-route.ts EDGE_GIVE: the opals go unnoted, all other gems noted.
+const CRAFTING_EDGE_OPALS = 18;
+const CRAFTING_EDGE_NOTED_ITEMS = [
+    { id: SPECIALIST_ITEM_IDS.uncut_sapphire, certId: 1624, count: 6 },
+    { id: SPECIALIST_ITEM_IDS.uncut_ruby, certId: 1620, count: 5 },
+    { id: SPECIALIST_ITEM_IDS.uncut_diamond, certId: 1618, count: 10 },
+    { id: SPECIALIST_ITEM_IDS.uncut_dragonstone, certId: 1632, count: 277 },
+] as const;
+
+export const CRAFTING_EDGE_SPECIALIST_KIT: readonly KitSpecItem[] = [
+    { id: 1712, name: 'Amulet of glory(4)', count: 1, stackable: false },
+    { id: SPECIALIST_ITEM_IDS.chisel, name: 'Chisel', count: 1, stackable: false },
+    { id: SPECIALIST_ITEM_IDS.uncut_opal, name: 'Uncut opal', count: CRAFTING_EDGE_OPALS, stackable: false },
+    { id: SPECIALIST_ITEM_IDS.uncut_sapphire, name: 'Uncut sapphire', count: 6, stackable: false },
+    { id: SPECIALIST_ITEM_IDS.uncut_ruby, name: 'Uncut ruby', count: 5, stackable: false },
+    { id: SPECIALIST_ITEM_IDS.uncut_diamond, name: 'Uncut diamond', count: 10, stackable: false },
+    { id: SPECIALIST_ITEM_IDS.uncut_dragonstone, name: 'Uncut dragonstone', count: 277, stackable: false },
+];
+
 export const CRAFTING_SPECIALIST_KIT: readonly KitSpecItem[] = [
     { id: SPECIALIST_ITEM_IDS.chisel, name: 'Chisel', count: 1, stackable: false },
     { id: SPECIALIST_ITEM_IDS.uncut_opal, name: 'Uncut opal', count: 18, stackable: false },
@@ -806,6 +825,7 @@ export const SPECIALIST_KITS = {
     runecraft: RUNECRAFT_SPECIALIST_KIT,
     crafting: CRAFTING_SPECIALIST_KIT,
     'crafting-cw': CRAFTING_CW_SPECIALIST_KIT,
+    'crafting-edge': CRAFTING_EDGE_SPECIALIST_KIT,
     herblore: HERBLORE_SPECIALIST_KIT,
     magic: MAGIC_SPECIALIST_KIT,
     'magic-bank': MAGIC_BANK_SPECIALIST_KIT,
@@ -905,6 +925,23 @@ export function resolveSupplierKitPlan(kitName: string | undefined = process.env
             name: 'crafting-cw',
             legs: [{ kit: earlyUnnotedGive, handoff: LUMBRIDGE_HANDOFF, bank: DEFAULT_STAGE_BANK, noted: false }],
             combined: SPECIALIST_KITS['crafting-cw'],
+        };
+    }
+    if (raw === 'crafting-edge') {
+        return {
+            name: 'crafting-edge',
+            legs: [{
+                kit: [
+                    invSpec(1712, 1),
+                    invSpec(SPECIALIST_ITEM_IDS.chisel, 1),
+                    invSpec(SPECIALIST_ITEM_IDS.uncut_opal, CRAFTING_EDGE_OPALS),
+                    ...CRAFTING_EDGE_NOTED_ITEMS.map(g => invSpec(g.certId, g.count)),
+                ],
+                handoff: LUMBRIDGE_HANDOFF,
+                bank: DEFAULT_STAGE_BANK,
+                noted: false,
+            }],
+            combined: SPECIALIST_KITS['crafting-edge'],
         };
     }
     if (raw === 'magic-bank') {
@@ -1233,7 +1270,7 @@ async function serveFastBatch(
     t0: number,
     CAP: number,
     stop: () => boolean,
-    opts?: { allowedReturnIds?: readonly number[]; exitAfterAbsenceTicks?: number; insideCheck?: () => boolean; primeOnArrival?: boolean },
+    opts?: { allowedReturnIds?: readonly number[]; exitAfterAbsenceTicks?: number; insideCheck?: () => boolean; primeOnArrival?: boolean; pipelineConfirm?: boolean },
 ): Promise<'ok' | 'finished' | 'aborted'> {
     const specLower = specialist.toLowerCase();
     const specReqRe = new RegExp('^' + specialist.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s+wishes to trade', 'i');
@@ -1318,7 +1355,7 @@ async function serveFastBatch(
         for (const slot of toOffer) acts.push(s.direct({ type: 'clickComponentWithOption', componentId: TRADE_OFFER_INV, optionIndex: 4, slot, reason: 'SDK' }));
         if (allOffered && toOffer.length <= 4 && acceptReturn(ht.theirOffer)) {
             if (!ht.myAccepted) acts.push(s.direct({ type: 'clickComponent', componentId: TRADE_MAIN_ACCEPT, reason: 'SDK' }));
-            if (ht.myAccepted || (toOffer.length <= 3 && ht.partnerAccepted)) {
+            if (ht.myAccepted || (toOffer.length <= 3 && (ht.partnerAccepted || opts?.pipelineConfirm))) {
                 sawConfirm = true;
                 acts.push(s.direct({ type: 'clickComponent', componentId: TRADE_CONFIRM_ACCEPT, reason: 'SDK' }));
             }
@@ -1416,7 +1453,7 @@ export async function runSpecialistServe(args: readonly string[], env: Record<st
             }
         }
         const kitName = activePlan.name;
-        if (kitName !== 'prayer' && kitName !== 'smithing' && kitName !== 'runecraft' && kitName !== 'crafting' && kitName !== 'crafting-cw' && kitName !== 'magic-bank' && kitName !== 'herblore' && kitName !== 'magic' && kitName !== 'firemaking' && kitName !== 'agility') {
+        if (kitName !== 'prayer' && kitName !== 'smithing' && kitName !== 'runecraft' && kitName !== 'crafting' && kitName !== 'crafting-cw' && kitName !== 'crafting-edge' && kitName !== 'magic-bank' && kitName !== 'herblore' && kitName !== 'magic' && kitName !== 'firemaking' && kitName !== 'agility') {
             const peerRe = exactNameRe(specialist);
             for (let legIdx = 0; legIdx < activePlan.legs.length; legIdx++) {
                 const leg = activePlan.legs[legIdx]!;
@@ -1597,6 +1634,14 @@ export async function runSpecialistServe(args: readonly string[], env: Record<st
             await moveGroundTo(s, LUMBRIDGE_HANDOFF, 2, stop);
             emitReady();
             allDone = (await serveFastBatch(s, specialist, batch, t0, CAP, stop, { primeOnArrival: true, allowedReturnIds: TUTORIAL_PACK_IDS })) === 'ok';
+        } else if (kitName === 'crafting-edge') {
+            const batch = activePlan.legs[0]!.kit;
+            if (!hasExactKit(s.sdk.getInventory(), batch)) await withdrawExactKit(s, batch, bankTile, stop, false);
+            await moveGroundTo(s, LUMBRIDGE_HANDOFF, 2, stop);
+            emitReady();
+            allDone = (await serveFastBatch(s, specialist, batch, t0, CAP, stop, {
+                primeOnArrival: true, allowedReturnIds: TUTORIAL_PACK_IDS, pipelineConfirm: true,
+            })) === 'ok';
         } else if (kitName === 'crafting-cw') {
             const earlyUnnotedBatch = [
                 invSpec(2552, 1),

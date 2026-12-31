@@ -119,7 +119,7 @@ test('all ready specialists construct valid --specialist segments matching board
         Lochnessrod: 2924,
         Shaftshooter: 1663,
         PouchStuffed: 1845,
-        CutMyJewels: 134,
+        CutMyJewels: 122,
         GrindMyHerb: 372,
         CastMyLoad: 1236,
         BigBoner: 1143,
@@ -203,7 +203,7 @@ test('all ready specialists construct valid --specialist segments matching board
 
     const crafting = resolveSpecialistSegment('CutMyJewels');
     expect(crafting.suppliers).toHaveLength(1);
-    expect(crafting.suppliers![0]!.args).toContain('--kit=crafting-cw');
+    expect(crafting.suppliers![0]!.args).toContain('--kit=crafting-edge');
 
     for (const account of ['GrindMyHerb', 'HaggisHerb']) {
         const herb = resolveSpecialistSegment(account);
