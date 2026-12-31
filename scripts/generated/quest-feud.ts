@@ -39,6 +39,8 @@ const TABLE = { id: 6246, x: 3356, z: 2957 };
 const FRESH_HEAP = 6257;
 const SAFE = 'the_feud_safe', CODE = ['over_model1', 'over_model1', 'overstate_model2', 'overstate_model3', 'overstate_model5', 'overstate_model8'];
 const HANDS = 9;
+/** UNTIL=blackjack ends after the second pocket with the blackjack of the Operator in hand: the account can then lure and knock out. */
+const UNTIL_BLACKJACK = process.argv.includes('UNTIL=blackjack');
 const NPC = {
     ali: /^Ali Morrisane$/i, shantay: /^Shantay$/i, drunk: /^Drunken Ali$/i, barman: /^Ali The barman$/i, thug: /^Menaphite Thug$/i, operator: /^Ali the Operator$/i, bandit: /^Bandit$/i,
     camel: /^Ali the Camel Man$/i, kebab: /^Ali the Kebab seller$/i, market: /^Market seller$/i, urchin: /^Street urchin$/i, villager: /^Villager$/i, hag: /^Ali the Hag$/i, snake: /^Desert snake$/i,
@@ -385,14 +387,16 @@ try {
     if (step() !== 'done' && (q.s.sdk.getSkill('Thieving')?.level ?? 0) < FEUD_THIEVING) await q.fail(`The Feud needs Thieving ${FEUD_THIEVING}`);
     console.log(`FEUD_START ${JSON.stringify({ step: step(), ...state(), needs: needs() })}`);
     const key = () => { const s = state(); return `${step()} s${s.stage} g${s.asked}${s.paid} d${s.drinks} v${s.villager}`; };
-    await k.run(key, () => step() === 'done', async () => {
+    const armed = () => UNTIL_BLACKJACK && stage() >= 9 && (k.wearing(I.oakBlackjack) || k.wearing(I.willowBlackjack));
+    await k.run(key, () => step() === 'done' || armed(), async () => {
+        if (UNTIL_BLACKJACK && stage() >= 9) { await holdBlackjack(); await shut(); q.milestone('blackjack'); return; }
         const next = step() as Exclude<FeudStep, 'done'>;
         if (next !== 'finish') await supplies();
         await errands[next]();
         q.milestone(next);
     });
     await shut();
-    await q.end(stage() >= FEUD_COMPLETE, `The Feud ${stage()}`);
+    await q.end(stage() >= FEUD_COMPLETE || armed(), `The Feud ${stage()}${UNTIL_BLACKJACK ? ` blackjack=${armed()}` : ''}`);
 } finally {
     if (prevQuestId === undefined) delete handoff.QUEST_SCRIPT_ID; else handoff.QUEST_SCRIPT_ID = prevQuestId;
     await q.dispose();
