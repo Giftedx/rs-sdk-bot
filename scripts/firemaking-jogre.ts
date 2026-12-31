@@ -201,6 +201,11 @@ async function layLoad(s: Session, load: JogreLoad, stop: () => boolean): Promis
     }
 }
 
+/** The items of a load that the pack does not hold, as `<count>x<id>`. */
+export function missingItems(ids: readonly number[], pack: readonly { id: number; count?: number }[]): string[] {
+    return [...new Set(ids)].map(id => [id, ids.filter(q => q === id).length - countById(pack, id)] as const).filter(([, n]) => n > 0).map(([id, n]) => `${n}x${id}`);
+}
+
 /** One helper: lays its load at its drop tick, then a second load from the bank. The clock starts when the player stands on the line.
  * `go` says that the first items can go to the ground. They last 300 ticks, so the helper stands and waits for it. */
 export async function serveJogreLoad(s: Session, mainName: string, n: number, stop: () => boolean, onReady: () => void, go: () => boolean = () => true): Promise<void> {
@@ -213,6 +218,8 @@ export async function serveJogreLoad(s: Session, mainName: string, n: number, st
         return zero !== undefined;
     };
     const until = async (ok: () => boolean) => { while (!ok() && !stop()) { seen(); await waitTicks(s, 1); } };
+    const lacks = missingItems(mine[0]!.ids, s.sdk.getInventory());
+    if (lacks.length) throw Error(`load ${n} is not in the pack: ${lacks.join(' ')}`);
     await goTo(s, early ? mine[0]!.tiles[0]! : JOGRE_WAIT_TILE, early ? 1 : 3, stop);
     await until(go);
     const begin = s.tick();
