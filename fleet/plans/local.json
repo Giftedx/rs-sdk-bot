@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1798714767531,
+ "at": 1798716570726,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -636,6 +636,21 @@
    "repeat": false,
    "goal": "Crafting specialist haggiscraft: hand over the crafting-edge-206 kit",
    "role": "specialist-supplier"
+  },
+  {
+   "account": "Familyjewel",
+   "script": "scripts/chain.ts",
+   "args": [
+    "scripts/generated/fishing30.ts TRAIN_SKILL=Fishing TARGET_LEVEL=40 --",
+    "scripts/aio-skiller.ts CAP=3000 DEMAND_ID=campaign:haggismaxxed:item:377 BATCH_UNITS=27 -- fishing cage cage"
+   ],
+   "env": {
+    "ROUNDS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "campaign:haggismaxxed:item:377",
+   "role": "auto"
   }
  ],
  "army": [
