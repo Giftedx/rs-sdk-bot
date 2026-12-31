@@ -2,46 +2,73 @@
 import { initPathfinding } from '../../../../vendor/rs-sdk/sdk/pathfinding';
 import type { Session } from '../../../core/src/inprocess';
 import { componentId } from '../../../core/src/logout';
-import { waitTicks, waitUntil } from '../../../core/src/ticks';
+import { RETALIATE_OFF, RETALIATE_ON } from '../../../core/src/retaliate';
+import { waitTicks } from '../../../core/src/ticks';
 import { KNIFE, NORMAL_LOGS, OAK_LOGS } from './knife-reset';
-import { FARM_TREES, FIELD_GATE, idOf, inMap, oneStep, OPEN_LEAVES, RAT_SWING, type RatInput, steelChance, steelWorth, stepToTree, tileOf } from './rat-oaks';
-import { closedDoor, doorClick, enterFarm, far, goTo, here, rats, send, walk, wornArrows } from './rat-oaks-run';
-import { NO_SWING, type Pair, type PairBeat, pairPhases, pairStep, pairTick, planPairBeat, planPairLure } from './rat-pair';
+import { FARM_TREES, FIELD_GATE, idOf, inMap, oneStep, OPEN_LEAVES, RAT_SWING, type RatInput, steelChance, steelWorth, stepToTree, theFarm, tileOf } from './rat-oaks';
+import { closedDoor, doorClick, enterFarm, far, here, rats, send, walk, wornArrows } from './rat-oaks-run';
+import { apart, NO_SWING, type Pair, type PairBeat, pairPhases, pairStep, pairTick, planPairBeat, planPairLure } from './rat-pair';
 
 type Stop = () => boolean;
 type Log = (l: string) => void;
-/** A tile in the middle of the pen. Every way out was found from here for both rats in 12 of 12 starts of the model. */
-const PEN_STAND = [3019, 3292] as const;
 const mine = (r: ReturnType<typeof rats>[number]) => r.npc.targetIndex >= 32768;
+const inPen = (x: number, z: number) => x >= 3014 && x <= 3020 && z >= 3285 && z <= 3296;
+/** The fewest tiles between the player and each rat at the first shot. The first rat then hits after the second shot. */
+const SHOT_ROOM = 4;
 
-/** One shot at each rat of the pen, the farther one first: the second shot is refused when the first rat has hit. */
-async function wakePair(s: Session, stop: Stop, log: Log): Promise<Pair> {
-    const inPen = () => rats(s).filter(r => r.at[0] >= 3014 && r.at[0] <= 3021 && r.at[1] >= 3285 && r.at[1] <= 3296);
-    const begin = s.tick();
-    let shotAt = -99;
-    while (!stop() && s.tick() - begin < 60) {
-        const at = here(s)!, pen = inPen(), awake = pen.filter(mine), asleep = pen.filter(r => !mine(r)).sort((a, b) => far(b.at, at) - far(a.at, at));
-        log(`WAKE t=${s.tick() - begin} at=${at.join(',')} ${pen.map(r => `${r.npc.index}@${r.at.join(',')}${mine(r) ? '*' : ''}/hp${r.npc.hp}`).join(' ')} arrows=${wornArrows(s)?.count} ${(s.sdk.getState()?.gameMessages ?? []).filter(m => m.tick === s.tick()).map(m => m.text).join('|')}`);
-        if (awake.length >= 2) return awake.map(r => r.npc.index).sort((a, b) => a - b).slice(0, 2) as unknown as Pair;
-        const rat = asleep[0], before = wornArrows(s)?.count ?? 0;
-        if (rat && s.tick() - shotAt >= 2 && (awake.length || pen.length >= 2)) {
-            const op = rat.npc.optionsWithIndex.find(o => /^attack$/i.test(o.text))?.opIndex ?? 2;
-            await send(s, { type: 'interactNpc', npcIndex: rat.npc.index, optionIndex: op });
-            const shot = await waitUntil(s, () => stop() || (wornArrows(s)?.count ?? 0) < before, { timeoutTicks: 8 });
-            if (shot) shotAt = s.tick();
-            const me = here(s), worn = wornArrows(s);
-            // A second arrow kills a rat, so the player steps off, and the arrows go when both rats have one.
-            if (me) void walk(s, me);
-            if (shot && awake.length && worn) void send(s, { type: 'useEquipmentItem', slot: worn.slot, optionIndex: 1 });
+/** The pen tile that has the most room to both rats, for a walk of few ticks. */
+function shotStand(me: number, pair: Pair): number {
+    const { run } = theFarm('open'), steps = new Map<number, number>([[me, 0]]), queue = [me];
+    let best = me, most = -1e9;
+    for (const at of queue) {
+        const d = steps.get(at)!, room = pair.map(r => apart(r, at)), worth = Math.min(...room, SHOT_ROOM + 1) * 3 - Math.max(0, Math.max(...room) - 7) * 4 - d;
+        if (worth > most) { most = worth; best = at; }
+        if (d < 5) for (const n of run[at]!) if (!steps.has(n) && inPen(...tileOf(n))) { steps.set(n, d + 1); queue.push(n); }
+    }
+    return best;
+}
+
+/**
+ * One shot at each rat of the pen, the farther one first. Auto-retaliate is off, because its arrow kills a rat. The second shot is refused
+ * after a hit of the first rat (single combat), so both need room. The result names the first rat as the one that may hit on the way.
+ */
+async function wakePair(s: Session, stop: Stop, log: Log): Promise<{ index: Pair; hitter: 0 | 1 }> {
+    const begin = s.tick(), arrows = () => wornArrows(s)?.count ?? 0;
+    await send(s, { type: 'clickComponent', componentId: RETALIATE_OFF });
+    let first: number | undefined, second: number | undefined, count = arrows();
+    while (!stop() && s.tick() - begin < 80) {
+        const at = here(s)!, pen = rats(s).filter(r => inPen(...r.at)), t = s.tick() - begin;
+        log(`WAKE t=${t} at=${at.join(',')} ${pen.map(r => `${r.npc.index}@${r.at.join(',')}${mine(r) ? '*' : ''}/hp${r.npc.hp}`).join(' ')} arrows=${arrows()} first=${first} second=${second} ${(s.sdk.getState()?.gameMessages ?? []).filter(m => m.tick === s.tick()).map(m => m.text).join('|')}`);
+        const shoot = (r: ReturnType<typeof rats>[number]) => send(s, { type: 'interactNpc', npcIndex: r.npc.index, optionIndex: r.npc.optionsWithIndex.find(o => /^attack$/i.test(o.text))?.opIndex ?? 2 });
+        if (first === undefined || second === undefined) {
+            const pair = pen.slice().sort((a, b) => far(b.at, at) - far(a.at, at));
+            if (pair.length >= 2) {
+                const room = pair.map(r => far(r.at, at)), stand = shotStand(idOf(...at), [idOf(...pair[0]!.at), idOf(...pair[1]!.at)]);
+                if ((Math.min(...room) >= SHOT_ROOM && Math.max(...room) <= 7) || (t > 40 && Math.min(...room) >= 3)) {
+                    first = pair[0]!.npc.index;
+                    second = pair[1]!.npc.index;
+                    count = arrows();
+                    await shoot(pair[0]!);
+                } else if (stand !== idOf(...at)) await walk(s, tileOf(stand));
+            }
+        } else if (arrows() < count - 1) {
+            const worn = wornArrows(s);
+            if (worn) void send(s, { type: 'useEquipmentItem', slot: worn.slot, optionIndex: 1 });
+            void walk(s, at);
+            const index = [first, second].sort((a, b) => a - b) as unknown as Pair;
+            return { index, hitter: index[0] === first ? 0 : 1 };
+        } else if (arrows() < count) {
+            const rat = pen.find(r => r.npc.index === second);
+            if (rat) await shoot(rat);
         }
         await waitTicks(s, 1);
     }
     throw Error('the two rats did not come');
 }
 
-async function lurePair(s: Session, index: Pair, stop: Stop, trace: Log): Promise<number> {
+async function lurePair(s: Session, index: Pair, hitter: 0 | 1, stop: Stop, trace: Log): Promise<number> {
     const begin = s.tick(), leaf = OPEN_LEAVES[0]!;
-    let past = false, hitter: 0 | 1 = 0, plan: { path: (readonly [number, number])[]; rats: Pair; gate: 'open' | 'shut' } | undefined;
+    let past = false, plan: { path: (readonly [number, number])[]; rats: Pair; gate: 'open' | 'shut' } | undefined;
     for (let blind = 0; !stop();) {
         const at = here(s), both = index.map(i => rats(s).find(r => r.npc.index === i)), t = s.tick() - begin;
         if (!at || !both[0] || !both[1] || t > 220) {
@@ -56,8 +83,7 @@ async function lurePair(s: Session, index: Pair, stop: Stop, trace: Log): Promis
         const holds = plan && plan.gate === gate && far(plan.path[0]!, at) === 0 && plan.rats[0] === pair[0] && plan.rats[1] === pair[1];
         const from = performance.now();
         if (!holds) {
-            let path = planPairLure(at, pair, gate, hitter);
-            if (!path) { hitter = hitter ? 0 : 1; path = planPairLure(at, pair, gate, hitter); }
+            const path = planPairLure(at, pair, gate, hitter);
             if (!path) throw Error(`no way for the rats from ${both.map(r => r!.at.join(',')).join(' ')} with the player at ${at.join(',')}`);
             plan = { path, rats: pair, gate };
         }
@@ -82,9 +108,9 @@ export async function takePair(s: Session, stop: Stop, trace: Log = () => {}): P
     initPathfinding();
     pairPhases();
     await enterFarm(s, stop);
-    await goTo(s, PEN_STAND, stop);
-    const index = await wakePair(s, stop, trace);
-    return { index, lure: await lurePair(s, index, stop, trace) };
+    const { index, hitter } = await wakePair(s, stop, trace), ticks = await lurePair(s, index, hitter, stop, trace);
+    await send(s, { type: 'clickComponent', componentId: RETALIATE_ON });
+    return { index, lure: ticks };
 }
 
 export interface RatPairResult { rolls: number; hits: number; damage: number; logs: number; expected: number; oaks: number; moves: number; ticks: number; noTree: number; off: number; lost: number; gaps: Record<number, number> }

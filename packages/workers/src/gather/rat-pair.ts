@@ -17,9 +17,9 @@ export function pairStep(rats: Pair, me: number, gate: Gate = 'shut'): Pair {
 
 /** A longer way than this is no plan: the runner then tries it with the other rat as the one that hits. */
 const LURE_LONGEST = 90;
-const apart = (a: number, b: number) => { const [x, z] = tileOf(a), [u, v] = tileOf(b); return Math.max(Math.abs(x - u), Math.abs(z - v)); };
+export const apart = (a: number, b: number) => { const [x, z] = tileOf(a), [u, v] = tileOf(b); return Math.max(Math.abs(x - u), Math.abs(z - v)); };
 /** Outside the zone only the rat `hitter` may stand beside the player. The other one gives up when it gets there within 8 ticks of a hit. */
-const lureKeeps = (rats: Pair, me: number, hitter: 0 | 1) => rats.every((r, k) => apart(r, me) <= 9 && (k === hitter || inMulti(r) || !next(r, me)));
+const lureKeeps = (rats: Pair, me: number, hitter: 0 | 1) => rats.every((r, k) => apart(r, me) <= 9 && (k === hitter || inMulti(r) || !(r === me || next(r, me))));
 
 /** The tiles of the player, tick by tick, that bring both rats through the open gate, and with the gate shut again into the zone of the oaks. */
 export function planPairLure(me: Tile, rats: Pair, gate: Gate, hitter: 0 | 1): Tile[] | undefined {
