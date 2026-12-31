@@ -16,6 +16,7 @@ import { SMITHING_SUPPLY_BILL } from '../smithing-specialist';
 import {
     AGILITY_SPECIALIST_KIT,
     ATTACK_QUESTS_KIT,
+    MINING_BEAT_KIT,
     COOKING_SPECIALIST_LIVE_KIT,
     FIREMAKING_SPECIALIST_KIT,
     FISHING_SPECIALIST_KIT,
@@ -78,6 +79,7 @@ test('all ready specialists construct valid --specialist segments matching board
         'HaggisRange',
         'HaggisMagic',
         'HaggisAttack',
+        'HaggisMining',
     ]);
 
     const expectedBills: Record<string, readonly { id: number; count: number }[]> = {
@@ -106,6 +108,7 @@ test('all ready specialists construct valid --specialist segments matching board
         HaggisRange: RANGED_DUEL_KIT.map(k => ({ id: k.id, count: k.count })),
         HaggisMagic: MAGIC_BANK_SPECIALIST_KIT.map(k => ({ id: k.id, count: k.count })),
         HaggisAttack: ATTACK_QUESTS_KIT.map(k => ({ id: k.id, count: k.count })),
+        HaggisMining: MINING_BEAT_KIT.map(k => ({ id: k.id, count: k.count })),
     };
 
     const expectedTargets: Record<string, number> = {
@@ -134,6 +137,7 @@ test('all ready specialists construct valid --specialist segments matching board
         HaggisRange: 4391,
         HaggisMagic: 1297,
         HaggisAttack: 2607,
+        HaggisMining: 3557,
     };
 
     const pvpCombatAccounts = new Set(['Shaftshooter', 'HiltsDeep', 'RockSolid', 'BigSwinger', 'FullBlooded', 'HaggisMelee', 'HaggisStr', 'HaggisDef', 'HaggisRange']);
@@ -164,6 +168,8 @@ test('all ready specialists construct valid --specialist segments matching board
                 expect(sup.args).toContain('{ACTOR}');
                 expect(sup.env?.FLEE_GUARD).toBe('0');
                 expect(sup.env?.DEATH_RECOVERY).toBe('0');
+            } else if (account === 'HaggisMining' && sup === sups[1]) {
+                expect([sup.script, sup.args]).toEqual(['scripts/companion-caster.ts', ['{ACTOR}', '0', '6000']]);
             } else {
                 expect(sup.script).toBe('scripts/aio-logistics.ts');
                 expect(['specialist-supplier', 'gathering-supplier']).toContain(sup.args?.[0] ?? '');
@@ -243,7 +249,7 @@ test('account lookup is case-insensitive and rejects unknown accounts or invalid
     expect(resolveSpecialistSegment('FullBlooded').suppliers).toHaveLength(3);
 
     const byId = (rows: readonly (readonly number[])[]) => [...rows].sort((a, b) => a[0]! - b[0]!);
-    for (const [name, kit] of [['HaggisMelee', MELEE_PVP_SCIM_KIT], ['HaggisStr', MELEE_PVP_SCIM_WHIP_KIT], ['HaggisDef', MELEE_PVP_WHIP_KIT], ['HaggisRange', RANGED_DUEL_KIT], ['HaggisMagic', MAGIC_BANK_SPECIALIST_KIT], ['HaggisAttack', ATTACK_QUESTS_KIT]] as const) {
+    for (const [name, kit] of [['HaggisMelee', MELEE_PVP_SCIM_KIT], ['HaggisStr', MELEE_PVP_SCIM_WHIP_KIT], ['HaggisDef', MELEE_PVP_WHIP_KIT], ['HaggisRange', RANGED_DUEL_KIT], ['HaggisMagic', MAGIC_BANK_SPECIALIST_KIT], ['HaggisAttack', ATTACK_QUESTS_KIT], ['HaggisMining', MINING_BEAT_KIT]] as const) {
         const duel = resolveSpecialistSegment(name);
         const spec = SPECIALIST_SPECS_BY_ACCOUNT.get(name.toLowerCase())!;
         expect(duel.suppliers).toHaveLength(name === 'HaggisMagic' || name === 'HaggisAttack' ? 1 : 2);

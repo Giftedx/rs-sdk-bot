@@ -242,6 +242,11 @@ export const MINING_SPECIALIST_LIVE_KIT: readonly KitSpecItem[] = [
     { id: 2552, name: 'Ring of dueling(8)', count: 1, stackable: false },
 ] as const;
 
+/** The hobgoblin mine with a helper: a shortbow in place of the ring (packages/workers/src/gather/iron-beat-run.ts). */
+export const MINING_BEAT_KIT: readonly KitSpecItem[] = MINING_SPECIALIST_LIVE_KIT.map(item =>
+    item.id === 2552 ? { id: 841, name: 'Shortbow', count: 1, stackable: false } : item,
+);
+
 export const THIEVING_SPECIALIST_KIT: readonly KitSpecItem[] = [
     { id: 995, name: 'Coins', count: 200, stackable: true },
     { id: 1712, name: 'Amulet of glory(4)', count: 1, stackable: false },
@@ -788,6 +793,7 @@ export const SPECIALIST_KITS = {
     fishing: FISHING_SPECIALIST_KIT,
     mining: MINING_SPECIALIST_KIT,
     'mining-live': MINING_SPECIALIST_LIVE_KIT,
+    'mining-beat': MINING_BEAT_KIT,
     thieving: THIEVING_SPECIALIST_KIT,
     'thieving-live': THIEVING_SPECIALIST_LIVE_KIT,
     cooking: COOKING_SPECIALIST_KIT,
