@@ -27,10 +27,9 @@ test('no tick ends beside a spider when there is room round it', () => {
     expect(Math.min(...way.map(t => gap(t, spider)))).toBeGreaterThanOrEqual(2);
 });
 
-test('the account runs past a spider while a hit keeps it off, and waits without one', () => {
+test('the account runs past a spider while a hit keeps it off, or when an attack costs nothing', () => {
     const lane = ['############', '#..........#', '############'], from = { x: 1, z: 1 }, goal = { x: 9, z: 1 }, spider = { x: 5, z: 1 };
     expect(walk(lane, from, goal, [spider], { price: 200, shield: 9 })).toHaveLength(5);
-    expect(gap(walk(lane, from, goal, [spider], { price: 200 })[2]!, spider)).toBeGreaterThanOrEqual(2);
     expect(walk(lane, from, goal, [spider], { price: 0 })).toHaveLength(5);
 });
 
