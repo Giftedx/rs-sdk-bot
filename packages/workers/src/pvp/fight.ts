@@ -27,7 +27,7 @@ import { tickWaits } from '../../../core/src/tick-stream';
 import { expandPath, sessionWalker, wildEscapeGoal } from '../../../core/src/walk';
 import { isOwnDamage } from '../../../core/src/combat-event-cursor';
 import { checkKillFeed, killFeed, settleKillFeed } from './pk-kill-feed';
-import { armourDefence, StyleArms, StylePredictor, weakestFirst, type StyleArm } from './pk-read';
+import { armourDefence, mainStyleOf, StyleArms, StylePredictor, weakestFirst, type StyleArm } from './pk-read';
 import { castable } from '../quest/teleport-runes';
 import { Spells } from '../../../../vendor/rs-sdk/sdk/spells';
 import type { NearbyPlayer } from '../../../../vendor/rs-sdk/sdk/types';
@@ -1156,7 +1156,7 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
         if (!offThreadRouteWanted()) void loadPathfinding().then(async () => { (await import('../../../../vendor/rs-sdk/sdk/pathfinding')).initPathfinding(); })
             .catch(error => log(`PK no paths for the escape: ${error instanceof Error ? error.message : String(error)}`));
     }
-    const predictor = new StylePredictor(), oppAttacks: Style[] = [];
+    const predictor = new StylePredictor(), oppShown: Style[] = [];
     let maulAt = -10;
     let decoySeen = false;
     let oppStyle: Style | null = null, oppChangedAt = start, earlyFreezes = 0;
@@ -1616,7 +1616,7 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
         const hitter = !o.facedPrayer && lastHit && lastHit.src !== target?.index ? observePlayer(s.client, lastHit.src) : null;
         if (seen) {
             const shown = weaponStyle(seen.worn[3]);
-            if ((o.provenStyle || o.guardMelee) && startsAttack(s.client, target!.index)) oppAttacks.push(shown);
+            if (o.mainStyle && oppShown.push(shown) > o.mainStyle) oppShown.shift();
             predictor.observe(shown);
             if (shown !== oppStyle) {
                 if (oppStyle === 'magic' && shown === 'melee' && now - oppChangedAt <= DECOY_TICKS && target && adjacent(at, target)) decoySeen = true;
@@ -1626,7 +1626,7 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
         const oppDue = oppChangedAt + (oppStyle === 'magic' ? 5 : oppStyle === 'ranged' ? 3 : 4);
         const shownGuard: Style | null = prayers.activePrayers[PRAYER.melee] ? 'melee' : prayers.activePrayers[PRAYER.missiles] ? 'ranged' : prayers.activePrayers[PRAYER.magic] ? 'magic' : null;
         let countered: Style | null = null;
-        const proven = o.guardMelee && (oppAttacks.length < 2 || oppAttacks.slice(-o.guardMelee).includes('melee')) ? 'melee' : o.provenStyle && oppAttacks.length >= o.provenStyle && oppAttacks.slice(-o.provenStyle).every(st => st === oppAttacks.at(-1)) ? oppAttacks.at(-1)! : null;
+        const proven = o.mainStyle ? mainStyleOf(oppShown, o.mainStyle, o.mainShare) : null;
         if (o.counterRead && shownGuard && predictor.seen().size === 2) {
             let otherCount = 0;
             let otherStyle: Style | null = null;

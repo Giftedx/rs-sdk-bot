@@ -112,7 +112,7 @@ const DUEL_BUILDS: Readonly<Record<string, readonly [string, object]>> = {
   'ahrim-blood': ['duel-ahrim-blood', { ...MAGIC, damageSpell: 12929 }], 'ahrim-ice': ['duel-ahrim-ice', { ...MAGIC, damageSpell: 12891 }],
   'staff-blood': ['duel-staff-blood', { ...MAGIC, damageSpell: 12929 }], 'hide-blood': ['duel-hide-blood', { ...MAGIC, damageSpell: 12929 }],
 };
-const GUARDS: Readonly<Record<string, object>> = { 0: {}, 4: { guardMelee: 4, provenStyle: 3 }, 6: { guardMelee: 6, provenStyle: 3 }, 10: { guardMelee: 10, provenStyle: 3 }, '6-predict': { guardMelee: 6 } };
+const GUARDS: Readonly<Record<string, object>> = { 0: {}, 10: { mainStyle: 10 }, 15: { mainStyle: 15 }, 20: { mainStyle: 20 }, '10-60': { mainStyle: 10, mainShare: 0.6 }, '15-80': { mainStyle: 15, mainShare: 0.8 } };
 const GUARD_RIVALS: Readonly<Record<string, readonly [string, object]>> = {
   melee: ['duel-verac-food', MELEE], bow: ['duel-verac-food', { rotation: ['ranged'], spec: undefined }], mix: ['duel-verac-food', {}], mage: ['duel-ahrim-blood', { ...MAGIC, damageSpell: 12929 }],
 };
@@ -1000,14 +1000,14 @@ export function buildPvpCases(sparEngine: Record<string, string>): BenchCase[] {
     // army's whip kit. The same kit on both sides is the control: the start side counts (pk-spar.ts).
     ...['duel-verac', 'duel-plate-nostaff', 'duel-robes-ice', ARMY_TARGET_KIT].flatMap(rival => Object.keys(KITS).filter(k => k.startsWith('duel-') && !k.endsWith('-open'))
       .map(kit => sparMatrix(`extra:spar-duelkit-${kit}-vs-${rival}-x8`, Array.from({ length: 8 }, (_, i) => ((i >> 1) % 2 ? [rival, kit] : [kit, rival]) as [string, string]), ['SPAR_A=champion', 'SPAR_B=champion']))),
-    // The overhead by the real hits of the rival: against each rival with one style, and one that changes. Both wear the same kit but for the mage.
+    // The overhead by the main weapon of the rival: against each rival with one style, and one that changes. Both wear the same kit but for the mage.
     ...Object.entries(GUARD_RIVALS).flatMap(([rival, [theirKit, theirs]]) => Object.entries(GUARDS).map(([name, o]) => sparMatrix(`extra:spar-duelopt-guard-${name}-vs-${rival}-x8`,
       Array.from({ length: 8 }, (_, i) => ((i >> 1) % 2 ? [theirKit, 'duel-verac-food'] : ['duel-verac-food', theirKit]) as [string, string]),
       ['SPAR_A=champion', 'SPAR_B=champion', 'SPAR_SWAP=1', `SPAR_A_OPTS=${JSON.stringify(o)}`, `SPAR_B_OPTS=${JSON.stringify(theirs)}`]))),
-    // Whole builds, the kit with its own turns, against the strongest rivals. Every side prays by the real hits (guardMelee).
+    // Whole builds, the kit with its own turns, against the strongest rivals. Every side prays by the rival's main weapon (mainStyle).
     ...Object.entries(DUEL_RIVALS).flatMap(([rival, [theirKit, theirs]]) => Object.entries(DUEL_BUILDS).map(([name, [kit, o]]) => sparMatrix(`extra:spar-duelopt-build-${name}-vs-${rival}-x8`,
       Array.from({ length: 8 }, (_, i) => ((i >> 1) % 2 ? [theirKit, kit] : [kit, theirKit]) as [string, string]),
-      ['SPAR_A=champion', 'SPAR_B=champion', 'SPAR_SWAP=1', `SPAR_A_OPTS=${JSON.stringify({ guardMelee: 6, ...o })}`, `SPAR_B_OPTS=${JSON.stringify({ guardMelee: 6, ...theirs })}`]))),
+      ['SPAR_A=champion', 'SPAR_B=champion', 'SPAR_SWAP=1', `SPAR_A_OPTS=${JSON.stringify({ mainStyle: 10, ...o })}`, `SPAR_B_OPTS=${JSON.stringify({ mainStyle: 10, ...theirs })}`]))),
     // One fight option changed for the duel kit, on both kits the same, and against the plate. The sides change (SPAR_SWAP).
     ...['duel-verac-food', 'duel-plate-nostaff'].flatMap(rival => Object.entries(DUEL_OPTIONS).map(([name, o]) => sparMatrix(`extra:spar-duelopt-${name}-vs-${rival}-x8`,
       Array.from({ length: 8 }, (_, i) => ((i >> 1) % 2 ? [rival, 'duel-verac-food'] : ['duel-verac-food', rival]) as [string, string]), ['SPAR_A=champion', 'SPAR_B=champion', 'SPAR_SWAP=1', `SPAR_A_OPTS=${JSON.stringify(o)}`]))),

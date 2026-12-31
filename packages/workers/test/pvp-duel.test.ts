@@ -3,6 +3,7 @@ import { itemId } from '../../core/src/pk-kits/model';
 import { objPackIds } from '../../core/src/obj-pack';
 import { CHAMPION_PROFILE, duelGearLost, duelNeeds, duelPlan, readDuelProfile, readDuelScreen } from '../src/pvp/duel';
 import { arenaOptions, DUEL_OPTIONS_VARP, DUEL_UI, duelEnd, duelRefusal, duelScore, inReturnArea, NOTHING_STAKED, pitMiddle } from '../src/pvp/duel-rules';
+import { mainStyleOf } from '../src/pvp/pk-read';
 import { bestFood, fightPlayer, heldKit, meleeWeaponDelay, type FightOptions } from '../src/pvp/fight';
 
 test('the end of a duel comes from the arena texts about this rival', () => {
@@ -151,4 +152,11 @@ test('the switch kit follows a Barrows weapon to its used id', () => {
     expect(heldKit(now, id => id === objPackIds().get('barrows_verac_weapon_75') || id === bow).melee).toEqual([objPackIds().get('barrows_verac_weapon_75')!]);
     expect(meleeWeaponDelay([used])).toBe(5);
     expect(meleeWeaponDelay([itemId('barrows_dharok_weapon')])).toBe(7);
+});
+
+test('a fake switch of one tick does not hide the main weapon of a rival', () => {
+    const fake = ['melee', 'melee', 'melee', 'melee', 'ranged', 'melee', 'melee', 'melee', 'melee', 'ranged'] as const;
+    expect(mainStyleOf(fake, 10)).toBe('melee');
+    expect(mainStyleOf(fake.slice(1), 10)).toBeNull();
+    expect(mainStyleOf(['melee', 'melee', 'ranged', 'ranged', 'melee', 'melee', 'ranged', 'ranged', 'melee', 'ranged'], 10)).toBeNull();
 });

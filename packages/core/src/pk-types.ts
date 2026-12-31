@@ -74,14 +74,12 @@ export type FightOptions = {
     // counterRead: with predictPrayer, against an opponent that has shown two styles, predict the style our overhead
     // does not show now (see the loop). Off by default.
     counterRead?: boolean;
-    // provenStyle: when the opponent's last n attacks (its attack animations, not the weapon it shows) all had one style,
-    // pray against that style. It answers the fake switch: a bow shown for the one tick before each melee hit pulls an
-    // overhead that follows the weapon, or predicts from it, to the wrong prayer at every hit.
-    provenStyle?: number;
-    // guardMelee: hold Protect from Melee while one of the opponent's last n attacks was a melee hit, whatever it shows or
-    // the predictions say. In plate a bow hit does a third of a melee hit, so the prayer that a bow pulls away costs more
-    // than it saves. With no melee hit in the last n, provenStyle and the predictions decide.
-    guardMelee?: number;
+    // mainStyle: pray against the style of the weapon that the opponent held in at least mainShare (0.7) of the last n
+    // ticks. It answers the fake switch: a bow shown for the one tick before each melee hit pulls an overhead that follows
+    // the weapon, or predicts from it, to the wrong prayer at every hit. An opponent with no main weapon leaves the
+    // predictions in charge. The attack animation is no guide here: a hit taken in the same tick covers it.
+    mainStyle?: number;
+    mainShare?: number;
     // maulFollow: a granite maul in the pack gives its special in the tick after our own melee hit, and once more in the next
     // tick when the energy is there. The maul's special does not wait for the attack timer (pvp_special_attack.rs2), so two or
     // three hits land before the target can eat; the timer then starts at 7. It goes out at or below this share of the target's health.
