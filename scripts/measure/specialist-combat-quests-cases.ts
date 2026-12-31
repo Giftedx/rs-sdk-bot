@@ -25,6 +25,7 @@ import {
     DUEL_TANK_SPOT,
     POTION_TANK,
     resolveSwingPotions,
+    DEFENCE_DUEL_TANK_HITPOINTS,
     SWING_TANKS,
     KEEP_POTION_KIT,
     KEEP_SPECIALIST_POST,
@@ -254,10 +255,15 @@ const normalSwingCase = (key: string, mode: CombatBenchMode, pass: (s: string) =
     pass: s => ok(s) && pass(s),
 });
 
-/** Two owned accounts with Defence 1 and the fewest Hitpoints that a launch takes (SWING_TANKS.duel). */
+/** The levels of the two owned accounts with Defence 1 and the most Hitpoints. */
 const OWNED_DUEL_TANKS = [
-    { Attack: 99, Strength: 76, Defence: 1, Hitpoints: SWING_TANKS.duel.minHitpoints, Prayer: 53, Magic: 45, Ranged: 1 },
-    { Attack: 89, Strength: 90, Defence: 1, Hitpoints: SWING_TANKS.duel.minHitpoints, Prayer: 1, Magic: 45, Ranged: 1 },
+    { Attack: 99, Strength: 76, Defence: 1, Hitpoints: 91, Prayer: 53, Magic: 45, Ranged: 1 },
+    { Attack: 89, Strength: 90, Defence: 1, Hitpoints: 83, Prayer: 1, Magic: 45, Ranged: 1 },
+] as const;
+/** The weakest pair that a Defence launch takes. */
+export const DEFENCE_DUEL_TANKS = [
+    { ...OWNED_DUEL_TANKS[0], Hitpoints: DEFENCE_DUEL_TANK_HITPOINTS },
+    { ...OWNED_DUEL_TANKS[1], Hitpoints: DEFENCE_DUEL_TANK_HITPOINTS },
 ] as const;
 const MAXED_TANK = { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Ranged: 99 } as const;
 // The accounts own sharks and no manta rays.

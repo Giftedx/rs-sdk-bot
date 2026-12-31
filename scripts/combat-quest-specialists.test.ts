@@ -687,7 +687,7 @@ describe('Combat-quest specialists: safety, targeting, and registration', () => 
         expect(normalSwingStyle('attack', 4151, 83)).toBe(componentId('combat_whip:whip0'));
         expect(() => normalSwingStyle('strength', 4151, 83)).toThrow('no Strength style');
         expect(kitSlotTotal(MELEE_PVP_WHIP_KIT)).toBe(27);
-        for (const kitName of ['defence-whip', 'attack-whip'] as const) expect(resolveSupplierKitPlan(kitName).combined).toEqual(MELEE_PVP_WHIP_KIT);
+        expect(resolveSupplierKitPlan('defence-whip').combined).toEqual(MELEE_PVP_WHIP_KIT);
     });
 
     test('a scimitar swings normally and a Rune 2h relogs, unless SWING_MODE says otherwise', async () => {

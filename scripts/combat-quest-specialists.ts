@@ -1550,9 +1550,12 @@ export const swingKitsNeeded = (boards: readonly MeleeBoard[], place: SwingPlace
     Math.ceil(boards.reduce((sum, b) => sum + BOARD_SWING_TICKS[place][b], 0) / (place === 'duel' ? DUEL_REFILL_TICKS : KEEP_REFILL_TICKS));
 
 /** The tanks that the matched runs proved for each place. `food` is the number of sharks for each tank. */
+/** Defence with the whip ends in 4,198 to 4,470 ticks against two tanks with 79 Hitpoints (limit 6,855). Ranged needs the
+ *  83 of SWING_TANKS: with 79 it ends in 4,395 to 4,458 ticks (limit 4,391). */
+export const DEFENCE_DUEL_TANK_HITPOINTS = 79;
 export const SWING_TANKS: Readonly<Record<SwingPlace, { count: number; minHitpoints: number; maxDefence: number; food: number }>> = {
     keep: { count: 3, minHitpoints: 99, maxDefence: 40, food: 450 },
-    duel: { count: 2, minHitpoints: 79, maxDefence: 1, food: 800 },
+    duel: { count: 2, minHitpoints: 83, maxDefence: 1, food: 800 },
 };
 
 /** The place in the list of tanks of the one that trades the potions, when the supplier is no tank. */

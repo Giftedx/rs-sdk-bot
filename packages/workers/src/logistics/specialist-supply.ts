@@ -753,7 +753,6 @@ export const SPECIALIST_KITS = {
     defence: DEFENCE_SPECIALIST_KIT,
     'defence-scim': MELEE_PVP_SCIM_KIT,
     'defence-whip': MELEE_PVP_WHIP_KIT,
-    'attack-whip': MELEE_PVP_WHIP_KIT,
     ranged: RANGED_SPECIALIST_KIT,
     'ranged-msb': RANGED_SPECIALIST_MSB_KIT,
     'ranged-live': RANGED_SPECIALIST_LIVE_KIT,

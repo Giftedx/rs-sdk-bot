@@ -190,12 +190,12 @@ function combatPvpSuppliers(mode: CombatPvpMode, rangedTank = false): readonly S
 
 /** Two duel tanks with the levels of our own tanks. The first one hands over the kit too. */
 function duelSuppliers(mode: 'duel-hitpoints' | 'duel-defence' | 'ranged-duel'): readonly SpecialistSupplierDef[] {
-    const { COMBAT_BENCH_MODES, duelTankSaves } = loadMod<typeof import('./specialist-combat-quests-cases')>('./specialist-combat-quests-cases');
+    const { COMBAT_BENCH_MODES, DEFENCE_DUEL_TANKS, duelTankSaves } = loadMod<typeof import('./specialist-combat-quests-cases')>('./specialist-combat-quests-cases');
     return (['supplier-tank', 'tank'] as const).map((role, i): SpecialistSupplierDef => ({
         script: 'scripts/measure/specialist-combat-quests-cases.ts',
         args: ['--companion', '{ACTOR}', role, mode, i === 0 ? '1' : '0'],
         env: PVP_COMPANION_GUARD_ENV,
-        save: () => duelTankSaves(COMBAT_BENCH_MODES[mode].kit)[i]!,
+        save: () => duelTankSaves(COMBAT_BENCH_MODES[mode].kit, mode === 'duel-defence' ? DEFENCE_DUEL_TANKS : undefined)[i]!,
     }));
 }
 
@@ -620,8 +620,8 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
         env: DUEL_DEFENCE_ENV,
         suppliers: () => duelSuppliers('duel-defence'),
         defaultSeed: 7,
-        planTicks: 5745,
-        planSource: 'hosted-bench extra:specialist-duel-defence 5713/5695/5749t (<=6855t vs #1 6995t)',
+        planTicks: 4330,
+        planSource: '400ms rehearsals with the whip and two tanks with 79 Hitpoints 4198/4323/4470t (<=6855t vs #1 6995t)',
         targetCap: 6855,
     },
     {
