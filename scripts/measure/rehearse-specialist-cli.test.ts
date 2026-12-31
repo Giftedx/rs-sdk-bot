@@ -185,7 +185,7 @@ test('all ready specialists construct valid --specialist segments matching board
             } else if (account === 'HaggisWood' && sup === sups[1]) {
                 expect([sup.script, sup.args]).toEqual(['scripts/companion-thrower.ts', ['--check']]);
             } else if (account === 'HaggisMining' && sup === sups[1]) {
-                expect([sup.script, sup.args]).toEqual(['scripts/companion-caster.ts', ['{ACTOR}', '0', '6000']]);
+                expect([sup.script, sup.args]).toEqual(['scripts/companion-caster.ts', ['--check']]);
             } else {
                 expect(sup.script).toBe('scripts/aio-logistics.ts');
                 expect(['specialist-supplier', 'gathering-supplier']).toContain(sup.args?.[0] ?? '');

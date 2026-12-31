@@ -132,7 +132,7 @@ export const MAGIC_BANK_ENV = { MAGIC_KIT: 'bank', CAP: '1600' } as const;
 export const MAGIC_ARENA_ENV = { CAP: '1300' } as const;
 /** Three quests, one supplier, no tank (scripts/attack-specialist.ts). */
 export const ATTACK_QUESTS_ENV = { VARIANT: 'quests', CAP: '3500' } as const;
-/** Iron at the hobgoblin mine with one helper that casts (scripts/mining-specialist.ts, scripts/companion-caster.ts). */
+/** Iron at the hobgoblin mine with one helper that casts (scripts/mining-specialist.ts). scripts/companion-caster.ts prepares it. */
 export const MINING_BEAT_ENV = { IRON_BEAT: '1', LIVE: '1', CAP: '4200' } as const;
 /** The oaks of the low Wilderness with one helper that throws knives (scripts/woodcutting-oak-beat.ts, scripts/companion-thrower.ts). */
 export const OAK_BEAT_ENV = { OAK_BEAT: '1', CAP: '3200' } as const;
@@ -496,6 +496,7 @@ export const SPECIALIST_SPECS: readonly SpecialistSpec[] = [
         weight: 1.0,
         defaultStagingHolder: null,
         requiredSupplies: [
+            supply(385, 'Shark', 3, 'Mining'),
             supply(434, 'Clay', 6, 'Mining'),
             supply(436, 'Copper ore', 4, 'Mining'),
             supply(440, 'Iron ore', 2, 'Mining'),

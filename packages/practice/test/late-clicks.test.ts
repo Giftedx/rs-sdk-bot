@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { holdLateWrites, lateRule, lateShare, LIVE_LATE_SHARE } from '../src/late-clicks';
+import { holdLateWrites, lateAfter, lateRule, lateShare, LIVE_LATE_SHARE } from '../src/late-clicks';
 import { engineCommand } from '../src/stack';
 import { parseHostedProbe } from '../../../scripts/measure/route-probe';
 
@@ -46,11 +46,38 @@ test('the setting takes 0, 1 for the live share, or a share', () => {
     for (const bad of ['2', 'x', '-0.1', '0.9']) expect(() => lateShare(bad)).toThrow('SIM_LATE_CLICKS');
 });
 
+test('an answer that comes later after the tick packet is late more often', () => {
+    expect([0, 30, 170, 215, 900].map(lateAfter)).toEqual([LIVE_LATE_SHARE, LIVE_LATE_SHARE, 0.5, 1, 1]);
+    expect(lateAfter(97.5)).toBeCloseTo((0.046 + 0.16) / 2, 5);
+    const late = lateRule(lateAfter, 7), share = (ms: number) => Array.from({ length: 4_000 }, (_, t) => t).filter(t => late('a', t, ms)).length / 4_000;
+    expect(share(10)).toBeLessThan(0.015);
+    expect(share(170)).toBeCloseTo(0.5, 1);
+});
+
+test('the time runs from the packets of a tick to the last bytes of the player', () => {
+    const seen: number[] = [];
+    class FakePlayer {
+        username = 'a'; userPath: number[] = []; opcalled = false; lastConnected = 0;
+        client = { available: 9, lastRecvAt: 0 };
+        decodeIn(): boolean { return true; }
+        encodeOut(): void {}
+    }
+    holdLateWrites(FakePlayer.prototype, { currentTick: 1, simAnchorTick: 0 }, (_, __, ms) => { seen.push(ms!); return false; }, () => {});
+    const player = new FakePlayer();
+    player.decodeIn();
+    player.encodeOut();
+    player.client.lastRecvAt = performance.now() + 50;
+    player.decodeIn();
+    expect(seen[0]).toBe(0);
+    expect(seen[1]).toBeCloseTo(50, -1);
+});
+
 test('the lockstep engine alone gets the late clicks', () => {
     const launch = (late: string | undefined, lockstep = true) =>
         engineCommand(lockstep ? { lockstep: { seed: 7 } } : {}, 8888, 'linux', undefined, false, undefined, undefined, undefined, late);
     expect(launch('1').cmd.join(' ')).toMatch(/--preload \S*late-clicks\.ts/);
     expect(launch('1').env).toMatchObject({ SIM_ENGINE_LATE_CLICKS: String(LIVE_LATE_SHARE) });
+    expect(launch('live').env).toMatchObject({ SIM_ENGINE_LATE_CLICKS: 'live' });
     for (const off of [launch(undefined), launch('0'), launch('1', false)]) expect(off.cmd.join(' ')).not.toContain('late-clicks');
 });
 

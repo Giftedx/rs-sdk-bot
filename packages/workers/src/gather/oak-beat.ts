@@ -13,7 +13,8 @@ import { holdSessionPrayer } from '../../../core/src/prayer-guard';
 import { componentId } from '../../../core/src/logout';
 import { RETALIATE_OFF, RETALIATE_ON } from '../../../core/src/retaliate';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
-import { besideTree, chooseTree, logChance, OAK_TREES, facesTile, MISSILES_LEVEL, stepsTo, THROW_RANGE, throwTile, type Tile } from './oak-plan';
+import { sendClock } from './send-clock';
+import { besideTree, chooseTree, logChance, OAK_START, OAK_TREES, facesTile, MISSILES_LEVEL, stepsTo, THROW_RANGE, throwTile, type Tile } from './oak-plan';
 
 const BONES = 536, KNIFE = 946, LOG = 1511, OAK_LOG = 1521, HANDS = [1059], THROWN = [864, 863], POTIONS = [2434, 139, 141, 143];
 /** Monk's robes and the glory: +14 Prayer, so a dose lasts 1.5 times as long. */
@@ -59,6 +60,8 @@ export async function readyChopper(s: Session): Promise<void> {
     for (const i of s.sdk.getInventory().filter(q => PRAYER_GEAR.includes(q.id))) {
         await s.direct({ type: 'useInventoryItem', slot: i.slot, optionIndex: i.optionsWithIndex?.find(q => /^wear$/i.test(q.text))?.opIndex ?? 2, reason: 'SDK' });
     }
+    // The first search of a process takes 10 times longer than the later ones, so it runs before the first tree.
+    for (let i = 0; i < 6; i++) chooseTree({ at: OAK_START, now: 0, level: 1 + 15 * i, back: OAK_TREES.map(() => 0) }, { plays: 120 });
     await wieldRapid(s, [841]);
     await retaliate(s, true);
 }
@@ -173,6 +176,7 @@ export interface OakBeatResult {
     /** `lost`: clicks that gave no roll. `noHit`: hits that did not come in time. `rewalks`: plans made again after a stop on the way. */
     lost: number; noHit: number; drinks: number; rewalks: number; buried: number; expected: number;
     gaps: Record<number, number>; backs: Record<number, number>;
+    sendMs: string;
 }
 
 export async function runOakBeat(s: Session, o: OakBeatOptions): Promise<OakBeatResult> {
@@ -190,7 +194,7 @@ async function playOakBeat(s: Session, o: OakBeatOptions, prayer: () => Record<s
     // Until the prayer is on, each roll takes the knife and each knife tick takes a bone.
     const burying = () => (s.sdk.getSkill('Prayer')?.baseLevel ?? 1) < MISSILES_LEVEL && s.sdk.getInventory().some(i => i.id === BONES);
     let lastLevel = s.sdk.getSkill('Woodcutting')?.level ?? 1, waited = false, plannedAt = begin, was: Tile | undefined;
-    const seen = new Set<string>(), refused: string[] = [];
+    const seen = new Set<string>(), refused: string[] = [], clock = sendClock(s);
     while (!o.stop()) {
         const n = s.tick(), st = s.sdk.getState(), at = pos(s);
         if (!st || !at) { await waitTicks(s, 1); continue; }
@@ -336,6 +340,7 @@ async function playOakBeat(s: Session, o: OakBeatOptions, prayer: () => Record<s
             if (!drops(2) && !plan.knife) send(swapHands(s));
         }
         acts.push(...o.thrower.step(n, plan, fresh, missilesOn(s), facing));
+        clock.sent();
         if (n - begin < (o.trace ?? 0)) {
             const h = pos(o.thrower.s);
             console.log(`OAK ${n - begin} p=${at.x},${at.z} h=${h?.x},${h?.z} L${o.thrower.lead} up=${up.map(u => (u ? 1 : 0)).join('')} lvl=${level}${facing ? ' face' : ''}${note}${plan.knife ? ` t=${o.thrower.aim}` : ''} ${(st.gameMessages ?? []).filter(m => m.tick === n).map(m => m.text).join('|')}`);
@@ -344,6 +349,7 @@ async function playOakBeat(s: Session, o: OakBeatOptions, prayer: () => Record<s
         void Promise.allSettled(acts);
         await waitTicks(s, 1);
     }
+    clock.stop();
     if (o.trace) console.log(`REFUSED main ${refused.slice(0, 30).join(' | ')}\nREFUSED helper ${o.thrower.refused.slice(0, 30).join(' | ')}`);
-    return { ...res, expected: Math.round(expected * 10) / 10, ticks: s.tick() - begin, gaps, backs };
+    return { ...res, expected: Math.round(expected * 10) / 10, ticks: s.tick() - begin, gaps, backs, sendMs: clock.text() };
 }

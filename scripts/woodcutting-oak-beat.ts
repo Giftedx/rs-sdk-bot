@@ -4,7 +4,7 @@
 // This process also plays the helper (THROWER or TANKS), because both accounts must send in one server tick. scripts/companion-thrower.ts
 // prepares the helper: Prayer 40, Ranged 1, the knives, and a place beside the oaks.
 import { existsSync } from 'node:fs';
-import { finish, openBot, settle } from '../packages/core/src/bot';
+import { finish, settle } from '../packages/core/src/bot';
 import type { Session } from '../packages/core/src/inprocess';
 import { waitTicks } from '../packages/core/src/ticks';
 import { expandPath, type PathTile } from '../packages/core/src/walk';
@@ -13,7 +13,7 @@ import { KnifeThrower, PRAYER_GEAR, readyChopper, readyThrower, runOakBeat, stop
 import { OAK_START, onOakGround } from '../packages/workers/src/gather/oak-plan';
 import { WOODCUTTING_OAK_KIT } from '../packages/workers/src/logistics/specialist-supply';
 import { findLongPath, initPathfinding } from '../vendor/rs-sdk/sdk/pathfinding';
-import { externalSupplierName, openHelperAndMain, receiveTradeFast, rubTeleport, settleHelper, skipTutorialFast, startHelperTradeArm } from './gathering-specialist-lib';
+import { companionName, externalSupplierName, openCompanion, openHelperAndMain, receiveTradeFast, rubTeleport, settleHelper, skipTutorialFast, startHelperTradeArm } from './gathering-specialist-lib';
 
 export const GLORY_IDS = [1712, 1710, 1708, 1706] as const;
 const EDGEVILLE: PathTile = { x: 3087, z: 3496 };
@@ -21,12 +21,6 @@ const SHORTBOW = 841, GLOVES = 1059;
 
 export const OAK_BEAT_SUPPLIES: Readonly<Record<number, number>> = Object.fromEntries(WOODCUTTING_OAK_KIT.map(i => [i.id, i.count]));
 export const inEdgeville = (p: { worldX: number; worldZ: number }): boolean => p.worldX >= 3070 && p.worldX <= 3110 && p.worldZ >= 3480 && p.worldZ <= 3515;
-
-/** The helper account of a run: THROWER, or the last name of the companions. */
-export function throwerName(env: Readonly<Record<string, string | undefined>> = process.env): string | undefined {
-    const named = (env.PRACTICE_TANKS ?? env.TANKS ?? '').split(',').map(n => n.trim()).filter(Boolean);
-    return env.THROWER?.trim() || named.at(-1);
-}
 
 const d8 = (a: PathTile, b: PathTile) => Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z));
 
@@ -79,25 +73,14 @@ export async function runToOaks(s: Session, path: readonly PathTile[], stop: () 
     throw Error(`the way to the oaks ended at ${last?.x},${last?.z}`);
 }
 
-/** In a rehearsal the helper shows itself first (companion-thrower.ts --check), so its last logout can still run. */
-async function openThrower(name: string, halt: () => void): Promise<Session> {
-    for (let tries = 0; ; tries++) {
-        try { return await openBot(name, { onStop: async () => halt() }); } catch (e) {
-            if (tries >= 5) throw e;
-            console.log(`WARN helper login ${tries + 1}: ${String(e)}`);
-            await Bun.sleep(3_000);
-        }
-    }
-}
-
 export async function runOakRoute(account: string, helperName: string, cap: number): Promise<void> {
     // The helper stands still until the woodcutter comes.
     process.env.STALL_TICKS ??= '3000';
-    const helperAccount = throwerName();
+    const helperAccount = companionName('THROWER');
     if (!helperAccount) throw Error('the oak route needs a helper that throws: name it in THROWER or TANKS');
     const path = oakPath();
     let halted = false;
-    const second = await openThrower(helperAccount, () => { halted = true; });
+    const second = await openCompanion(helperAccount, () => { halted = true; });
     await readyThrower(second);
     const { main, helper, stopped } = await openHelperAndMain(account, helperName);
     const t0 = main.tick();

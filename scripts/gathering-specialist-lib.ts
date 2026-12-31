@@ -429,6 +429,23 @@ export const sailBrimhavenToArdougne = async (s: Session, stop: () => boolean): 
     if (s.sdk.getState()?.player?.level !== 0) throw Error('Brimhaven->Ardougne gangplank failed');
 };
 
+/** The account that this process plays beside the specialist: the setting `key`, or the last name of the companions. */
+export function companionName(key: 'THROWER' | 'CASTER', env: Readonly<Record<string, string | undefined>> = process.env): string | undefined {
+    const named = (env.PRACTICE_TANKS ?? env.TANKS ?? '').split(',').map(n => n.trim()).filter(Boolean);
+    return env[key]?.trim() || named.at(-1);
+}
+
+/** In a rehearsal the companion shows itself first (--check of its own script), so its last logout can still run. */
+export async function openCompanion(name: string, halt: () => void): Promise<Session> {
+    for (let tries = 0; ; tries++) {
+        try { return await openBot(name, { onStop: async () => halt() }); } catch (e) {
+            if (tries >= 5) throw e;
+            console.log(`WARN helper login ${tries + 1}: ${String(e)}`);
+            await Bun.sleep(3_000);
+        }
+    }
+}
+
 /** Name of the external supplier account (live or rehearsal), or undefined when the helper runs in this process. */
 export function externalSupplierName(env: Record<string, string | undefined> = process.env): string | undefined {
     const name = (env.PRACTICE_SUPPLIER ?? env.SUPPLIER ?? '').trim();

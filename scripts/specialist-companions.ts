@@ -303,21 +303,8 @@ export function companionJobs(o: {
             env: { FLEET_RUN_ID: o.runId, STALL_TICKS: COMPANION_STALL_TICKS },
         });
     }
-    // The Woodcutting run logs its helper in itself.
-    if (needsThrower(o.board, o.swingEnv ?? {})) return jobs;
-    if (needsCaster(o.board, o.swingEnv ?? {})) {
-        for (const caster of tanks) jobs.push({
-            account: caster,
-            script: 'scripts/companion-caster.ts',
-            args: [o.account, '0', '8000'],
-            role: 'specialist-caster',
-            goal: `Mining specialist ${o.account}: cast on the miner at the hobgoblin mine`,
-            enabled: true,
-            repeat: false,
-            env: { FLEET_RUN_ID: o.runId, STALL_TICKS: COMPANION_STALL_TICKS },
-        });
-        return jobs;
-    }
+    // The Woodcutting run and the Mining run log their helper in themselves.
+    if (needsThrower(o.board, o.swingEnv ?? {}) || needsCaster(o.board, o.swingEnv ?? {})) return jobs;
     tanks.forEach((tank, post) => {
         jobs.push({
             account: tank,

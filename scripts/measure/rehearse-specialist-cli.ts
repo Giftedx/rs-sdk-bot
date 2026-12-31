@@ -681,8 +681,8 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
             },
             {
                 script: 'scripts/companion-caster.ts',
-                args: ['{ACTOR}', '0', '6000'],
-                env: { STALL_TICKS: '3000' },
+                args: ['--check'],
+                env: { HOLD_MS: '60000' },
                 save: () => loadMod<typeof import('./specialist-gathering-cases')>('./specialist-gathering-cases').QUIET_CASTER,
             },
         ],

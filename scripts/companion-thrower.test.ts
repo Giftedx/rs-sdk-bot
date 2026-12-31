@@ -6,7 +6,7 @@ import { liveStatusDir } from '../packages/core/src/practice-paths';
 import { LIVE_SERVER } from '../packages/core/src/websocket-proxy';
 import { OAK_BEAT_ENV } from '../packages/planner/src/specialists';
 import { assertThrower, companionJobs } from './specialist-companions';
-import { throwerName } from './woodcutting-oak-beat';
+import { companionName } from './gathering-specialist-lib';
 
 test('a launch at the oaks names one helper that waits ready beside them, and starts no job for it', () => {
     const root = mkdtempSync(join(tmpdir(), 'thrower-'));
@@ -36,8 +36,8 @@ test('a launch at the oaks names one helper that waits ready beside them, and st
 });
 
 test('the run takes its helper from THROWER or from the last companion', () => {
-    expect(throwerName({ THROWER: 'One', TANKS: 'Two' })).toBe('One');
-    expect(throwerName({ TANKS: 'Two' })).toBe('Two');
-    expect(throwerName({ PRACTICE_TANKS: 'Holder, Two' })).toBe('Two');
-    expect(throwerName({})).toBeUndefined();
+    expect(companionName('THROWER', { THROWER: 'One', TANKS: 'Two' })).toBe('One');
+    expect(companionName('THROWER', { TANKS: 'Two' })).toBe('Two');
+    expect(companionName('THROWER', { PRACTICE_TANKS: 'Holder, Two' })).toBe('Two');
+    expect(companionName('THROWER', {})).toBeUndefined();
 });

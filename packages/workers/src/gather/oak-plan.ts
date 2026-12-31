@@ -163,6 +163,11 @@ function optionsFrom(at: Tile): readonly Option[] {
     return out;
 }
 
+/** The options of each stand as flat numbers: tree, stand, steps and ticks. The search reads them some 100,000 times for one choice. */
+let standOptions: readonly Int32Array[] | undefined;
+const optionsOfStands = (): readonly Int32Array[] =>
+    standOptions ??= STANDS.map(s => Int32Array.from(optionsFrom(s.at).flatMap(p => [p.tree, p.stand, p.steps, p.ticks])));
+
 export interface TreeChoice { readonly tree: number; readonly stand: Tile; readonly steps: number; readonly roll: number }
 export interface OakView {
     readonly at: Tile;
@@ -181,16 +186,20 @@ export function chooseTree(v: OakView, o: { respawn?: number; plays?: number; ho
     const respawn = Math.min(MAX_RESPAWN, o.respawn ?? 20), plays = o.plays ?? 60, horizon = o.horizon ?? 70, rate = o.rate ?? RATE, seed = Math.floor((o.random ?? Math.random)() * 2 ** 31);
     const chance = OAK_TREES.map(t => (t.oak && v.level < 15 ? 0 : logChance(t.oak, v.level)));
     const worth = OAK_TREES.map((t, i) => (t.oak ? OAK_XP : TREE_XP) * chance[i]!);
-    const back = new Float64Array(OAK_TREES.length);
-    const base = (at: Tile, t: number): { opt: Option; roll: number } | undefined => {
-        let best: Option | undefined, bestRoll = 0, bestScore = -Infinity;
-        for (const p of optionsFrom(at)) {
-            if (!chance[p.tree]) continue;
-            const ready = back[p.tree]!, roll = Math.max(t + p.ticks, ready > t ? ready + 1 : 0);
-            const score = worth[p.tree]! - rate * (roll - t) + (OAK_TREES[p.tree]!.oak ? 500 : 0) - p.steps;
-            if (score > bestScore) { bestScore = score; best = p; bestRoll = roll; }
+    const back = new Float64Array(OAK_TREES.length), options = optionsOfStands(), oak = OAK_TREES.map(t => t.oak);
+    const bonus = worth.map((w, i) => (chance[i] ? w + (oak[i] ? 500 : 0) : -Infinity));
+    // The best option by its first roll alone.
+    let toTree = -1, toStand = -1, toRoll = 0;
+    const base = (stand: number, t: number): boolean => {
+        const list = options[stand]!;
+        let bestScore = -Infinity;
+        toTree = -1;
+        for (let i = 0; i < list.length; i += 4) {
+            const tree = list[i]!, ready = back[tree]!, roll = Math.max(t + list[i + 3]!, ready > t ? ready + 1 : 0);
+            const score = bonus[tree]! - rate * (roll - t) - list[i + 2]!;
+            if (score > bestScore) { bestScore = score; toTree = tree; toStand = list[i + 1]!; toRoll = roll; }
         }
-        return best && { opt: best, roll: bestRoll };
+        return toTree >= 0;
     };
     const first = optionsFrom(v.at).filter(p => chance[p.tree]);
     let best: TreeChoice | undefined, bestValue = -Infinity;
@@ -204,18 +213,17 @@ export function chooseTree(v: OakView, o: { respawn?: number; plays?: number; ho
             // Each choice plays the same random numbers, so their difference has less noise.
             let r = (seed + k * 7919) | 0;
             const random = () => { r = (Math.imul(r, 1103515245) + 12345) & 0x7fffffff; return ((r >> 8) & 0x3fffff) / 0x400000; };
-            let t = roll0, at = STANDS[p.stand]!.at, tree = p.tree, xp = 0;
+            let t = roll0, stand = p.stand, tree = p.tree, xp = 0;
             for (;;) {
                 let up = true;
                 if (random() < chance[tree]!) {
-                    xp += OAK_TREES[tree]!.oak ? OAK_XP : TREE_XP;
-                    if (!OAK_TREES[tree]!.oak || random() < 0.125) { up = false; back[tree] = t + (OAK_TREES[tree]!.oak ? respawn : TREE_BACK); }
+                    xp += oak[tree] ? OAK_XP : TREE_XP;
+                    if (!oak[tree] || random() < 0.125) { up = false; back[tree] = t + (oak[tree] ? respawn : TREE_BACK); }
                 }
                 if (t - v.now >= horizon) break;
-                if (up && OAK_TREES[tree]!.oak) { t += 2; continue; }
-                const next = base(at, t);
-                if (!next) break;
-                t = next.roll; at = STANDS[next.opt.stand]!.at; tree = next.opt.tree;
+                if (up && oak[tree]) { t += 2; continue; }
+                if (!base(stand, t)) break;
+                t = toRoll; stand = toStand; tree = toTree;
             }
             value += xp - rate * (t - v.now);
         }
