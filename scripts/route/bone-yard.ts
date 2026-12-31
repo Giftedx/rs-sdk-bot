@@ -20,10 +20,19 @@ import { isLiveWorld } from '../../packages/core/src/websocket-proxy';
 import { bonesToKeep, boneYardSpawns, keepWaitOver, mealToDrop, nextYardBone, PLAIN_BONES, VISITOR_CLEAR_MS, yardHunterError, yardMeals, YardVisitors, YardWatch } from '../../packages/workers/src/gather/bone-yard';
 import { PACK_SLOTS } from '../../packages/workers/src/logistics/loadout-space';
 import { bankCounts, depositAllExcept, fromBank, openBankChecked, prepHandle, unequipAll, withdrawIdsChecked, type QuestPrepHandle } from '../../packages/workers/src/quest/prep-utils';
+import { buyFromShops } from '../../packages/workers/src/quest/sweep-travel';
+import { equipBatchFastOrBot } from '../../packages/workers/src/combat/tick-combat';
 import { connectRadar, Radar } from '../../packages/workers/src/pvp/wild-rules';
 import { openQuest } from '../generated/quest-lib';
 
-const FOOD_PACK = 10;
+const FOOD_PACK = Number(process.env.FOOD_PACK ?? 10);
+/** YARD_ARMOUR=1: a body and a helmet from the two shops on the way, best first, for an account whose Hitpoints are low.
+ *  At Defence 85 a skeleton hits 16% of the time without them and 10% with steel. */
+const YARD_ARMOUR = process.env.YARD_ARMOUR === '1', ARMOUR_COINS = 1_500, COINS = 995;
+const ARMOUR_SHOPS = [
+    { npcId: 581, npc: 'Wayne', tile: { x: 2972, z: 3312, level: 0 }, items: [{ id: 1105, name: 'Steel chainbody' }, { id: 1101, name: 'Iron chainbody' }] },
+    { npcId: 538, npc: 'Peksa', tile: { x: 3076, z: 3429, level: 0 }, items: [{ id: 1157, name: 'Steel full helm' }, { id: 1153, name: 'Iron full helm' }] },
+];
 const VARROCK_RUNES = [{ id: 563, amount: 1 }, { id: 556, amount: 3 }, { id: 554, amount: 1 }];
 const YARD_ENTRY = { x: 3229, z: 3741, tol: 6 };
 /** The altar beside the way from the Varrock Teleport to the Wilderness, about 19 ticks more. */
@@ -57,13 +66,25 @@ async function goToYard(q: QuestPrepHandle): Promise<void> {
     const teleport = VARROCK_RUNES.every(r => (owned[r.id] ?? 0) >= r.amount);
     const runes = teleport ? VARROCK_RUNES : [];
     const meals = yardMeals(owned, mealIds(), FOOD_PACK);
-    await withdrawIdsChecked(q, [...runes, ...meals]);
+    const armour = YARD_ARMOUR ? ARMOUR_SHOPS.flatMap(shop => shop.items.find(i => (owned[i.id] ?? 0) > 0) ?? []) : [];
+    const shops = YARD_ARMOUR ? ARMOUR_SHOPS.filter(shop => !shop.items.some(i => armour.includes(i))) : [];
+    const coins = shops.length ? Math.min(ARMOUR_COINS, owned[COINS] ?? 0) : 0;
+    await withdrawIdsChecked(q, [...runes, ...armour.map(({ id }) => ({ id, amount: 1 })), ...(coins ? [{ id: COINS, amount: coins }] : []), ...meals]);
+    if (armour.length) await equipBatchFastOrBot(s, armour.map(i => i.id), { timeoutTicks: 6 });
     console.log(`BONE_YARD_KIT ${JSON.stringify({ meals, teleport, bank: Object.keys(bank).length })}`);
     await fromBank(q, async () => {
         if (teleport && ((q.st() as any)?.prayers?.prayerPoints ?? 0) < YARD_PRAYER) {
             const altar = await rechargePrayerNearest(s, await getWorld(), { altars: WAY_ALTARS, maxCost: ALTAR_COST, legTimeoutTicks: 150 });
             // Without the points the trip still pays: the skeletons hit for 3 at most.
             if (!altar.ok) console.log(`BONE_YARD_NO_ALTAR ${JSON.stringify(altar.detail ?? '')}`);
+        }
+        for (const shop of coins ? shops : []) {
+            let error: string | null = 'none';
+            for (const { id, name } of shop.items) {
+                if (error !== null) error = await buyFromShops(s, await getWorld(), [{ id, name, count: 1, npcId: shop.npcId, npc: shop.npc, tile: shop.tile }]);
+                if (q.has(id)) { await equipBatchFastOrBot(s, [id], { timeoutTicks: 6 }); break; }
+            }
+            console.log(`BONE_YARD_ARMOUR ${JSON.stringify({ shop: shop.npc, error, worn: s.sdk.getEquipment().map(i => i.id), coins: q.cnt(COINS), tick: s.tick() })}`);
         }
         return q.travel('to the bone yard', YARD_ENTRY);
     });
@@ -114,7 +135,7 @@ async function yardTrip(q: QuestPrepHandle, targetXp: number, keep: number, dead
             continue;
         }
         blockedTicks = 0;
-        const i = nextYardBone(xp() < targetXp ? spawns : plain, watch.due, at(), s.tick(), (q.st()?.player?.runEnergy ?? 0) > 5 ? 2 : 1);
+        const i = nextYardBone(xp() < targetXp ? spawns : plain, watch.due, at(), s.tick(), (q.st()?.player?.runEnergy ?? 0) > 5 ? 2 : 1, watch.scale);
         const spawn = spawns[i];
         if (!spawn) await q.fail('no bone spawns in the server maps');
         const spare = mealToDrop(q.inv(), mealIds(), PACK_SLOTS);
@@ -160,7 +181,7 @@ export async function runBoneYard(account: string, level = 99, cap = 12_000, kee
     });
     while (!result.stop && result.trips < MAX_TRIPS) {
         result.trips++;
-        const q = await openQuest({ session: s, ownsSession: false, name: account, cap: cap + 1000, eatAt: 40, food: [...mealIds()], stop: () => hunters.length > 0 });
+        const q = await openQuest({ session: s, ownsSession: false, name: account, cap: cap + 1000, eatAt: Math.min(40, Math.floor((s.sdk.getSkill('Hitpoints')?.baseLevel ?? 99) / 2)), food: [...mealIds()], stop: () => hunters.length > 0 });
         try {
             await yardTrip(prepHandle(q), targetXp, keep, start + cap, result, yardClear);
         } catch (e) {

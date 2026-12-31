@@ -205,6 +205,8 @@ export const SHILO_VIAL_STEP: RowStep = {
 export const WATCHTOWER_DRAGON_BONE_STEP = 'scripts/route/ranged-dragons.ts 99 DRAGON_BONES_MIN=1 KILLS_PER_TRIP=2 CAP=6000 TRIP_CAP=6000 HOME_BANK=falador RETURN_BY=walk ARROW=iron_arrow';
 /** The big bones and bones that respawn in the Wilderness bone yard, to Prayer 99. */
 export const BONE_YARD_STEP = 'scripts/route/bone-yard.ts 99 CAP=12000';
+/** The cakes of a 30 Hitpoints account for one stay in the bone yard to Prayer 99 (the order cut prayer-board). */
+const YARD_CAKES = 15;
 /** The bones of Traiborn's key in Demon Slayer (qp-free-late). */
 export const DEMON_BONES = 25;
 /** The dragon camp of ranged-dragons and pray-finish: Ranged 99, then the bones that Prayer 99 needs beside the quest XP
@@ -2163,6 +2165,26 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
         'smith-15-unlock': spec => stepSetting(spec, 'smith-unlock.ts', 'UNLOCK_TELEPORT=1 UNLOCK_SUPERHEAT=1 UNLOCK_BUCKET=1 PACK_KEEP=563:6,556:18,554:2,555:5'),
         'knights-sword': spec => stepSetting(stepSetting(spec, ' sweep squire ', PASSING_STOPS[0]!), 'steel-nails.ts', `${NAIL_CASTS} BRONZE_WIRE=4 PACK_KEEP=2132:1,2134:1,2136:1,2138:1,1985:1,1059:1,329|333|1891|1893:4,995:100`),
         'dragon-slayer': spec => stepSetting(spec, 'steel-nails.ts', NAIL_CASTS),
+    },
+    // A new account that plays for Prayer 99 alone: four quests, then the bone yard (extra:solo-prayer-yard). The men give
+    // Thieving 5 for the cake stall, Betty the coins and the earth runes of Waterfall Quest, and Aemad the coins of Holy Grail.
+    // The steel armour cuts the hits of the yard from 261 to about 165, so 15 cakes carry 30 Hitpoints through it.
+    'prayer-board': {
+        'restless-ghost': spec => ({ ...spec, steps: [
+            { text: 'scripts/aio-skiller.ts thieving pickpocket-at-site man 6 30 840 MEMBERS=1 WALK=1 HP_FLOOR=3 EAT_AT=3 REST=1', skipAtLevel: { skill: 'Thieving', level: 5 } },
+            { text: 'scripts/generated/quest-priest.ts', quest: 'The Restless Ghost' },
+        ] }),
+        waterfall: spec => ({ ...spec, steps: [
+            { text: 'scripts/route/sell-goods.ts betty', quest: 'Waterfall Quest', skipIfOwnedIds: [557], skipIfOwnedMin: 6 },
+            strictSweep('waterfall', 'Waterfall Quest'),
+        ] }),
+        'merlins-crystal': spec => ({ ...spec, steps: [
+            { text: 'scripts/route/sell-goods.ts aemad', quest: "Merlin's Crystal", skipIfOwnedIds: [995], skipIfOwnedMin: 1_000 },
+            { text: `scripts/route/stall-cakes.ts ${YARD_CAKES} BANK_PACK=1 KEEP_BREAD=1`, quest: "Merlin's Crystal", skipIfOwnedIds: [1891], skipIfOwnedMin: YARD_CAKES },
+            strictSweep('merlin', "Merlin's Crystal"),
+        ] }),
+        'holy-grail': spec => ({ ...spec, steps: [strictSweep('grail', 'Holy Grail')] }),
+        'pray-finish': spec => ({ ...spec, steps: [{ text: `scripts/route/bone-yard.ts 99 CAP=26000 FOOD_PACK=${YARD_CAKES} YARD_ARMOUR=1`, trains: { skill: 'Prayer', level: 99 } }] }),
     },
     // The nails and the adamant axe come from the mine under the Grand Tree, where that quest ends, and from the anvil of
     // Varrock on the way to the willows. The Mining Guild trip after The Knight's Sword goes, and the bank stop for the next
