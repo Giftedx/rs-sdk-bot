@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1798728994129,
+ "at": 1798729612181,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -324,39 +324,38 @@
    "account": "Shaftsinker",
    "script": "scripts/companion-tank.ts",
    "args": [
-    "haggismaxed",
+    "haggisslayer",
     "0",
     "150000"
    ],
    "env": {
-    "FLEET_RUN_ID": "specialist-haggismaxed-1798723480",
+    "FLEET_RUN_ID": "specialist-haggisslayer-1798729458",
     "SWING_MODE": "normal",
     "SWING_PLACE": "duel",
-    "STALL_TICKS": "12000"
+    "STALL_TICKS": "3000"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "Overall specialist haggismaxed: duel tank 0",
+   "goal": "Slayer specialist haggisslayer: duel tank 0",
    "role": "specialist-tank"
   },
   {
    "account": "YewGotWood",
    "script": "scripts/companion-tank.ts",
    "args": [
-    "haggismaxed",
+    "haggisslayer",
     "1",
     "150000"
    ],
    "env": {
-    "FLEET_RUN_ID": "specialist-haggismaxed-1798723480",
+    "FLEET_RUN_ID": "specialist-haggisslayer-1798729458",
     "SWING_MODE": "normal",
     "SWING_PLACE": "duel",
-    "STALL_TICKS": "12000",
-    "TANK_KIT": "1"
+    "STALL_TICKS": "3000"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "Overall specialist haggismaxed: duel tank 1",
+   "goal": "Slayer specialist haggisslayer: duel tank 1",
    "role": "specialist-tank"
   },
   {
@@ -653,7 +652,7 @@
     "STALL_TICKS": "3000",
     "FLEET_RUN_ID": "specialist-haggisfire-1798728851"
    },
-   "enabled": true,
+   "enabled": false,
    "repeat": false,
    "goal": "Firemaking specialist haggisfire: supplier 2 of 8",
    "role": "specialist-supplier"
@@ -673,7 +672,7 @@
     "STALL_TICKS": "3000",
     "FLEET_RUN_ID": "specialist-haggisfire-1798728851"
    },
-   "enabled": true,
+   "enabled": false,
    "repeat": false,
    "goal": "Firemaking specialist haggisfire: supplier 3 of 8",
    "role": "specialist-supplier"
@@ -693,7 +692,7 @@
     "STALL_TICKS": "3000",
     "FLEET_RUN_ID": "specialist-haggisfire-1798728851"
    },
-   "enabled": true,
+   "enabled": false,
    "repeat": false,
    "goal": "Firemaking specialist haggisfire: supplier 4 of 8",
    "role": "specialist-supplier"
@@ -713,7 +712,7 @@
     "STALL_TICKS": "3000",
     "FLEET_RUN_ID": "specialist-haggisfire-1798728851"
    },
-   "enabled": true,
+   "enabled": false,
    "repeat": false,
    "goal": "Firemaking specialist haggisfire: supplier 5 of 8",
    "role": "specialist-supplier"
@@ -733,7 +732,7 @@
     "STALL_TICKS": "3000",
     "FLEET_RUN_ID": "specialist-haggisfire-1798728851"
    },
-   "enabled": true,
+   "enabled": false,
    "repeat": false,
    "goal": "Firemaking specialist haggisfire: supplier 6 of 8",
    "role": "specialist-supplier"
@@ -753,7 +752,7 @@
     "STALL_TICKS": "3000",
     "FLEET_RUN_ID": "specialist-haggisfire-1798728851"
    },
-   "enabled": true,
+   "enabled": false,
    "repeat": false,
    "goal": "Firemaking specialist haggisfire: supplier 7 of 8",
    "role": "specialist-supplier"
@@ -773,7 +772,7 @@
     "STALL_TICKS": "3000",
     "FLEET_RUN_ID": "specialist-haggisfire-1798728851"
    },
-   "enabled": true,
+   "enabled": false,
    "repeat": false,
    "goal": "Firemaking specialist haggisfire: supplier 8 of 8",
    "role": "specialist-supplier"
@@ -797,7 +796,7 @@
     "STALL_TICKS": "12000",
     "FLEET_RUN_ID": "specialist-haggismaxed-1798723480"
    },
-   "enabled": true,
+   "enabled": false,
    "repeat": false,
    "goal": "Overall specialist haggismaxed: supplier 2 of 6",
    "role": "specialist-supplier"
@@ -821,7 +820,7 @@
     "STALL_TICKS": "12000",
     "FLEET_RUN_ID": "specialist-haggismaxed-1798723480"
    },
-   "enabled": true,
+   "enabled": false,
    "repeat": false,
    "goal": "Overall specialist haggismaxed: supplier 3 of 6",
    "role": "specialist-supplier"
@@ -845,7 +844,7 @@
     "STALL_TICKS": "12000",
     "FLEET_RUN_ID": "specialist-haggismaxed-1798723480"
    },
-   "enabled": true,
+   "enabled": false,
    "repeat": false,
    "goal": "Overall specialist haggismaxed: supplier 4 of 6",
    "role": "specialist-supplier"
@@ -869,7 +868,7 @@
     "STALL_TICKS": "12000",
     "FLEET_RUN_ID": "specialist-haggismaxed-1798723480"
    },
-   "enabled": true,
+   "enabled": false,
    "repeat": false,
    "goal": "Overall specialist haggismaxed: supplier 5 of 6",
    "role": "specialist-supplier"
@@ -893,10 +892,59 @@
     "STALL_TICKS": "12000",
     "FLEET_RUN_ID": "specialist-haggismaxed-1798723480"
    },
-   "enabled": true,
+   "enabled": false,
    "repeat": false,
    "goal": "Overall specialist haggismaxed: supplier 6 of 6",
    "role": "specialist-supplier"
+  },
+  {
+   "account": "BigPackage",
+   "script": "scripts/aio-logistics.ts",
+   "args": [
+    "specialist-supplier",
+    "haggisslayer",
+    "--kit=slayer-run"
+   ],
+   "env": {
+    "FLEET_RUN_ID": "specialist-haggisslayer-1798729458",
+    "STALL_TICKS": "3000"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "Slayer specialist haggisslayer: hand over the slayer-run kit",
+   "role": "specialist-supplier"
+  },
+  {
+   "account": "Moneyshot",
+   "script": "scripts/chain.ts",
+   "args": [
+    "scripts/generated/waterfall.ts --",
+    "scripts/aio-skiller.ts CAP=1000 TARGET_COUNT=12 -- fishing fishcook",
+    "scripts/aio-fighter.ts DEMAND_ID=mission:mission:pk-squad:item:1333 BATCH_UNITS=1000 -- fire-giant"
+   ],
+   "env": {
+    "ROUNDS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "mission:mission:pk-squad:item:1333",
+   "role": "army"
+  },
+  {
+   "account": "Woodpecker",
+   "script": "scripts/chain.ts",
+   "args": [
+    "scripts/generated/waterfall.ts --",
+    "scripts/aio-skiller.ts CAP=1000 TARGET_COUNT=12 -- fishing fishcook",
+    "scripts/aio-fighter.ts DEMAND_ID=mission:mission:pk-squad:item:1333 BATCH_UNITS=1000 -- fire-giant"
+   ],
+   "env": {
+    "ROUNDS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "mission:mission:pk-squad:item:1333",
+   "role": "army"
   }
  ],
  "army": [
@@ -910,7 +958,7 @@
   "Knightstick",
   "Deeppockets",
   "UnderMyKilt",
-  "bigpackage",
+  "ballspinner",
   "bowbeforeme",
   "dipstick",
   "fatstack",
@@ -921,17 +969,16 @@
   "mineyourbiz",
   "mmtha0205",
   "mmthv2350",
-  "moneyshot",
   "oreelse",
   "pickpockdick",
   "pocketpool",
   "pocketpython",
+  "pocketrocket",
   "quickhandjob",
   "sausagefest",
   "sporrandip",
   "swordinhand",
   "thefullmonty",
-  "woodpecker",
   "yewfirst"
  ],
  "builds": {
