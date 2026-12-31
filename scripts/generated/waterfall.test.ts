@@ -377,7 +377,7 @@ test('the way from the crate to the double door turns back where the points fall
     }
     // Without a way round the spiders the plain run takes over, with the same check.
     expect(quiet).toContain('return dash(label, [[x, z]], stop);');
-    expect(src).toContain("await quietRun('double door', ...approachDoor, reserveLow);");
+    expect(src).toContain("await quietRun('double door', ...approachDoor, () => reserveLow() || drainedFar());");
 });
 
 test('talkToAlmera retries transient dialog misses and reapproaches when Almera is unreachable', async () => {
