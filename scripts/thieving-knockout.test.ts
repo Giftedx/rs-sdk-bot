@@ -134,11 +134,11 @@ test('The kit of the thief leaves five places for Tribal Totem', () => {
 });
 
 test('A rehearsal gives the names of the helpers in the order of their saves', () => {
-    const made = Array.from({ length: 7 }, (_, i) => `n${i}`);
+    const made = Array.from({ length: 9 }, (_, i) => `n${i}`);
     const args = parseKnockoutArgs(['Thief'], { PRACTICE_SUPPLIER: made.join(), CAP: '1700' });
-    expect([args.supplier, args.guards, args.crew, args.cap]).toEqual(['n0', ['n1', 'n2'], ['n3', 'n4', 'n5', 'n6'], 1700]);
+    expect([args.supplier, args.guards, args.crew, args.cap]).toEqual(['n0', ['n1', 'n2', 'n3', 'n4'], ['n5', 'n6', 'n7', 'n8'], 1700]);
     expect(parseKnockoutArgs(['Thief'], { SUPPLIER: 's', GUARDS: 'a,b', CREW: 'c,d,e,f' }).supplier).toBe('s');
-    expect(knockoutHelperSaves()).toHaveLength(7);
+    expect(knockoutHelperSaves()).toHaveLength(9);
 });
 
 test('The last helper of the crew does the job of one who left or is not there yet', () => {
@@ -146,4 +146,14 @@ test('The last helper of the crew does the job of one who left or is not there y
     expect(deputy(0, 4, new Set([0]))).toBe(3);
     expect(deputy(3, 4, new Set([3]))).toBe(2);
     expect(deputy(1, 4, new Set([1, 3]))).toBe(2);
+});
+
+test('The thief takes the way round the furniture to a bandit in the far corner', () => {
+    const { min, max, furniture } = BANDIT_DEN, sleep = new Sleepers();
+    sleep.blow(1, 100, true);
+    const room = (from: { x: number; z: number }, dx: number, dz: number) => {
+        const free = (x: number, z: number) => x >= min.x && x <= max.x && z >= min.z && z <= max.z && !furniture.some(f => f.x === x && f.z === z);
+        return free(from.x + dx, from.z + dz) && (!dx || !dz || (free(from.x + dx, from.z) && free(from.x, from.z + dz)));
+    };
+    expect(planPocket({ x: 3358, z: 3000 }, 101, [{ index: 1, tile: { x: 3356, z: 3004 }, worth: 1, safe: t => sleep.sleeps(1, t, 102) }], room)).toEqual({ pick: 1 });
 });

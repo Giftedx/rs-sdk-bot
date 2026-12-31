@@ -1,9 +1,9 @@
 // Thieving 1 to 99 for a new account with helpers: men to level 5, Tribal Totem (level 55) with the bakers' stalls of East Ardougne in
 // between, the bandits of Pollnivneach to level 65, The Feud until the second pocket and the Menaphite Thugs to level 99. Bandits and thugs
 // sleep under the blackjacks of the helpers (scripts/thieving-knockout-lib.ts). A bandit has his pocket before the quest, a thug after it.
-// Usage: bun scripts/thieving-knockout-specialist.ts <thief> <supplier> GUARDS=<2 names> CREW=<4 names> [CAP=1900] [FROM=quest] [UNTIL=totem]
-// The supplier stands in Lumbridge with the kit of the thief. The two of GUARDS fight the guards of the market. The four of CREW strike the
-// bandits and then the thugs. They log in after the three others logged out, so at most four helpers are online at one time (HELPERS_ONLINE).
+// Usage: bun scripts/thieving-knockout-specialist.ts <thief> <supplier> GUARDS=<4 names> CREW=<4 names> [CAP=1900] [FROM=quest] [UNTIL=totem]
+// The supplier stands in Lumbridge with the kit of the thief. The four of GUARDS fight the guards of the market. The four of CREW strike the
+// bandits and then the thugs. They log in after the five others logged out, so at most five helpers are online at one time (HELPERS_ONLINE).
 // FROM=quest starts a thief of level 45 or more at the Duel Arena with the kit in its pack. UNTIL=totem ends at level 55.
 import { existsSync } from 'node:fs';
 import type { Session } from '../packages/core/src/inprocess';
@@ -33,15 +33,15 @@ const FEUD_VARP = 435, FEUD_ASKED = 3, FEUD_PAID = 5;
 const RELOG_TICKS = 6;
 
 export interface KnockoutArgs { account: string; supplier: string; guards: string[]; crew: string[]; cap: number; fromQuest: boolean; until: string }
-/** The names come from the arguments, from SUPPLIER, GUARDS and CREW, or in a rehearsal from PRACTICE_SUPPLIER: the supplier, two fighters and four helpers. */
+/** The names come from the arguments, from SUPPLIER, GUARDS and CREW, or in a rehearsal from PRACTICE_SUPPLIER: the supplier, the fighters and four helpers. */
 export function parseKnockoutArgs(argv: readonly string[], env: Readonly<Record<string, string | undefined>> = {}): KnockoutArgs {
     const names = argv.filter(a => !a.includes('=') && !a.startsWith('-'));
     const made = (env.PRACTICE_SUPPLIER ?? '').split(',').map(n => n.trim()).filter(Boolean);
-    const practice: Record<string, string> = made.length === 7 ? { SUPPLIER: made[0]!, GUARDS: made.slice(1, 3).join(), CREW: made.slice(3).join() } : {};
+    const practice: Record<string, string> = made.length >= 7 ? { SUPPLIER: made[0]!, GUARDS: made.slice(1, -4).join(), CREW: made.slice(-4).join() } : {};
     const opt = (key: string) => argv.find(a => a.startsWith(`${key}=`))?.slice(key.length + 1) ?? practice[key] ?? env[key];
     const list = (key: string) => (opt(key) ?? '').split(',').map(n => n.trim()).filter(Boolean);
     const args = { account: names[0] ?? '', supplier: names[1] ?? opt('SUPPLIER') ?? '', guards: list('GUARDS'), crew: list('CREW'), cap: Number(opt('CAP') ?? 1900), fromQuest: opt('FROM') === 'quest', until: opt('UNTIL') ?? '' };
-    if (!args.account || args.crew.length < 4) throw Error('usage: <thief> <supplier> GUARDS=<2 names> CREW=<4 names>');
+    if (!args.account || args.crew.length < 4) throw Error('usage: <thief> <supplier> GUARDS=<4 names> CREW=<4 names>');
     const all = [args.account, args.supplier, ...args.guards, ...args.crew].filter(Boolean).map(n => n.toLowerCase());
     if (new Set(all).size !== all.length) throw Error('each account has one part');
     return args;

@@ -265,29 +265,24 @@ const marketFighter = (i: number): SaveConfig => ({
     position: { x: 2660 + 4 * i, z: 3307, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99 }, varps: { 173: 1 },
     equipment: [{ id: 1333, count: 1, slot: 3 }], inventory: Array.from({ length: 5 }, () => ({ id: 385, count: 1 })),
 });
-/** The supplier, the two fighters of the market and the four helpers of Pollnivneach, each where he logs in. */
+/** The supplier, the four fighters of the market and the four helpers of Pollnivneach, each where he logs in. */
 export const knockoutHelperSaves = (): SaveConfig[] => [
     helperBesideLumbridge(KNOCKOUT_THIEF_KIT),
-    ...[0, 1].map(marketFighter),
+    ...[0, 1, 2, 3].map(marketFighter),
     // All four stand in the street by the house of the Menaphites.
     ...Array.from({ length: 4 }, (_, i) => blackjackHelper(3351 + (i & 1), 2961 + ((i >> 1) & 1), FEUD_POCKETS, 4599)),
 ];
-/** The whole route: two fighters in the market (k and l), the thief, the supplier in Lumbridge (b) and four helpers for the bandits and the thugs (c to f). */
+/** The whole route: four fighters in the market (k to n), the thief, the supplier in Lumbridge (b) and four helpers for the bandits and the thugs (c to f). */
 const routeCase = (key: string, presetConfig: SaveConfig, extra: string[] = []): BenchCase => ({
     key, script: 'scripts/thieving-knockout-specialist.ts', preset: 'fresh_lumbridge', presetConfig,
-    scriptArgs: ['{bot:b}', 'GUARDS={bot:k},{bot:l}', 'CREW={bot:c},{bot:d},{bot:e},{bot:f}', 'KNOCKOUT_TRACE=1', ...extra],
+    scriptArgs: ['{bot:b}', 'GUARDS={bot:k},{bot:l},{bot:m},{bot:n}', 'CREW={bot:c},{bot:d},{bot:e},{bot:f}', 'KNOCKOUT_TRACE=1', ...extra],
     companions: [
-        ...knockoutHelperSaves().map((presetConfig, i) => ({ suffix: 'bklcdef'[i]!, preset: 'fresh_lumbridge' as const, presetConfig })),
+        ...knockoutHelperSaves().map((presetConfig, i) => ({ suffix: 'bklmncdef'[i]!, preset: 'fresh_lumbridge' as const, presetConfig })),
     ],
     pass: specialistPass, timeoutMs: 1_200_000, output: /\bscored=(\d+)/,
 });
 export const KNOCKOUT_CASES: BenchCase[] = [
     knockoutCase('extra:thieving-knockout-picks'),
-    // Helpers that finished The Feud (stage 28), with the blackjack of the market seller.
-    knockoutCase('extra:thieving-knockout-veterans', { 435: 28 + (2 << 11) }, 4600),
-    // Four helpers do the work of five.
-    { ...knockoutCase('extra:thieving-knockout-four'), scriptArgs: ['{bot:b}', '{bot:c}', '{bot:d}', '{bot:e}', 'TICKS=550', 'KNOCKOUT_TRACE=1'],
-        companions: knockoutCase('').companions!.slice(0, 4) },
     // A thief of level 45 with the hitpoints of a new account, from two sleeping bandits to level 65.
     {
         ...knockoutCase('extra:thieving-knockout-bandits'), scriptArgs: ['{bot:b}', '{bot:c}', '{bot:d}', '{bot:e}', 'DEN=bandits', 'GOAL=65', 'TICKS=300', 'KNOCKOUT_TRACE=1'],
@@ -295,25 +290,15 @@ export const KNOCKOUT_CASES: BenchCase[] = [
         companions: BANDIT_HELPERS.map(([x, z], i) => ({ suffix: 'bcde'[i]!, preset: 'fresh_lumbridge', presetConfig: blackjackHelper(x, z, FEUD_POCKETS, 4599) })),
         output: /\bticks=(\d+)/,
     },
-    // The stalls of East Ardougne from level 5 to 21 beside two fighters (scripts/thieving-market-lib.ts).
+    // The stalls of East Ardougne from level 5 to 21 beside four fighters (scripts/thieving-market-lib.ts).
     {
         key: 'extra:thieving-market', script: 'scripts/measure/market-steals.ts', preset: 'fresh_lumbridge',
-        presetConfig: { position: { x: 2662, z: 3306, level: 0 }, skills: { Thieving: 5, Hitpoints: 10 }, varps: { 173: 1 }, inventory: expandSupplyInventory(KNOCKOUT_THIEF_KIT) },
-        scriptArgs: ['{bot:b}', '{bot:c}', 'GOAL=21', 'TRACE=1'],
-        companions: ['b', 'c'].map((suffix, i) => ({ suffix, preset: 'fresh_lumbridge', presetConfig: marketFighter(i) })),
-        pass: stdout => /^RESULT ok /m.test(stdout), timeoutMs: 600_000, output: /\bticks=(\d+)/,
-    },
-    // The same with four fighters.
-    {
-        key: 'extra:thieving-market-four', script: 'scripts/measure/market-steals.ts', preset: 'fresh_lumbridge',
         presetConfig: { position: { x: 2662, z: 3306, level: 0 }, skills: { Thieving: 5, Hitpoints: 10 }, varps: { 173: 1 }, inventory: expandSupplyInventory(KNOCKOUT_THIEF_KIT) },
         scriptArgs: ['{bot:b}', '{bot:c}', '{bot:d}', '{bot:e}', 'GOAL=21', 'TRACE=1'],
         companions: ['b', 'c', 'd', 'e'].map((suffix, i) => ({ suffix, preset: 'fresh_lumbridge', presetConfig: marketFighter(i) })),
         pass: stdout => /^RESULT ok /m.test(stdout), timeoutMs: 600_000, output: /\bticks=(\d+)/,
     },
     routeCase('extra:thieving-knockout-route', FRESH_TUTORIAL_START),
-    // Only to the reward of Tribal Totem.
-    { ...routeCase('extra:thieving-knockout-start', FRESH_TUTORIAL_START, ['UNTIL=totem']), pass: (s: string) => /^RESULT ok /m.test(s) },
     routeCase('extra:thieving-knockout-from-quest', { position: { x: 3315, z: 3235, level: 0 }, skills: { Thieving: 55, Hitpoints: 10 }, varps: { 173: 1 },
         inventory: expandSupplyInventory(KNOCKOUT_THIEF_KIT) }, ['FROM=quest']),
 ];

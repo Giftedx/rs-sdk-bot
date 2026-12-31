@@ -505,7 +505,8 @@ export class KnockoutCrew {
             // A curtain goes back to its first state after 200 ticks (misc_locs.rs2), and the inner one starts open.
             if (i === this.worker(3) && den.inner && inDen(den, me()) && !seen.some(n => far(npcTile(n), den.inner!) === 0) && pull(den.inner, 'shut')) return;
 
-            // The second leader takes his own thug out again, the last helper any other one.
+            // The second leader takes his own thug out again, the last helper any other one. One who still follows from the way in needs no new talk.
+            if (this.evict === undefined) outAt = s.tick();
             if (this.evict !== undefined && i === (this.evict === b ? this.worker(1) : evictor)) {
                 const n = seen.find(x => x.index === this.evict);
                 if (!n || !inDen(den, npcTile(n)) && far(npcTile(n), den.curtain) >= 2) {
@@ -614,7 +615,7 @@ export class KnockoutCrew {
         if (extra && !inside(b) && this.pairs(extra, seen.find(n => n.index === a))) { this.thugs[1] = extra.index; this.leading[1] = false; this.go = undefined; this.note(`t=${t} ${extra.index} is the second`); return; }
         if (extra) { this.evict = extra.index; this.note(`t=${t} ${extra.index} has to go`); return; }
         this.bothAwake = inside(a) && inside(b) && this.sleep.awake(a!, t) && this.sleep.awake(b!, t) ? this.bothAwake + 1 : 0;
-        if (this.bothAwake > 2) { this.bothAwake = 0; this.evict = b; this.go = undefined; this.note(`t=${t} both awake, ${b} has to go`); return; }
+        if (this.bothAwake > 1) { this.bothAwake = 0; this.evict = b; this.go = undefined; this.note(`t=${t} both awake, ${b} has to go`); return; }
         if (inside(b)) { this.go = undefined; this.leading[1] = false; return; }
         const end = a === undefined ? undefined : this.sleep.until(a);
         if (this.go === undefined && this.leading[1] && inside(a) && !this.leading[0] && end !== undefined && end - t === ENTRY_LEAD && this.hides(tileOf(a)!)) {
@@ -635,6 +636,8 @@ export interface Sleeper { index: number; tile: Tile; worth: number; safe: (tick
 export type PocketMove = { pick: number } | { step: Tile } | undefined;
 /** The thief looks so many ticks ahead: three sleeps. */
 const PLAN_TICKS = 15;
+/** The longest way to a pocket: from the curtain round the furniture of the bandits. */
+const FAR_STEPS = 8;
 /**
  * What the thief does in `tick`. A click takes him to the first tile beside the npc that the client finds, so the order of the pockets
  * decides how far he runs. This tries each order of pockets and steps. A pocket takes two ticks, a run of two tiles fits in the tick of
@@ -667,7 +670,7 @@ export function planPocket(me: Tile, tick: number, sleepers: readonly Sleeper[],
                 if (value > top.value) top = { value, move: { pick: s.index } };
                 continue;
             }
-            const way = clickTile(from, s.tile, can);
+            const way = clickTile(from, s.tile, can, FAR_STEPS);
             const then = way && t + Math.max(0, Math.ceil(way.steps / 2) - 1);
             if (then === undefined || !s.safe(then)) continue;
             const value = s.worth * early - way!.steps / 1e6 + best(way!.to, then + 2).value;

@@ -185,8 +185,8 @@ test('all ready specialists construct valid --specialist segments matching board
             } else if (account === 'HaggisMining' && sup === sups[1]) {
                 expect([sup.script, sup.args]).toEqual(['scripts/companion-caster.ts', ['{ACTOR}', '0', '6000']]);
             } else if (account === 'HaggisThief') {
-                // The worker logs all seven in itself.
-                expect([sup.script, sup.inWorker, sups.length]).toEqual(['scripts/thieving-knockout-specialist.ts', true, 7]);
+                // The worker logs all nine in itself.
+                expect([sup.script, sup.inWorker, sups.length]).toEqual(['scripts/thieving-knockout-specialist.ts', true, 9]);
             } else {
                 expect(sup.script).toBe('scripts/aio-logistics.ts');
                 expect(['specialist-supplier', 'gathering-supplier']).toContain(sup.args?.[0] ?? '');
