@@ -32,7 +32,7 @@ import { warmLastPages } from './generated/last-page';
 import { leaveRuneStarter, onStarterIsland } from './rune-starter';
 import type { CampCrew, Tools as CampTools } from './agility-camp-route';
 import { WildWatch } from './agility-wild-watch';
-import { SOLO_EAT_ORDER, chooseSoloFoodToEat, pickWildernessResumeStep } from './agility-solo-plan';
+import { chooseSoloFoodToEat, pickWildernessResumeStep } from './agility-solo-plan';
 import { attachOwnKillLootGuard } from '../packages/core/src/loot';
 import { attachIronmanShopGuard } from '../packages/workers/src/market/ironman-shop-guard';
 import { countById, exactNameRe } from '../packages/workers/src/logistics';
@@ -1815,7 +1815,8 @@ async function runWildernessCourseTo99(s: Session, cfg: AgilityRouteConfig, stop
             }
         }
         if (skillCur(s, 'Hitpoints') <= 7) {
-            await drinkFirstMatching(s, SOLO_EAT_ORDER);
+            const meal = chooseSoloFoodToEat(s.sdk.getInventory(), skillCur(s, 'Hitpoints'), s.sdk.getSkill('Hitpoints')?.baseLevel ?? 10);
+            if (meal) await drinkFirstMatching(s, [meal.id]);
         }
         if (skillCur(s, 'Agility') >= 52) {
             await s.direct({ type: 'interactLoc', x: 2998, z: 3917, locId: 2309, optionIndex: 1, reason: 'SDK' });

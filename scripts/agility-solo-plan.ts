@@ -31,7 +31,7 @@ export const BRIMHAVEN_PILLAR_CYCLE_TICKS = 98;
 /** Natural HP and stat regeneration interval (login.rs2:41: settimer(health_regen, 100)). */
 export const HP_REGEN_TICKS = 100;
 /** Minimum HP at which crossing a damaging obstacle without food is forbidden (HP_FLOOR triggers at <= 4 with 0 food). */
-export const BRIMHAVEN_SAFE_HP_FLOOR = 6;
+export const BRIMHAVEN_SAFE_HP_FLOOR = 8;
 
 export type BrimhavenObstacleKind =
     | 'plank'
@@ -262,6 +262,7 @@ export function brimhavenDamageWeight(opts: { hp: number; foodHp: number; ticksT
 
 /** True when the player must avoid every obstacle that can deal damage (zero-damage edges only). */
 export function isBrimhavenSafeOnlyHp(hp: number, foodHp: number): boolean {
+    // Without food two hits in a row can kill, so a risky edge then needs 9 Hitpoints.
     return hp <= 4 || (hp <= BRIMHAVEN_SAFE_HP_FLOOR && foodHp <= 0);
 }
 
@@ -845,22 +846,6 @@ export const SOLO_FOOD_STATS: Readonly<Record<number, { readonly bite: number; r
     [SOLO_ITEMS.shark]: { bite: 20, total: 20 },
 };
 
-/** Eat partial cake pieces first so inventory slots clear cleanly and 4-HP bites heal 6 -> 10 HP with zero waste. */
-export const SOLO_EAT_ORDER: readonly number[] = [
-    SOLO_ITEMS.cakeSlice,
-    SOLO_ITEMS.cake23,
-    SOLO_ITEMS.cake,
-    SOLO_ITEMS.chocSlice,
-    SOLO_ITEMS.chocCake23,
-    SOLO_ITEMS.chocCake,
-    SOLO_ITEMS.bread,
-    SOLO_ITEMS.cheese,
-    SOLO_ITEMS.chocBar,
-    SOLO_ITEMS.shrimps,
-    SOLO_ITEMS.banana,
-    SOLO_ITEMS.shark,
-];
-
 /**
  * Target carried HP before entering the Wilderness Agility Course at 10 HP with 0 Prayer.
  * Expected net HP loss over 67.24 laps (52 -> 99): ~28 HP obstacle fails (wilderness_course.rs2:106,135,161)
@@ -1045,11 +1030,15 @@ export function chooseSoloFoodToEat(
         i => i.count > 0 && (i.id === SOLO_ITEMS.cakeSlice || i.id === SOLO_ITEMS.cake23 || i.id === SOLO_ITEMS.cake),
     );
     if (curHp > soloEatThreshold(maxHp, hasCakeBite)) return undefined;
-    for (const id of SOLO_EAT_ORDER) {
-        const found = inventory.find(i => i.id === id && i.count > 0);
-        if (found) return found;
-    }
-    return undefined;
+    // The largest bite that fits the missing Hitpoints wastes none. Among equal bites the smaller rest frees its slot first.
+    const missing = maxHp - curHp;
+    const meals = inventory
+        .filter(i => i.count > 0 && SOLO_FOOD_STATS[i.id])
+        .sort((a, b) => {
+            const x = SOLO_FOOD_STATS[a.id]!, y = SOLO_FOOD_STATS[b.id]!;
+            return y.bite - x.bite || x.total - y.total;
+        });
+    return meals.find(i => SOLO_FOOD_STATS[i.id]!.bite <= missing) ?? (curHp <= 5 || maxHp > 15 ? meals.at(-1) : undefined);
 }
 
 /** Base item value (items.json) of starter runes sold to Betty in Port Sarim (shop_buy_multiplier=60%, shopkeeper.param:9). */

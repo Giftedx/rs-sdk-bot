@@ -750,12 +750,14 @@ async function leaveBrimhavenAndRedeem(s: Session, tools: SoloTools, stop: () =>
         const curAgil = s.sdk.getSkill('Agility')?.level ?? 1;
         const hp = s.sdk.getSkill('Hitpoints')?.level ?? 10;
         const foodHp = foodHpInPack(s.sdk.getInventory());
-        const safeOnly = isBrimhavenSafeOnlyHp(hp, foodHp);
+        // Without food two hits on the way out can kill, so such a walk needs 9 Hitpoints.
+        const riskFrom = foodHp > 0 ? 7 : 9;
+        const safeOnly = isBrimhavenSafeOnlyHp(hp, foodHp) || foodHp <= 0 && hp < riskFrom;
         const blocked = activeEdgeBlocks(edgeCooldownUntil, s.tick());
         const plan = planBrimhavenPath(gx, gz, 4, 4, { agilityLevel: curAgil, hp, foodHp, safeOnly, damageWeight: 30, blocked })
-            ?? (hp >= 7 ? planBrimhavenPath(gx, gz, 4, 4, { agilityLevel: curAgil, hp, foodHp, safeOnly: false, damageWeight: 40, blocked }) : undefined);
+            ?? (hp >= riskFrom ? planBrimhavenPath(gx, gz, 4, 4, { agilityLevel: curAgil, hp, foodHp, safeOnly: false, damageWeight: 40, blocked }) : undefined);
         if (!plan) {
-            // Below 7 HP with 0 food and no zero-damage exit edge: wait safely for natural HP regen instead of risking HP_FLOOR.
+            // Too few Hitpoints and no exit edge without damage: wait safely for natural HP regen instead of risking HP_FLOOR.
             await waitTicks(s, 4);
             continue;
         }
@@ -808,6 +810,8 @@ async function pickMenPockets(s: Session, tools: SoloTools, at: { x: number; z: 
     const stunWatch = () => gameTextWatch(() => s.sdk.getState()?.gameMessages, /you've been stunned/i);
     let stunned = stunWatch();
     let stunUntil = -1;
+    // A man behind a closed door takes no click: leave him for a while, or the account stands until the idle guard ends the run.
+    const leaveUntil = new Map<number, number>();
     for (let t = 0; t < 160 && !stop() && !done(); t++) {
         await maybeEatSolo(s);
         if (stunned()) {
@@ -820,7 +824,7 @@ async function pickMenPockets(s: Session, tools: SoloTools, at: { x: number; z: 
         }
         if (s.sdk.getState()?.dialog?.isOpen) await s.direct({ type: 'closeModal', reason: 'SDK' });
         const target = (s.sdk.getState()?.nearbyNpcs ?? [])
-            .filter(n => /^(man|woman)$/i.test(n.name) && n.hp !== 0 && n.optionsWithIndex.some(o => /^pickpocket$/i.test(o.text)))
+            .filter(n => /^(man|woman)$/i.test(n.name) && n.hp !== 0 && n.reachable !== false && (leaveUntil.get(n.index) ?? 0) <= s.tick() && n.optionsWithIndex.some(o => /^pickpocket$/i.test(o.text)))
             .sort((a, b) => a.distance - b.distance)[0];
         if (!target) {
             await waitTicks(s, 1);
@@ -828,7 +832,12 @@ async function pickMenPockets(s: Session, tools: SoloTools, at: { x: number; z: 
         }
         const xp0 = s.sdk.getSkillXp('Thieving') ?? 0;
         const op = target.optionsWithIndex.find(o => /^pickpocket$/i.test(o.text))!.opIndex;
-        await s.direct({ type: 'interactNpc', npcIndex: target.index, optionIndex: op, reason: 'SDK' });
+        const reply = await s.direct({ type: 'interactNpc', npcIndex: target.index, optionIndex: op, reason: 'SDK' });
+        if (reply?.success === false || (reply?.data as { routed?: boolean } | undefined)?.routed === false) {
+            leaveUntil.set(target.index, s.tick() + 15);
+            await waitTicks(s, 1);
+            continue;
+        }
         await waitUntil(s, () => (s.sdk.getSkillXp('Thieving') ?? 0) > xp0 || stunned(), { timeoutTicks: 4 });
     }
 }

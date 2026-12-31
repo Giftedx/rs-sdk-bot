@@ -13,7 +13,6 @@ import {
     SOLO_ARENA_ENTER_MIN_FOOD_HP,
     SOLO_BANANAS,
     SOLO_COINS,
-    SOLO_EAT_ORDER,
     SOLO_FOOD_STATS,
     SOLO_ITEMS,
     SOLO_PRE_ARENA_FOOD_TARGET_HP,
@@ -75,11 +74,11 @@ describe('Solo Agility item IDs and server-verified constants', () => {
     }[];
     const byId = new Map(items.map(i => [i.id, i]));
 
-    test('every SOLO_ITEMS and SOLO_EAT_ORDER entry exists in knowledge/items.json', () => {
+    test('every SOLO_ITEMS and SOLO_FOOD_STATS entry exists in knowledge/items.json', () => {
         for (const [k, id] of Object.entries(SOLO_ITEMS)) {
             expect(byId.get(id), `SOLO_ITEMS.${k} (${id})`).toBeDefined();
         }
-        for (const id of SOLO_EAT_ORDER) {
+        for (const id of Object.keys(SOLO_FOOD_STATS).map(Number)) {
             expect(SOLO_FOOD_STATS[id], `SOLO_FOOD_STATS[${id}]`).toBeDefined();
             expect(byId.get(id), `eat item ${id}`).toBeDefined();
         }
@@ -172,7 +171,8 @@ describe('Brimhaven Agility Arena ticket math, pathfinding, and pure step decisi
     test('restricts strictly to zero-damage edges below safe HP and balances ticks vs damage when fed', () => {
         expect(isBrimhavenSafeOnlyHp(6, 0)).toBe(true);
         expect(isBrimhavenSafeOnlyHp(4, 100)).toBe(true);
-        expect(isBrimhavenSafeOnlyHp(7, 0)).toBe(false);
+        expect(isBrimhavenSafeOnlyHp(8, 0)).toBe(true);
+        expect(isBrimhavenSafeOnlyHp(9, 0)).toBe(false);
         expect(isBrimhavenSafeOnlyHp(6, 20)).toBe(false);
 
         // Safe-only path from (3,4) to (4,4) uses intact Plank (0 dmg) even at Agility 1, 6 HP, 0 food.
@@ -290,6 +290,10 @@ describe('10 HP food thresholds and eating priority', () => {
         expect(chooseSoloFoodToEat(pack.filter(i => i.id !== SOLO_ITEMS.cakeSlice), 6, 10)?.id).toBe(SOLO_ITEMS.cake23);
         expect(chooseSoloFoodToEat([{ id: SOLO_ITEMS.bread, count: 1, slot: 0 }], 9, 10)).toBeUndefined();
         expect(chooseSoloFoodToEat([{ id: SOLO_ITEMS.bread, count: 1, slot: 0 }], 5, 10)?.id).toBe(SOLO_ITEMS.bread);
+        // At 8 of 10 only the banana fits: bread would waste 3 of its 5.
+        const road = [{ id: SOLO_ITEMS.bread, count: 1, slot: 0 }, { id: SOLO_ITEMS.banana, count: 1, slot: 1 }];
+        expect(chooseSoloFoodToEat(road, 8, 10)?.id).toBe(SOLO_ITEMS.banana);
+        expect(chooseSoloFoodToEat(road, 5, 10)?.id).toBe(SOLO_ITEMS.bread);
     });
 });
 
