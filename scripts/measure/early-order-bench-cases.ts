@@ -261,6 +261,10 @@ function soloCases(): BenchCase[] {
             'scripts/aio-skiller.ts magic splash 66 4000',
             shop('Staff.of.fire', 1, 2000, 'magic_guild'), shop('Nature.rune', 555, 46000, 'magic_guild'), shop('Air.rune', 560, 9500, 'magic_guild'),
             'scripts/aio-skiller.ts magic alch-train 99 6000 ALCH_ITEM=airrune'], afterArena),
+        // Prayer: three trips of nine dragon bones between the Canifis bank and the Ectofuntus.
+        chain('extra:solo-prayer-ecto', Array.from({ length: 3 }, () => 'scripts/route/ectofuntus.ts 99 PENDING_XP=0'),
+            { position: { x: 3509, z: 3480, level: 0 }, varps: { 302: 61, 307: 5, 339: 85 }, skills: { Attack: 93, Strength: 84, Hitpoints: 60, Prayer: 80, Agility: 30 },
+                bank: items({ [COINS]: 2000, 536: 27, 1931: 6, 1925: 9 }), inventory: items({ 1333: 1 }) }),
         chain('extra:solo-fletching', [shafts, bows('draynor')], start),
         chain('extra:solo-fletching-lumbridge', [shafts, bows('lumbridge')], start),
         chain('extra:solo-fletching-waterfall', ['scripts/generated/quest-priest.ts', sweep('waterfall'), shafts, bows('draynor')], start),
