@@ -212,6 +212,12 @@ export const grownDragonsPay = (o: { on?: boolean; whip: boolean; doses: number;
 /** The next dose is due: before the way through the gate, early between two kills because a drink ends the attack, and in a fight with time for a
  *  second click after a lost one. */
 export const antifireDue = (proofTicks: number, at: 'gate' | 'idle' | 'fight'): boolean => proofTicks <= { gate: 200, idle: 40, fight: 14 }[at];
+/** The Mountain Trolls in the south-east of Death Plateau (6 spawns, 90 HP, melee). No quest shuts the way: it goes up from Burthorpe past the danger
+ *  sign and the five Thrower Trolls, who only shoot (up to 7, 8 tiles). The camp is out of their range and outside the multi-combat area. */
+export const PLATEAU_TROLL_CAMP = camp(2873, 3586, VANNAKA_CAMPS.trolls.ids as number[]);
+const PLATEAU_FOOT: Point = { x: 2840, z: 3590, level: 0 };
+const PLATEAU_WAY: readonly Point[] = ([[2842, 3597], [2850, 3604], [2862, 3605], [2871, 3603], [2872, 3597], [2873, 3587]] as const).map(([x, z]) => ({ x, z, level: 0 }));
+export const plateauTrolls = (on = process.env.SLAYER_PLATEAU_TROLLS === '1'): boolean => on;
 export const ALL_SLAYER_CAMPS = { ...SLAYER_CAMPS, ...VANNAKA_CAMPS };
 // A task fixes the number of kills, and a kill gives 10 XP per hitpoint. So a stronger monster of the same slayer_category
 // turns a short task that gives almost no XP into a task at the normal rate. A strong account uses these camps.
@@ -229,6 +235,7 @@ export function slayerCamp(name: SlayerTaskName, baseLevel: (skill: string) => n
 }
 /** Every camp of a task that the levels allow, the usual one first. */
 export function slayerCamps(name: SlayerTaskName, baseLevel: (skill: string) => number): Camp[] {
+    if (name === 'trolls' && plateauTrolls()) return [PLATEAU_TROLL_CAMP];
     const strong = STRONG_SLAYER_CAMPS[name as keyof typeof SLAYER_CAMPS];
     return strong && Object.entries(STRONG_CAMP_LEVELS).every(([skill, level]) => baseLevel(skill) >= level) ? [strong, ALL_SLAYER_CAMPS[name]] : [ALL_SLAYER_CAMPS[name]];
 }
@@ -1180,6 +1187,7 @@ const inTrollGround = (p: Pos) => inBox(p, 2820, 3600, 2925, 3725);
  *  with 64 Hitpoints and no food unless Protect from Missiles is on. Case extra:slayer-trolls-hungry-exit. */
 export const trollGuardDue = (p: Pos, dest: Point): boolean => inTrollGround(p) && !inTrollGround({ worldX: dest.x, worldZ: dest.z, level: dest.level });
 
+export const onTrollPlateau = (p: Pos) => inBox(p, 2860, 3582, 2884, 3599);
 async function travel(s: Session, dest: Point, radius: number, stop: () => boolean) {
     if (stop()) throw Error('Slayer travel stopped');
     const pastWest = () => dest === TROLL_ARENA_WEST && trollApproach(s.sdk.getState()?.player) !== 'west';
@@ -1202,6 +1210,10 @@ async function travel(s: Session, dest: Point, radius: number, stop: () => boole
         // Fast local pathing inside enclosed dungeons avoids multi-hop planner detours.
         if (inFremCave(p) && inBox({ worldX: dest.x, worldZ: dest.z, level: dest.level }, 2680, 9980, 2820, 10050)) {
             await walkLocal(s, dest, radius, stop, 220);
+            return;
+        }
+        if (onTrollPlateau(p) && onTrollPlateau({ worldX: dest.x, worldZ: dest.z, level: dest.level })) {
+            await walkLocal(s, dest, radius, stop, 60);
             return;
         }
         if (inWaterfallDungeon(p) && inBox({ worldX: dest.x, worldZ: dest.z, level: dest.level }, 2555, 9855, 2610, 9920)) {
@@ -3028,6 +3040,17 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                 if (proofUntil <= s.tick()) site = crowd.site;
             }
             await enterTaverleyCamp(s, site, walk, stop, poison);
+        } else if (site === PLATEAU_TROLL_CAMP) {
+            if (!onTrollPlateau(s.sdk.getState()?.player)) {
+                await leaveCamp(s, walk, stop, false, true);
+                await walk(PLATEAU_FOOT, 2);
+                const guard = protectSessionPrayer(s.sdk, PROTECT.missiles, 'steady');
+                try {
+                    await waitUntil(s, st => st.prayers?.activePrayers?.[PROTECT.missiles] === true, { timeoutTicks: 4 });
+                    // The first point is the only way up: from 2 tiles before it the planner finds no way on.
+                    for (const p of PLATEAU_WAY) if (!stop()) await walkLocal(s, p, p === PLATEAU_WAY[0] ? 0 : 2, stop, 60);
+                } finally { guard?.release(); }
+            }
         } else if (task.name === 'ghosts') {
             await enterTaverleyLadder(s, walk, stop);
             if (!stop()) await walkLocal(s, site, 4, stop, 200);
@@ -3882,7 +3905,7 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
             hasLighthouseAccess: questDone(/^horror from the deep/i) && dagannothFoodEnough(slayerFoodHeal(inv) + slayerFoodHeal(bank), task.left)
                 && Object.entries(STRONG_CAMP_LEVELS).every(([k, level]) => (s.sdk.getSkill(k)?.baseLevel ?? 1) >= level),
             // On foot the camp is past Turael: the stile, the rocks (Troll Stronghold) and the cave under Death Plateau.
-            hasTrollAccess: questDone(/^troll stronghold/i),
+            hasTrollAccess: plateauTrolls() || questDone(/^troll stronghold/i),
             hasDustyKey: owned(DUSTY_KEY),
             hasAntiDragonShield: owned(ANTI_DRAGON_SHIELD),
             hasLeafBladedSpear: owned(LEAF_BLADED_SPEAR),
