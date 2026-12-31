@@ -1,4 +1,5 @@
 // Fresh-account 1-to-99 Crafting specialist using unnoted companion gem exchanges and 5-per-tick cutting.
+import { ownTileWalk } from '../packages/core/src/bank-trip';
 import type { Session } from '../packages/core/src/inprocess';
 import {
  assertCatalogItems,
@@ -401,6 +402,7 @@ async function cutUnlockedGems(
  let preRequested = false;
  let pendingDialogs = 0;
  let prevBaseLevel = skillLevel(spec, 'Crafting');
+ const lastTicks: string[] = [];
 
  while (spec.tick() < deadlineTick) {
   const curBase = skillLevel(spec, 'Crafting');
@@ -416,6 +418,8 @@ async function cutUnlockedGems(
 
   const stNow = spec.sdk.getState();
   const { gems, batch, willLevel } = selectCutGemBatch(inv, curBase, skillXp(spec, 'Crafting'), 5);
+  lastTicks.push(`${spec.tick()}:lvl${curBase}/xp${skillXp(spec, 'Crafting')}/gems${gems.length}/cut${batch.length}/bank${stNow?.bank?.isOpen ? 1 : 0}/dlg${stNow?.dialog?.isOpen ? 1 : 0}/leave${leaveGems}`);
+  if (lastTicks.length > 6) lastTicks.shift();
   if (!batch.length) return { preRequested, pendingDialogs };
   if (leaveGems > 0 && gems.length <= leaveGems) {
    if (stNow?.bank?.isOpen || !openBankOnFinal) return { preRequested, pendingDialogs };
@@ -435,8 +439,8 @@ async function cutUnlockedGems(
    const pNow = playerPos(spec);
    const { gems: bGems, batch: bBatch } = selectCutGemBatch(inv, curBase, skillXp(spec, 'Crafting'), 4);
    if (pNow && bBatch.length > 0 && (!openBankOnFinal || bGems.length > bBatch.length)) {
+    await ownTileWalk(spec);
     await Promise.all([
-     spec.direct({ type: 'walkTo', x: pNow.worldX, z: pNow.worldZ, running: true, reason: 'SDK' }),
      ...bBatch.map(gem => spec.direct({ type: 'useItemOnItem', sourceSlot: chisel.slot, targetSlot: gem.slot, reason: 'SDK' })),
     ]);
     await waitTicks(spec, 1);
@@ -495,7 +499,10 @@ async function cutUnlockedGems(
  console.log(
   `CUT_CAP_DIAG tick=${spec.tick()} lvl=${skillLevel(spec, 'Crafting')} xp=${skillXp(spec, 'Crafting')} bankOpen=${!!diagSt?.bank?.isOpen} modal=${diagSt?.modalOpen}/${diagSt?.modalInterface} dlg=${!!diagSt?.dialog?.isOpen} invGems=${JSON.stringify(spec.sdk.getInventory().filter(i => GEM_TIER_IDS.has(i.id)).map(i => i.id))}`,
  );
- throw Error('crafting gem cut exceeded cap');
+ const endInv = spec.sdk.getInventory();
+ throw Error(
+  `crafting gem cut exceeded cap: ${lastTicks.join(' ')} gems=${endInv.filter(i => i.id !== ITEM_IDS.chisel).slice(0, 6).map(i => `${i.id}@${i.slot}`).join(',')} chisel=${endInv.find(i => i.id === ITEM_IDS.chisel)?.slot}`,
+ );
 }
 
 /**
@@ -1045,9 +1052,9 @@ async function craftAtCastleWarsBank(
     }
     const targetSlots = [...inv.filter(i => i.id === gemId).map(i => i.slot), ...freeSlots].slice(0, 2);
     if (chiselItem && targetSlots.length === 2) {
+     await Promise.all(tickActs.map(a => spec.direct(a)));
+     await ownTileWalk(spec);
      await Promise.all([
-      ...tickActs.map(a => spec.direct(a)),
-      spec.direct({ type: 'walkTo', x: pNow.worldX, z: pNow.worldZ, running: true, reason: 'SDK' }),
       ...targetSlots.map(slot => spec.direct({ type: 'useItemOnItem', sourceSlot: chiselItem.slot, targetSlot: slot, reason: 'SDK' })),
      ]);
      await waitTicks(spec, 1);
@@ -1062,9 +1069,9 @@ async function craftAtCastleWarsBank(
     const openSlot = inv.find(i => i.id !== ITEM_IDS.chisel && !wantSet.has(i.id))?.slot ?? [1, 2, 3].find(s => s !== chiselItem?.slot);
     const cutSlot = existingSlot ?? openSlot;
     if (chiselItem && cutSlot !== undefined) {
+     await Promise.all(tickActs.map(a => spec.direct(a)));
+     await ownTileWalk(spec);
      await Promise.all([
-      ...tickActs.map(a => spec.direct(a)),
-      spec.direct({ type: 'walkTo', x: pNow.worldX, z: pNow.worldZ, running: true, reason: 'SDK' }),
       spec.direct({ type: 'useItemOnItem', sourceSlot: chiselItem.slot, targetSlot: cutSlot, reason: 'SDK' }),
      ]);
      await waitTicks(spec, 1);
