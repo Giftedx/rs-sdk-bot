@@ -3442,7 +3442,7 @@ auto-retaliates with a dragon dagger (p). Times are ticks from the first tick to
     The duel mode reads the rival's worn armour before each duel and brings the answer (`packages/workers/src/pvp/duel-book.ts`). In the arena, with the bank, the boosts and
     the change of gear between duels, it won 165 of 172 duels: robes 44 of 44, dragonhide 40 of 40, plate 42 of 44, Verac's set 39 of 44 (one run of four lost three). The median from one duel to the next is 53 to 69 ticks.
     Verac's set with the longbow special loses to Ice Barrage too, 0 of 48 fights.
-    Gear that needs no quest does the same work: with a granite shield in place of the dragon square shield, Saradomin Strike won 37 of 48 against Verac's set and 44 of 48 against the plate. With a rune helm
+    Gear that needs no quest does the same work: with a rune kiteshield in place of the dragon square shield, Saradomin Strike won 34 of 48 against Verac's set and 39 of 48 against the plate (granite shield: 37 and 44). With a rune helm
     in place of Torag's helm, the bow build won 48 of 48 against the robes, but 3 of 48 against the bow build with Torag's helm (seeds 29 to 36, hosted runs 53042594115 and 53042608498).
     Conditions: maxed accounts, bench `^extra:spar-duelopt-build-`, seeds 21 to 28, both sides on `scripts/pk-champion.json` with `mainStyle`; `^extra:duel-book-`, seeds 7 to 16;
     `extra:duel-10` cuts the rival's connection in the tenth duel. Evidence: hosted runs 53037286986, 53037300847, 53038503923, 53037250985, 53038220144, 53038793398, 53036845449. Gap: every rival is this fight loop; no fight against another bot or a person.
