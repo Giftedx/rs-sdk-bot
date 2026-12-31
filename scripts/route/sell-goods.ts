@@ -3,7 +3,7 @@
 //   aemad: the Waterfall Quest rewards (diamonds, gold bars) in East Ardougne, before the cake stall.
 //   betty: the runes of a new account that Waterfall does not take, for the two boats to Ardougne. Buys the earth runes.
 import { withdrawManyFast } from '../../packages/core/src/bank-fast';
-import { ensureBankOpen } from '../../packages/core/src/bank-trip';
+import { ensureBankOpen, walkFromBank } from '../../packages/core/src/bank-trip';
 import { finish, getWorld, openBot } from '../../packages/core/src/bot';
 import { countById } from '../../packages/core/src/inventory-count';
 import { buyFromShops } from '../../packages/workers/src/quest/sweep-travel';
@@ -27,10 +27,9 @@ if (import.meta.main) {
         if (!(await ensureBankOpen(s, { targetBank: store.bank, boundsRadius: 6 })).ok) throw Error('bank unavailable');
         const amount = countById(s.sdk.getState()?.bank?.items ?? [], COINS);
         if (amount) await withdrawManyFast(s, [{ id: COINS, amount }]);
-        await s.bot.closeBank();
     }
     const coins = held(COINS);
-    await walk(s, store.tile, 'store');
+    await walkFromBank(s, () => walk(s, store.tile, 'store'));
     const open = await s.bot.openShop(store.npc);
     if (open.success) {
         for (const [id, keep] of Object.entries(store.keep)) for (let left = held(Number(id)) - keep; left > 0;) {
