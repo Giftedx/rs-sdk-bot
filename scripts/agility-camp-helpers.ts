@@ -70,6 +70,8 @@ abstract class CampHelper {
 
     protected async cast(s: Session, npcIndex: number, spell: 'magic:fire_wave' | 'magic:wind_strike'): Promise<void> {
         this.lastCast = s.tick();
+        const n = s.sdk.getNearbyNpcs().find(m => m.index === npcIndex), p = posOf(s);
+        if (process.env.AGI_TRACE) console.log(`CAST ${this.name} t=${s.tick()} ${spell} hp=${n?.hp} at=${n?.tileX},${n?.tileZ} me=${p?.worldX},${p?.worldZ} blood=${count(s, BLOOD_RUNE)} last=${s.sdk.getState()?.gameMessages?.at(-1)?.text ?? ''}`);
         await s.direct({ type: 'spellOnNpc', npcIndex, spellComponent: componentId(spell), reason: 'SDK' });
     }
 
