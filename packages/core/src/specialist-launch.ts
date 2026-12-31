@@ -14,7 +14,7 @@ import {cutReason, listAttempts, ownerMachine, readLogoutProof, resolveLifecycle
 const jobAccounts = (job: any): string[] => (job?.accounts ?? [job?.account]).filter((n: unknown): n is string => typeof n === 'string');
 
 import {BOARD_SKILLS, isActiveSpecialist, recordMargin, SPECIALIST_BOARDS, topLevel} from './specialist-boards';
-export {isActiveSpecialist, SPECIALIST_BOARDS, topLevel};
+export {isActiveSpecialist, recordMargin, SPECIALIST_BOARDS, topLevel};
 const HOUR = 3_600_000;
 const FIRST_LOGIN_MS = 600_000;
 export const MAX_SPECIALIST_RUN_MS = 86_400_000;
