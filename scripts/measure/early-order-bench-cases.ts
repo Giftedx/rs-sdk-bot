@@ -278,6 +278,11 @@ function soloCases(): BenchCase[] {
             { position: { x: 2901, z: 9800, level: 0 }, skills: { Attack: 93, Strength: 84, Hitpoints: 40, Prayer: 60 },
                 equipment: [{ id: 1329, count: 1, slot: 3 }, ...(Object.keys(worn).length ? [{ id: 1540, count: 1, slot: 5 }] : [])],
                 inventory: [{ id: 1590, count: 1 }, ...Array.from({ length: food }, () => ({ id: 379, count: 1 }))], bank: items({ [COINS]: 2000 }) })),
+        // Prayer: Holy Grail pays 275,000 XP, and the bones that respawn in the Wilderness bone yard pay the rest.
+        chain('extra:solo-prayer-yard', ['scripts/generated/quest-priest.ts', sweep('waterfall'), sweep('merlin'), sweep('grail'), 'scripts/route/bone-yard.ts 99 CAP=26000'], start),
+        // The yard alone, 3,000 ticks, with the levels after those quests: Agility 1, so the run energy ends.
+        chain('extra:solo-prayer-yard-young', ['scripts/route/bone-yard.ts 99 CAP=3000'],
+            { position: { x: 3253, z: 3420, level: 0 }, skills: { Attack: 83, Strength: 83, Hitpoints: 30, Prayer: 81 }, bank: items({ [COINS]: 3000, 329: 40 }), inventory: items({ 1329: 1 }) }),
         chain('extra:solo-fletching', [shafts, bows('draynor')], start),
         chain('extra:solo-fletching-lumbridge', [shafts, bows('lumbridge')], start),
         chain('extra:solo-fletching-waterfall', ['scripts/generated/quest-priest.ts', sweep('waterfall'), shafts, bows('draynor')], start),
