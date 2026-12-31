@@ -897,6 +897,9 @@ const MINING_BOARD_STEP: RowStep = { text: 'scripts/iron-mining-solo.ts -- CAP=4
 
 const FIRE_BOARD_STEP: RowStep = { text: 'scripts/iron-firemaking-solo.ts -- CAP=6200', trains: { skill: 'Firemaking', level: 99 }, tries: 8, mustPass: true };
 
+/** Agility 1 to 99 alone, from the tutorial or from where the account stands. */
+const AGILITY_BOARD_STEP: RowStep = { text: 'scripts/agility-specialist.ts -- AGI_ROUTE=solo AGI_PIPE_ALIGN=1 CAP=7400', trains: { skill: 'Agility', level: 99 }, tries: 8, mustPass: true };
+
 /** The start stage: a new account skips the tutorial (scripts/route/strict-start.ts). */
 export const START_ROW = 'start';
 
@@ -2573,6 +2576,11 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
     // An account for the Woodcutting board alone (ORDER_CUTS wood-board), from its first login after the tutorial. It banks no logs.
     'wood-board': {
         'wc-3t-draynor': ({ checkSaves: _, ...spec }) => ({ ...spec, steps: [{ text: 'scripts/iron-woodcutting-solo.ts -- CAP=5600', trains: { skill: 'Woodcutting', level: 99 } }] }),
+    },
+    // An account for the Agility board alone (ORDER_CUTS agility-board): one script from the tutorial to 99, by the Brimhaven arena
+    // and the Wilderness course. It goes on after a lost login from the level and the place of the account.
+    'agility-board': {
+        [START_ROW]: spec => ({ ...spec, steps: [AGILITY_BOARD_STEP], evidence: 'extra:iron-agility-solo' }),
     },
     // An account for the Firemaking board alone (ORDER_CUTS fire-board): one script from the tutorial to 99, on the logs that lie on
     // the top floor of Lumbridge castle. It goes on after a lost login from the XP and the place of the account.

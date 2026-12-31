@@ -804,7 +804,7 @@ export function loadIronmanSeeds(mode: Mode, path = IRONMAN_SEEDS_FILE): string[
 }
 
 /** New runs that play the stored order of an older run. An entry of the account's own wins. */
-export const IRONMAN_ORDER_OF: Readonly<Record<string, string>> = { HaggisBTW: 'HaggisAgain', HaggisNew: 'HaggisAgain', WeeHaggis: 'HardRockCafe', HaggisLuck: 'NextSafe', HaggisUnluck: 'NextSafe', HaggisIronSm: 'SmithOnly', HaggisIronPr: 'PrayOnly', HaggisIronSl: 'SlayOnly', HaggisIronRc: 'RuneOnly', HaggisIronCk: 'CookOnly', HaggisIronFi: 'FishOnly', HaggisIronAt: 'AttackOnly', HaggisSneak: 'SneakOnly', HaggisIronDf: 'DefenceOnly', HaggisIronSt: 'StrengthOnly', HaggisFeWood: 'WoodOnly', HaggisFeMine: 'MineOnly', HaggisIronMa: 'MagicOnly', HaggisIronRa: 'RangeOnly', HaggisIronHe: 'HerbOnly', HaggisIronFm: 'FireOnly' };
+export const IRONMAN_ORDER_OF: Readonly<Record<string, string>> = { HaggisBTW: 'HaggisAgain', HaggisNew: 'HaggisAgain', WeeHaggis: 'HardRockCafe', HaggisLuck: 'NextSafe', HaggisUnluck: 'NextSafe', HaggisIronSm: 'SmithOnly', HaggisIronPr: 'PrayOnly', HaggisIronSl: 'SlayOnly', HaggisIronRc: 'RuneOnly', HaggisIronCk: 'CookOnly', HaggisIronFi: 'FishOnly', HaggisIronAt: 'AttackOnly', HaggisSneak: 'SneakOnly', HaggisIronDf: 'DefenceOnly', HaggisIronSt: 'StrengthOnly', HaggisFeWood: 'WoodOnly', HaggisFeMine: 'MineOnly', HaggisIronMa: 'MagicOnly', HaggisIronRa: 'RangeOnly', HaggisIronHe: 'HerbOnly', HaggisIronFm: 'FireOnly', HaggisIronAg: 'AgilityOnly' };
 
 /** The name in the seeds file whose order and cuts `account` plays. Its practice proof in ready-rows.json has this name too. */
 export function ironmanOrderName(account: string, path = IRONMAN_SEEDS_FILE): string {
@@ -1903,6 +1903,9 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
         'fm-30-unlock': ({ coins: _, minLevel: _levels, calibration: _calibration, strict: _strict, setupTicks: _setup, ...row }) => ({ ...row, requires: [], train: { skill: 'firemaking', toLevel: 99, xpPerTick: {
             floor: 170, realistic: 160, evidence: 'ESTIMATE', source: 'extra:iron-firemaking-solo' } } }),
     } },
+    // An account for the Agility board alone (plan-stages.ts agility-board): the start stage takes it from level 1 to 99, so no
+    // row changes.
+    'agility-board': {},
     // 38 laws at Lundail, and those of the later rows from Tutab inside Monkey Madness.
     'tutab-laws': { rows: { 'lundail-runes': row => ({ ...row, coins: { ...row.coins!, cost: Math.max(0, (row.coins!.cost ?? 0) - TUTAB_LAWS_LUNDAIL_COINS) } }),
         'monkey-madness': row => ({ ...row, coins: { ...row.coins!, cost: (row.coins!.cost ?? 0) + TUTAB_LAWS_MM_COINS } }) } },

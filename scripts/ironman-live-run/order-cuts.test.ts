@@ -871,7 +871,7 @@ describe('the cuts of an account order', () => {
         expect(texts('wc-3t-draynor', cuts)[0]).toContain('gnome-mine.ts smith');
         expect(texts('wc-3t-draynor', cuts).slice(1)).toEqual(texts('wc-3t-draynor', ['early-lundail']));
         expect(() => texts('knights-sword', ['gnome-mine'])).toThrow('needs the kit of early-lundail');
-        expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('gnome-mine')).map(([name]) => name)).toEqual(['NextSafe', 'SmithOnly', 'SmithLamps', 'SlayOnly', 'RuneOnly', 'PrayOnly', 'CookOnly', 'MagicOnly', 'FishOnly', 'MineOnly', 'AttackOnly', 'SneakOnly', 'DefenceOnly', 'StrengthOnly', 'WoodOnly', 'RangeOnly', 'HerbOnly', 'FireOnly']);
+        expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('gnome-mine')).map(([name]) => name)).toEqual(['NextSafe', 'SmithOnly', 'SmithLamps', 'SlayOnly', 'RuneOnly', 'PrayOnly', 'CookOnly', 'MagicOnly', 'FishOnly', 'MineOnly', 'AttackOnly', 'SneakOnly', 'DefenceOnly', 'StrengthOnly', 'WoodOnly', 'RangeOnly', 'HerbOnly', 'FireOnly', 'AgilityOnly']);
     });
     test('wood-board plays the first row from level 1 with no kit, coins or quest', () => {
         const cuts = loadIronmanAccountCuts('HaggisFeWood');
@@ -889,6 +889,13 @@ describe('the cuts of an account order', () => {
         expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('fire-board')).map(([name]) => name)).toEqual(['FireOnly']);
         // The live runner plans the whole order before the first row, so the rows after it must hold too.
         expect(simulateIronmanSchedule(loadIronmanAccountOrder('HaggisIronFm')!, loadIronmanActivities(), { takenAt: 'none', boards: new Map() }, 'realistic', undefined, cuts).unfinishedBoards).toBe(0);
+    });
+    test('agility-board plays one script to Agility 99 in the start stage, for AgilityOnly alone', () => {
+        const order = loadIronmanAccountOrder('HaggisIronAg')!, cuts = loadIronmanAccountCuts('HaggisIronAg');
+        expect(texts('start', cuts)).toEqual(['scripts/agility-specialist.ts -- AGI_ROUTE=solo AGI_PIPE_ALIGN=1 CAP=7400']);
+        expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('agility-board')).map(([name]) => name)).toEqual(['AgilityOnly']);
+        // The live runner plans the whole order before the start stage, so the rows after it must hold too.
+        expect(simulateIronmanSchedule(order, loadIronmanActivities(), { takenAt: 'none', boards: new Map() }, 'realistic', undefined, cuts).unfinishedBoards).toBe(0);
     });
     test('slay-board steals the food of Lost City, and leaves out the river trip and the nail kit', () => {
         const cuts = loadIronmanAccountCuts('SlayOnly'), steps = texts('slayer-99', cuts), at = (part: string) => steps.findIndex(t => t.includes(part));
