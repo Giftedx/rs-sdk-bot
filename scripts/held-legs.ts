@@ -2,7 +2,7 @@
 // that is online already, so a run of many legs has one login, one logout and one RESULT line. The loan and the step host are
 // those of the plan rows (ironman-live-run/plan-row-live.ts).
 import { resolve } from 'node:path';
-import { finish, openBot, type OpenBotOptions } from '../packages/core/src/bot';
+import { openBot, settle, type OpenBotOptions } from '../packages/core/src/bot';
 import type { Step } from '../packages/core/src/chain-step';
 import { hasStopFile } from '../packages/core/src/practice-paths';
 import { holdSessionPrayer } from '../packages/core/src/prayer-guard';
@@ -24,13 +24,16 @@ export interface HeldAccount {
 // and a leg that turns a guard off holds that guard while it plays.
 const GUARD_KEYS = ['PRAYER_GUARD', 'EAT_GUARD', 'RANDOM_EVENTS'] as const;
 
+/** The time that a leg has after a lost connection to log in again by itself or to fail. */
+const CUT_GRACE_MS = 45_000;
+
 export function holdAccount(account: string): HeldAccount {
     const key = account.toLowerCase();
     const write = indentWriter(text => process.stdout.write(text));
     // The START, LOGOUT and RESULT lines of the run and its tick record are those of the script that holds the login.
     const record = { script: process.argv[1]!, argv: process.argv.slice(2), env: { ...process.env } };
     const log = (line: string) => { process.stdout.write(line + '\n'); };
-    let live: Session | null = null, ended = false, cut = false;
+    let live: Session | null = null, ended = false, cut = false, legCancel: AbortController | null = null;
     const runSwitches = GUARD_KEYS.map(k => [k, process.env[k]] as const);
     const login = async (name: string, routed: OpenBotOptions): Promise<Session> => {
         const ofLeg = GUARD_KEYS.map(k => [k, process.env[k]] as const);
@@ -42,6 +45,7 @@ export function holdAccount(account: string): HeldAccount {
     };
     const play = async (step: Step): Promise<string> => {
         let loan: BorrowedSessionHandle | null = null;
+        const cancel = legCancel = new AbortController();
         let release = () => {}, releaseHolds = () => {};
         const open: typeof openBot = async (name, o) => {
             if (name.toLowerCase() !== key) throw Error(`a leg of ${account} opened ${name}`);
@@ -51,7 +55,13 @@ export function holdAccount(account: string): HeldAccount {
             if (live !== real) {
                 live = real;
                 ended = cut = false;
-                void real.ended?.then(e => { if (live === real) { ended = true; cut = e?.reason === 'disconnected'; } }, () => { if (live === real) ended = true; });
+                void real.ended?.then(e => {
+                    if (live !== real) return;
+                    ended = true;
+                    cut = e?.reason === 'disconnected';
+                    // A leg can wait for a tick that never comes. One that logs in again by itself has a new session by then.
+                    if (cut) setTimeout(() => { if (live === real) legCancel?.abort('session ended: disconnected'); }, CUT_GRACE_MS).unref?.();
+                }, () => { if (live === real) ended = true; });
             }
             release();
             release = adoptStopRoute(real, o);
@@ -65,7 +75,7 @@ export function holdAccount(account: string): HeldAccount {
             return handle.session;
         };
         try {
-            const res = await runStepInProcess({ account, step, open, online: name => name.toLowerCase() === key && live !== null && !ended, out: line => write(line + '\n') });
+            const res = await runStepInProcess({ account, step, open, cancel: cancel.signal, online: name => name.toLowerCase() === key && live !== null && !ended, out: line => write(line + '\n') });
             if ((loan as BorrowedSessionHandle | null)?.realEnded()) ended = true;
             return res.result || 'RESULT fail no result';
         } finally {
@@ -87,9 +97,10 @@ export function holdAccount(account: string): HeldAccount {
         }
     };
     const end = async (ok: boolean, detail: string): Promise<never> => {
-        if (live && !ended) return finish([live], ok, detail);
-        console.log(`RESULT ${ok ? 'ok' : 'fail'} ${detail}`);
-        process.exit(ok ? 0 : 1);
+        // finish() would leave the process running, because the steps made it a bot host.
+        const final = live && !ended ? await settle([live], ok, detail) : ok;
+        if (!live || ended) console.log(`RESULT ${ok ? 'ok' : 'fail'} ${detail}`);
+        process.exit(final ? 0 : 1);
     };
     return { run, end };
 }
