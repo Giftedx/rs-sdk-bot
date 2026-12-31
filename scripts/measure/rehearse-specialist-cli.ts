@@ -48,6 +48,8 @@ export const READY_SPECIALIST_ACCOUNTS = [
     'HaggisAttack',
     'HaggisMage',
     'HaggisMining',
+    'HaggisFire',
+    'HaggisCraft',
     'HaggisHerb',
     'HaggisSmith',
 ] as const;
@@ -301,6 +303,21 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
         targetCap: 618,
     },
     {
+        account: 'HaggisFire',
+        id: 'haggisfire-firemaking',
+        script: 'scripts/firemaking-jogre.ts',
+        env: { CAP: '900' },
+        realtime: true,
+        suppliers: () => loadMod<typeof import('../firemaking-jogre')>('../firemaking-jogre').buildJogreHelperSaves().map((save, n): SpecialistSupplierDef => ({
+            script: 'scripts/firemaking-jogre.ts',
+            args: ['{ACTOR}', '--supplier', `--load=${n}`],
+            save: () => save,
+        })),
+        planTicks: 592,
+        planSource: 'hosted-bench extra:fm-jogre-specialist median 592t, 570-630t over 16 seeds (Jogre bone fires between the log fires)',
+        targetCap: 618,
+    },
+    {
         account: 'Morningwood',
         id: 'morningwood-woodcutting',
         script: 'scripts/woodcutting-specialist.ts',
@@ -371,6 +388,26 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
     {
         account: 'CutMyJewels',
         id: 'cutmyjewels-crafting',
+        script: 'scripts/crafting-specialist.ts',
+        env: { CAP: '2500', CRAFTING_MODE: 'edge' },
+        suppliers: () => {
+            const { EDGE_GIVE } = loadMod<typeof import('../crafting-edge-route')>('../crafting-edge-route');
+            return [{
+                script: 'scripts/aio-logistics.ts',
+                args: ['specialist-supplier', '{ACTOR}', '--kit=crafting-edge', '3000'],
+                save: () => ({
+                    position: { x: 3223, z: 3222, level: 0 },
+                    inventory: expandKitToSave(EDGE_GIVE),
+                }),
+            }];
+        },
+        planTicks: 120,
+        planSource: 'hosted specialist rehearsals of the Edgeville route: 117-123t, mean 120t, in 15 runs (vs #1 125t)',
+        targetCap: 122,
+    },
+    {
+        account: 'HaggisCraft',
+        id: 'haggiscraft-crafting',
         script: 'scripts/crafting-specialist.ts',
         env: { CAP: '2500', CRAFTING_MODE: 'edge' },
         suppliers: () => {

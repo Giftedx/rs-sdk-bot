@@ -82,6 +82,8 @@ test('all ready specialists construct valid --specialist segments matching board
         'HaggisAttack',
         'HaggisMage',
         'HaggisMining',
+        'HaggisFire',
+        'HaggisCraft',
         'HaggisHerb',
         'HaggisSmith',
     ]);
@@ -114,6 +116,8 @@ test('all ready specialists construct valid --specialist segments matching board
         HaggisAttack: ATTACK_QUESTS_KIT.map(k => ({ id: k.id, count: k.count })),
         HaggisMage: MAGIC_ARENA_SPECIALIST_KIT.map(k => ({ id: k.id, count: k.count })),
         HaggisMining: MINING_BEAT_KIT.map(k => ({ id: k.id, count: k.count })),
+        HaggisFire: Object.entries(buildJogreRoute().counts).map(([id, count]) => ({ id: Number(id), count })),
+        HaggisCraft: CRAFTING_EDGE_SUPPLY_BILL.map(b => ({ id: b.itemId, count: b.count })),
         HaggisHerb: HERBLORE_SUPPLY_BILL.map(b => ({ id: b.itemId, count: b.count })),
         HaggisSmith: SMITHING_SPECIALIST_KIT.map(k => ({ id: k.id, count: k.count })),
     };
@@ -146,6 +150,8 @@ test('all ready specialists construct valid --specialist segments matching board
         HaggisAttack: 2607,
         HaggisMage: 862,
         HaggisMining: 3557,
+        HaggisFire: 618,
+        HaggisCraft: 122,
         HaggisHerb: 372,
         HaggisSmith: 1056,
     };
@@ -178,7 +184,7 @@ test('all ready specialists construct valid --specialist segments matching board
                 expect(sup.args).toContain('{ACTOR}');
                 expect(sup.env?.FLEE_GUARD).toBe('0');
                 expect(sup.env?.DEATH_RECOVERY).toBe('0');
-            } else if (account === 'Lightmylog') {
+            } else if (account === 'Lightmylog' || account === 'HaggisFire') {
                 expect(sup.script).toBe('scripts/firemaking-jogre.ts');
                 expect(sup.args).toEqual(['{ACTOR}', '--supplier', `--load=${sups.indexOf(sup)}`]);
             } else if (account === 'HaggisMining' && sup === sups[1]) {
