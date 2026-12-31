@@ -1818,7 +1818,7 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
     // The river gives the food, so the row needs no Cooking 99.
     'slay-board': { rows: {
         'rune-mysteries': row => ({ ...row, qp: 1, ticks: { ...row.ticks!, floor: 460, realistic: 500 } }),
-        'qp-free-late': row => work(SLAY_LATE_QUEST_TICKS)({ ...row, qp: (row.qp ?? 0) + 14 }),
+        'family-crest': row => work(SLAY_LATE_QUEST_TICKS)({ ...row, qp: (row.qp ?? 0) + 14 }),
         'slayer-99': row => ({ ...setup(LOST_CITY_TICKS)(row), requires: ['monkey-madness', 'shilo-village', 'knights-sword', 'rune-mysteries', 'wc-36-unlock', 'lundail-runes'] }),
     } },
     // 38 laws at Lundail, and those of the later rows from Tutab inside Monkey Madness.

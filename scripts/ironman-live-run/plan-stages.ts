@@ -2398,7 +2398,7 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
     // An account for the Slayer board alone (ORDER_CUTS slay-board): Lost City opens Chaeldar, whose tasks are the longest.
     'slay-board': {
         'rune-mysteries': spec => ({ ...spec, steps: spec.steps.filter(s => s.quest === 'Rune Mysteries Quest') }),
-        'qp-free-late': spec => ({ ...spec, steps: [...spec.steps, sweep('hunt', "Pirate's Treasure"), sweep('gobdip', 'Goblin Diplomacy'), sweep('haunted', 'Ernest the Chicken'), sweep('blackknight', "Black Knight's Fortress")] }),
+        'family-crest': spec => ({ ...spec, steps: [...spec.steps, sweep('hunt', "Pirate's Treasure"), sweep('gobdip', 'Goblin Diplomacy'), sweep('haunted', 'Ernest the Chicken'), sweep('blackknight', "Black Knight's Fortress")] }),
         'slayer-99': spec => ({ ...spec, steps: [strictSweep('zanaris', 'Lost City'), ...spec.steps] }),
     },
     'two-smithing-picks': {
