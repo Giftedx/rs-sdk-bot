@@ -114,8 +114,8 @@ const SPAR_BUILDS: Readonly<Record<string, readonly [string, object]>> = {
   'whip-melee': ['duel-plate-food', MELEE], 'whip-whipspec': ['duel-plate-food', { ...MELEE, ...whipSpec }],
   'ahrim-blood': ['duel-ahrim-blood', { ...MAGIC, damageSpell: 12929 }], 'ahrim-ice': ['duel-ahrim-ice', { ...MAGIC, damageSpell: 12891 }],
   'ice-recoil': ['duel-ice-recoil', { ...MAGIC, damageSpell: 12891 }], 'ice-longbow': ['duel-ice-longbow', { ...MAGIC, damageSpell: 12891, ...longbow(1) }], 'ice-kite': ['duel-ahrim-ice', { ...MAGIC, damageSpell: 12891, kiteMelee: 4 }],
-  sara: ['duel-sara', { ...MAGIC, damageSpell: 1190, charge: true }], 'sara-mystic': ['duel-sara-mystic', { ...MAGIC, damageSpell: 1190, charge: true }],
-  'hide-bow': ['duel-hide-bow', { ...BOW, ...longbow(1) }], 'karil-bow': ['duel-karil-bow', { ...BOW, ...longbow(1) }],
+  sara: ['duel-sara', { ...MAGIC, damageSpell: 1190, charge: true }], ...Object.fromEntries(['dfs', 'kite', 'granite'].map(x => [`sara-${x}`, [`duel-sara-${x}`, { ...MAGIC, damageSpell: 1190, charge: true }] as [string, object]])), 'sara-mystic': ['duel-sara-mystic', { ...MAGIC, damageSpell: 1190, charge: true }],
+  'hide-bow': ['duel-hide-bow', { ...BOW, ...longbow(1) }], 'hide-bow-rune': ['duel-hide-bow-rune', { ...BOW, ...longbow(1) }], 'karil-bow': ['duel-karil-bow', { ...BOW, ...longbow(1) }],
   'staff-blood': ['duel-staff-blood', { ...MAGIC, damageSpell: 12929 }], 'hide-blood': ['duel-hide-blood', { ...MAGIC, damageSpell: 12929 }],
 };
 const GUARDS: Readonly<Record<string, object>> = { 0: {}, 10: { mainStyle: 10 }, 15: { mainStyle: 15 }, 20: { mainStyle: 20 }, '10-60': { mainStyle: 10, mainShare: 0.6 }, '15-80': { mainStyle: 15, mainShare: 0.8 } };

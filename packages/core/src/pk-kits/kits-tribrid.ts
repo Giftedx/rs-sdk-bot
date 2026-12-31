@@ -313,11 +313,16 @@ export const TRIBRID_KITS: Readonly<Record<string, KitSpec>> = {
     // The normal spellbook, for an account without Desert Treasure: Saradomin Strike hits up to 30 under Charge, the same as
     // Ice Barrage, with the god staff and the god cape. The second is the same in robes that a shop sells.
     'duel-sara': duelStrike({}),
+    // Without Legends' Quest, which the dragon square shield needs.
+    'duel-sara-dfs': duelStrike({ shield: 'antidragonbreathshield' }),
+    'duel-sara-kite': duelStrike({ shield: 'rune_kiteshield' }),
+    'duel-sara-granite': duelStrike({ shield: 'granite_shield' }),
     'duel-sara-mystic': duelStrike({ hat: 'mystic_hat', torso: 'mystic_robe_top', legs: 'mystic_robe_bottom' }),
     'duel-ice-recoil': duelMage(SPELLS.iceBarrage, ICE_ALL, {}, ['ring_of_recoil', 'ring_of_recoil']),
     'duel-ice-longbow': duelMage(SPELLS.iceBarrage, ICE_ALL, {}, ['magic_longbow']),
     // The answer to robes, which have no Ranged defence: the bow each turn, in dragonhide for its Magic defence.
     'duel-hide-bow': duelBow({}),
+    'duel-hide-bow-rune': duelBow({ hat: 'rune_full_helm' }),
     'duel-karil-bow': duelBow({ hat: 'barrows_karil_head', torso: 'barrows_karil_body', legs: 'barrows_karil_legs' }),
     'duel-ahrim-ice': duelMage(SPELLS.iceBarrage, ICE_ALL),
     'duel-guthan': duelSet('guthan'),
