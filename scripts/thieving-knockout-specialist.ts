@@ -8,7 +8,7 @@ import { existsSync } from 'node:fs';
 import type { Session } from '../packages/core/src/inprocess';
 import { waitUntil } from '../packages/core/src/ticks';
 import {
-    closeWithin, drinkEnergyIfLow, dropTutorialJunk, finish, logoutSession, OBJ_COINS, OBJ_DUELING_8, OBJ_SHARK, openBot, receiveTradeFast, RING_OF_DUELING_IDS,
+    closeWithin, dropTutorialJunk, finish, logoutSession, OBJ_COINS, OBJ_DUELING_8, OBJ_SHARK, openBot, receiveTradeFast, RING_OF_DUELING_IDS,
     rubTeleport, settleHelper, skipTutorialFast, startHelperTradeArm, waitTicks,
 } from './gathering-specialist-lib';
 import { BANDIT_DEN, KnockoutCrew, leadBanditSouth, MENAPHITE_DEN, passCurtain, pickSleepers, type Den } from './thieving-knockout-lib';
@@ -17,10 +17,10 @@ import { openQuest } from './generated/quest-lib';
 import { MarketWatch, stealMarket } from './thieving-market-lib';
 import { runArdougneStunRelogThieving, walkDirectNoDetour } from './thieving-specialist';
 
-const GLORY_4 = 1712, GLORY_IDS = [1712, 1710, 1708, 1706], EMPTY_VIAL = 229, SUPER_ENERGY_4 = 3016, RUN_ON = 153, RUN_VARP = 173, BEER = 1917, SHANTAY_PASS = 1854, SHANTAY_DISCLAIMER = 1848, WATERSKIN_4 = 1823;
-/** The kit of the thief: 20 of the 28 places, because Tribal Totem needs five. The route runs for about 700 ticks, and one tick of it takes about 0.8% of the energy. A drink from a waterskin is the only thing that stops the thirst (up to 10 hitpoints a time). The camels cost 500, the rest of the quest under 60. */
+const GLORY_4 = 1712, GLORY_IDS = [1712, 1710, 1708, 1706], RUN_ON = 153, RUN_VARP = 173, BEER = 1917, SHANTAY_PASS = 1854, WATERSKIN_4 = 1823;
+/** The kit of the thief: 13 of the 28 places. Run energy never goes down (Player.ts updateEnergy, NODE_INFINITE_RUN). A drink from a waterskin is the only thing that stops the thirst of the desert. */
 export const KNOCKOUT_THIEF_KIT: Readonly<Record<number, number>> = {
-    [OBJ_DUELING_8]: 1, [OBJ_COINS]: 1000, [SHANTAY_PASS]: 1, [SHANTAY_DISCLAIMER]: 1, [BEER]: 3, [WATERSKIN_4]: 3, [OBJ_SHARK]: 3, [SUPER_ENERGY_4]: 6, [GLORY_4]: 1,
+    [OBJ_DUELING_8]: 1, [OBJ_COINS]: 1000, [SHANTAY_PASS]: 1, [BEER]: 3, [WATERSKIN_4]: 3, [OBJ_SHARK]: 3, [GLORY_4]: 1,
 };
 const DEPOT_TO_MARKET: [number, number, number][] = [[2648, 3274, 2], [2656, 3274, 2], [2660, 3278, 2], [2660, 3288, 2], [2663, 3293, 2], [2662, 3306, 2], [2666, 3310, 1]];
 /** KNOCKOUT_TRACE=1 prints the tile of the thief in each tick. */
@@ -110,20 +110,14 @@ if (import.meta.main) {
         console.log(`CREW ${JSON.stringify(crew.stats)}`);
     };
 
-    /** Keeps the thief running, and drinks when a dose fits in. A page or a window comes first, because a drink closes it. */
+    /** Keeps the thief running. */
     const keepRunning = (s: Session): (() => void) => {
-        let drank = -99, clicked = -99;
+        let clicked = -99;
         return s.onTick(() => {
-            const p = s.sdk.getState()?.player, t = s.tick(), client = s.client as unknown as { mainModalId?: number; var?: number[] };
+            const p = s.sdk.getState()?.player, t = s.tick(), client = s.client as unknown as { var?: number[] };
             if (!p) return;
             if (TRACE) console.log(`THIEF ${elapsed()} ${p.worldX},${p.worldZ},${p.level} run=${client.var?.[RUN_VARP]}/${p.runEnergy} hp=${p.hp}${s.sdk.getDialog()?.isOpen ? ' dialog' : ''}`);
             if (client.var?.[RUN_VARP] !== 1 && p.runEnergy >= 5 && t - clicked >= 3) { clicked = t; void s.direct({ type: 'clickComponent', componentId: RUN_ON, reason: 'SDK' }); }
-            if (t - drank < 4 || s.sdk.getDialog()?.isOpen || (client.mainModalId ?? -1) !== -1) return;
-            const vial = s.sdk.getInventory().find(i => i.id === EMPTY_VIAL);
-            if (p.runEnergy > 78 && !vial) return;
-            drank = t;
-            if (vial) void s.direct({ type: 'dropItem', slot: vial.slot, reason: 'SDK' });
-            else void drinkEnergyIfLow(s, 78);
         });
     };
 

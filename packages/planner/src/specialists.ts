@@ -577,11 +577,9 @@ export const SPECIALIST_SPECS: readonly SpecialistSpec[] = [
             supply(995, 'Coins', 1000, 'Thieving'),
             supply(1712, 'Amulet of glory(4)', 1, 'Thieving'),
             supply(1823, 'Waterskin(4)', 3, 'Thieving'),
-            supply(1848, 'Shantay disclaimer', 1, 'Thieving'),
             supply(1854, 'Shantay pass', 1, 'Thieving'),
             supply(1917, 'Beer', 3, 'Thieving'),
             supply(2552, 'Ring of dueling(8)', 1, 'Thieving'),
-            supply(3016, 'Super energy(4)', 6, 'Thieving'),
         ],
     },
     {

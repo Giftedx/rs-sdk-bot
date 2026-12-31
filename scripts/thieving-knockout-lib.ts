@@ -534,6 +534,7 @@ export class KnockoutCrew {
     /** Takes the helpers away from thugs who are awake, and logs them out. */
     async retire(leave: (s: Session) => Promise<unknown>): Promise<void> {
         this.stop();
+        let opened = -99;
         await Promise.all(this.helpers.map(async s => {
             const stopEating = s.onTick(() => {
                 const state = s.sdk.getState() as any, meal = (state?.inventory ?? []).find((x: any) => x?.id === SHARK);
@@ -541,7 +542,8 @@ export class KnockoutCrew {
             });
             const { den } = this, gone = { x: den.away.x, z: den.away.z + (den.away.z > den.curtain.z ? 14 : -14) };
             const tile = (x: Session) => { const p = x.sdk.getState()?.player; return p && at(p.worldX, p.worldZ); };
-            for (let i = 0; i < 30; i++) {
+            // A bandit or a Menaphite strikes whoever stays, and nobody logs out in a fight.
+            for (let i = 0; i < 200; i++) {
                 const me = tile(s);
                 if (!me || far(me, gone) <= 2) break;
                 const shut = s.sdk.getState()!.nearbyLocs.find(l => l.x === den.curtain.x && l.z === den.curtain.z && l.id === CURTAIN_SHUT);
@@ -549,7 +551,7 @@ export class KnockoutCrew {
                     // One of those within opens the curtain, because a second click shuts it again.
                     const first = this.helpers.find(x => { const p = tile(x); return !!p && inDen(den, p); });
                     const open = shut.optionsWithIndex.find(o => /open/i.test(o.text));
-                    if (s === first && open) void s.direct({ type: 'interactLoc', x: shut.x, z: shut.z, locId: shut.id, optionIndex: open.opIndex, reason: 'SDK' });
+                    if (s === first && open && this.now(s) - opened >= 3) { opened = this.now(s); void s.direct({ type: 'interactLoc', x: shut.x, z: shut.z, locId: shut.id, optionIndex: open.opIndex, reason: 'SDK' }); }
                 } else if (i % 2 === 0) void s.direct({ type: 'walkTo', x: gone.x, z: gone.z, running: true, reason: 'SDK' });
                 await waitUntil(s, () => false, { timeoutTicks: 1 });
             }
