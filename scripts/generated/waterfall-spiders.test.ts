@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { quietStep, quietWay } from './waterfall-spiders';
+import { quietStep, quietWay } from './waterfall';
 
 type Spot = { x: number; z: number };
 // A hall of 12 by 7 tiles with a wall round it, at the place of the real one. `#` is shut.
