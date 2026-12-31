@@ -248,7 +248,7 @@ function soloCases(): BenchCase[] {
     return [
         // Attack 99 before the Fight Arena reward (304,375 XP) is 694,083 XP: Khazard and his guards give the last of it.
         ...([['tree', 'arena'], ['arena', 'tree']] as const).map(([one, two]) => chain(`extra:solo-attack-${one}`, ['scripts/generated/quest-priest.ts',
-            'scripts/aio-skiller.ts thieving pickpocket-at-site man 18 90 1900 MEMBERS=1 WALK=1 HP_FLOOR=3 EAT_AT=3 REST=1', sweep('waterfall'),
+            sweep('doric'), sweep('waterfall'),
             `${sweep(one)}${one === 'arena' ? ' ARENA_ATTACK_XP=389708' : ''}`, `${sweep(two)}${two === 'arena' ? ' ARENA_ATTACK_XP=694083' : ''}`], start)),
         chain('extra:solo-fletching', [shafts, bows('draynor')], start),
         chain('extra:solo-fletching-lumbridge', [shafts, bows('lumbridge')], start),
