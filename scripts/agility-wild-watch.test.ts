@@ -25,6 +25,10 @@ describe('the feed guard of the Wilderness course', () => {
         expect(watchOf([row('Hylic Samael', 3120, 3722, 126)]).w.wayHunters(null, 92)).toEqual([]);
         expect(watchOf([row('Hylic Samael', 3062, 3790, 126)]).w.wayHunters(null, 92)).toEqual(['Hylic Samael']);
     });
+    test('on the course only a killer on the ridge or close by counts', () => {
+        const me = { worldX: 3004, worldZ: 3945 }, of = (x: number, z: number) => watchOf([row('Goondelf', x, z, 126)]).w.wayHunters(null, 92, me).length;
+        expect([of(2975, 3873), of(2998, 3910), of(2998, 3918), of(2998, 3932), of(3014, 3950)]).toEqual([0, 0, 1, 1, 1]);
+    });
     test('an old roster says nothing, and the guard knows it', () => {
         const { w, now } = watchOf([row('Goondelf', 2975, 3873, 126)]);
         now.ms = 20_000;

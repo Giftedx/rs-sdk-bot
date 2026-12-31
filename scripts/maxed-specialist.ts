@@ -229,7 +229,7 @@ function startFeedWatch(account: string): void {
 function danger(s: Session): string | null {
     const state = s.sdk.getState(), at = state?.player;
     if (feedWatch && at && onCourseWay(at)) {
-        const names = feedWatch.wayHunters(state as never, at.combatLevel);
+        const names = feedWatch.wayHunters(state as never, at.combatLevel, at);
         if (names.length) { fledAt = at.combatLevel; return `${names.join()} comes to ${at.worldX},${at.worldZ}`; }
     }
     // wildDragonThreat reads only z, and the altars and dungeons have a high z too.

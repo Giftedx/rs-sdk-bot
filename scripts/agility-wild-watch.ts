@@ -11,6 +11,12 @@ const WAY: readonly (readonly [number, number])[] = [[3100, 3560], [3100, 3690],
 /** The Wilderness level of the course. */
 const COURSE_LEVEL = 56;
 
+/**
+ * The gate, the ridge and the course. A killer comes over the ridge only: in 63 trips on 31 December Goondelf crossed it once,
+ * 56 seconds after its jump, and mostly turned back at the gate. So its jump alone does not end the laps.
+ */
+const COURSE_VIEW = 14, atCourse = (p: { worldX: number; worldZ: number }): boolean => p.worldZ >= 3885 && p.worldZ <= 3975 && p.worldX >= 2980 && p.worldX <= 3030;
+
 function wayDistance(x: number, z: number): number {
     let best = Infinity;
     for (let i = 1; i < WAY.length; i++) {
@@ -49,8 +55,15 @@ export class WildWatch {
      * not at that of the tile: Goondelf stood 5 tiles from HaggisMaxed at level 33, where it could not attack, and killed it
      * one level further north.
      */
-    wayHunters(state: Parameters<typeof playersInView>[0], combat: number): string[] {
-        const feed = this.now() - this.at <= FRESH_MS ? this.rows : [], out = new Set(this.hunters(state, combat));
+    wayHunters(state: Parameters<typeof playersInView>[0], combat: number, me?: { worldX: number; worldZ: number }): string[] {
+        const feed = this.now() - this.at <= FRESH_MS ? this.rows : [];
+        if (me && atCourse(me)) {
+            const close = [...playersInView(state), ...feed].filter(([, name, x, z, level, other]) => level === 0
+                && Math.abs(other - combat) <= COURSE_LEVEL && !this.exclude.has(String(name).toLowerCase())
+                && (z >= 3914 && atCourse({ worldX: x, worldZ: z }) || Math.max(Math.abs(x - me.worldX), Math.abs(z - me.worldZ)) <= COURSE_VIEW));
+            return [...new Set(close.map(r => String(r[1])))];
+        }
+        const out = new Set(this.hunters(state, combat));
         for (const [, name, x, z, level, other] of [...playersInView(state), ...feed]) {
             // The hunter gang comes for the account, so it counts everywhere. Another player counts within 20 tiles of a level
             // where it can attack: a miner on its way home stopped HaggisMaxed at level 16 for 66 ticks.
