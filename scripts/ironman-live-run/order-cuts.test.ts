@@ -893,10 +893,10 @@ describe('the cuts of an account order', () => {
         // The cakes stay in the pack. A trip that banks them leaves the fight with no food, and the next trip follows at once.
         expect(fights.every(s => s.text.includes('BANK_PACK=0'))).toBe(true);
         // The account fought Shilo Village with a bronze sword, and seeds 7 and 8 of hosted run 52921435811 lost that fight. The guards
-        // of the talisman give Hitpoints and Defence first.
+        // come after it: at the Defence before it the entry check refused them on five of nine seeds of hosted run 52925518334.
         const order = loadIronmanAccountOrder('RuneOnly')!;
-        expect(order.indexOf('rune-pickaxe')).toBeLessThan(order.indexOf('body-talisman'));
-        expect(order.indexOf('body-talisman')).toBeLessThan(order.indexOf('shilo-village'));
+        expect(order.indexOf('rune-pickaxe')).toBeLessThan(order.indexOf('shilo-village'));
+        expect(order.indexOf('shilo-village')).toBeLessThan(order.indexOf('body-talisman'));
         expect(texts('shilo-village', cuts).some(t => t.includes('agility order gnome 60'))).toBe(true);
         const shilo = texts('shilo-village', cuts);
         expect(shilo.findIndex(t => t.includes('river-trout.ts'))).toBeLessThan(shilo.findIndex(t => t.includes('sweep zombiequeen')));
