@@ -309,7 +309,7 @@ export function assertMatchesMasterWorkerRelease(
  * The environment of the live job. The launch token holds its hash, so the job and the hash both take it from here.
  * TICK_RECORD=1 keeps the ticks of the live run, as every rehearsal does. The recorder takes about 0.3 ms a tick.
  */
-function liveJobEnv(
+export function liveJobEnv(
     env: Readonly<Record<string, string>>,
     o: { holder?: string; tanks?: string; runId: string },
 ): Record<string, string> {
