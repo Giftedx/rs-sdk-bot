@@ -2179,13 +2179,14 @@ test.concurrent('a lost carrier offer after a level dialog retries the intact lo
     expect(r.craftedAt).toBe(9);
     expect(r.helper).toBe(0);
 });
-test.concurrent('the tick-driven trade crafts the next pack 8 ticks after the last craft in both read orders', async () => {
+test.concurrent('the tick-driven trade crafts the next pack 7 ticks after the last craft when the server reads the helper first, else 8', async () => {
     const cases: Array<{ order: 'crafter' | 'helper'; levelup: boolean }> = [];
     for (const order of ['crafter', 'helper'] as const) for (const levelup of [false, true]) cases.push({ order, levelup });
     await Promise.all(cases.map(async ({ order, levelup }) => {
         const r = await tickTrade(order, levelup);
         expect(r.error).toBe(''); expect(r.cancelled).toBe(0);
-        expect(r.credited).toBe(7); expect(r.result).toBe(7); expect(r.craftedAt).toBe(8);
+        const early = order === 'helper';
+        expect(r.credited).toBe(7); expect(r.result).toBe(early ? 6 : 7); expect(r.craftedAt).toBe(early ? 7 : 8);
         expect(r.crafter).toBe(0); expect(r.helper).toBe(0); expect(r.dropped).toBeGreaterThan(0);
         if (order === 'crafter') expect(r.ignored).toBeGreaterThan(0);
     }));

@@ -50,7 +50,13 @@ const F = FEUD_ITEM;
 /** The same case for an account that a fight left with half its hitpoints and no prayer point. */
 const weakened = (c: BenchCase): BenchCase => ({ ...c, presetConfig: { ...c.presetConfig, current: { Hitpoints: 47, Prayer: 0 } } } as BenchCase);
 const moneyless = (c: BenchCase): BenchCase => ({ ...c, presetConfig: { ...c.presetConfig, inventory: c.presetConfig!.inventory!.filter(i => i.id !== FEUD_ITEM.coins) } } as BenchCase);
+const armedPass = (s: string) => /^RESULT ok .*The Feud 9 blackjack=true/m.test(s);
 const FEUD_CASES: BenchCase[] = [
+  // UNTIL=blackjack for an account with 99 Thieving and Hitpoints and no other level, with its kit in the pack: from Lumbridge, and
+  // after the second pocket with the blackjack still in the pack.
+  { key: 'extra:feud-until-blackjack', script: 'scripts/generated/quest-feud.ts', scriptArgs: ['UNTIL=blackjack'], preset: 'fresh_lumbridge', timeoutMs: 900_000, pass: armedPass,
+    presetConfig: { position: { x: 3222, z: 3218, level: 0 }, skills: { Thieving: 99, Hitpoints: 99 }, inventory: [{ id: FEUD_ITEM.coins, count: 2000 }, ...one(385, 385, 385, 385, 385)] } },
+  lateCase('extra:feud-until-blackjack-resume', 'scripts/generated/quest-feud.ts', ['UNTIL=blackjack'], [3336, 2952, 0], feudVarps({ stage: 9, asked: 3, paid: 3 }), one(F.oakBlackjack), armedPass),
   lateCase('extra:feud-full', 'scripts/aio-quester.ts', ['feud'], [2926, 3046, 0], {}, LATE_IRONMAN.pack, feudPass('start')),
   // By the camels with both receipts paid: the Operator, the pockets, the villa, the hag and the fights follow.
   lateCase('extra:feud-resume-join', 'scripts/generated/quest-feud.ts', [], [3343, 2966, 0], feudVarps({ stage: 5, asked: 3, paid: 3 }),

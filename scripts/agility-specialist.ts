@@ -870,18 +870,24 @@ async function runFastTouristTrap(s: Session, cap: number, _usePrayer: boolean, 
     await walkNear(s, { x: 3304, z: 3118 }, 2, 70);
     const passGate = await waitNearbyLoc(s, /shantay pass/i, { x: 3302, z: 3116 }, 5, 15);
     if (!passGate) throw Error('Shantay pass gate missing');
-    for (let t = 0; t < 25 && (posOf(s)?.worldZ ?? 9999) >= 3116; t++) {
+    // The gate sends a player who clicks it from the south back north (shantay_pass.rs2 oploc1), so one click at a time.
+    let gateClick = -99;
+    const gateMsgs = gameTextWatch(() => s.sdk.getState()?.gameMessages, /you go through the gate/i);
+    for (let t = 0; t < 45 && (posOf(s)?.worldZ ?? 9999) >= 3116; t++) {
         const dlg: any = s.sdk.getDialog();
         if (dlg?.isOpen) {
+            gateClick = s.tick();
             if (!dlg.isWaiting) {
                 const yes = (dlg.options ?? []).find((o: any) => /doesn't scare me|yes/i.test(o.text));
                 await s.sdk.sendClickDialog(yes ? yes.index : 0);
             }
-        } else {
+        } else if (!gateMsgs() && s.tick() - gateClick >= 5) {
+            gateClick = s.tick();
             await s.direct({ type: 'interactLoc', x: passGate.x, z: passGate.z, locId: passGate.id, optionIndex: 1, reason: 'SDK' });
         }
         await waitTicks(s, 1);
     }
+    if ((posOf(s)?.worldZ ?? 9999) >= 3116) throw Error('Shantay pass not crossed');
     await dropAllMatching(s, new Set([ITEMS.shantayDisclaimer]), 6);
 
     const q = await openQuest({ session: s, burst: true, cap, eatAt: 11, food: [ITEMS.pineapplePizza, ITEMS.shark, ITEMS.chocolateCake], lumbridgeOk: true });
