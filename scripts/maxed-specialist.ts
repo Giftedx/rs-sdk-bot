@@ -16,6 +16,7 @@ import { countById } from '../packages/core/src/inventory-count';
 import { hasStopFile } from '../packages/core/src/practice-paths';
 import { warmRoutePlans } from '../packages/core/src/route-plan';
 import { waitTicks, waitUntil } from '../packages/core/src/ticks';
+import { xpForLevel } from '../packages/planner/src/curve';
 import { DUEL_RANGED_ENV } from '../packages/planner/src/specialists';
 import { withdrawItemsBatchFast } from '../packages/workers/src/bank-artisan/burst';
 import { equipBatchFastOrBot, unequipBatchFastOrBot } from '../packages/workers/src/combat/tick-combat';
@@ -52,8 +53,9 @@ export const MAXED_DUEL_PACK = items([[841, 1], [857, 1], [861, 1], [884, 500], 
 const LONG_WALKS = [[[3222, 3219], [3259, 3382]], [[3222, 3219], [2749, 3497, 1]], [[3222, 3219], [2694, 3461]], [[3222, 3219], [2617, 3308]], [[3222, 3219], [2607, 3209]],
     [[3092, 3244], [2566, 3197]], [[3308, 3120], [2522, 3494]], [[2884, 3398], [2889, 3509, 1]], [[2884, 3398], [2617, 3308]], [[2931, 3536], [3095, 3469]], [[2442, 4429], [2511, 3494]]] as const;
 const tile = ([x, z, level = 0]: readonly [number, number, number?]) => ({ x, z, level });
-/** Magic 80 to 99 is 163 casts of Charge with 3 blood runes each. */
-const CHARGE_PACK = magePack.map(i => i.id === 565 ? { ...i, amount: 540 } : i);
+const BLOOD_RUNE = 565, CHARGE_XP = 180 * 25;
+/** One cast of Charge takes 3 blood runes. The pack has the runes up to Magic 99, and 2 casts more. */
+const chargePack = (magicXp: number) => magePack.map(i => i.id === BLOOD_RUNE ? { ...i, amount: 3 * (Math.ceil((xpForLevel(99) - magicXp) / CHARGE_XP) + 2) } : i);
 /** Only food goes into the Wilderness, so a death there costs the way back and nothing else. */
 export const MAXED_WILD_FOOD = items([[385, 12]]);
 /** From the bank of Edgeville to the gate of the Wilderness course. */
@@ -154,7 +156,7 @@ export const MAXED_LEGS: readonly Leg[] = [
     quest('arena'),
     { name: 'knight-pack', cap: 320, play: knightPackLeg },
     worker('knights', 'scripts/aio-skiller.ts', ['thieving', 'knights', 'TARGET_LEVEL=99', 'TICKS=6000', 'STUN_RELOG=0', 'STUN_SUPERHEAT_IRON=to80']),
-    { name: 'charge', cap: 1_600, play: (s, stop, cap) => chargeLeg(s, stop, s.tick() + cap, CHARGE_PACK) },
+    { name: 'charge', cap: 1_600, play: (s, stop, cap) => chargeLeg(s, stop, s.tick() + cap, chargePack(s.sdk.getSkillXp('Magic') ?? 0)) },
     quest('desertrescue', { TOURIST_TRAP_PICKS: 'agility,agility', TOURIST_TRAP_STRENGTH: '1' }),
     quest('waterfall'),
     worker('mine', 'scripts/route/zoo-iron.ts', ['99']),
