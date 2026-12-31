@@ -3,7 +3,7 @@
 // click. The bank loads are planned around that queue, so the click falls on a tick with no box left.
 import { ownTileWalk } from '../packages/core/src/bank-trip';
 import type { Session } from '../packages/core/src/inprocess';
-import { countItem, ITEM_IDS, levelForXp, playerPos, skillLevel, skillXp, waitTicks } from './fast-skills-lib';
+import { countItem, GLORY_IDS, ITEM_IDS, levelForXp, playerPos, skillLevel, skillXp, waitTicks } from './fast-skills-lib';
 
 export const EDGE_BANK_STAND = { x: 3094, z: 3491, level: 0 } as const;
 
@@ -138,9 +138,9 @@ export async function cutOpals(spec: Session, max: number): Promise<number> {
  return n;
 }
 
-/** Walk to the bank from the teleport, cut opals to level 20 and drop what the bank does not need. */
+/** Walk to the bank from the teleport, cut opals to level 20 and drop the junk. The amulet has value, so it goes to the bank with the notes. */
 async function walkCutAndOpenBank(spec: Session, deadline: number): Promise<void> {
- const keep = new Set<number>([ITEM_IDS.chisel, ITEM_IDS.uncut_opal, ...EDGE_NOTED_GEMS.map(g => g.certId)]);
+ const keep = new Set<number>([ITEM_IDS.chisel, ITEM_IDS.uncut_opal, ...GLORY_IDS, ...EDGE_NOTED_GEMS.map(g => g.certId)]);
  // The least number of level messages that can still wait. A tick shows one, and its cuts add at most one each.
  let level = levelForXp(skillXp(spec, 'Crafting'));
  let boxes = 0;
@@ -174,6 +174,7 @@ async function walkCutAndOpenBank(spec: Session, deadline: number): Promise<void
 /** Put the notes in the bank, then take the first load out. Withdraw-all in level order fills the pack with dragonstones. */
 async function bankFirstLoad(spec: Session, deadline: number): Promise<void> {
  const noteIds = new Set(EDGE_NOTED_GEMS.map(g => g.certId));
+ const rank = (id: number) => (noteIds.has(id) ? 2 : GLORY_IDS.has(id) ? 1 : 0);
  while (spec.tick() < deadline) {
   const st = spec.sdk.getState();
   if (!st?.bank?.isOpen) {
@@ -185,7 +186,7 @@ async function bankFirstLoad(spec: Session, deadline: number): Promise<void> {
   const seen = new Set<number>();
   const deposits = inv
    .filter(i => i.id !== ITEM_IDS.chisel && !EDGE_NOTED_GEMS.some(g => g.id === i.id) && !seen.has(i.id) && !!seen.add(i.id))
-   .sort((a, b) => Number(noteIds.has(b.id)) - Number(noteIds.has(a.id)));
+   .sort((a, b) => rank(b.id) - rank(a.id));
   if (deposits.length > 0) {
    await Promise.all(
     deposits.slice(0, USER_EVENTS).map(i => spec.direct({ type: 'bankDeposit', slot: i.slot, amount: -1, reason: 'SDK' })),
