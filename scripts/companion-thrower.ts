@@ -17,7 +17,7 @@ const faultOf = (s: Session) => {
     const st = s.sdk.getState(), p = st?.player;
     return throwerFault({
         skills: Object.fromEntries(['Ranged', 'Attack', 'Strength', 'Defence', 'Magic', 'Prayer'].map(k => [k, s.sdk.getSkill(k)?.baseLevel ?? 1])),
-        knives: itemQty(s, KNIVES) + (st?.equipment.find(i => i?.id === KNIVES)?.count ?? 0), at: p && { x: p.worldX, z: p.worldZ },
+        knives: itemQty(s, KNIVES) + (st?.equipment.find(i => i?.id === KNIVES)?.count ?? 0), at: p ? { x: p.worldX, z: p.worldZ } : undefined,
     });
 };
 

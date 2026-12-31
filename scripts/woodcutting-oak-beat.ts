@@ -1,10 +1,10 @@
 // Woodcutting 1 to 99 at the oaks of the low Wilderness with a helper that throws knives (packages/workers/src/gather/oak-beat.ts).
 // scripts/woodcutting-specialist.ts starts it with OAK_BEAT=1. One trade at Lumbridge, the glory to Edgeville and a walk. The gear goes on
 // during the walk, and the bones go into the knife ticks of the first rolls.
-// This process also plays the helper (THROWER or TANKS), because both accounts must act on one server tick. scripts/companion-thrower.ts
+// This process also plays the helper (THROWER or TANKS), because both accounts must send in one server tick. scripts/companion-thrower.ts
 // prepares the helper: Prayer 40, Ranged 1, the knives, and a place beside the oaks.
 import { existsSync } from 'node:fs';
-import { finish, openBot } from '../packages/core/src/bot';
+import { finish, openBot, settle } from '../packages/core/src/bot';
 import type { Session } from '../packages/core/src/inprocess';
 import { waitTicks } from '../packages/core/src/ticks';
 import { expandPath, type PathTile } from '../packages/core/src/walk';
@@ -44,12 +44,12 @@ function dress(s: Session, sentAt: Map<string, number>): Record<string, unknown>
     // The second pair of gloves stays in the pack.
     const gloved = s.sdk.getState()?.equipment.some(i => i?.id === GLOVES);
     const gear = s.sdk.getInventory().filter(i => !(gloved && i.id === GLOVES) && [SHORTBOW, GLOVES, ...PRAYER_GEAR].includes(i.id) && due(String(i.id))).slice(0, 3);
-    const acts: Record<string, unknown>[] = gear.map(i => ({
+    const inputs: Record<string, unknown>[] = gear.map(i => ({
         type: 'useInventoryItem', slot: i.slot, optionIndex: i.optionsWithIndex?.find(q => /^(wear|wield)$/i.test(q.text))?.opIndex ?? 2,
     }));
     const style = s.sdk.getState()?.combatStyle;
-    if (/shortbow/i.test(style?.weaponName ?? '') && style?.currentStyle !== 1 && due('style')) acts.push({ type: 'setCombatStyle', style: 1 });
-    return acts;
+    if (/shortbow/i.test(style?.weaponName ?? '') && style?.currentStyle !== 1 && due('style')) inputs.push({ type: 'setCombatStyle', style: 1 });
+    return inputs;
 }
 
 /** Runs along `path` until the planner of the oaks knows the way. A click is one tick ahead of the end of the last one, so no step is lost. */
@@ -91,9 +91,6 @@ async function openThrower(name: string, halt: () => void): Promise<Session> {
 }
 
 export async function runOakRoute(account: string, helperName: string, cap: number): Promise<void> {
-    // The prayer guard flicks prayers and sends the attack again, which takes the 5 inputs of a tick. This route holds one prayer
-    // itself, and the helper throws only while that prayer is on. The eat guard and the floor of Hitpoints stay on.
-    process.env.PRAYER_GUARD ??= '0';
     // The helper stands still until the woodcutter comes.
     process.env.STALL_TICKS ??= '3000';
     const helperAccount = throwerName();
@@ -138,5 +135,7 @@ export async function runOakRoute(account: string, helperName: string, cap: numb
         detail = String(e);
     } finally { arm.close(); }
     await helperDone;
-    await finish([main, second, ...(helper ? [helper] : [])], ok, detail);
+    // The run of the woodcutter has one LOGOUT line and one RESULT line of its own.
+    await settle([second], true, 'the helper is out', { log: l => console.log(`HELPER ${l}`) });
+    await finish([main, ...(helper ? [helper] : [])], ok, detail);
 }

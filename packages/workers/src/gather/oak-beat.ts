@@ -9,6 +9,7 @@
 //   and the helper gets no XP.
 // One loop plays both accounts: the helper stops its attack for each change of tree and throws again for the tick after the next roll.
 import type { Session } from '../../../core/src/inprocess';
+import { holdSessionPrayer } from '../../../core/src/prayer-guard';
 import { componentId } from '../../../core/src/logout';
 import { RETALIATE_OFF, RETALIATE_ON } from '../../../core/src/retaliate';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
@@ -40,17 +41,26 @@ async function wieldRapid(s: Session, ids: readonly number[]): Promise<void> {
 const retaliate = (s: Session, on: boolean) => s.direct({ type: 'clickComponent', componentId: on ? RETALIATE_ON : RETALIATE_OFF, reason: 'SDK' });
 export const missilesOn = (s: Session) => Boolean((s.sdk.getState() as { prayers?: { activePrayers?: boolean[] } } | undefined)?.prayers?.activePrayers?.[MISSILES]);
 
-/** The bow sets the length of the retaliation, and the prayer takes the damage. */
+/**
+ * Protect from Missiles for the whole beat. A flick of the prayer guard takes inputs of the tick and sends the attack again, so the
+ * guard is held while this loop owns the button. The eat guard and the floor of Hitpoints stay on.
+ */
+function holdMissiles(s: Session) {
+    const guard = holdSessionPrayer(s.sdk);
+    return {
+        button: () => ((s.sdk.getSkill('Prayer')?.baseLevel ?? 1) >= MISSILES_LEVEL && (s.sdk.getSkill('Prayer')?.level ?? 0) > 0 && !missilesOn(s)
+            ? { type: 'togglePrayer', prayerIndex: MISSILES } : undefined),
+        release: () => guard.release(),
+    };
+}
+
+/** The bow sets the length of the retaliation. runOakBeat starts the prayer. */
 export async function readyChopper(s: Session): Promise<void> {
     for (const i of s.sdk.getInventory().filter(q => PRAYER_GEAR.includes(q.id))) {
         await s.direct({ type: 'useInventoryItem', slot: i.slot, optionIndex: i.optionsWithIndex?.find(q => /^wear$/i.test(q.text))?.opIndex ?? 2, reason: 'SDK' });
     }
     await wieldRapid(s, [841]);
     await retaliate(s, true);
-    // A new account has no prayer yet: runOakBeat buries the bones and then starts it.
-    if ((s.sdk.getSkill('Prayer')?.baseLevel ?? 1) < MISSILES_LEVEL) return;
-    if (!missilesOn(s)) await s.direct({ type: 'togglePrayer', prayerIndex: MISSILES, reason: 'SDK' });
-    if (!await waitUntil(s, () => missilesOn(s), { timeoutTicks: 4 })) throw Error('Protect from Missiles did not start');
 }
 
 export async function readyThrower(s: Session): Promise<void> {
@@ -166,6 +176,11 @@ export interface OakBeatResult {
 }
 
 export async function runOakBeat(s: Session, o: OakBeatOptions): Promise<OakBeatResult> {
+    const missiles = holdMissiles(s), helperGuard = holdSessionPrayer(o.thrower.s.sdk);
+    try { return await playOakBeat(s, o, missiles.button); } finally { missiles.release(); helperGuard.release(); }
+}
+
+async function playOakBeat(s: Session, o: OakBeatOptions, prayer: () => Record<string, unknown> | undefined): Promise<OakBeatResult> {
     const begin = s.tick(), makeOne = componentId('skill_multi3:make1_a');
     let respawn = o.respawn ?? 20;
     const up = OAK_TREES.map(() => true), fell = OAK_TREES.map(() => 0), back = OAK_TREES.map(() => 0);
@@ -279,7 +294,8 @@ export async function runOakBeat(s: Session, o: OakBeatOptions): Promise<OakBeat
                 note += ' NOHIT';
             }
         } else if (facing) waited = false;
-        if (!missilesOn(s) && (s.sdk.getSkill('Prayer')?.baseLevel ?? 1) >= MISSILES_LEVEL && (s.sdk.getSkill('Prayer')?.level ?? 0) > 0) { send({ type: 'togglePrayer', prayerIndex: MISSILES }); note += ' PRAY'; }
+        const pray = prayer();
+        if (pray) { send(pray); note += ' PRAY'; }
         if (st.modalOpen || st.dialog?.isOpen) send({ type: 'closeModal' });
         const left = plan.roll - n, loc = locs[plan.tree];
         const drops = (most: number): number => {

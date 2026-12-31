@@ -13,7 +13,7 @@ import { OAK_THROWER_POST } from '../../packages/workers/src/gather/oak-plan';
 import { OAK_THROWER_KIT } from '../../packages/workers/src/logistics/specialist-supply';
 import { CASTER_KIT } from '../../packages/workers/src/gather/iron-beat-run';
 
-const STACKABLE_SUPPLY_IDS = new Set([53, 39, 40, 41, 42, 43, 44, 313, 314, 556, 558, 995, 1996]);
+const STACKABLE_SUPPLY_IDS = new Set([53, 39, 40, 41, 42, 43, 44, 313, 314, 556, 558, 864, 995, 1996]);
 
 export function expandSupplyInventory(counts: Readonly<Record<number, number>>): { id: number; count: number }[] {
     const items: { id: number; count: number }[] = [];

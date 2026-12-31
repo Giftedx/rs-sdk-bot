@@ -11,7 +11,6 @@ const args = Object.fromEntries(process.argv.slice(4).filter(a => a.includes('='
 const ROLLS = Number(args.ROLLS ?? Infinity), GOAL = xpForLevel(Number(args.LEVEL ?? 99)), CAP = Number(args.CAP ?? 3200);
 // The prayer guard flicks prayers and sends the attack again, which takes the 5 inputs of a tick. This route holds one prayer
 // itself, and the helper throws only while that prayer is on. The eat guard and the floor of Hitpoints stay on.
-process.env.PRAYER_GUARD ??= '0';
 const { main, helper, stopped } = await openHelperAndMain(name, helperName);
 if (!helper) throw Error('wood-knife-beat needs the helper in this process');
 let ok = false, detail = '';
