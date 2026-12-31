@@ -13,7 +13,7 @@ import { isLiveWorld, LIVE_SERVER, LIVE_TICK_MS } from './websocket-proxy';
 
 export { readWorldRoster, type RosterRow };
 
-export type SiteBox = { readonly minX: number; readonly maxX: number; readonly minZ: number; readonly maxZ: number; readonly level: number; /** Players below this combat level do not count. */ readonly minCombat?: number; /** The other players that leave room for one more: the site counts as free with them. 0 where not named. */ readonly room?: number; /** The deepest Wilderness level of the site: siteBox takes minCombat from it. */ readonly wildLevel?: number; /** In here each player counts. */ readonly all?: Omit<SiteBox, 'minCombat' | 'all'> };
+export type SiteBox = { /** Players in this part of the box do not count: they need longer to the site than a safe logout takes. */ readonly far?: Omit<SiteBox, 'far' | 'all' | 'minCombat'>; readonly minX: number; readonly maxX: number; readonly minZ: number; readonly maxZ: number; readonly level: number; /** Players below this combat level do not count. */ readonly minCombat?: number; /** The other players that leave room for one more: the site counts as free with them. 0 where not named. */ readonly room?: number; /** The deepest Wilderness level of the site: siteBox takes minCombat from it. */ readonly wildLevel?: number; /** In here each player counts. */ readonly all?: Omit<SiteBox, 'minCombat' | 'all'> };
 
 // Each box holds the resource tiles with 3 tiles of margin: a player close enough to take the resource on its respawn.
 // heroes-runite: HEROES_RUNITE_ROCKS 2937,9882 and 2941,9884 (workers/src/gather/mining.ts). shilo-gems: the gem rocks
@@ -34,6 +34,12 @@ export const RESOURCE_SITES = {
     // running player takes 55 ticks for them, and a safe logout takes about 30. A player at combat 126 killed an Iron Man
     // with 94 Hitpoints there in 10 s, twice.
     'wild-course': { minX: 2880, maxX: 3250, minZ: 3820, maxZ: 3990, level: 0, minCombat: 70, wildLevel: 56 },
+    // The same land for the laps. From the rune rocks south of the ridge a player walks 61 ticks or more to the first tile from
+    // which a spell reaches the course. One who teleports to Ghorrock needs 48, so a player there is no nearer than any other.
+    'wild-laps': {
+        minX: 2880, maxX: 3250, minZ: 3820, maxZ: 3990, level: 0, minCombat: 70, wildLevel: 56,
+        far: { minX: 3010, maxX: 3250, minZ: 3820, maxZ: 3902, level: 0 },
+    },
     // The Wilderness bone yard (workers/src/gather/bone-yard.ts BONE_YARD) and about 110 tiles of land around it, for the
     // same 55 ticks. The west side ends before 3078,3640, where the killers stand between two hunts. In the yard each
     // player counts: a bone that a player drops ends Iron Man status.
@@ -82,6 +88,7 @@ export function playersIn(rows: readonly RosterRow[], box: SiteBox, exclude: Rea
     const out: string[] = [];
     for (const [, name, x, z, level, combat] of rows) {
         if (exclude.has(String(name).toLowerCase())) continue;
+        if (box.far && inBox(box.far, x, z, level)) continue;
         const strong = box.minCombat === undefined || combat >= box.minCombat;
         if (strong ? inBox(box, x, z, level) : box.all && inBox(box.all, x, z, level)) out.push(String(name));
     }
@@ -155,7 +162,7 @@ const WAY_LEVERS = [
 const LEVER_TICKS = 7;
 /** The players who hunt in the Wilderness and count at these levers too. Many strong players use Ardougne's bank or Lundail's shop, and
  *  they hunt nobody. */
-export const LEVER_HUNTERS: ReadonlySet<string> = new Set(['goondelf', 'ligma', 'sugma']);
+export const LEVER_HUNTERS: ReadonlySet<string> = new Set(['goondelf', 'ligma', 'sugma', 'goondalt']);
 /** The tile of `h` for the Lundail way: a hunter near a lever stands as many tiles beside its end as he must run to pull it. */
 export function throughLever(name: string, h: Mover): Mover {
     const lever = LEVER_HUNTERS.has(name.toLowerCase()) ? WAY_LEVERS.find(l => tileGap(h, l.from) <= l.within) : undefined;
@@ -175,7 +182,7 @@ export const SITE_GATE_MAX_MS = 30 * 60_000;
  * gate holds longer there, and one failed census does not open it. A live census had five players at combat 123 to 126 on
  * the way out of the Wilderness course while an Iron Man waited.
  */
-const KILLER_SITES: ReadonlySet<ResourceSite> = new Set<ResourceSite>(['wild-course', 'bone-yard']);
+const KILLER_SITES: ReadonlySet<ResourceSite> = new Set<ResourceSite>(['wild-course', 'wild-laps', 'bone-yard']);
 export const KILLER_GATE_MAX_MS = 6 * 60 * 60_000;
 /** The failed censuses in a row that open the gate of a killer site: the feed is down, and no later look tells more. */
 export const KILLER_FEED_ERRORS = 20;
@@ -185,9 +192,10 @@ export const SITE_GATE_INTERVAL_MS = 30_000;
 /**
  * The empty censuses in a row that clear a site; 1 where not named. The Shilo bank is about 30 tiles from the gem rocks, so
  * a camper that banks is away for one census: live HaggisAgain logged in after one empty look, found the camper back and
- * lost 97 ticks. Four looks 30 seconds apart cost no board tick.
+ * lost 97 ticks. Four looks 30 seconds apart cost no board tick. The laps take 853 ticks, and a stop costs about 55: in 2.3 hours
+ * of rosters a start after 2 quiet minutes had 0.8 stops, and one after 8 minutes 0.05.
  */
-export const SITE_CLEAR_LOOKS: Readonly<Partial<Record<ResourceSite, number>>> = { 'shilo-gems': 4, 'wild-course': 4, 'bone-yard': 4, 'blue-dragons': 2 };
+export const SITE_CLEAR_LOOKS: Readonly<Partial<Record<ResourceSite, number>>> = { 'shilo-gems': 4, 'wild-course': 4, 'wild-laps': 17, 'bone-yard': 4, 'blue-dragons': 2 };
 /** Names the site that the census found empty just before this login. The runner sets it, and the worker of the site reads it. */
 export const SITE_CLEARED_ENV = 'SITE_CLEARED';
 
@@ -264,6 +272,25 @@ export async function waitSiteClear(o: SiteGateOptions): Promise<SiteGateResult>
         if (now() - start + intervalMs > maxMs) return { end: 'timeout', samples, waitedMs: now() - start, others, ...told };
         await o.sleep(intervalMs);
     }
+}
+
+/** The ticks without another player that open a site: as long as its looks before a login take (SITE_CLEAR_LOOKS). */
+export const siteQuietTicks = (site: ResourceSite): number => ((SITE_CLEAR_LOOKS[site] ?? 1) - 1) * SITE_GATE_INTERVAL_MS / LIVE_TICK_MS;
+/**
+ * How long a site was empty, from the rosters that a worker sees on its way there. `cleared`: the census found the site empty just
+ * before the login (SITE_CLEARED_ENV), which counts until a player is seen.
+ */
+export class SiteQuiet {
+    private since: number | undefined;
+    private last = -Infinity;
+    constructor(private ticks: number, private cleared = false) {}
+    /** A roster of server tick `tick` with `others` players at the site. A gap in the feed starts the count again. */
+    see(tick: number, others: number): void {
+        if (others > 0) { this.since = undefined; this.cleared = false; }
+        else if (this.since === undefined || tick - this.last > 30) this.since = tick;
+        this.last = tick;
+    }
+    open(): boolean { return this.cleared || (this.since !== undefined && this.last - this.since >= this.ticks); }
 }
 
 /** A roster older than this says nothing about the site. */

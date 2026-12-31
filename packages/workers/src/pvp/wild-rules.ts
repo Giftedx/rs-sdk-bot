@@ -418,6 +418,7 @@ export class Radar {
     tracks = new Map<string, Track>();
     tick = -1;
     at = 0;
+    onRoster?: () => void;
     accept(m: { t?: string; k?: number; p?: [number, string, number, number, number, number][] }, now = Date.now()) {
         if (m?.t !== 'roster' || !Array.isArray(m.p) || typeof m.k !== 'number') return;
         const next = new Map<string, Track>();
@@ -434,6 +435,7 @@ export class Radar {
         this.tracks = next;
         this.tick = k;
         this.at = now;
+        this.onRoster?.();
     }
     fresh(now = Date.now()) { return now - this.at < 15_000; }
 }

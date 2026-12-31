@@ -47,7 +47,7 @@ import {
 import { mostShopPrice } from '../market/shop-price';
 import { withdrawManyFast } from '../../../core/src/bank-fast';
 import { leaveSkeletons } from '../agility/course-exit';
-import { bySkeletons, COURSES, onCourse } from '../agility/courses';
+import { bySkeletons, COURSES, logClickMayGo, onCourse } from '../agility/courses';
 import { combatTargetFinished, createTaverleyTravel, createYanilleTravel, inYanilleDungeon } from '../combat/melee-gather';
 import { isNpcTargetingMe, isNpcTargetingOtherPlayer, resolveSelfSlot } from '../combat/tick-combat';
 import {
@@ -878,6 +878,10 @@ export interface WildLaps {
     run?: (n: number) => Promise<{ ok: boolean; detail: string }>;
     /** The players now who can reach the course and attack (site-census.ts watchSite). The laps stop for them. */
     hunters?: () => readonly string[];
+    /** The ticks since the world feed sent the players last. The laps go on the log soon after that (courses.ts logClickMayGo). */
+    rosterAge?: () => number | undefined;
+    /** The error that keeps the account in the cellar, where nobody can attack, until the course was empty for a while. */
+    blocked?: () => string | undefined;
     /** The combat level of the account: it says who can attack here. */
     combat?: () => number | undefined;
 }
@@ -885,8 +889,8 @@ export interface WildLaps {
 /** The logged-out wait for the players near the course, before the census of the site holds the login (gateRerunLogin). */
 const WILD_HUNTER_OFFLINE_TICKS = 75;
 /** Live, `players` reached the course from Edgeville in 95 s and killed the account. The rerun goes on from the tile of the stop. */
-export const wildHunterError = (players: readonly string[], combat?: number): string =>
-    `lundail: ${players.join(',')} near the Wilderness course ${waitOfflineText(WILD_HUNTER_OFFLINE_TICKS)} ${CONTESTED_WORD} ${siteToken('wild-course')}${combat === undefined ? '' : ` ${combatToken(combat)}`}`;
+export const wildHunterError = (players: readonly string[], combat?: number, site: 'wild-course' | 'wild-laps' = 'wild-course'): string =>
+    `lundail: ${players.join(',')} near the Wilderness course ${waitOfflineText(WILD_HUNTER_OFFLINE_TICKS)} ${CONTESTED_WORD} ${siteToken(site)}${combat === undefined ? '' : ` ${combatToken(combat)}`}`;
 
 /** The way between the two levers, from the east to Lundail's hut, with the ticks that the obstacle at each point takes:
  *  a web breaks on half of the cuts, and a lever moves the player 7 ticks after the click. */
@@ -943,10 +947,11 @@ async function pullOnlyWhenOpen(q: QuestPrepHandle, inward: boolean, guard?: Lun
  * over the ridge. The pack holds the slash item and food, because Gundai banked the rest. Laps that fail end here: the
  * trip goes on without them.
  */
-export async function wildernessLaps(q: QuestPrepHandle, { left, run, hunters, combat }: WildLaps): Promise<void> {
+export async function wildernessLaps(q: QuestPrepHandle, { left, run, hunters, rosterAge, combat }: WildLaps): Promise<void> {
     const onLaps = () => onCourse('wilderness', q.pos()!) || z(q) > 10000;
     const lapsOf = run ?? (async (n: number) => (await import('../agility/runner')).runAgilitySession(q.s,
-        { course: 'wilderness', targetLevel: 99, maxLaps: n, stopOnMaxLaps: true, maxTicks: 400 + 150 * n, env: {}, ...(hunters ? { stop: () => hunters().length > 0 && !bySkeletons(q.pos()!) } : {}) }));
+        { course: 'wilderness', targetLevel: 99, maxLaps: n, stopOnMaxLaps: true, maxTicks: 400 + 150 * n, env: {}, ...(hunters ? { stop: () => hunters().length > 0 && !bySkeletons(q.pos()!) } : {}),
+            ...(rosterAge ? { mayClick: (step: string) => step !== 'log' || logClickMayGo(rosterAge(), q.pos()!) } : {}) }));
     const start = q.s.tick(), xp0 = q.s.sdk.getSkillXp('Agility') ?? 0;
     let laps = 0, why: string | undefined;
     // A slip at the rope swing costs the bonus of its lap, so count again after the laps.
@@ -964,7 +969,7 @@ export async function wildernessLaps(q: QuestPrepHandle, { left, run, hunters, c
     const near = hunters?.() ?? [];
     if (near.length && left(1) > 0) {
         await leaveSkeletons(q.s).catch(() => false);
-        await q.fail(wildHunterError(near, combat?.()));
+        await q.fail(wildHunterError(near, combat?.(), 'wild-laps'));
     }
     // The gate on the north side runs the player over the ridge to the door south of it (open_course_gates). A slip ends
     // in the wolf pit, which is open to the east.
@@ -1038,6 +1043,8 @@ export async function lundailWayOut(q: QuestPrepHandle, slashId: number, laps?: 
         await fromBank(q, () => q.walk('to lundail lever out', [{ x: 2539, z: 4713, tol: 2 }]));
         if (slashId !== LUNDAIL_KNIFE) await equipFirstOwned(q, [slashId]);
         await pullOnlyWhenOpen(q, false, guard);
+        const busy = laps && laps.left(2) > 0 ? laps.blocked?.() : undefined;
+        if (busy) await q.fail(busy);
         await opUntilLoc(q, 'lundail lever out', { id: 5960, x: 2539, z: 4712 }, 1, () => z(q) < 4600);
     }
     if (inLundailHut(q.pos())) {

@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { RosterRow } from '../src/roster-feed';
-import { censusExclude, gateRerunLogin, gateSiteOf, hunterComes, hunterTooNear, lundailWayOf, KILLER_FEED_ERRORS, KILLER_GATE_MAX_MS, parseSiteToken, playersIn, playersInView, RESOURCE_SITES, siteBox, siteToken, throughLever, waitSiteClear, watchSite } from '../src/site-census';
+import { censusExclude, gateRerunLogin, gateSiteOf, hunterComes, hunterTooNear, lundailWayOf, KILLER_FEED_ERRORS, KILLER_GATE_MAX_MS, parseSiteToken, playersIn, playersInView, RESOURCE_SITES, siteBox, SiteQuiet, siteQuietTicks, siteToken, throughLever, waitSiteClear, watchSite } from '../src/site-census';
 import { LIVE_SERVER } from '../src/websocket-proxy';
 
 const row = (name: string, x: number, z: number, level = 0): RosterRow => [1, name, x, z, level, 126];
@@ -92,6 +92,31 @@ test('killers at a Wilderness site hold the login for hours, and one failed cens
 
     const down = await waitSiteClear({ site: 'wild-course', exclude: new Set(), read: async () => { throw Error('feed down'); }, ...clock() });
     expect(down).toMatchObject({ end: 'feed-error', samples: 0, waitedMs: (KILLER_FEED_ERRORS - 1) * 30_000 });
+});
+
+test('a site opens after 300 quiet ticks without a gap, or by the census before the login', () => {
+    const quiet = siteQuietTicks('wild-course'), q = new SiteQuiet(quiet), from = (start: number, end: number) => { for (let t = start; t <= end; t += 10) q.see(t, 0); return q.open(); };
+    expect(q.open()).toBe(false);
+    expect(from(100, 100 + quiet - 10)).toBe(false);
+    expect(from(100 + quiet, 100 + quiet)).toBe(true);
+    // A player closes it, and a gap in the feed starts the count again.
+    q.see(500, 1);
+    expect(q.open()).toBe(false);
+    expect(from(510, 700)).toBe(false);
+    expect(from(800, 1_000)).toBe(false);
+    expect(from(1_010, 1_100)).toBe(true);
+    const cleared = new SiteQuiet(quiet, true);
+    expect(cleared.open()).toBe(true);
+    cleared.see(5, 1);
+    expect(cleared.open()).toBe(false);
+});
+
+test('the laps do not stop for a player at the rune rocks, but for one at Ghorrock or by the course', () => {
+    const at = (x: number, z: number): RosterRow => [1, `${x},${z}`, x, z, 0, 126];
+    const rows = [at(3050, 3880), at(2976, 3873), at(3040, 3957), at(3050, 3910)];
+    expect(playersIn(rows, siteBox('wild-laps', 90))).toEqual(['2976,3873', '3040,3957', '3050,3910']);
+    expect(playersIn(rows, siteBox('wild-course', 90))).toHaveLength(4);
+    expect(siteQuietTicks('wild-laps')).toBe(1_200);
 });
 
 test('a hunter counts by his distance and his heading: near always, far only while he comes nearer', () => {

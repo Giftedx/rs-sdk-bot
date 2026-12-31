@@ -161,6 +161,21 @@ export function onCourse(c: Course | 'brimhaven', p: Pos): boolean {
 export const bySkeletons = (p: Pos): boolean => p.level === 0 && p.worldZ >= 3936 && p.worldZ <= 3950
     && p.worldX >= 2985 && (p.worldX <= 2997 || (p.worldZ === 3945 && p.worldX <= 3001));
 
+/** The world feed sends the tiles of all players each 10 ticks. */
+const ROSTER_TICKS = 10;
+/**
+ * True when a click on the log now brings the account to the log 1 to 3 ticks after a new roster. From the log on it cannot
+ * stop: the crossing, the rocks and the hold of the last skeleton hit take 36 ticks. A hunter who lands beside the course
+ * casts after 48, so the roster that shows him must not come late. `age`: the ticks since the last roster.
+ */
+export function logClickMayGo(age: number | undefined, p: Pos): boolean {
+    if (age === undefined || age > ROSTER_TICKS + 2) return true;
+    // From the pit ladder the way goes around the stones.
+    const walk = p.worldX >= 2999 && p.worldZ >= 3958 ? 17 : Math.floor((p.worldZ - 3945) / 2) + 1;
+    const left = (age + walk) % ROSTER_TICKS;
+    return left >= 1 && left <= 3;
+}
+
 // Read the next reachable obstacle from the actual landing tile, including saves after a fall.
 // Transient obstacle tiles never count as a completed action; runAgility waits for effects.
 export function resumeStep(c: Course, p: Pos): number {

@@ -3,6 +3,7 @@
 // B3 alignment & nearest alt locs, B4 OBSTACLE_SETTLE + pit/ledge recovery, B5 Brimhaven ping-pong + entry food batching.
 import { describe, expect, test } from 'bun:test';
 import type { Session } from '../../../core/src/inprocess';
+import { stopStays } from '../../../core/src/stop-hold';
 import { ENDED_WAIT_MS } from '../../../core/src/ticks';
 import {
     COURSES,
@@ -11,6 +12,7 @@ import {
     barbarianStarted,
     brimhavenPlatformZone,
     bySkeletons,
+    logClickMayGo,
     courseStarted,
     gnomeStarted,
     nextWildernessProgress,
@@ -1109,11 +1111,15 @@ describe('the ground of the skeletons on the Wilderness course', () => {
     const course = (x: number, z: number, o: { onInput?: (a: any, move: (x: number, z: number) => void) => void; carried?: [number, number][] } = {}) => {
         let tick = 0, at = { worldX: x, worldZ: z, level: 0 };
         const inputs: any[] = [], listeners = new Set<() => void>(), carried = [...(o.carried ?? [])];
+        const input = (a: any) => { inputs.push(a); o.onInput?.(a, (nx, nz) => { at = { worldX: nx, worldZ: nz, level: 0 }; }); return { success: true }; };
+        // The lite client sends no packet for a walkTo to the own tile (bank-trip.ts ownTileWalk writes it).
+        let out: number[] = [];
         const s = {
             tick: () => tick, ended: new Promise(() => {}),
+            client: { writeOpcode: () => { out = []; }, out: { p1: () => {}, p2: (v: number) => { out.push(v); } }, flush: () => { input({ type: 'raw walk', x: out[0], z: out[1] }); } },
             onTick: (cb: () => void) => { listeners.add(cb); return () => { listeners.delete(cb); }; },
             sdk: { getState: () => ({ tick, player: at }) },
-            direct: async (a: any) => { inputs.push(a); o.onInput?.(a, (nx, nz) => { at = { worldX: nx, worldZ: nz, level: 0 }; }); return { success: true }; },
+            direct: async (a: any) => input(a),
         };
         const timer = setInterval(() => {
             tick++;
@@ -1121,7 +1127,7 @@ describe('the ground of the skeletons on the Wilderness course', () => {
             if (next) at = { worldX: next[0], worldZ: next[1], level: 0 };
             for (const cb of [...listeners]) cb();
         }, 1);
-        return { s: s as any, inputs, at: () => [at.worldX, at.worldZ], end: () => clearInterval(timer) };
+        return { s: s as any, inputs, at: () => [at.worldX, at.worldZ], drop: () => { carried.length = 0; }, end: () => clearInterval(timer) };
     };
 
     test('covers the log, which leads there, and not the tiles before it', () => {
@@ -1133,7 +1139,29 @@ describe('the ground of the skeletons on the Wilderness course', () => {
     test('a click on the log that is still pending is dropped where the laps end', async () => {
         const c = course(3002, 3945);
         try { expect(await leaveSkeletons(c.s)).toBe(true); } finally { c.end(); }
-        expect(c.inputs).toEqual([expect.objectContaining({ type: 'walkTo', x: 3002, z: 3945 })]);
+        expect(c.inputs).toEqual([{ type: 'raw walk', x: 3002, z: 3945 }]);
+        // The logout step waits there. Its walk away from monsters led over the ridge to the wolves.
+        expect(stopStays(c.s.sdk)).toBe(true);
+    });
+
+    test('a walk to the log ends at a raw walk packet, and not at walkTo to the own tile', async () => {
+        const carried: [number, number][] = [[2995, 3957], [2995, 3955], [2997, 3953], [2999, 3951], [3001, 3949], [3001, 3947], [3001, 3945], [2997, 3945], [2994, 3945]];
+        const c = course(2995, 3959, {
+            carried,
+            onInput: a => { if (a.type === 'raw walk') c.drop(); },
+        });
+        try { expect(await leaveSkeletons(c.s)).toBe(true); await Bun.sleep(20); } finally { c.end(); }
+        expect(c.at()).toEqual([2995, 3959]);
+    });
+
+    test('the log is clicked so that the account gets there soon after a roster', () => {
+        const stones = { worldX: 2996, worldZ: 3960, level: 0 }, pit = { worldX: 3005, worldZ: 3962, level: 0 };
+        const ages = (p: typeof stones) => Array.from({ length: 10 }, (_, age) => age).filter(age => logClickMayGo(age, p));
+        // 8 ticks from the stones and 17 from the pit ladder.
+        expect(ages(stones)).toEqual([3, 4, 5]);
+        expect(ages(pit)).toEqual([4, 5, 6]);
+        // No feed, or one that went silent, holds nothing.
+        expect([logClickMayGo(undefined, stones), logClickMayGo(13, stones)]).toEqual([true, true]);
     });
 
     test('an account that the log carries over leaves by the rocks', async () => {

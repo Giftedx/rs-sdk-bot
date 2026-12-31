@@ -303,6 +303,7 @@ export async function runAgility(s: Session, o: AgilityOptions): Promise<Agility
     };
 
     const click = async (step: Step, speculative = false) => {
+        if (o.mayClick?.(step.name) === false) return;
         if (!speculative && pending?.step === 'stones' && xp() === pending.xp
             && (wildernessStarted('stones', pos()) || (tile() === '3002,3960,0' && anim() === 741))) {
             return;
@@ -1184,6 +1185,7 @@ export async function runAgilitySession(
         if (cfg.weave !== undefined) opts.weave = cfg.weave;
         if (cfg.alchIds !== undefined) opts.alchIds = cfg.alchIds;
         if (cfg.stop !== undefined) opts.stop = cfg.stop;
+        if (cfg.mayClick !== undefined) opts.mayClick = cfg.mayClick;
 
         const result = await runAgility(s, opts);
         return {
