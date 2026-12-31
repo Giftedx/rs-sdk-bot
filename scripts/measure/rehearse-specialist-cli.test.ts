@@ -12,7 +12,6 @@ import { PRAYER_RUNNER_COUNT, PRAYER_SUPPLY_BILL } from '../prayer-specialist';
 import { RANGED_PVP_GLORY_KIT } from '../ranged-specialist';
 import { MELEE_PVP_CORE_KIT } from '../combat-quest-specialists';
 import { BODY_RUNNER_COUNT, RUNECRAFT_SUPPLY_BILL } from '../runecraft-specialist';
-import { SMITHING_SUPPLY_BILL } from '../smithing-specialist';
 import {
     AGILITY_SPECIALIST_KIT,
     ATTACK_QUESTS_KIT,
@@ -24,6 +23,7 @@ import {
     MELEE_PVP_SCIM_WHIP_KIT,
     MELEE_PVP_WHIP_KIT,
     MAGIC_BANK_SPECIALIST_KIT,
+    SMITHING_SPECIALIST_KIT,
     RANGED_DUEL_KIT,
     MINING_SPECIALIST_LIVE_KIT,
     parseKitArg,
@@ -79,6 +79,7 @@ test('all ready specialists construct valid --specialist segments matching board
         'HaggisMagic',
         'HaggisAttack',
         'HaggisHerb',
+        'HaggisSmith',
     ]);
 
     const expectedBills: Record<string, readonly { id: number; count: number }[]> = {
@@ -94,7 +95,7 @@ test('all ready specialists construct valid --specialist segments matching board
         GrindMyHerb: HERBLORE_SUPPLY_BILL.map(b => ({ id: b.itemId, count: b.count })),
         CastMyLoad: MAGIC_SUPPLY_BILL.map(b => ({ id: b.itemId, count: b.count })),
         BigBoner: PRAYER_SUPPLY_BILL.map(b => ({ id: b.itemId, count: b.count })),
-        SteelRod: SMITHING_SUPPLY_BILL.map(b => ({ id: b.itemId, count: b.count })),
+        SteelRod: SMITHING_SPECIALIST_KIT.map(k => ({ id: k.id, count: k.count })),
         Mineshafted: MINING_SPECIALIST_LIVE_KIT.map(k => ({ id: k.id, count: k.count })),
         Polevaulter: AGILITY_SPECIALIST_KIT.map(k => ({ id: k.id, count: k.count })),
         HiltsDeep: MELEE_PVP_CORE_KIT.map(k => ({ id: k.id, count: k.count })),
@@ -108,6 +109,7 @@ test('all ready specialists construct valid --specialist segments matching board
         HaggisMagic: MAGIC_BANK_SPECIALIST_KIT.map(k => ({ id: k.id, count: k.count })),
         HaggisAttack: ATTACK_QUESTS_KIT.map(k => ({ id: k.id, count: k.count })),
         HaggisHerb: HERBLORE_SUPPLY_BILL.map(b => ({ id: b.itemId, count: b.count })),
+        HaggisSmith: SMITHING_SPECIALIST_KIT.map(k => ({ id: k.id, count: k.count })),
     };
 
     const expectedTargets: Record<string, number> = {
@@ -123,7 +125,7 @@ test('all ready specialists construct valid --specialist segments matching board
         GrindMyHerb: 372,
         CastMyLoad: 1236,
         BigBoner: 1143,
-        SteelRod: 1255,
+        SteelRod: 1056,
         Mineshafted: 3557,
         Polevaulter: 6031,
         HiltsDeep: 2554,
@@ -137,6 +139,7 @@ test('all ready specialists construct valid --specialist segments matching board
         HaggisMagic: 1297,
         HaggisAttack: 2607,
         HaggisHerb: 372,
+        HaggisSmith: 1056,
     };
 
     const pvpCombatAccounts = new Set(['Shaftshooter', 'HiltsDeep', 'RockSolid', 'BigSwinger', 'FullBlooded', 'HaggisMelee', 'HaggisStr', 'HaggisDef', 'HaggisRange']);
@@ -217,13 +220,15 @@ test('all ready specialists construct valid --specialist segments matching board
     expect(magic.suppliers![0]!.args).toContain('--batch=0');
     expect(magic.suppliers![6]!.args).toContain('--batch=6');
 
-    const smith = resolveSpecialistSegment('SteelRod');
-    expect(smith.suppliers).toHaveLength(4);
-    expect(smith.suppliers![0]!.args).toContain('--role=starter');
-    for (let i = 1; i <= 3; i++) {
-        expect(smith.suppliers![i]!.args).toContain('--role=runner');
-        expect(smith.suppliers![i]!.args).toContain(`--runner=${i - 1}/3`);
-        expect(smith.suppliers![i]!.save.position).toEqual({ x: 3185, z: 3436, level: 0 });
+    for (const account of ['SteelRod', 'HaggisSmith']) {
+        const [first, caster, ...rest] = resolveSpecialistSegment(account).suppliers!;
+        expect(rest).toHaveLength(0);
+        expect(first!.args).toContain('--runner=0/2');
+        expect(first!.save.position).toEqual({ x: 2725, z: 3492, level: 0 });
+        expect(first!.save.inventory).toHaveLength(26);
+        expect(caster!.args).toContain('--runner=1/2');
+        expect(caster!.save.position).toEqual({ x: 3222, z: 3223, level: 0 });
+        expect(caster!.save.skills).toEqual({ Magic: 90 });
     }
 });
 
