@@ -1,6 +1,7 @@
 // The rate of pockets on thugs that helpers knock out (scripts/thieving-knockout-lib.ts).
 // Usage: bun scripts/measure/knockout-picks.ts <thief> <helper> <helper> <helper> [more helpers] [TICKS=200] [SETUP=600] [DEN=bandits GOAL=65]
-import { finish, openBot, type Session } from '../../packages/core/src/inprocess';
+import { finish, openBot } from '../../packages/core/src/bot';
+import type { Session } from '../../packages/core/src/inprocess';
 import { waitUntil } from '../../packages/core/src/ticks';
 import { BANDIT_DEN, KnockoutCrew, MENAPHITE_DEN, pickSleepers } from '../thieving-knockout-lib';
 
