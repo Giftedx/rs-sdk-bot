@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1798760293026,
+ "at": 1798760911321,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -125,7 +125,7 @@
     "--retry-repeat",
     "plan-61-legends-quest:2"
    ],
-   "enabled": true,
+   "enabled": false,
    "repeat": false,
    "goal": "Official Iron Man multi-hiscore speedrun, priority 1: plays only the stages in scripts/ironman-live-run/ready-rows.json (--ready-only) and waits logged out at the first stage that is not ready",
    "role": "rehearsal"
@@ -149,7 +149,7 @@
     "--retry-repeat",
     "plan-74-slayer-99:3"
    ],
-   "enabled": true,
+   "enabled": false,
    "repeat": false,
    "goal": "Official Iron Man multi-hiscore speedrun, fresh run alongside MoreHaggis: plays only the stages in scripts/ironman-live-run/ready-rows.json (--ready-only) and waits logged out at the first stage that is not ready",
    "role": "rehearsal"
@@ -170,7 +170,7 @@
     "--retry-repeat",
     "plan-73-rc-fire-yanille"
    ],
-   "enabled": true,
+   "enabled": false,
    "repeat": false,
    "goal": "Unofficial Iron Man multi-hiscore speedrun (status lost: ground_pickup) via scripts/ironman-live-run/live-runner.ts --account HaggisIron --plan optimized, by official Iron Man rules",
    "role": "rehearsal"
@@ -213,7 +213,7 @@
     "--retry-repeat",
     "plan-74-slayer-99:2"
    ],
-   "enabled": true,
+   "enabled": false,
    "repeat": false,
    "goal": "Official Iron Man multi-hiscore speedrun, fresh run alongside MoreHaggis and DeadHaggis: plays only the stages in scripts/ironman-live-run/ready-rows.json (--ready-only) and waits logged out at the first stage that is not ready",
    "role": "rehearsal"
@@ -264,7 +264,7 @@
     "--retry-repeat",
     "plan-61-legends-quest:2"
    ],
-   "enabled": true,
+   "enabled": false,
    "repeat": false,
    "goal": "Official Iron Man multi-hiscore speedrun, fresh run alongside DeadHaggis, NotHaggis and FastHaggis: plays only the stages in scripts/ironman-live-run/ready-rows.json (--ready-only) and waits logged out at the first stage that is not ready",
    "role": "rehearsal"
@@ -298,7 +298,7 @@
     "--retry-repeat",
     "plan-74-slayer-99:3"
    ],
-   "enabled": true,
+   "enabled": false,
    "repeat": false,
    "goal": "Official Iron Man multi-hiscore speedrun, fresh run alongside DeadHaggis, NotHaggis, FastHaggis and HaggisAgain: plays only the stages in scripts/ironman-live-run/ready-rows.json (--ready-only) and waits logged out at the first stage that is not ready",
    "role": "rehearsal"
@@ -913,42 +913,6 @@
    "repeat": false,
    "goal": "Slayer specialist haggisslayer: hand over the slayer-run kit",
    "role": "specialist-supplier"
-  },
-  {
-   "account": "YewFirst",
-   "script": "scripts/aio-logistics.ts",
-   "args": [
-    "walk-to",
-    "3185",
-    "3436",
-    "0",
-    "--or=2619,3332,0",
-    "--or-bank"
-   ],
-   "env": {
-    "RECOVERY_TARGET_HUB": "varrock_west"
-   },
-   "enabled": true,
-   "repeat": false,
-   "role": "army"
-  },
-  {
-   "account": "TheFullMonty",
-   "script": "scripts/aio-logistics.ts",
-   "args": [
-    "walk-to",
-    "3185",
-    "3436",
-    "0",
-    "--or=2619,3332,0",
-    "--or-bank"
-   ],
-   "env": {
-    "RECOVERY_TARGET_HUB": "varrock_west"
-   },
-   "enabled": true,
-   "repeat": false,
-   "role": "army"
   }
  ],
  "army": [
@@ -964,6 +928,7 @@
   "UnderMyKilt",
   "ballspinner",
   "bowbeforeme",
+  "deadhaggis",
   "dipstick",
   "fatstack",
   "fingerblastr",
@@ -974,6 +939,8 @@
   "mmtha0205",
   "mmthv2350",
   "moneyshot",
+  "morehaggis",
+  "nothaggis",
   "oreelse",
   "pickpockdick",
   "pocketpool",
@@ -983,7 +950,9 @@
   "sausagefest",
   "sporrandip",
   "swordinhand",
-  "woodpecker"
+  "thefullmonty",
+  "woodpecker",
+  "yewfirst"
  ],
  "builds": {
   "NabTheKnob": "pure-pray",
