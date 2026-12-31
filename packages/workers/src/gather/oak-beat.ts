@@ -13,6 +13,7 @@ import { holdSessionPrayer } from '../../../core/src/prayer-guard';
 import { componentId } from '../../../core/src/logout';
 import { RETALIATE_OFF, RETALIATE_ON } from '../../../core/src/retaliate';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
+import { pairTick } from './pair-tick';
 import { sendClock } from './send-clock';
 import { besideTree, chooseTree, logChance, OAK_START, OAK_TREES, facesTile, MISSILES_LEVEL, stepsTo, THROW_RANGE, throwTile, type Tile } from './oak-plan';
 
@@ -198,8 +199,9 @@ async function playOakBeat(s: Session, o: OakBeatOptions, prayer: () => Record<s
     // Until the prayer is on, each roll takes the knife and each knife tick takes a bone.
     const burying = () => (s.sdk.getSkill('Prayer')?.baseLevel ?? 1) < MISSILES_LEVEL && s.sdk.getInventory().some(i => i.id === BONES);
     let lastLevel = s.sdk.getSkill('Woodcutting')?.level ?? 1, waited = false, plannedAt = begin, was: Tile | undefined;
-    const seen = new Set<string>(), refused: string[] = [], clock = sendClock(s);
+    const seen = new Set<string>(), refused: string[] = [], clock = sendClock(s), pair = pairTick(s, o.thrower.s);
     while (!o.stop()) {
+        await pair.both();
         const n = s.tick(), st = s.sdk.getState(), at = pos(s);
         if (!st || !at) { await waitTicks(s, 1); continue; }
         const level = s.sdk.getSkill('Woodcutting')?.level ?? 1, pack = s.sdk.getInventory();
@@ -354,6 +356,7 @@ async function playOakBeat(s: Session, o: OakBeatOptions, prayer: () => Record<s
         await waitTicks(s, 1);
     }
     clock.stop();
+    pair.stop();
     if (o.trace) console.log(`REFUSED main ${refused.slice(0, 30).join(' | ')}\nREFUSED helper ${o.thrower.refused.slice(0, 30).join(' | ')}`);
-    return { ...res, expected: Math.round(expected * 10) / 10, ticks: s.tick() - begin, gaps, backs, sendMs: clock.text() };
+    return { ...res, expected: Math.round(expected * 10) / 10, ticks: s.tick() - begin, gaps, backs, sendMs: `${clock.text()} pair=${pair.waits}/${pair.lost}` };
 }
