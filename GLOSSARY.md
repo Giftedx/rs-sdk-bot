@@ -503,7 +503,7 @@ _Avoid_: co-op account, helper (a Helper supplies items)
 _Source_: `scripts/ironman-live-run/owner-hold.ts` (`stageAlt`), `scripts/ironman-live-run/plan-stages.ts` (`needsAlt`)
 
 **Prayer flick**:
-Prayer that is on only on the ticks it helps, so it costs no points. Two homes exist. The prayer guard turns protection and attack prayers on in a fight. The `prayer-flick` worker trains with flicks.
+Prayer that is on only on the ticks it helps. Each tick with the prayer on drains points, so only ticks with the prayer off save them. Two homes exist. The prayer guard turns protection and attack prayers on in a fight. The `prayer-flick` worker trains with flicks.
 _Avoid_: flicking (without the home)
 _Source_: `packages/core/src/prayer-guard.ts`, `packages/workers/src/combat/prayer-flick.ts`
 
