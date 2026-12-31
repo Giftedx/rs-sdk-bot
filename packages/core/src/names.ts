@@ -16,7 +16,7 @@ export const NAMES = {
     fishing: ['Mightyrod', 'Masterbaiter', 'LochNessRod', 'Fishfingerer'],
     cooking: ['Porksword', 'MeatNTwoVeg', 'Spitroaster', 'Sausagefest', 'Saltysausage'],
     crafting: ['Ballspinner', 'Crownjewels', 'Familyjewel', 'Glassblower', 'CutMyJewels'],
-    combat: ['Swordinhand', 'BraveHardon', 'TossTheCaber', 'Swordswallow', 'Unsheathed', 'Hiltsdeep', 'BigSwinger', 'RockSolid', 'FullBlooded', 'HaggisMelee', 'HaggisStr', 'HaggisAttack', 'HaggisSlayer', 'HaggisDef', 'HaggisRange'],
+    combat: ['Swordinhand', 'BraveHardon', 'TossTheCaber', 'Swordswallow', 'Unsheathed', 'Hiltsdeep', 'BigSwinger', 'RockSolid', 'FullBlooded', 'HaggisMelee', 'HaggisStr', 'HaggisAttack', 'HaggisSlayer', 'HaggisMaxed', 'HaggisDef', 'HaggisRange'],
     ranged: ['Shaftshooter', 'Earlyshooter', 'Pullmybow', 'Quiverfull'],
     magic: ['Abracadickra', 'Hocuspokeus', 'Wandwanker', 'CastMyLoad', 'HaggisMagic', 'HaggisMage'],
     prayer: ['Bigboner', 'BoneToPick', 'Bonezone'],

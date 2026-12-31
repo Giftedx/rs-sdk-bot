@@ -1,0 +1,184 @@
+// All skills to 99 on one fresh account and one login. The legs below play in order.
+// Usage: bun scripts/maxed-specialist.ts <account>        plays every leg that the account still lacks
+//        bun scripts/maxed-specialist.ts <account> <leg>  plays one leg of this file
+// Env: SUPPLIER  the holder of the kit maxed (scripts/aio-logistics.ts specialist-supplier), then the runners of the Body altar
+//      (kit runecraft, --role=runner). MAXED_UNTIL=<leg> ends after that leg, MAXED_FROM=<leg> starts at it, for a measurement.
+// The finished legs are in .practice/maxed-specialist/<account>.json, so a second start goes on with the next leg.
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { finish, openBot } from '../packages/core/src/bot';
+import { openBankOrChest } from '../packages/core/src/bank-trip';
+import { formatStep } from '../packages/core/src/chain-step';
+import { depositPack } from '../packages/core/src/deposit';
+import type { Session } from '../packages/core/src/inprocess';
+import { countById } from '../packages/core/src/inventory-count';
+import { hasStopFile } from '../packages/core/src/practice-paths';
+import { waitTicks, waitUntil } from '../packages/core/src/ticks';
+import { equipBatchFastOrBot } from '../packages/workers/src/combat/tick-combat';
+import { MAXED_BANK_TRADES, MAXED_CHICKEN_PEN, MAXED_START_KIT, type MaxedKitRow } from '../packages/workers/src/logistics/maxed-kit';
+import { fastTradeExternalReceive, GLORY_IDS, parseExternalSuppliers, skillLevel } from './fast-skills-lib';
+import { rubTeleport, skipTutorialFast, dropTutorialJunk, walkWaypointsSafe } from './gathering-specialist-lib';
+import { holdAccount } from './held-legs';
+import { resolveInProcessStep } from './ironman-live-run/plan-row-live';
+import { MAXED_RINGS, maxedBars, maxedGems, maxedHerbs } from './maxed-stock';
+import { runFletch99 } from './measure/haggis-first-five';
+import { seaSlugAndFly } from './measure/haggis-stage4';
+import { bankOpening, chargeLeg, knightPackLeg, OPENING_STEPS, ridgeExitLeg, slayerPackLeg, spidersLeg, wildPack, type BankOpening, type OpeningStep } from './measure/haggis-stage-seq';
+import { runStockBankPrep, windToDraynor } from './measure/haggis-tt-prep';
+
+const ROOT = resolve(import.meta.dir, '..');
+type Play = (s: Session, stop: () => boolean, cap: number) => Promise<string | void>;
+type Leg = { name: string } & ({ cap: number; play: Play } | { script: string; args: string[]; env?: Record<string, string> });
+
+const DRAYNOR: [number, number, number] = [3092, 3243, 1];
+const items = (rows: readonly (readonly [number, number])[]) => rows.map(([id, amount]) => ({ id, amount }));
+/** The packs of the quests around Draynor and Falador (haggis-stage-seq.ts buildStagingPlan with the realistic bill). */
+const OPENING: BankOpening = {
+    stock: [], prayerGoal: 43, quest: true, kitchen: true, anvil: true, west: true, herb: true, woods: true, drops: false,
+    vampire: items([[1917, 1], [2347, 1], [1550, 1], [563, 2], [554, 100], [556, 100], [562, 50], [385, 4], [2434, 1], [1712, 1], [1755, 1]]),
+    falador: items([[434, 6], [436, 4], [440, 2], [1059, 1], [1985, 1], [2434, 1], [379, 4], [565, 30], [556, 153], [563, 1], [555, 1]]),
+    druid: items([[2132, 1], [2134, 1], [2136, 1], [2138, 1]]),
+    prep: s => runStockBankPrep(s, MAXED_RINGS), gems: maxedGems(), smithing: maxedBars(), herbs: maxedHerbs(),
+};
+/** The spider pack with what the accounts have: 1,398 cannonballs, Ranging potion(3), and Prayer potions instead of Super restores. */
+export const MAXED_WILD_PACK = [...wildPack.filter(i => ![2, 2444, 3024].includes(i.id)), ...items([[2, 1398], [169, 3], [2434, 4]])];
+
+const missing = (offer: readonly { id: number; count: number }[], rows: readonly MaxedKitRow[]) =>
+    rows.filter(r => countById(offer, r.certId ?? r.id) < r.count);
+async function trade(s: Session, holder: string, rows: readonly MaxedKitRow[], waitFor: number): Promise<void> {
+    const at = s.tick();
+    let short = '';
+    await fastTradeExternalReceive(s, [holder], {
+        deadlineTick: at + waitFor, offerTimeoutTicks: 25,
+        acceptOffer: offer => {
+            const left = missing(offer, rows).map(r => `${r.id}:${countById(offer, r.certId ?? r.id)}/${r.count}`).join(' ');
+            if (left !== short && offer.length) console.log(`MAXED_KIT_SHORT ${left || 'none'}`);
+            short = left;
+            return !left;
+        },
+    });
+    console.log(`MAXED_KIT rows=${rows.length} ticks=${s.tick() - at}`);
+}
+async function depositEverything(s: Session): Promise<void> {
+    for (let i = 0; i < 4 && !s.sdk.getState()?.bank?.isOpen; i++) if (!(await openBankOrChest(s)).success) await waitTicks(s, 2);
+    await depositPack(s);
+    if (s.sdk.getInventory().length) throw Error('deposit left ' + s.sdk.getInventory().length + ' items');
+}
+
+/** The tutorial, Fletching 99 and Magic 7 at the chicken pen, then the bank of Draynor. */
+const start: Play = async (s, stop) => {
+    const holder = parseExternalSuppliers()[0]!;
+    if (skillLevel(s, 'Fletching') < 99) {
+        await skipTutorialFast(s, stop);
+        await dropTutorialJunk(s, stop, s.sdk.getInventory().length);
+        await walkWaypointsSafe(s, [[MAXED_CHICKEN_PEN.x, MAXED_CHICKEN_PEN.z, 1]], stop);
+        if (!missing(s.sdk.getInventory(), MAXED_START_KIT.slice(1)).length) console.log('MAXED_KIT start kit held');
+        else await trade(s, holder, MAXED_START_KIT, 1_500);
+        if (!(await equipBatchFastOrBot(s, [1381], { stop })).ok) throw Error('Missing air staff');
+        console.log('FLETCH ticks=' + await runFletch99(s, stop));
+    }
+    await windToDraynor(s, stop);
+    return 'at Draynor';
+};
+
+/** The bank trades. A trade that is in the bank already does not come again. */
+const kit: Play = async (s, stop) => {
+    const holder = parseExternalSuppliers()[0]!;
+    await rubTeleport(s, GLORY_IDS, /draynor/i,
+        p => p.level === 0 && p.worldX >= 3098 && p.worldX <= 3115 && p.worldZ >= 3240 && p.worldZ <= 3260, stop);
+    await walkWaypointsSafe(s, [DRAYNOR], stop);
+    await depositEverything(s);
+    for (const rows of MAXED_BANK_TRADES) {
+        const bank = s.sdk.getState()?.bank?.items ?? [];
+        if (!rows.some(r => countById(bank, r.id) < r.count)) continue;
+        await s.bot.closeBank();
+        await trade(s, holder, rows, 1_500);
+        await depositEverything(s);
+    }
+};
+
+const worker = (name: string, script: string, args: string[] = [], env: Record<string, string> = {}): Leg => ({ name, script, args, env });
+const quest = (name: string, env: Record<string, string> = {}) =>
+    worker(name, 'scripts/aio-quester.ts', ['sweep', name], { QUEST_SWEEP_STRICT_SOURCES: '1', ...env });
+const opening = (step: OpeningStep): Leg => ({ name: step, cap: 2_500, play: (s, stop, cap) => bankOpening(s, stop, cap, OPENING, step) });
+
+export const MAXED_LEGS: readonly Leg[] = [
+    { name: 'start', cap: 2_000, play: start },
+    worker('altars', 'scripts/runecraft-specialist.ts', [], { CAP: '6000' }),
+    { name: 'kit', cap: 2_500, play: kit },
+    ...OPENING_STEPS.map(opening),
+    worker('woods', 'scripts/generated/woodcutting.ts', [], {
+        WC_GIVERS: '', WC_SITE: 'draynor', TARGET: '99', PRAYER_TARGET: '99', WC_BANK_BONES: '1', WC_BURY: '1', CAP: '9000' }),
+    worker('fires', 'scripts/aio-skiller.ts', ['firemaking', 'order', 'TARGET_LEVEL=99', 'PROGRESSIVE=stock', 'CLEAR_PACK=1', 'TOOL_BUDGET=0', 'CAP=2500']),
+    quest('arena'),
+    { name: 'knight-pack', cap: 320, play: knightPackLeg },
+    worker('knights', 'scripts/aio-skiller.ts', ['thieving', 'knights', 'TARGET_LEVEL=99', 'TICKS=6000', 'STUN_RELOG=0', 'STUN_SUPERHEAT_IRON=to80']),
+    { name: 'charge', cap: 1_600, play: (s, stop, cap) => chargeLeg(s, stop, s.tick() + cap) },
+    quest('desertrescue', { TOURIST_TRAP_PICKS: 'agility,agility', TOURIST_TRAP_STRENGTH: '1' }),
+    quest('dwarfcannon'),
+    quest('waterfall'),
+    worker('mine', 'scripts/route/zoo-iron.ts', ['99']),
+    { name: 'fish', cap: 4_500, play: async (s, stop, cap) => JSON.stringify(await seaSlugAndFly(s, stop, cap, 800)) },
+    worker('cook', 'scripts/aio-skiller.ts', ['cooking', 'food', '3000', 'tuna,lobster,swordfish,shark', 'TARGET_LEVEL=99']),
+    { name: 'spiders', cap: 8_000, play: (s, stop) => spidersLeg(s, stop, MAXED_WILD_PACK) },
+    worker('agility', 'scripts/aio-skiller.ts', ['agility', 'order', 'wilderness', '99', 'AGI_POTION=0', 'AGI_MAX_LAPS=100', 'AGI_MAX_TICKS=8500', 'AGI_PROGRESS_TICKS=150', 'AGI_ENTRY_TICKS=400']),
+    { name: 'ridge-exit', cap: 600, play: ridgeExitLeg },
+    quest('zanaris'),
+    { name: 'slayer-pack', cap: 400, play: slayerPackLeg },
+    worker('dusty-key', 'scripts/aio-quester.ts', ['dusty-key']),
+    worker('slayer', 'scripts/route/slayer-training.ts', ['99', 'CAP=150000']),
+];
+
+const progressFile = (account: string) => join(ROOT, '.practice', 'maxed-specialist', `${account.toLowerCase()}.json`);
+function readDone(account: string): string[] {
+    const file = progressFile(account);
+    return existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as { done: string[] }).done : [];
+}
+function writeDone(account: string, done: readonly string[]): void {
+    mkdirSync(dirname(progressFile(account)), { recursive: true });
+    writeFileSync(progressFile(account), JSON.stringify({ done }) + '\n');
+}
+
+async function sessionLeg(account: string, name: string, cap: number, play: Play): Promise<void> {
+    let stopped = false;
+    const s = await openBot(account, { onStop: async () => { stopped = true; } });
+    const at = s.tick();
+    const stop = () => stopped || hasStopFile(account, ROOT) || s.tick() - at >= cap;
+    let ok = false, detail = '';
+    try {
+        await waitUntil(s, st => !!st?.inGame && !!st.player, { timeoutTicks: 20 });
+        await waitTicks(s, 2);
+        detail = await play(s, stop, cap) ?? '';
+        ok = !stop();
+    } catch (e) { detail = String(e); }
+    await finish([s], ok, `maxed-${name} ticks=${s.tick() - at} ${detail}`);
+}
+
+async function runLegs(account: string): Promise<void> {
+    for (const key of ['CAP', 'TARGET']) delete process.env[key];
+    const from = process.env.MAXED_FROM ?? MAXED_LEGS[0]!.name, until = process.env.MAXED_UNTIL ?? 'slayer';
+    const done = readDone(account).slice(), held = holdAccount(account);
+    let total = 0;
+    for (const leg of MAXED_LEGS.slice(MAXED_LEGS.findIndex(l => l.name === from)).filter(l => !done.includes(l.name))) {
+        if (hasStopFile(account, ROOT)) return held.end(false, 'stop file');
+        const at = held.tick();
+        const step = await resolveInProcessStep(formatStep('play' in leg
+            ? { script: 'scripts/maxed-specialist.ts', args: [leg.name], env: {} } : { script: leg.script, args: leg.args, env: leg.env ?? {} }));
+        const result = await held.run(step), ticks = held.tick() - at;
+        total += ticks;
+        console.log(`MAXED_LEG ${leg.name} ticks=${ticks} total=${total} ${result.slice(0, 260)}`);
+        if (!/^RESULT ok\b/.test(result)) return held.end(false, `leg ${leg.name}: ${result.replace(/^RESULT fail\s*/, '')}`);
+        done.push(leg.name);
+        writeDone(account, done);
+        if (leg.name === until && until !== 'slayer') return held.end(true, `Maxed legs to ${until}`);
+    }
+    return held.end(true, 'Maxed legs=' + done.length);
+}
+
+if (import.meta.main) {
+    const [account, name] = process.argv.slice(2);
+    const leg = MAXED_LEGS.find(l => l.name === name);
+    if (!account || (name && !(leg && 'play' in leg))) throw Error('usage: maxed-specialist.ts <account> [leg]');
+    if (leg && 'play' in leg) await sessionLeg(account, leg.name, leg.cap, leg.play);
+    else await runLegs(account);
+}

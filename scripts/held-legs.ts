@@ -16,6 +16,8 @@ import { adoptStopRoute, borrowSession, closeLentDialog, lendRelog, openRoutedSe
 export interface HeldAccount {
     /** Plays one script on the held login and returns its RESULT line. */
     run(step: Step): Promise<string>;
+    /** The tick of the held login, 0 before the first login. */
+    tick(): number;
     /** Logs the account out, prints the only RESULT line of the run and ends the process. */
     end(ok: boolean, detail: string): Promise<never>;
 }
@@ -102,5 +104,5 @@ export function holdAccount(account: string): HeldAccount {
         if (!live || ended) console.log(`RESULT ${ok ? 'ok' : 'fail'} ${detail}`);
         process.exit(final ? 0 : 1);
     };
-    return { run, end };
+    return { run, end, tick: () => live?.tick() ?? 0 };
 }

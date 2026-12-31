@@ -437,12 +437,14 @@ export async function runRunecraftSpecialist(
  const deadline = start + opts.cap;
 
  await skipTutorialFast(spec, deadline);
- await dropItemsFast(spec, new Set(), deadline);
-
  const glorySet = new Set<number>(GLORY_IDS);
- await fastTradeExternalReceive(spec, supplierNames, {
+ // A longer run brings its own glory, and it can start this leg again behind an altar trade.
+ await dropItemsFast(spec, new Set([...GLORY_IDS, ITEM_IDS.air_talisman, ITEM_IDS.body_talisman, ITEM_IDS.blankrune]), deadline);
+ const holds = (id: number) => countItem(spec.sdk.getInventory(), id) > 0;
+ const glory = spec.sdk.getInventory().some(i => glorySet.has(i.id));
+ if (!glory || !holds(ITEM_IDS.body_talisman)) await fastTradeExternalReceive(spec, supplierNames, {
   acceptOffer: offer =>
-   offer.some(o => glorySet.has(o.id)) && offer.some(o => o.id === activeAltar.talismanId || o.id === ITEM_IDS.body_talisman),
+   (glory || offer.some(o => glorySet.has(o.id))) && offer.some(o => o.id === activeAltar.talismanId || o.id === ITEM_IDS.body_talisman),
   deadlineTick: deadline,
  });
 

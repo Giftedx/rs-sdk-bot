@@ -51,6 +51,7 @@ export const READY_SPECIALIST_ACCOUNTS = [
     'HaggisHerb',
     'HaggisSlayer',
     'HaggisSmith',
+    'HaggisMaxed',
 ] as const;
 
 export type ReadySpecialistAccount = (typeof READY_SPECIALIST_ACCOUNTS)[number];
@@ -211,6 +212,30 @@ function slayerSuppliers(): readonly SpecialistSupplierDef[] {
         args: ['--companion', '{ACTOR}', 'tank', 'slayer-melee', String(1 - i)],
         env: PVP_COMPANION_GUARD_ENV,
         save: () => ({ ...save, position: { ...tanks[1].position! }, inventory: [...tanks[1].inventory!] }),
+    }))];
+}
+
+/** The holder of the kit maxed at the chicken pen of Lumbridge, and the runners of the Body altar. */
+function maxedSuppliers(): readonly SpecialistSupplierDef[] {
+    const { MAXED_BANK_KIT, MAXED_ALTAR_KIT, MAXED_START_KIT, MAXED_CHICKEN_PEN } = loadMod<typeof import('../../packages/workers/src/logistics/maxed-kit')>('../../packages/workers/src/logistics/maxed-kit');
+    const { BODY_RUNNER_COUNT } = loadMod<typeof import('../runecraft-specialist')>('../runecraft-specialist');
+    const ITEM_IDS = getItemIds();
+    return [{
+        script: 'scripts/aio-logistics.ts',
+        args: ['specialist-supplier', '{ACTOR}', '--kit=maxed', '12000'],
+        save: () => ({
+            position: { ...MAXED_CHICKEN_PEN },
+            inventory: MAXED_START_KIT.map(k => ({ id: k.id, count: k.count })),
+            bank: [...MAXED_ALTAR_KIT, ...MAXED_BANK_KIT].map(k => ({ id: k.id, count: k.count })),
+        }),
+    }, ...Array.from({ length: BODY_RUNNER_COUNT }, (): SpecialistSupplierDef => ({
+        script: 'scripts/aio-logistics.ts',
+        args: ['specialist-supplier', '{ACTOR}', '--kit=runecraft', '--role=runner', '--bank-x=3094', '--bank-z=3491', '12000'],
+        save: () => ({
+            position: { x: 3050, z: 3442, level: 0 },
+            inventory: expandKitToSave([{ id: ITEM_IDS.body_talisman, count: 1 }, { id: ITEM_IDS.blankrune, count: 26 }]),
+            bank: [{ id: ITEM_IDS.blankrune, count: 1_100 }],
+        }),
     }))];
 }
 
@@ -740,6 +765,16 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
         planTicks: 1015,
         planSource: 'hosted rehearse-specialist-cli HaggisSmith board 1005/1005/1019t, logout 1010/1010/1024t (<=1056t vs #1 1078t)',
         targetCap: 1056,
+    },
+    {
+        account: 'HaggisMaxed',
+        id: 'haggismaxed-overall',
+        script: 'scripts/maxed-specialist.ts',
+        env: { QUEST_SWEEP_STRICT_SOURCES: '1' },
+        suppliers: maxedSuppliers,
+        planTicks: 88_000,
+        planSource: 'estimate: hosted haggis-stage-seq --isolated-overall 90543t without Prayer potions (<=90892t vs #1 92747t)',
+        targetCap: 90_892,
     },
 ];
 

@@ -148,8 +148,9 @@ async function prepareTravelFromArdyBank(main: Session, m: Meter): Promise<void>
     );
 }
 
+export interface SmithJob { bar: number; bars: number; band: string; xp: number; level: number }
+
 export function smithJobs(startLevel: number) {
-    interface SmithJob { bar: number; bars: number; band: string; xp: number; level: number }
     const jobs: SmithJob[] = [];
     for (const st of ladder(SMITHING, startLevel)) {
         const [bar, bars] = Object.entries(st.band.inputs)[0]!;
@@ -161,8 +162,21 @@ export function smithJobs(startLevel: number) {
     return jobs;
 }
 
-export async function runSmithingTo99(main: Session, m: Meter, isStopped: () => boolean): Promise<void> {
-    const jobs = smithJobs(level(main, 'Smithing'));
+/** Iron to level 48, all the steel, then iron again: 99 without mithril and adamantite. */
+export function ironSteelJobs(startXp: number, steelBars: number): SmithJob[] {
+    const bands = SMITHING.filter(b => !/mithril|adamant/.test(b.name)), jobs: SmithJob[] = [];
+    let xp = startXp, steel = steelBars;
+    while (xp < xpForLevel(99)) {
+        const band = bands.filter(b => xp >= xpForLevel(b.from) && (!b.inputs.steel_bar || steel >= b.inputs.steel_bar)).at(-1)!;
+        const [bar, bars] = Object.entries(band.inputs)[0]!;
+        jobs.push({ bar: objId(bar), bars, band: band.name, xp: band.xp, level: band.from });
+        if (band.inputs.steel_bar) steel -= bars;
+        xp += band.xp * 25;
+    }
+    return jobs;
+}
+
+export async function runSmithingTo99(main: Session, m: Meter, isStopped: () => boolean, jobs: SmithJob[] = smithJobs(level(main, 'Smithing'))): Promise<void> {
     let i = 0;
     while (i < jobs.length && !isStopped() && level(main, 'Smithing') < 99) {
         await clearDialogs(main, m, 'close');

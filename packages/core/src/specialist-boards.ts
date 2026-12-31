@@ -36,7 +36,15 @@ export const SPECIALIST_BOARDS: Readonly<Record<string, {name:string; category:n
     haggisherb: {name:'Herblore', category:16},
     haggisslayer: {name:'Slayer', category:19},
     haggissmith: {name:'Smithing', category:14},
+    haggismaxed: {name:'Overall', category:0},
 };
+
+/** The skills that the board Overall counts. */
+export const BOARD_SKILLS: readonly string[] = [...new Set(Object.values(SPECIALIST_BOARDS).map(b => b.name))].filter(name => name !== 'Overall');
+/** The total level of an account with level 99 in all 20 skills: the best value of the board Overall. */
+export const MAXED_TOTAL = BOARD_SKILLS.length * 99;
+/** The best level that a board can show. */
+export const topLevel = (board: string): number => board === 'Overall' ? MAXED_TOTAL : 99;
 
 // Specialist accounts that have logged in: the owner recycles them into the fleet. They keep their board row (the
 // board and its route spec stay), but no specialist launch gate, reservation or campaign applies to them; their board
