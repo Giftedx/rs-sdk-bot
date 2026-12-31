@@ -1273,7 +1273,7 @@ try {
             noteDrain(label);
             const now = s.tick(), me = pos()!, age = now - lastHit(), there = near(to.x, to.z, 0);
             // Few points left: no more slow steps beside the spiders (a death at 2577,9876 in a bench play).
-            if (age >= (there ? 5 : 7) || (there && age <= 2) || prayerPoints() < WATERFALL_CROSS_PRAYER) break;
+            if (age >= (there ? 5 : 7) || (there && age <= 1) || prayerPoints() < WATERFALL_CROSS_PRAYER) break;
             const rat: any = (st()?.nearbyNpcs ?? []).find((n: any) => n.index === target);
             const gap = rat ? Math.max(Math.abs((rat.tileX ?? rat.x) - me.worldX), Math.abs((rat.tileZ ?? rat.z) - me.worldZ)) : 0;
             behind = gap > 1 ? behind + 1 : 0;
@@ -1444,7 +1444,10 @@ try {
     }
     // The last spider on the way stands beside the ledge exit. With too few points left the account turns back there, not at
     // the door.
-    if (!inRoom) await quietRun('double door', ...approachDoor, reserveLow);
+    // A hit in the hall keeps the spiders off for 8 ticks, which the run to the door takes. A click on the door from there opens it on
+    // arrival. With a walk click first it opened 1 to 2 ticks later, and the next attack came then (2 of 24 bench plays).
+    const hitInHall = (): boolean => (pos()?.worldX ?? 9999) <= 2583 && hitSince(s.tick() - 6)() >= 0;
+    if (!inRoom) await quietRun('double door', ...approachDoor, () => reserveLow() || hitInHall());
     while (!inRoom) {
         if (reserveLow()) {
             await restoreAndReturn();
