@@ -338,6 +338,13 @@ export const MELEE_PVP_WHIP_KIT: readonly KitSpecItem[] = [
     { id: 2440, name: 'Super strength(4)', count: 4, stackable: false },
 ];
 
+/** Both weapons, two sharks and five super strength potions: 28 slots (MELEE_PVP_SCIM_WHIP_KIT of combat-quest-specialists.ts). */
+export const MELEE_PVP_SCIM_WHIP_KIT: readonly KitSpecItem[] = [
+    ...MELEE_PVP_SCIM_KIT.map(item => (item.id === 385 ? { ...item, count: 2 } : item)),
+    { id: 4151, name: 'Abyssal whip', count: 1, stackable: false },
+    { id: 2440, name: 'Super strength(4)', count: 5, stackable: false },
+];
+
 export const STRENGTH_SPECIALIST_KIT: readonly KitSpecItem[] = MELEE_PVP_SPECIALIST_KIT;
 export const DEFENCE_SPECIALIST_KIT: readonly KitSpecItem[] = MELEE_PVP_SPECIALIST_KIT;
 export const ATTACK_PVP_SPECIALIST_KIT: readonly KitSpecItem[] = MELEE_PVP_SPECIALIST_KIT;
@@ -764,6 +771,7 @@ export const SPECIALIST_KITS = {
     hitpoints: HP_SPECIALIST_KIT,
     'hitpoints-pvp': HITPOINTS_PVP_SPECIALIST_KIT,
     'hitpoints-pvp-scim': MELEE_PVP_SCIM_KIT,
+    'hitpoints-scim-whip': MELEE_PVP_SCIM_WHIP_KIT,
     strength: STRENGTH_SPECIALIST_KIT,
     'strength-scim': MELEE_PVP_SCIM_KIT,
     defence: DEFENCE_SPECIALIST_KIT,

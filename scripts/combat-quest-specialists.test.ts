@@ -690,6 +690,17 @@ describe('Combat-quest specialists: safety, targeting, and registration', () => 
         expect(resolveSupplierKitPlan('defence-whip').combined).toEqual(MELEE_PVP_WHIP_KIT);
     });
 
+    test('NEXT_WEAPON_ID trains Strength with the scimitar and the next board with the whip', async () => {
+        const { MELEE_PVP_SCIM_KIT, MELEE_PVP_SCIM_WHIP_KIT, boardWeapon, meleeRunKit, resolveNextWeaponId } = await import('./combat-quest-specialists');
+        expect([resolveNextWeaponId(''), resolveNextWeaponId('4151')]).toEqual([null, 4151]);
+        expect([boardWeapon('strength', 1333, 4151), boardWeapon('hitpoints', 1333, 4151), boardWeapon('hitpoints', 1333, null)]).toEqual([1333, 4151, 1333]);
+        expect(meleeRunKit(1333, null)).toEqual(MELEE_PVP_SCIM_KIT);
+        expect(meleeRunKit(1333, 4151)).toBe(MELEE_PVP_SCIM_WHIP_KIT);
+        expect(() => meleeRunKit(1319, 4151)).toThrow('no kit holds');
+        expect(kitSlotTotal(MELEE_PVP_SCIM_WHIP_KIT)).toBe(28);
+        expect(resolveSupplierKitPlan('hitpoints-scim-whip').combined).toEqual(MELEE_PVP_SCIM_WHIP_KIT);
+    });
+
     test('a scimitar swings normally and a Rune 2h relogs, unless SWING_MODE says otherwise', async () => {
         const { normalSwingStyle, resolveBoardOrder, resolveNextBoards, resolveSwingMode, resolveSwingPotions } = await import('./combat-quest-specialists');
         const { componentId } = await import('../packages/core/src/logout');
