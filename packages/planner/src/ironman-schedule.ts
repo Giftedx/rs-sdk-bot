@@ -1771,6 +1771,8 @@ const ECTO_TICKS = 460, ECTO_PRAYER_XP = 8 * (7_200 - 1_800);
 const SCIMITAR_PACE = 74_460 / 64_007, SCIMITAR_TRIP_TICKS = 390;
 /** The 102,000 coins of the scimitar (mm-helpers.ts DRAGON_SCIMITAR_COINS) less the 30,500 of the dagger, and 2,250 for air runes (plan-row-live.ts SCIMITAR_AIR_COINS). */
 export const SCIMITAR_EXTRA_COINS = 73_750;
+/** Pirate's Treasure, Goblin Diplomacy, Ernest the Chicken and Black Knight's Fortress, which the row of Rune Mysteries leaves out. */
+const SLAY_LATE_QUEST_TICKS = 2_270;
 /** Lost City from Draynor after Monkey Madness (ESTIMATE). */
 const LOST_CITY_TICKS = 900;
 export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
@@ -1815,6 +1817,8 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
     // An account for the Slayer board alone: the quests that open One Small Favour, Monkey Madness and Lost City, then Slayer.
     // The river gives the food, so the row needs no Cooking 99.
     'slay-board': { rows: {
+        'rune-mysteries': row => ({ ...row, qp: 1, ticks: { ...row.ticks!, floor: 460, realistic: 500 } }),
+        'qp-free-late': row => work(SLAY_LATE_QUEST_TICKS)({ ...row, qp: (row.qp ?? 0) + 14 }),
         'slayer-99': row => ({ ...setup(LOST_CITY_TICKS)(row), requires: ['monkey-madness', 'shilo-village', 'knights-sword', 'rune-mysteries', 'wc-36-unlock', 'lundail-runes'] }),
     } },
     // 38 laws at Lundail, and those of the later rows from Tutab inside Monkey Madness.
