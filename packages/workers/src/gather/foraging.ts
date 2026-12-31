@@ -1122,6 +1122,8 @@ function chickenSpawns(): { x: number; z: number; level: number }[] {
  * player can see it. Live IronKilt plan-41 swept at 140 and kept 3.7 feathers per kill of the 5 that a chicken drops.
  */
 export const FEATHER_SWEEP_AGE = 90;
+/** The own-kill guard of an Iron Man forgets a kill after 90 ticks (own-kill.ts), and a sweep walks up to 25 ticks. */
+export const IRON_FEATHER_SWEEP_AGE = 60;
 /** The ticks the Gerrant buyer waits to see a burst of feather buys land before it takes the shelf as done. */
 export const FEATHER_BUY_SEEN_TICKS = 4;
 /** Gerrant's Fishy Business at Port Sarim: the fly fishing rod, and 1,000 feathers of which one comes back each tick (port_sarim.inv fishingshop). */
@@ -1239,7 +1241,7 @@ export async function runFeathers(
     const deadUntil = new Map<number, number>();
     // An Iron Man stage takes only the piles of its own kills (the session's own-kill loot guard): a pile from another
     // player's kill ends Iron Man status.
-    const ownOnly = ironmanGroundRules();
+    const ownOnly = ironmanGroundRules(), sweepAge = ownOnly ? IRON_FEATHER_SWEEP_AGE : FEATHER_SWEEP_AGE;
     let foreignSkipped = 0;
     let sweepingBatch = false;
     let nextAttackTick = 0;
@@ -1303,7 +1305,7 @@ export async function runFeathers(
         const op = c?.optionsWithIndex?.find(o => /^attack$/i.test(o.text))?.opIndex;
         const enoughGround = countItems(s, FEATHER) + groundFeathers >= TARGET;
         if (piles.length === 0) sweepingBatch = false;
-        else if (enoughGround || piles.length >= 14 || oldestAge >= FEATHER_SWEEP_AGE || (!c && piles.length >= 6)) sweepingBatch = true;
+        else if (enoughGround || piles.length >= 14 || oldestAge >= sweepAge || (!c && piles.length >= 6)) sweepingBatch = true;
         const cooldownLeft = Math.max(0, nextAttackTick - tickNow);
         const adjCooldownLoot = !sweepingBatch && cooldownLeft >= 2 && piles.length > 0 && piles[0]!.distance === 0;
         const idleNearbyLoot = !sweepingBatch && !c && piles.length > 0 && piles[0]!.distance <= 5;

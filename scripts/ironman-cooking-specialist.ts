@@ -1,7 +1,8 @@
 // Iron Man, new account to 99 Cooking with no supply from another player.
-// 1. Take the knife of Lumbridge castle and a log, and net shrimps at Draynor to Fishing 20.
-// 2. Take the 25 coins of the tutorial from the Draynor bank. Buy a fly rod and a few feathers from Gerrant.
-// 3. Kill the chickens of the Lumbridge pen for the rest of the feathers. A catch takes one feather.
+// 1. Take the knife beside Lumbridge castle. Kill the chickens of the Lumbridge pen for the feathers. A catch takes one
+//    feather. The fights also give the levels that keep the dark wizards of Draynor away.
+// 2. Chop a log and net shrimps at Draynor to Fishing 20.
+// 3. Take the 25 coins of the tutorial from the Draynor bank. Buy a fly rod and the last feathers from Gerrant.
 // 4. Catch trout and salmon at the Lumbridge river and cook them on fires beside it (runLumbridgeFlyCooking, FISH_COOK_ONLY).
 // Each step looks at the pack and the levels first, so a stopped run goes on where it stands.
 // Usage: bun scripts/ironman-cooking-specialist.ts <account> [CAP=7000] [FEATHERS=520]
@@ -10,6 +11,7 @@ import { gatherItems } from '../packages/core/src/gather';
 import type { Session } from '../packages/core/src/inprocess';
 import { hasIronmanLossGate } from '../packages/core/src/ironman-loss-gate';
 import { componentId } from '../packages/core/src/logout';
+import { setCombatStyleSeen } from '../packages/core/src/open-board-style';
 import { waitUntil } from '../packages/core/src/ticks';
 import { getWorld } from '../packages/core/src/bot';
 import { openShopNpc } from '../packages/workers/src/bank-artisan/amulet-trip';
@@ -26,8 +28,8 @@ const BRONZE_AXE = 1351, TINDERBOX = 590, BRONZE_SWORD = 1277, WOODEN_SHIELD = 1
 const XP_99 = 998_458;
 /** The bank of a new account holds 25 coins (tutorial.rs2 tutorial_complete). A fly rod costs 5, a feather 2. */
 const BANK_COINS = 25, ROD_COINS = 5;
-/** Trees between the knife and Draynor, and the net spots there. */
-const ROAD_TREES = { x: 3195, z: 3212 }, DRAYNOR_SPOTS = { x: 3087, z: 3229 }, DRAYNOR_BANK = { x: 3092, z: 3245, level: 0 };
+/** Trees on the road into Draynor, and the net spots there. */
+const ROAD_TREES = { x: 3104, z: 3257 }, DRAYNOR_SPOTS = { x: 3087, z: 3229 }, DRAYNOR_BANK = { x: 3092, z: 3245, level: 0 };
 const PEN = '3229,3298';
 /** Fly fishing takes Fishing 20 (freshfish.rs2). */
 const FLY_LEVEL = 20;
@@ -37,14 +39,18 @@ const TRAVEL_KEEP: ReadonlySet<number> = new Set([COINS, KNIFE, LOGS, NET, FLY_R
 const RIVER_KEEP: ReadonlySet<number> = new Set([KNIFE, LOGS, FLY_ROD, FEATHER, RAW_SHRIMPS, BRONZE_AXE, TINDERBOX]);
 const USER_EVENTS = 5;
 
-export type CookStep = 'knife' | 'shrimps' | 'rod' | 'feathers' | 'river';
-/** The next step of the route for what the account has. The river worker gets a small shortfall of feathers itself. */
+/** The feathers that the coins of the tutorial buy at 2 each, and a shortfall that the river worker gets itself. */
+const SHOP_FEATHERS = 10, RIVER_SHORTFALL = 60;
+
+export type CookStep = 'knife' | 'feathers' | 'shrimps' | 'rod' | 'river';
+/** The next step of the route for what the account has. */
 export function cookStep(o: { knife: boolean; rod: boolean; fishing: number; feathers: number; cookingXp: number; target: number }): CookStep {
     if (!o.knife) return 'knife';
-    if (o.fishing < FLY_LEVEL) return 'shrimps';
-    if (!o.rod) return 'rod';
+    const ready = o.rod && o.fishing >= FLY_LEVEL;
     // A run that stopped at the river comes back with fewer feathers and more Cooking XP.
-    return o.feathers < Math.ceil(o.target * Math.max(0, 1 - o.cookingXp / XP_99)) - 40 || (o.cookingXp < 1 && o.feathers < o.target) ? 'feathers' : 'river';
+    const need = ready ? Math.ceil(o.target * Math.max(0, 1 - o.cookingXp / XP_99)) - RIVER_SHORTFALL : o.target - SHOP_FEATHERS;
+    if (o.feathers < need) return 'feathers';
+    return o.fishing < FLY_LEVEL ? 'shrimps' : o.rod ? 'river' : 'rod';
 }
 
 const base = (s: Session, skill: string) => s.sdk.getSkill(skill)?.baseLevel ?? 0;
@@ -129,9 +135,11 @@ if (import.meta.main) {
         feathers: async () => {
             await wield(main, BRONZE_SWORD, stop);
             // Style 1 of a sword is the aggressive stab: a higher hit kills a chicken of 3 Hitpoints in one blow.
-            await main.direct({ type: 'setCombatStyle', style: 1, reason: 'SDK' });
+            const style = await setCombatStyleSeen(main, () => main.direct({ type: 'setCombatStyle', style: 1, reason: 'SDK' }),
+                () => main.sdk.getState()?.combatStyle?.currentStyle === 1);
+            if (!style) throw Error('the sword kept its style');
             await runFeathers(main, {
-                pen: PEN, target, ticks: Math.max(1, cap - elapsed()), stop,
+                pen: PEN, target: target - SHOP_FEATHERS, ticks: Math.max(1, cap - elapsed()), stop,
                 guard: async () => { if ((at()?.hp ?? 10) <= EAT_AT) await eatAnyFood(main); },
             });
         },
