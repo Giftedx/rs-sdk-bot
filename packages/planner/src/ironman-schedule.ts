@@ -804,7 +804,7 @@ export function loadIronmanSeeds(mode: Mode, path = IRONMAN_SEEDS_FILE): string[
 }
 
 /** New runs that play the stored order of an older run. An entry of the account's own wins. */
-export const IRONMAN_ORDER_OF: Readonly<Record<string, string>> = { HaggisBTW: 'HaggisAgain', HaggisNew: 'HaggisAgain', WeeHaggis: 'HardRockCafe', HaggisLuck: 'NextSafe', HaggisUnluck: 'NextSafe', HaggisIronSm: 'SmithOnly' };
+export const IRONMAN_ORDER_OF: Readonly<Record<string, string>> = { HaggisBTW: 'HaggisAgain', HaggisNew: 'HaggisAgain', WeeHaggis: 'HardRockCafe', HaggisLuck: 'NextSafe', HaggisUnluck: 'NextSafe', HaggisIronSm: 'SmithOnly', HaggisIronPr: 'PrayOnly' };
 
 /** The name in the seeds file whose order and cuts `account` plays. Its practice proof in ready-rows.json has this name too. */
 export function ironmanOrderName(account: string, path = IRONMAN_SEEDS_FILE): string {
@@ -1796,6 +1796,14 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
     'early-lundail': { rows: { 'lundail-runes': ({ minLevel: { magic, ...minLevel } = {}, ...row }) => ({ ...row, minLevel, coins: { ...row.coins!, cost: EARLY_LUNDAIL_COINS } }) } },
     // The nails and the axe from the mine under the Grand Tree in place of the Mining Guild.
     'gnome-mine': {},
+    // An account for the Prayer board alone: The Restless Ghost, Waterfall Quest, Merlin's Crystal and Holy Grail pay for their
+    // own kit, and the bone yard gives the rest (extra:solo-prayer-yard).
+    'prayer-board': { rows: {
+        waterfall: ({ coins: _, minLevel: _levels, ...row }) => row,
+        'merlins-crystal': ({ coins: _, minLevel: _levels, ...row }) => row,
+        'holy-grail': ({ coins: _, minLevel: _levels, ...row }) => row,
+        'pray-finish': row => ({ ...row, requires: ['holy-grail'], train: { ...row.train!, xpPerTick: { ...row.train!.xpPerTick, floor: 31, realistic: 31 } } }),
+    } },
     // 38 laws at Lundail, and those of the later rows from Tutab inside Monkey Madness.
     'tutab-laws': { rows: { 'lundail-runes': row => ({ ...row, coins: { ...row.coins!, cost: Math.max(0, (row.coins!.cost ?? 0) - TUTAB_LAWS_LUNDAIL_COINS) } }),
         'monkey-madness': row => ({ ...row, coins: { ...row.coins!, cost: (row.coins!.cost ?? 0) + TUTAB_LAWS_MM_COINS } }) } },

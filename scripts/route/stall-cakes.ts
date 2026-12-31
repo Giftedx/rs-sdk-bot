@@ -23,6 +23,9 @@ import { offlineClock } from '../../packages/core/src/wait-offline';
 
 export const CAKE = 1891;
 export const CAKES = [1891, 1893, 1895];
+/** The stall gives bread too, and Merlin's Crystal takes one: KEEP_BREAD=1 keeps the first. */
+const BREAD = 2309;
+const wantsBread = (s: Session) => process.env.KEEP_BREAD === '1' && countById(s.sdk.getInventory(), BREAD) === 0;
 const STALL_THIEVING = 5;
 /** A trout. A quest takes no smaller food into a fight. */
 const REAL_MEAL_HP = 7;
@@ -136,10 +139,10 @@ export async function stallCakes(first: Session, want = 6, cap = 1200, deps: Par
     const spent = () => past + s.tick() - start;
     for (;;) {
         const r = await steal(s, {
-            done: () => cakes(s) >= want,
+            done: () => cakes(s) >= want && !wantsBread(s),
             deadline: s.tick() + cap - spent(),
             ...(refusedRelog ? {} : { maxWatched: GUARD_TICKS }),
-            keep: id => CAKES.includes(id),
+            keep: id => CAKES.includes(id) || (id === BREAD && wantsBread(s)),
             // The knight farm in front of this step can end at half the Hitpoints. The thief eats what he steals, so only
             // an empty pack at a quarter stops him.
             hpLow: () => hp() <= floor && (cakes(s) > 0 || hp() <= floor / 2),
