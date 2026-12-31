@@ -46,13 +46,25 @@ export const SPECIALIST_BOARDS: Readonly<Record<string, {name:string; category:n
 };
 
 /**
- * The two stones of the Crafting run that decide its length and its price. Each pair passes 99 with one stone lost: two of the diamonds are spare.
- * Other pairs: 107 and 206, or 145 and 173. Each takes a few ticks more than 82 and 222.
+ * The kits of the Crafting run, by their dragonstones. CRAFTING_STONES names the kit for a rehearsal, the receipt carries it to the live
+ * job, and the holder's kit follows from the rehearsed counts. Each kit passes 99 with one stone lost: two of the diamonds are spare.
  */
-export const CRAFTING_EDGE_STONES = {
-    diamond: 82,
-    dragonstone: 222,
+export const CRAFTING_EDGE_KITS = {
+    '222': { diamond: 82, dragonstone: 222, planTicks: 119 },
+    '206': { diamond: 107, dragonstone: 206, planTicks: 120 },
+    '190': { diamond: 125, dragonstone: 190, planTicks: 121 },
+    '173': { diamond: 145, dragonstone: 173, planTicks: 122 },
+    '160': { diamond: 164, dragonstone: 160, planTicks: 123 },
 } as const;
+export type CraftingStones = keyof typeof CRAFTING_EDGE_KITS;
+
+export function craftingStones(raw: string | undefined): CraftingStones {
+    const key = raw || '222';
+    if (!Object.hasOwn(CRAFTING_EDGE_KITS, key)) {
+        throw Error(`CRAFTING_STONES=${key} is no kit of the Crafting run (expected ${Object.keys(CRAFTING_EDGE_KITS).join(', ')})`);
+    }
+    return key as CraftingStones;
+}
 
 // Specialist accounts that have logged in: the owner recycles them into the fleet. They keep their board row (the
 // board and its route spec stay), but no specialist launch gate, reservation or campaign applies to them; their board

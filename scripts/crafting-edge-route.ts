@@ -3,7 +3,7 @@
 // click. The bank loads are planned around that queue, so the click falls on a tick with no box left.
 import { ownTileWalk } from '../packages/core/src/bank-trip';
 import type { Session } from '../packages/core/src/inprocess';
-import { CRAFTING_EDGE_STONES } from '../packages/core/src/specialist-boards';
+import { CRAFTING_EDGE_KITS, craftingStones, type CraftingStones } from '../packages/core/src/specialist-boards';
 import { countItem, GLORY_IDS, ITEM_IDS, levelForXp, playerPos, skillLevel, skillXp, waitTicks } from './fast-skills-lib';
 
 export const EDGE_BANK_STAND = { x: 3094, z: 3491, level: 0 } as const;
@@ -15,25 +15,28 @@ export const BLAMISH_MYRE_SHELL = 3345;
  * What the chisel cuts from level 15 to 99, in level order. The shells and sapphires come unnoted, so their level messages
  * pass on the way to the bank. Two shells give level 20 from any level 15.
  */
-export const EDGE_GEMS: readonly { id: number; certId?: number; level: number; xp: number; count: number }[] = [
+export const edgeGems = (stones: CraftingStones): readonly { id: number; certId?: number; level: number; xp: number; count: number }[] => [
  { id: BLAMISH_MYRE_SHELL, level: 15, xp: 812.5, count: 2 },
  { id: ITEM_IDS.uncut_sapphire, level: 20, xp: 1250, count: 2 },
  { id: ITEM_IDS.uncut_emerald, certId: 1622, level: 27, xp: 1687.5, count: 3 },
  { id: ITEM_IDS.uncut_ruby, certId: 1620, level: 34, xp: 2125, count: 5 },
- { id: ITEM_IDS.uncut_diamond, certId: 1618, level: 43, xp: 2687.5, count: CRAFTING_EDGE_STONES.diamond },
- { id: ITEM_IDS.uncut_dragonstone, certId: 1632, level: 55, xp: 3437.5, count: CRAFTING_EDGE_STONES.dragonstone },
+ { id: ITEM_IDS.uncut_diamond, certId: 1618, level: 43, xp: 2687.5, count: CRAFTING_EDGE_KITS[stones].diamond },
+ { id: ITEM_IDS.uncut_dragonstone, certId: 1632, level: 55, xp: 3437.5, count: CRAFTING_EDGE_KITS[stones].dragonstone },
 ];
+/** The gems of the kit that CRAFTING_STONES names. */
+export const EDGE_GEMS = edgeGems(craftingStones(process.env.CRAFTING_STONES));
 /** Opals start at level 1 and half of them break. Thirteen are too few for level 15 in about 1 run of 200. */
 export const EDGE_OPALS = 13;
 
 /** What the supplier hands over: 9 item types in 23 slots. */
-export const EDGE_GIVE: readonly { id: number; count: number }[] = [
+export const edgeGive = (gems: typeof EDGE_GEMS): readonly { id: number; count: number }[] => [
  { id: ITEM_IDS.amulet_of_glory_4, count: 1 },
  { id: ITEM_IDS.chisel, count: 1 },
  { id: ITEM_IDS.uncut_opal, count: EDGE_OPALS },
- ...EDGE_GEMS.filter(g => g.certId === undefined).map(g => ({ id: g.id, count: g.count })),
- ...EDGE_GEMS.flatMap(g => (g.certId === undefined ? [] : [{ id: g.certId, count: g.count }])),
+ ...gems.filter(g => g.certId === undefined).map(g => ({ id: g.id, count: g.count })),
+ ...gems.flatMap(g => (g.certId === undefined ? [] : [{ id: g.certId, count: g.count }])),
 ];
+export const EDGE_GIVE = edgeGive(EDGE_GEMS);
 const NOTES = new Set<number>(EDGE_GEMS.flatMap(g => g.certId ?? []));
 
 const GLORIES = new Set<number>(GLORY_IDS);

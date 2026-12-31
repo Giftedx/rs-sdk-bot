@@ -2,7 +2,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join, relative, resolve } from 'node:path';
-import { SPECIALIST_BOARDS } from '../../packages/core/src/specialist-boards';
+import { CRAFTING_EDGE_KITS, craftingStones, SPECIALIST_BOARDS } from '../../packages/core/src/specialist-boards';
 import { ATTACK_QUESTS_ENV, DUEL_DEFENCE_ENV, DUEL_MELEE_ENV, DUEL_MELEE_WHIP_ENV, DUEL_RANGED_ENV, MAGIC_ARENA_ENV, MAGIC_BANK_ENV, MINING_BEAT_ENV, OAK_BEAT_ENV } from '../../packages/planner/src/specialists';
 import { checkSpecialistSegment, type RehearsalReport, type Segment, type SupplierSpec } from '../../packages/practice/src/rehearse';
 import type { SaveConfig } from '../../packages/practice/src/presets';
@@ -156,6 +156,29 @@ type CombatPvpMode =
     | 'hp-pvp-scim'
     | 'ranged-pvp-glory';
 
+/** The holder with the Crafting kit that CRAFTING_STONES names. */
+function craftingEdgeSuppliers(env: Readonly<Record<string, string>> = {}): readonly SpecialistSupplierDef[] {
+    const { edgeGems, edgeGive } = loadMod<typeof import('../crafting-edge-route')>('../crafting-edge-route');
+    const { craftingEdgeKitName } = loadMod<typeof import('../../packages/workers/src/logistics/specialist-supply')>('../../packages/workers/src/logistics/specialist-supply');
+    const stones = craftingStones(env.CRAFTING_STONES);
+    return [{
+        script: 'scripts/aio-logistics.ts',
+        args: ['specialist-supplier', '{ACTOR}', `--kit=${craftingEdgeKitName(stones)}`, '3000'],
+        save: () => ({
+            position: { x: 3223, z: 3222, level: 0 },
+            inventory: expandKitToSave(edgeGive(edgeGems(stones))),
+        }),
+    }];
+}
+
+/** The plan of a Crafting kit other than the first one. */
+function craftingEdgePlan(env: Readonly<Record<string, string>>): { planTicks: number; planSource: string } | undefined {
+    const stones = craftingStones(env.CRAFTING_STONES);
+    if (stones === '222') return undefined;
+    const kit = CRAFTING_EDGE_KITS[stones];
+    return { planTicks: kit.planTicks, planSource: `CRAFTING_EDGE_KITS: ${kit.dragonstone} dragonstones and ${kit.diamond} diamonds` };
+}
+
 function combatPvpSuppliers(mode: CombatPvpMode, rangedTank = false): readonly SpecialistSupplierDef[] {
     const {
         COMBAT_BENCH_MODES,
@@ -216,6 +239,8 @@ interface SpecialistSpecDefinition {
     readonly planTicks: number;
     readonly planSource: string;
     readonly targetCap: number;
+    /** The plan of another kit that the environment names. */
+    readonly planOf?: (env: Readonly<Record<string, string>>) => { planTicks: number; planSource: string } | undefined;
     readonly scimVariant?: {
         readonly mode: CombatPvpMode;
         readonly planTicks: number;
@@ -396,17 +421,8 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
         id: 'cutmyjewels-crafting',
         script: 'scripts/crafting-specialist.ts',
         env: { CAP: '2500', CRAFTING_MODE: 'edge' },
-        suppliers: () => {
-            const { EDGE_GIVE } = loadMod<typeof import('../crafting-edge-route')>('../crafting-edge-route');
-            return [{
-                script: 'scripts/aio-logistics.ts',
-                args: ['specialist-supplier', '{ACTOR}', '--kit=crafting-edge', '3000'],
-                save: () => ({
-                    position: { x: 3223, z: 3222, level: 0 },
-                    inventory: expandKitToSave(EDGE_GIVE),
-                }),
-            }];
-        },
+        suppliers: craftingEdgeSuppliers,
+        planOf: craftingEdgePlan,
         planTicks: 119,
         planSource: 'the HaggisCraft row: the same route and kit (<=122t vs #1 126t)',
         targetCap: 122,
@@ -416,17 +432,8 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
         id: 'haggiscraft-crafting',
         script: 'scripts/crafting-specialist.ts',
         env: { CAP: '2500', CRAFTING_MODE: 'edge' },
-        suppliers: () => {
-            const { EDGE_GIVE } = loadMod<typeof import('../crafting-edge-route')>('../crafting-edge-route');
-            return [{
-                script: 'scripts/aio-logistics.ts',
-                args: ['specialist-supplier', '{ACTOR}', '--kit=crafting-edge', '3000'],
-                save: () => ({
-                    position: { x: 3223, z: 3222, level: 0 },
-                    inventory: expandKitToSave(EDGE_GIVE),
-                }),
-            }];
-        },
+        suppliers: craftingEdgeSuppliers,
+        planOf: craftingEdgePlan,
         planTicks: 119,
         planSource: 'hosted rehearse-specialist-cli HaggisCraft with 82 diamonds and 222 dragonstones, board 118/120/119/117/119/118/120/118/118t at seeds 7 to 15, mean 119t (<=122t vs #1 126t)',
         targetCap: 122,
@@ -843,7 +850,8 @@ export function resolveSpecialistSegment(
         throw Error(`rehearse-specialist-cli: --weapon=1333 is only supported for melee combat specialists (got ${def.account})`);
     }
     const scim = rawWeapon === 1333 ? def.scimVariant! : undefined;
-    const planTicks = opts?.planTicks ?? scim?.planTicks ?? def.planTicks;
+    const other = scim ?? def.planOf?.(opts?.env ?? {});
+    const planTicks = opts?.planTicks ?? other?.planTicks ?? def.planTicks;
     if (!Number.isSafeInteger(planTicks) || planTicks <= 0) {
         throw Error(`rehearse-specialist-cli: invalid planTicks ${planTicks}`);
     }
@@ -870,7 +878,7 @@ export function resolveSpecialistSegment(
             : { supplier: buildSupplier(def.supplier!) }),
         plan: {
             ticks: planTicks,
-            source: scim?.planSource ?? def.planSource,
+            source: other?.planSource ?? def.planSource,
         },
         expect: {
             skills: { [board]: 99 },

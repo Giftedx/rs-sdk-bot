@@ -11,7 +11,7 @@ import { baseId } from '../../../core/src/obj-pack';
 import { resolveBotEnvPath } from '../../../core/src/practice-paths';
 import { itemsById as catalogItemsById } from '../../../knowledge/src/runtime-catalog';
 import { planTripOffThread } from '../../../core/src/route-plan';
-import { CRAFTING_EDGE_STONES, RESERVED_ACCOUNTS } from '../../../core/src/specialist-boards';
+import { CRAFTING_EDGE_KITS, RESERVED_ACCOUNTS, type CraftingStones } from '../../../core/src/specialist-boards';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { goTo, sessionWalker, walkPath, walkRoute, withoutTeleports } from '../../../core/src/walk';
 import { ACCOUNT_NAME_RE } from './admission';
@@ -599,7 +599,7 @@ export const CRAFTING_CW_SPECIALIST_KIT: readonly KitSpecItem[] = [
 ];
 
 // scripts/crafting-edge-route.ts EDGE_GIVE: the first gems go unnoted, all other gems noted.
-const CRAFTING_EDGE_KIT = [
+const craftingEdgeKit = (stones: CraftingStones) => [
     { id: 1712, name: 'Amulet of glory(4)', count: 1 },
     { id: SPECIALIST_ITEM_IDS.chisel, name: 'Chisel', count: 1 },
     { id: SPECIALIST_ITEM_IDS.uncut_opal, name: 'Uncut opal', count: 13 },
@@ -607,16 +607,18 @@ const CRAFTING_EDGE_KIT = [
     { id: SPECIALIST_ITEM_IDS.uncut_sapphire, name: 'Uncut sapphire', count: 2 },
     { id: SPECIALIST_ITEM_IDS.uncut_emerald, name: 'Uncut emerald', count: 3, certId: 1622 },
     { id: SPECIALIST_ITEM_IDS.uncut_ruby, name: 'Uncut ruby', count: 5, certId: 1620 },
-    { id: SPECIALIST_ITEM_IDS.uncut_diamond, name: 'Uncut diamond', count: CRAFTING_EDGE_STONES.diamond, certId: 1618 },
-    { id: SPECIALIST_ITEM_IDS.uncut_dragonstone, name: 'Uncut dragonstone', count: CRAFTING_EDGE_STONES.dragonstone, certId: 1632 },
+    { id: SPECIALIST_ITEM_IDS.uncut_diamond, name: 'Uncut diamond', count: CRAFTING_EDGE_KITS[stones].diamond, certId: 1618 },
+    { id: SPECIALIST_ITEM_IDS.uncut_dragonstone, name: 'Uncut dragonstone', count: CRAFTING_EDGE_KITS[stones].dragonstone, certId: 1632 },
 ] as const;
 
-export const CRAFTING_EDGE_SPECIALIST_KIT: readonly KitSpecItem[] = [...new Set(CRAFTING_EDGE_KIT.map(k => k.id))].map(id => ({
-    id,
-    name: CRAFTING_EDGE_KIT.find(k => k.id === id)!.name,
-    count: countRows(CRAFTING_EDGE_KIT, id),
-    stackable: false,
-}));
+const craftingEdgeSpecialistKit = (stones: CraftingStones): readonly KitSpecItem[] =>
+    craftingEdgeKit(stones).map(k => ({ id: k.id, name: k.name, count: k.count, stackable: false }));
+
+/** The supplier kits of the Crafting run at Edgeville: `crafting-edge` holds 222 dragonstones, the others name their number. */
+const CRAFTING_EDGE_KIT_STONES: Readonly<Record<string, CraftingStones>> = {
+    'crafting-edge': '222', 'crafting-edge-206': '206', 'crafting-edge-190': '190', 'crafting-edge-173': '173', 'crafting-edge-160': '160',
+};
+export const craftingEdgeKitName = (stones: CraftingStones): string => (stones === '222' ? 'crafting-edge' : `crafting-edge-${stones}`);
 
 export const CRAFTING_SPECIALIST_KIT: readonly KitSpecItem[] = [
     { id: SPECIALIST_ITEM_IDS.chisel, name: 'Chisel', count: 1, stackable: false },
@@ -912,7 +914,11 @@ export const SPECIALIST_KITS = {
     runecraft: RUNECRAFT_SPECIALIST_KIT,
     crafting: CRAFTING_SPECIALIST_KIT,
     'crafting-cw': CRAFTING_CW_SPECIALIST_KIT,
-    'crafting-edge': CRAFTING_EDGE_SPECIALIST_KIT,
+    'crafting-edge': craftingEdgeSpecialistKit('222'),
+    'crafting-edge-206': craftingEdgeSpecialistKit('206'),
+    'crafting-edge-190': craftingEdgeSpecialistKit('190'),
+    'crafting-edge-173': craftingEdgeSpecialistKit('173'),
+    'crafting-edge-160': craftingEdgeSpecialistKit('160'),
     herblore: HERBLORE_SPECIALIST_KIT,
     magic: MAGIC_SPECIALIST_KIT,
     'magic-bank': MAGIC_BANK_SPECIALIST_KIT,
@@ -1015,16 +1021,17 @@ export function resolveSupplierKitPlan(kitName: string | undefined = process.env
             combined: SPECIALIST_KITS['crafting-cw'],
         };
     }
-    if (raw === 'crafting-edge') {
+    const edgeStones = CRAFTING_EDGE_KIT_STONES[raw];
+    if (edgeStones) {
         return {
             name: 'crafting-edge',
             legs: [{
-                kit: CRAFTING_EDGE_KIT.map(k => invSpec('certId' in k ? k.certId : k.id, k.count)),
+                kit: craftingEdgeKit(edgeStones).map(k => invSpec('certId' in k ? k.certId : k.id, k.count)),
                 handoff: LUMBRIDGE_HANDOFF,
                 bank: DEFAULT_STAGE_BANK,
                 noted: false,
             }],
-            combined: SPECIALIST_KITS['crafting-edge'],
+            combined: craftingEdgeSpecialistKit(edgeStones),
         };
     }
     if (raw === 'magic-bank' || raw === 'magic-arena') {

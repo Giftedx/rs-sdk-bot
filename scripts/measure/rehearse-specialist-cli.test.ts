@@ -3,9 +3,11 @@ import { buildJogreRoute } from '../firemaking-jogre';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { SPECIALIST_BOARDS } from '../../packages/core/src/specialist-boards';
+import { CRAFTING_EDGE_KITS, SPECIALIST_BOARDS, type CraftingStones } from '../../packages/core/src/specialist-boards';
 import { SPECIALIST_SPECS_BY_ACCOUNT } from '../../packages/planner/src/specialists';
 import { checkSpecialistSegment, resolveSegmentSuppliers } from '../../packages/practice/src/rehearse';
+import { supplierKitFor } from '../specialist-companions';
+import { craftingEdgeKitName, resolveSupplierKitPlan } from '../../packages/workers/src/logistics/specialist-supply';
 import { CRAFTING_EDGE_SUPPLY_BILL } from '../crafting-specialist';
 import { HERBLORE_SUPPLY_BILL } from '../herblore-specialist';
 import { MAGIC_SUPPLY_BILL } from '../magic-specialist';
@@ -240,6 +242,16 @@ test('all ready specialists construct valid --specialist segments matching board
     const crafting = resolveSpecialistSegment('CutMyJewels');
     expect(crafting.suppliers).toHaveLength(1);
     expect(crafting.suppliers![0]!.args).toContain('--kit=crafting-edge');
+    for (const [stones, kit] of Object.entries(CRAFTING_EDGE_KITS)) {
+        const seg = resolveSpecialistSegment('HaggisCraft', { env: { CRAFTING_STONES: stones } });
+        const name = craftingEdgeKitName(stones as CraftingStones), sup = seg.suppliers![0]!;
+        expect([seg.plan.ticks, seg.env.CRAFTING_STONES, sup.args]).toEqual([kit.planTicks, stones, ['specialist-supplier', '{ACTOR}', `--kit=${name}`, '3000']]);
+        expect(sup.save.inventory!.filter(i => i.count > 20).map(i => i.count)).toEqual([kit.diamond, kit.dragonstone]);
+        // The launch finds the holder's kit from the counts of the receipt.
+        const supplies = resolveSupplierKitPlan(name).combined.map(k => ({ item: k.name, itemId: k.id, count: k.count }));
+        expect(supplierKitFor('Crafting', supplies)).toBe(name);
+    }
+    expect(() => resolveSpecialistSegment('HaggisCraft', { env: { CRAFTING_STONES: '205' } })).toThrow(/no kit of the Crafting run/);
 
     for (const account of ['GrindMyHerb', 'HaggisHerb']) {
         const herb = resolveSpecialistSegment(account);
