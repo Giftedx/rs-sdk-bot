@@ -2,7 +2,7 @@
 // accounts can have one board: each has its own route. Every account here stays offline until
 // its scored launch (packages/core/src/specialist-launch.ts). This leaf module has no imports, so controller code can
 // read the reservation list without loading the launch gate.
-export const SPECIALIST_BOARDS: Readonly<Record<string, {name:string; category:number}>> = {
+const FIRST_NAMES: Readonly<Record<string, {name:string; category:number}>> = {
     hiltsdeep: {name:'Attack', category:1},
     rocksolid: {name:'Defence', category:2},
     bigswinger: {name:'Strength', category:3},
@@ -45,6 +45,27 @@ export const SPECIALIST_BOARDS: Readonly<Record<string, {name:string; category:n
     haggismaxed: {name:'Overall', category:0},
     // The board and the route of polevaulter, with Haggis in the name.
     haggisagile: {name:'Agility', category:17},
+};
+
+/**
+ * A second account for the run of a first one: after a failed start it plays the same board with the same plan, kit and limits, on the same
+ * release. The plan (packages/planner/src/specialists.ts) and the rehearsal (scripts/measure/rehearse-specialist-cli.ts) copy the row of the
+ * first account.
+ */
+export const SECOND_NAMES = { haggistimber: 'haggiswood', haggispick: 'haggisminer', haggisrunner: 'haggisagile', haggisgems: 'haggiscraft', haggisslays: 'haggisslayer' } as const;
+
+/** Adds a copy of the row of each first account under its second name. */
+export function withSecondNames<T extends { readonly account: string }>(rows: readonly T[], rename: (row: T, second: string) => T): T[] {
+    return [...rows, ...Object.entries(SECOND_NAMES).map(([second, first]) => {
+        const row = rows.find(r => r.account.toLowerCase() === first);
+        if (!row) throw Error(`${second} has no row of ${first} to copy`);
+        return rename(row, second);
+    })];
+}
+
+export const SPECIALIST_BOARDS: Readonly<Record<string, {name:string; category:number}>> = {
+    ...FIRST_NAMES,
+    ...Object.fromEntries(Object.entries(SECOND_NAMES).map(([second, first]) => [second, FIRST_NAMES[first]!])),
 };
 
 /** The skills that the board Overall counts. */

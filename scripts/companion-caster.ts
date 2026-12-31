@@ -39,8 +39,9 @@ export async function prepareCaster(s: Session, stop: () => boolean): Promise<vo
 }
 
 /** Why the helper cannot cast on the miner, or undefined. Without the armour the spell hits, and the miner has 10 Hitpoints. */
-function casterFault(s: Session): string | undefined {
+export function casterFault(s: Session): string | undefined {
     const bare = s.sdk.getInventory().filter(i => /^bronze (platebody|platelegs|full helm|kiteshield)$/i.test(i.name)), at = s.sdk.getState()?.player;
+    for (const id of [556, 558]) if (itemQty(s, id) < CASTER_KIT[id]! * 0.8) return `the helper carries ${itemQty(s, id)} of ${CASTER_KIT[id]} runes (${id})`;
     if (bare.length) return `the helper does not wear ${bare.map(i => i.name).join(', ')}`;
     if (!at || at.worldX < 3126 || at.worldX > 3136 || at.worldZ < 3760 || at.worldZ > 3776) return `the helper stands at ${at?.worldX},${at?.worldZ}, not beside the mine`;
     return undefined;

@@ -1,7 +1,7 @@
 // Canonical specialist specifications shared across planner reporting and fleet campaigns.
 // Keeps solo specialist variants (schedule with sacrificed other boards, pvp-relog-combat disabled)
 // explicitly distinct from Haggis Overall route variants (scheduleOverall with full trick/lever graph).
-import { CRAFTING_EDGE_KITS, craftingStones, SPECIALIST_BOARDS } from '../../core/src/specialist-boards';
+import { CRAFTING_EDGE_KITS, craftingStones, SPECIALIST_BOARDS, withSecondNames } from '../../core/src/specialist-boards';
 import { levelForXp, xpForLevel } from './curve';
 import {
     haggisActivities,
@@ -205,7 +205,7 @@ const AGILITY_CAMP = {
     ],
 } satisfies Omit<SpecialistSpec, 'account' | 'board' | 'category'>;
 
-export const SPECIALIST_SPECS: readonly SpecialistSpec[] = [
+export const SPECIALIST_SPECS: readonly SpecialistSpec[] = withSecondNames<SpecialistSpec>([
     {
         account: 'hiltsdeep',
         board: SPECIALIST_BOARDS.hiltsdeep!.name,
@@ -928,7 +928,7 @@ export const SPECIALIST_SPECS: readonly SpecialistSpec[] = [
             supply(2552, 'Ring of dueling(8)', 1, 'Magic'),
         ],
     },
-];
+], (row, account) => ({ ...row, account }));
 
 export const SPECIALIST_SPECS_BY_ACCOUNT: ReadonlyMap<string, SpecialistSpec> = new Map(
     SPECIALIST_SPECS.map(spec => [spec.account, spec]),

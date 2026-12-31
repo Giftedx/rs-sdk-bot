@@ -200,7 +200,7 @@ export function monsterGroups(combat: readonly [number, number], hits: readonly 
 }
 
 /** Plans the walks to all camps before the login. The levels open doors, and each set of open doors has its own plans. */
-export async function warmSlayerTrips(skills: Record<string, number> = {}): Promise<void> {
+export async function warmSlayerTrips(skills: Record<string, number> = { strength: 70 }): Promise<void> {
     // The camps of all tasks, from the altar of Lumbridge, from the door of Zanaris, from Chaeldar, from Camelot and from Turael.
     const turael = { x: 2931, z: 3536, level: 0 }, starts = [WARM_HUBS[0]!, { x: 3201, z: 3169, level: 0 }, CHAELDAR_TILE, WARM_HUBS[2]!];
     const camps = [...Object.values(ALL_SLAYER_CAMPS), ...Object.values(STRONG_SLAYER_CAMPS)].map(c => ({ x: c.x, z: c.z, level: c.level }));

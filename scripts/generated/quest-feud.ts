@@ -2,6 +2,8 @@
 // %main_feud_var and %feud_var_multi (varps 435 and 436, transmitted) pick the next step. packages/workers/src/quest/feud.ts
 // names the steps and the goods. Two one-to-one fights: a Tough Guy (level 75) and the Bandit champion (level 70).
 // UNTIL=blackjack ends after the second pocket with the blackjack of the Operator in hand. From there the account can lure and knock out.
+// UNTIL=pockets ends one step earlier, for a thief who has three beers, a pass and 560 coins in the pack: it buys and fetches nothing
+// for the later stages. With ARMED=1 it also takes the blackjack of the Operator. A session that the caller hands over stays logged in.
 // The snake, the basket and the camel dung have no stage of their own, so the town trips before the hag collect them.
 import { initPathfinding } from '../../vendor/rs-sdk/sdk/pathfinding';
 import { hasLineOfSight } from '../../vendor/rs-sdk/server/vendor/rsmod-pathfinder';
@@ -9,13 +11,16 @@ import { getWorld } from '../../packages/core/src/bot';
 import { foodTotalHeal, totalAvailableHeal } from '../../packages/core/src/sustain';
 import { prayBefore } from '../../packages/workers/src/quest/sweep-travel';
 import { fightNeeds, mealTakes } from '../../packages/workers/src/quest/favour';
+import type { Session } from '../../packages/core/src/inprocess';
 import { openQuest } from './quest-lib';
+import { mealsLeft, Table } from '../iron-thief-lib';
 import { OWN_NPCS } from '../../packages/workers/src/quest/helpers';
-import { BEERS, FEUD_BLACKJACK, FEUD_COMPLETE, FEUD_ITEM as I, FEUD_MULTI_VARP, FEUD_THIEVING, FEUD_VARP, ALI_COINS, LEATHER_GLOVES, feudArmed, feudNeeds, feudState, feudStep, feudWeak, quietVillagers, urchinToHire, villagerLook, wantsDung, wantsSnake, type FeudStep } from '../../packages/workers/src/quest/feud';
+import { BEERS, FEUD_BLACKJACK, FEUD_COMPLETE, FEUD_ITEM as I, FEUD_MULTI_VARP, FEUD_THIEVING, FEUD_VARP, ALI_COINS, LEATHER_GLOVES, feudArmed, feudNeeds, feudState, feudStep, feudWeak, openBandit, quietVillagers, urchinToHire, villagerLook, wantsDung as townDung, wantsSnake as townSnake, type FeudStep } from '../../packages/workers/src/quest/feud';
 import { errandKit, TELEPORT_RUNES, type Spot } from '../route/errand-kit';
 import { inKharidDesert } from '../../packages/workers/src/quest/sweep-plan';
 import { buyFromNpcShop, coinsMissing } from '../../packages/workers/src/quest/prep-utils';
 import { componentId } from '../../packages/core/src/logout';
+import { sessionWalker, walkPath } from '../../packages/core/src/walk';
 
 const LUMBRIDGE = { x: 3222, z: 3218 };
 /** The pack slots for meals. The goods of the quest need the others. */
@@ -40,7 +45,14 @@ const TABLE = { id: 6246, x: 3356, z: 2957 };
 const FRESH_HEAP = 6257;
 const SAFE = 'the_feud_safe', CODE = ['over_model1', 'over_model1', 'overstate_model2', 'overstate_model3', 'overstate_model5', 'overstate_model8'];
 const HANDS = 9;
-const UNTIL_BLACKJACK = process.argv.includes('UNTIL=blackjack');
+const PASS_GATE = { id: 4031, x: 3302, z: 3116, name: '' };
+/** The corners of the shortest way from the gate of Shantay to the north of Pollnivneach: 158 tiles. */
+const DESERT_WAY = [[3302, 3109], [3299, 3106], [3299, 3071], [3298, 3070], [3298, 3060], [3316, 3042], [3317, 3040], [3321, 3035], [3321, 3033], [3349, 3005], [3353, 3000], [3353, 2998], [3356, 2995], [3356, 2987], [3354, 2985], [3354, 2979], [3356, 2977], [3356, 2972], [3361, 2967], [3360, 2962], [3359, 2959]] as const;
+/** A script that hands its session over gives its flags in QUEST_FLAGS: in a hosted row this file cannot see its arguments. */
+const FLAGS = [...process.argv, ...((globalThis as { QUEST_FLAGS?: string[] }).QUEST_FLAGS ?? [])];
+const UNTIL_BLACKJACK = FLAGS.includes('UNTIL=blackjack'), UNTIL_POCKETS = FLAGS.includes('UNTIL=pockets'), ARMED = FLAGS.includes('ARMED=1');
+/** The meals of the thief for the failed blows after the quest: 11 hitpoints for a coin, and the bar holds 13. */
+const WINE = 1993, WINES = 13;
 const NPC = {
     ali: /^Ali Morrisane$/i, shantay: /^Shantay$/i, drunk: /^Drunken Ali$/i, barman: /^Ali The barman$/i, thug: /^Menaphite Thug$/i, operator: /^Ali the Operator$/i, bandit: /^Bandit$/i,
     camel: /^Ali the Camel Man$/i, kebab: /^Ali the Kebab seller$/i, market: /^Market seller$/i, urchin: /^Street urchin$/i, villager: /^Villager$/i, hag: /^Ali the Hag$/i, snake: /^Desert snake$/i,
@@ -49,18 +61,28 @@ const NPC = {
 const BLADE = /scimitar|dagger|sword|whip|axe|mace|maul|spear/i;
 const PROTECT_FROM_MELEE = 14;
 
-const handoff = globalThis as { QUEST_SCRIPT_ID?: string };
+const handoff = globalThis as { QUEST_SCRIPT_ID?: string; QUEST_SESSION?: Session };
 const prevQuestId = handoff.QUEST_SCRIPT_ID;
 handoff.QUEST_SCRIPT_ID = 'quest-feud';
-const q = await openQuest({ cap: 8000, eatAt: 45, burst: true });
+// A thief can have 10 hitpoints, and the line of the later fights would make it eat all its food.
+const q = await openQuest({ cap: 8000, eatAt: UNTIL_POCKETS ? 6 : 45, burst: true, keepAlive: UNTIL_POCKETS && !!handoff.QUEST_SESSION, lowHpPlanned: ARMED });
 const k = errandKit(q, 'FEUD');
+/** The thief carries kebabs, which heal by chance, so no food table holds them. It eats them itself: in the desert at the line of the
+ *  hitpoint floor there (twice the 4 of a camel), else before a missed pocket. Without a meal the floor and the retreat guard it as usual. */
+const table = ARMED ? new Table(q.s) : undefined;
+const offTable = table && q.s.onTick(() => {
+    const at = q.pos();
+    q.planLowHp(mealsLeft(q.s) > 0);
+    if (!q.dialogOpen() && !q.st()?.shop?.isOpen) table.keep(at && at.worldZ < 3116 && at.worldZ > 3000 ? 8 : 4);
+});
 const { held, go, talk, shut } = k;
 try {
     const state = () => feudState(k.word(FEUD_VARP), k.word(FEUD_MULTI_VARP));
     const stage = () => state().stage;
     const step = (): FeudStep => feudStep(state(), held);
     const inDesert = () => { const at = q.pos(); return !!at && (at.level > 0 || inKharidDesert({ x: at.worldX, z: at.worldZ, level: 0 })) && at.worldZ < 3116; };
-    const needs = () => feudNeeds(state(), held, k.wearing(I.disguise), inDesert());
+    const needs = () => ({ ...feudNeeds(state(), held, k.wearing(I.disguise), inDesert()), ...(UNTIL_POCKETS ? { disguise: false, bucket: false } : {}) });
+    const wantsSnake = () => !UNTIL_POCKETS && townSnake(state(), held), wantsDung = () => !UNTIL_POCKETS && townDung(state(), held);
     const shopOpen = () => !!q.st()?.shop?.isOpen;
     const gloved = () => k.worn().some(i => i.slot === HANDS && /glove|gauntlet/i.test((i as { name?: string }).name ?? ''));
     const npcs = (re: RegExp): any[] => (q.st()?.nearbyNpcs ?? []).filter((n: any) => re.test(n.name ?? '')).sort((a: any, b: any) => a.distance - b.distance);
@@ -77,7 +99,7 @@ try {
         if (problem) console.log(`FEUD_PRAY ${JSON.stringify({ problem })}`);
     };
 
-    const lacksGloves = () => stage() < 14 && !gloved() && !held(LEATHER_GLOVES);
+    const lacksGloves = () => !UNTIL_POCKETS && stage() < 14 && !gloved() && !held(LEATHER_GLOVES);
     /** Coins, gloves, water, the runes and the meals of the fights. A pack without room gives all other food back. */
     const kitStop = (label: string, at?: { x: number; z: number; level: number }) => {
         const tight = k.free() < PACK_ROOM;
@@ -88,31 +110,49 @@ try {
                 ...mealTakes(heal, MEAL_SLOTS, meals, id => stock(id) + (tight ? held(id) : 0)).map(m => [m.id, kept(m.id) + m.amount] as const)], at, tight ? q.food : []);
     };
 
+    /** The gate of Shantay and the way to the town. The route planner knows no way through the desert for an account of combat level 3. */
+    const toTown = async () => {
+        await go('Shantay pass', { x: 3303, z: 3119, tol: 1 });
+        for (let i = 0; i < 4 && !inDesert(); i++) {
+            await shut();
+            await q.opLoc(q.findLoc((l: any) => l.id === PASS_GATE.id) ?? PASS_GATE);
+            await q.converse([/^Yeah, that poster/i], inDesert, 40);
+        }
+        if (!inDesert()) await q.fail('the gate of Shantay stays shut');
+        // The way round the wolves and the scorpions of the desert led to and fro for 2,000 ticks: this walk goes straight on, corner by corner.
+        const deps = { ...await sessionWalker(q.s), hunters: () => [], danger: undefined, dangerAsync: undefined, prepare: undefined, planAsync: undefined, plan: (_level: number, _from: { x: number; z: number }, to: { x: number; z: number }) => [to] };
+        const walked = await walkPath(deps, DESERT_WAY.map(([x, z]) => ({ x, z, tol: 3 })), { maxTicks: 200, reclickAt: 10, look: 22 });
+        console.log(`DESERT ${JSON.stringify(walked)}`);
+        q.milestone('town');
+    };
+
     // On the way south: the disguise and a bucket from Ali Morrisane, coins and gloves from the chest of Shantay, one pass.
     const supplies = async () => {
         const n = needs();
         if (inDesert() || (stage() > 0 && !n.disguise && !n.pass)) return;
         // The nearest bank first with a pack that has no room for the shops, and when only the walk leads to Lumbridge.
         const shops = stage() === 0 || n.disguise;
-        if (shops && (k.free() < PACK_ROOM || held(I.coins) < ALI_COINS || (!q.near(LUMBRIDGE.x, LUMBRIDGE.z, 100) && !q.near(ALI.x, ALI.z, 100) && !q.canCast('magic:lumbridge_teleport')))) {
+        if (shops && !UNTIL_POCKETS && (k.free() < PACK_ROOM || held(I.coins) < ALI_COINS || (!q.near(LUMBRIDGE.x, LUMBRIDGE.z, 100) && !q.near(ALI.x, ALI.z, 100) && !q.canCast('magic:lumbridge_teleport')))) {
             await kitStop('feud start');
             // That stop takes all coins that the quest needs, so a lack of them shows here and not behind the desert.
             if (held(I.coins) < n.coins) await q.fail(coinsMissing('The Feud', held(I.coins), n.coins));
         }
         if (shops) {
-            await k.teleportNear('to Lumbridge', 'magic:lumbridge_teleport', LUMBRIDGE);
-            await pray();
+            if (!UNTIL_POCKETS) {
+                await k.teleportNear('to Lumbridge', 'magic:lumbridge_teleport', LUMBRIDGE);
+                await pray();
+            }
             await go('Ali Morrisane', { ...ALI, tol: 3 });
             const pats = stage() === 0
                 ? [/^If you are, then why are you still selling/i, /^I'd like to help you but/i, /^I'll find you your help/i, /^Okay\.$/i]
                 : [/^So what are you selling then/i, /^Okay\.$/i];
-            await talk('Ali Morrisane', NPC.ali, ALI, pats, () => stage() > 0 && shopOpen(), 80);
-            await buyFromNpcShop(k.p, NPC.ali, [
+            await talk('Ali Morrisane', NPC.ali, ALI, pats, () => stage() > 0 && (UNTIL_POCKETS || shopOpen()), 80);
+            if (!UNTIL_POCKETS) await buyFromNpcShop(k.p, NPC.ali, [
                 ...(n.disguise ? [{ id: I.beard, pattern: /^fake beard$/i, wantTotal: 1 }, { id: I.headpiece, pattern: /headpiece/i, wantTotal: 1 }] : []),
                 ...(n.bucket ? [{ id: I.bucket, pattern: /^bucket$/i, wantTotal: 1 }] : []),
             ]);
         }
-        if (lacksGloves() || held(I.coins) < needs().coins || k.free() < PACK_ROOM || feudWeak(strength())) {
+        if (!UNTIL_POCKETS && (lacksGloves() || held(I.coins) < needs().coins || k.free() < PACK_ROOM || feudWeak(strength()))) {
             await kitStop('feud kit', SHANTAY_CHEST);
             if (held(I.coins) < needs().coins) await q.fail(coinsMissing('The Feud', held(I.coins), needs().coins));
         }
@@ -122,15 +162,16 @@ try {
             await buyFromNpcShop(k.p, NPC.shantay, [{ id: I.pass, pattern: /^shantay pass$/i, wantTotal: 1 }]);
         }
         q.milestone('supplies');
+        if (UNTIL_POCKETS) await toTown();
     };
 
     const charmKit = async () => {
-        if (!wantsSnake(state(), held) || (held(I.flute) && held(I.basket))) return;
+        if (!wantsSnake() || (held(I.flute) && held(I.basket))) return;
         await go('snake charmer', { x: 3356, z: 2953, tol: 3 });
         await k.itemOnLoc('coin for the charmer', I.coins, BOWL, () => held(I.flute) > 0 && held(I.basket) > 0, 24);
     };
     const snake = async () => {
-        if (!wantsSnake(state(), held)) return;
+        if (!wantsSnake()) return;
         await charmKit();
         await go('snakes', { ...SNAKES, tol: 6 });
         await shut();
@@ -141,7 +182,7 @@ try {
     const heap = () => q.findLoc((l: any) => l.id === FRESH_HEAP && l.x === HEAP.x && l.z === HEAP.z);
     let pouredAt = -1000;
     const pour = async () => {
-        if (!wantsDung(state(), held) || heap() || q.T() - pouredAt < 40) return;
+        if (!wantsDung() || heap() || q.T() - pouredAt < 40) return;
         if (!held(I.sauce)) await talk('kebab seller', NPC.kebab, KEBAB, [/^Would you sell me that bottle/i, /^Yes, thanks/i], () => held(I.sauce) > 0);
         await go('trough', { x: 3343, z: 2961, tol: 2 });
         await shut();
@@ -156,14 +197,14 @@ try {
         if (!held(I.bucket)) await q.fail('no bucket for the dung');
     };
     const dung = async () => {
-        for (let i = 0; i < 8 && wantsDung(state(), held); i++) {
+        for (let i = 0; i < 8 && wantsDung(); i++) {
             await bucket();
             await pour();
             await go('camel heap', { ...HEAP, tol: 3 });
             if (!await q.waitUntil(() => !!heap(), Math.max(1, pouredAt + 30 - q.T()))) { pouredAt = -1000; continue; }
             await q.step('scoop the dung', () => { const at = heap(); return at ? q.useOnLoc(I.bucket, at) : q.waitTicks(1); }, () => held(I.dung) > 0 || !heap(), 10, 3);
         }
-        if (wantsDung(state(), held)) await q.fail('no camel dung');
+        if (wantsDung()) await q.fail('no camel dung');
     };
 
     const operator = (label: string, ok: () => boolean, pats: RegExp[] = []) => talk(label, NPC.operator, OPERATOR, pats, ok);
@@ -303,7 +344,8 @@ try {
             const left = BEERS - state().drinks;
             if (held(I.beer) < left) {
                 await talk('barman', NPC.barman, BARMAN, [/I'd like a drink please/i], shopOpen);
-                await buyFromNpcShop(k.p, NPC.barman, [{ id: I.beer, pattern: /^beer$/i, wantTotal: left }]);
+                await buyFromNpcShop(k.p, NPC.barman, [{ id: I.beer, pattern: /^beer$/i, wantTotal: left },
+                    ...(ARMED ? [{ id: WINE, pattern: /^jug of wine$/i, wantTotal: WINES }] : [])]);
             }
             await go('Drunken Ali', { ...DRUNK, tol: 4 });
             await shut();
@@ -317,11 +359,11 @@ try {
             await charmKit();
         },
         'ask menaphite': () => talk('ask a Menaphite', NPC.thug, THUG, [], () => (state().asked & 2) > 0 || stage() > 2),
-        'ask bandit': () => talk('ask a bandit', NPC.bandit, BANDIT, [], () => stage() > 2),
+        'ask bandit': () => talk('ask a bandit', NPC.bandit, openBandit(npcs(NPC.bandit)), [], () => stage() > 2),
         camels: () => talk('camel man', NPC.camel, CAMEL_MAN, [/^Are those camels around the side/i, /^What price do you want/i, /^Would 500 gold/i], () => stage() > 3),
         // Its own label: the recorded clicks of 'camel man' (talk-plans.json) buy the camels, and here they answer "I decided to get rid of the camels".
         'lost receipt': () => talk('camel man, lost receipt', NPC.camel, CAMEL_MAN, [/I've lost the receipt/i], () => held(I.receipt) > 0),
-        'receipt bandit': () => talk('receipt for the bandits', NPC.bandit, BANDIT, [], () => (state().paid & 1) > 0 || stage() > 4),
+        'receipt bandit': () => talk('receipt for the bandits', NPC.bandit, openBandit(npcs(NPC.bandit)), [], () => (state().paid & 1) > 0 || stage() > 4),
         'receipt menaphite': async () => { await pour(); await operator('receipt for the Menaphites', () => stage() > 4, [/^Yes, of course, those bandits/i]); },
         join: async () => { await operator('join', () => stage() > 5, [/^Yes, of course, those bandits/i]); await snake(); await dung(); },
         'first pocket': () => pocket('first pocket', 0, () => stage() > 6),
@@ -387,17 +429,19 @@ try {
     if (step() !== 'done' && (q.s.sdk.getSkill('Thieving')?.level ?? 0) < FEUD_THIEVING) await q.fail(`The Feud needs Thieving ${FEUD_THIEVING}`);
     console.log(`FEUD_START ${JSON.stringify({ step: step(), ...state(), needs: needs() })}`);
     const key = () => { const s = state(); return `${step()} s${s.stage} g${s.asked}${s.paid} d${s.drinks} v${s.villager}`; };
+    const pocketed = () => UNTIL_POCKETS && stage() >= FEUD_BLACKJACK && (!ARMED || feudArmed(state(), id => k.wearing(id)));
     const armed = () => UNTIL_BLACKJACK && feudArmed(state(), id => k.wearing(id));
-    await k.run(key, () => step() === 'done' && !UNTIL_BLACKJACK || armed(), async () => {
-        if (UNTIL_BLACKJACK && stage() >= FEUD_BLACKJACK) { await holdBlackjack(); q.milestone('blackjack'); return; }
+    await k.run(key, () => step() === 'done' && !UNTIL_BLACKJACK || armed() || pocketed(), async () => {
+        if ((UNTIL_BLACKJACK || ARMED) && stage() >= FEUD_BLACKJACK) { await holdBlackjack(); q.milestone('blackjack'); return; }
         const next = step() as Exclude<FeudStep, 'done'>;
         if (next !== 'finish') await supplies();
         await errands[next]();
         q.milestone(next);
     });
     await shut();
-    await q.end(UNTIL_BLACKJACK ? armed() : stage() >= FEUD_COMPLETE, `The Feud ${stage()}${UNTIL_BLACKJACK ? ` blackjack=${armed()}` : ''}`);
+    await q.end(UNTIL_POCKETS ? pocketed() : UNTIL_BLACKJACK ? armed() : stage() >= FEUD_COMPLETE, `The Feud ${stage()}${UNTIL_BLACKJACK ? ` blackjack=${armed()}` : ''}`);
 } finally {
+    offTable?.();
     if (prevQuestId === undefined) delete handoff.QUEST_SCRIPT_ID; else handoff.QUEST_SCRIPT_ID = prevQuestId;
     await q.dispose();
 }

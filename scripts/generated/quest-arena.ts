@@ -215,9 +215,12 @@ try {
         if (!seen() && inArena()) await q.dash('to Jeremy', JEREMY.x, JEREMY.z + 1, 2, 40);
         return seen();
     };
+    const attackGoal = opts.attackXp ?? Number(process.env.ARENA_ATTACK_XP ?? 0);
+    const xpShort = (): boolean => q.xp('Attack') < attackGoal;
     // `retrigger`: Jeremy's talk brings the fighter out when none is out after ARENA_RETRIGGER_TICKS; 'now': at once.
     const fight = async (label: ArenaFight, re: RegExp, done: () => boolean, maxTicks = 600, retrigger: boolean | 'now' = false): Promise<void> => {
-        let steady = q.prayerGuardOn() && arenaSteady(label, points()) ? q.protectPrayer(PFM, 'steady') : undefined;
+        // With an Attack goal the points go to the fights after Bouncer. Four free ogre hits take about 12 of 43 Hitpoints.
+        let steady = !attackGoal && q.prayerGuardOn() && arenaSteady(label, points()) ? q.protectPrayer(PFM, 'steady') : undefined;
         const release = () => { steady?.release(); steady = undefined; };
         const off = q.s.onTick(() => { if (!arenaSteady(label, points())) release(); });
         try { await fightOut(label, re, done, maxTicks, retrigger); } finally { off(); release(); }
@@ -513,16 +516,22 @@ try {
     }
 
     // Khazard attacks now, and four guards stand beside the way out: with a goal for Attack XP their damage is the XP.
-    const xpShort = (): boolean => q.xp('Attack') < (opts.attackXp ?? 0);
-    const slay = async (label: string, re: RegExp, reach: number): Promise<void> => {
+    const slay = async (label: string, re: RegExp, reach: number, maxTicks = 200, on = (): boolean => true): Promise<void> => {
         const t0 = q.T(), blows0 = blows;
-        let gone = 0, prey = -1;
-        for (let t = 0; t < 200 && xpShort() && gone < 3; t++) {
+        let gone = 0, prey = -1, moved = q.T(), at = '';
+        const outOfReach = new Set<number>();
+        for (let t = 0; t < maxTicks && xpShort() && on() && gone < 3; t++) {
             await q.guard(label);
             await keepPrayer();
-            const all: any[] = (q.st()?.nearbyNpcs ?? []).filter((n: any) => re.test(n.name) && !npcDead(n, q.st()) && n.distance <= reach);
+            const all: any[] = (q.st()?.nearbyNpcs ?? []).filter((n: any) => re.test(n.name) && !npcDead(n, q.st()) && n.distance <= reach && !outOfReach.has(n.index));
             const n = all.find(x => x.index === prey) ?? all.sort((a, b) => a.distance - b.distance)[0];
             if (!n) { gone++; await q.waitTicks(1); continue; }
+            // A guard beside the north door can stand on a tile with no way to it (2616,3170 from 2617,3169): take another.
+            const now = `${q.pos()?.worldX},${q.pos()?.worldZ}`;
+            const blow = ((q.st()?.combatEvents ?? []) as any[]).some(e => e.type === 'damage_dealt' && e.targetIndex === n.index && e.tick >= q.s.tick() - 1);
+            if (n.index !== prey || now !== at || blow) moved = q.T();
+            else if (q.T() - moved >= 8) { outOfReach.add(n.index); prey = -1; continue; }
+            at = now;
             gone = 0; prey = n.index;
             if (q.dialogOpen()) { const d = q.s.sdk.getDialog(); if (d && !d.isWaiting) void q.s.sdk.sendClickDialog(0); }
             if (await q.fireBlow(n)) blows++;
@@ -530,7 +539,9 @@ try {
         }
         console.log(`NOTE ${label} ${q.T() - t0} ticks melee=${blows - blows0} prayer=${points()} hp=${q.hp()} attackXp=${q.xp('Attack')}`);
     };
-    if (inArena() && xpShort()) await slay('khazard', /^general khazard$/i, 20);
+    // Under the prayer Khazard takes about 1 point for 20 ticks and no Hitpoints. With no point left he hits up to 7 of 43, and
+    // the guards, who hit up to 3, give the rest of the XP.
+    if (inArena() && xpShort()) await slay('khazard', /^general khazard$/i, 20, 400, () => points() > 0);
 
     // Out by the arena door (from the inside it opens and moves the player out, quest_arena.rs2:125-136), north to Servil.
     // A run resumed at 12 from the start tile is outside already and needs no prayer.
