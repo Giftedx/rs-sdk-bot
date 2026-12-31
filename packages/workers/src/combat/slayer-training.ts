@@ -3047,7 +3047,8 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
     };
     // A melee camp gets the protection on the attack ticks only (prayer-guard/pulse.ts), and the guard protects the ways by
     // the monsters in view. The other camps hold the protection: Magic for the infernal mages, Missiles for the dagannoths.
-    const pulsed = slayerPulses(protection, site.ids);
+    // No prayer stops the fire of a grown dragon: the shield and the Antifire potion do. The prayer is only for the bite.
+    const pulsed = slayerPulses(protection, grownPay() ? site.ids.filter(id => !GROWN_DRAGON_CAMP.first!.includes(id)) : site.ids);
     const forceProtect = () => (pulsed ? null : protectSessionPrayer(s.sdk, protection, 'steady'));
     let prayer = deferProtect ? null : forceProtect();
     let lastSpecAt = -99;
