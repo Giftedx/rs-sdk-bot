@@ -395,7 +395,7 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
         env: { CAP: '600' },
         suppliers: herbloreSuppliers,
         planTicks: 367,
-        planSource: 'hosted-bench skiller:herblore:specialist 368/367/369t (<=372t vs #1 380t)',
+        planSource: 'hosted rehearse-specialist-cli HaggisHerb board 364/363/363t, logout 366/365/365t (<=372t vs #1 380t)',
         targetCap: 372,
     },
     {
@@ -678,7 +678,7 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
         env: { CAP: '600' },
         suppliers: herbloreSuppliers,
         planTicks: 367,
-        planSource: 'hosted-bench skiller:herblore:specialist 368/367/369t (<=372t vs #1 380t)',
+        planSource: 'hosted rehearse-specialist-cli HaggisHerb board 364/363/363t, logout 366/365/365t (<=372t vs #1 380t)',
         targetCap: 372,
     },
 ];
