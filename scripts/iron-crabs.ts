@@ -91,7 +91,8 @@ if (import.meta.main) {
         // while only crabs attack, and it is back at once for any other attacker.
         let hold: { release(): void } | undefined;
         const stranger = () => (st()?.nearbyNpcs ?? []).some(n => n.targetIndex === 32768 + ((s.client as unknown as { selfSlot?: number }).selfSlot ?? -1) && n.name !== 'Rock Crab');
-        const pray = async (now: number, close: boolean): Promise<void> => {
+        const pray = async (now: number, current: CrabNpc | undefined): Promise<void> => {
+            const close = !!current && current.distance <= 2;
             if (skill !== 'Strength') return;
             if (stranger()) { hold?.release(); hold = undefined; return; }
             hold ??= holdSessionPrayer(s.sdk);
@@ -108,9 +109,14 @@ if (import.meta.main) {
             if (now - sentAt < 2 && on === sentOn) return;
             sentAt = now; sentOn = on;
             if (on === undefined) prayed++;
-            await s.direct({ type: 'togglePrayer', prayerIndex: send, reason: 'SDK' });
+            // A prayer button ends the attack. Without auto retaliate the account then stood still up to 9 ticks (hosted run 52939593749), so the
+            // attack click goes with the button.
+            await Promise.all([
+                s.direct({ type: 'togglePrayer', prayerIndex: send, reason: 'SDK' }),
+                ...(current ? [s.direct({ type: 'interactNpc', npcIndex: current.index, optionIndex: attackOp(current)!, reason: 'SDK' })] : []),
+            ]);
         };
-        let moves = 0, movedAt = s.tick(), stalls = 0;
+        let moves = 0, movedAt = s.tick(), stalls = 0, lost = 0;
         const done = () => level() >= goal || elapsed() - stageStart >= limit;
         while (!over() && !done()) {
             if (shielding && guarded()) { shielding = false; await train(skill); phase('guarded'); }
@@ -119,7 +125,7 @@ if (import.meta.main) {
             if (xp() > lastXp) { lastXp = xp(); struckAt = now; }
             const age = areas.age(me, now);
             const current = npcs.find(n => n.index === target && attackOp(n) !== undefined && n.hp !== 0);
-            await pray(now, !!current && current.distance <= 2);
+            await pray(now, current);
             if (target >= 0 && !current) { kills++; target = -1; }
             const near = npcs.filter(n => attackOp(n) !== undefined && n.hp !== 0 && n.distance <= 3).length;
             const food = hp() <= eatLine(near, maxHp()) ? meals()[0] : undefined;
@@ -139,12 +145,14 @@ if (import.meta.main) {
             // The count can be a tile off that of the server, so a stand-still ends the same way, at the next spot in turn.
             const stalled = !current && now - Math.max(struckAt, movedAt) >= STALL_TICKS;
             if (stalled || (age >= AREA_TICKS && (!current || age >= AREA_LAST))) {
-                const spot = stalled ? AREA_SPOTS[stalls++ % AREA_SPOTS.length]! : areas.fresh(me);
+                const spot = stalled || lost > 0 ? AREA_SPOTS[stalls++ % AREA_SPOTS.length]! : areas.fresh(me);
                 moves++; target = -1;
                 await goTo(s, await getWorld(), { ...spot, level: 0 }, accountOf(s));
                 clickedAt = -99; movedAt = s.tick();
                 console.log(`CRAB_MOVE ${moves}${stalled ? ' stalled' : ''} at=${at().x},${at().z} age=${areas.age(at(), s.tick())} ticks=${s.tick() - now} hp=${hp()}`);
-                if (!stalled && areas.age(at(), s.tick()) >= AREA_TICKS) throw Error('the walk to a new area went nowhere');
+                // The spot can lie in one of the two last areas. Then the next one follows, and only a full round without a new area is an error.
+                lost = !stalled && areas.age(at(), s.tick()) >= AREA_TICKS ? lost + 1 : 0;
+                if (lost > AREA_SPOTS.length) throw Error('the walk to a new area went nowhere');
                 continue;
             }
             const prey = current ?? pickCrab(npcs);

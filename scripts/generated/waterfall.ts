@@ -779,7 +779,7 @@ try {
     let drainFrom = Infinity;
     const noteDrain = (label: string): void => {
         const points = prayerPoints();
-        if (points < drainFrom - 1) console.log(`WATERFALL_DRAIN ${drainFrom}->${points} tick=${s.tick()} at=${pos()?.worldX},${pos()?.worldZ} on=${label}`);
+        if (Number.isFinite(drainFrom) && points < drainFrom - 1) console.log(`WATERFALL_DRAIN ${drainFrom}->${points} tick=${s.tick()} at=${pos()?.worldX},${pos()?.worldZ} on=${label}`);
         drainFrom = points;
     };
     const dash = async (label: string, pts: [number, number][], stop?: () => boolean): Promise<void> => {
