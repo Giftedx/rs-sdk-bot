@@ -1410,7 +1410,9 @@ async function loadRuntime(): Promise<RuntimeDeps> {
     ]);
     // The two guards of a solo run: only spawns and own piles from the ground, and no shop buy that ends the status.
     const attachIronmanShopGuard = (s: Session): (() => void) => {
+        writeSync(1, 'TRACE loot-guard\n');
         loot.attachOwnKillLootGuard(s);
+        writeSync(1, 'TRACE shop-guard\n');
         return gateMod.hasIronmanLossGate(s.client) ? shopGuard.attachIronmanShopGuard(s, { account: s.name }) : () => {};
     };
     const stealAtBakerTuck = tuck.stealAtBakerTuck;
@@ -1525,6 +1527,7 @@ export async function runIronFletchingSpecialist(
         : { ...(await loadRuntime()), ...depsOverride };
     const runStartMs = Date.now();
     let s = await rt.openBot(account);
+    writeSync(1, 'TRACE opened\n');
     let detachShopGuard = rt.attachIronmanShopGuard?.(s);
 
     let onlineBeforeRelog = 0;
@@ -1536,6 +1539,7 @@ export async function runIronFletchingSpecialist(
     let ironAxeUnavailable = false;
     let lastMsgMark = -1;
 
+    writeSync(1, 'TRACE guards-done\n');
     const dispatcher = new TickAheadDispatcher();
     const tracker: ProgressTrackerState = { lastKey: '', lastProgressTick: 0 };
 
