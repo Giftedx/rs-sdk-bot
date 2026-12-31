@@ -38,7 +38,8 @@ const KEBABS = 16, DESERT_MEALS = 7, TOWN_MEALS = 11, THUG_MEALS = 20;
 const QUEST_KIT: readonly number[] = [1277, 841, 882, 555, 556, 557];
 /** Zeke takes 1,040, the gate 10 on the way back, and the rest buys the small things of Waterfall Quest. */
 const SCIMITAR_COINS = 1_100;
-const WARRIOR_DAMAGE = 2;
+/** A failure with a warrior costs 2. Without a meal he robs only above 6 hitpoints, so a failure leaves 5, above the 4 of the HP floor. */
+const WARRIOR_DAMAGE = 2, PALACE_SPARE = 6;
 /**
  * A production server refuses the 5th login of one device in a row with less than 15 seconds between them, unless its owner set another limit
  * (engine World.ts loginDeviceAttempts). The live server took 15 in a row, so the thief pauses after 12. Time offline costs nothing on the board.
@@ -202,7 +203,7 @@ if (import.meta.main) {
             phase('palace');
             planned = true;
             const toKarim = () => walkCorners(main, [...[...TO_PALACE].reverse(), [3274, 3183]], 2, stopped);
-            while (!await pickAwake(owner, /^al-kharid warrior$/i, WARRIOR_DAMAGE, () => buy ? coins() >= SCIMITAR_COINS : level() >= LEVEL_BANDITS && coins() >= FEUD_COINS, stats.warriors)) {
+            while (!await pickAwake(owner, /^al-kharid warrior$/i, WARRIOR_DAMAGE, () => buy ? coins() >= SCIMITAR_COINS : level() >= LEVEL_BANDITS && coins() >= FEUD_COINS, stats.warriors, PALACE_SPARE)) {
                 // Nobody attacks him on the way to the kebabs, and without them he cannot go on.
                 leaving = true;
                 await toKarim();
