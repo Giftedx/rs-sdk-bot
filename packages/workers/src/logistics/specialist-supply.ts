@@ -570,8 +570,8 @@ export const CRAFTING_SPECIALIST_KIT: readonly KitSpecItem[] = [
     { id: SPECIALIST_ITEM_IDS.uncut_dragonstone, name: 'Uncut dragonstone', count: 277, stackable: false },
 ];
 
-/** The pack that a new account gets when it skips the tutorial, less the bread. A supplier takes it in the trade, so a full kit fits. */
-export const TUTORIAL_PACK_IDS: readonly number[] = [1351, 590, 303, 315, 1925, 1931, 1265, 1205, 1277, 1171, 841, 882, 556, 558, 555, 557, 559];
+/** The pack that a new account gets when it skips the tutorial. A supplier takes it in the trade, so a full kit fits. */
+export const TUTORIAL_PACK_IDS: readonly number[] = [1351, 590, 303, 315, 1925, 1931, 2309, 1265, 1205, 1277, 1171, 841, 882, 556, 558, 555, 557, 559];
 
 const HERBLORE_UNNOTED_GIVE = [
     { id: SPECIALIST_ITEM_IDS.necklace_of_minigames_8, count: 1 },

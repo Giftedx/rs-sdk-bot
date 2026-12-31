@@ -1011,7 +1011,7 @@ export async function runHerbloreExternal(
    acceptOffer: offer => HERBLORE_KIT_BATCH.give.every(g => countItem(offer, g.id) >= g.count),
    returnIds: HERBLORE_KIT_BATCH.returnIds,
    // Four drops go with the trade request. The other tutorial items go into the offer.
-   dropUnwanted: new Set([2309]),
+   dropUnwanted: new Set(),
    minFreeSlots: 14,
    deadlineTick: deadline,
   }).then(() => {}),
