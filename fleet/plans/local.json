@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1798692785203,
+ "at": 1798693164524,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -551,21 +551,6 @@
    "repeat": false,
    "goal": "Defence specialist haggisdef: duel tank 1",
    "role": "specialist-tank"
-  },
-  {
-   "account": "DropMyLoad",
-   "script": "scripts/chain.ts",
-   "args": [
-    "scripts/generated/fishing30.ts TRAIN_SKILL=Fishing TARGET_LEVEL=40 --",
-    "scripts/aio-skiller.ts CAP=3000 DEMAND_ID=goal:supply_chain:377 BATCH_UNITS=94 -- fishing cage cage"
-   ],
-   "env": {
-    "ROUNDS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:supply_chain:377",
-   "role": "helper"
   }
  ],
  "army": [
