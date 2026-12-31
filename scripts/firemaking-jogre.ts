@@ -28,9 +28,9 @@ export const JOGRE_FM_PATH: readonly { x: number; z: number }[] = ROWS.flatMap((
 
 // One letter for each act: G ground log, P pack log, J Jogre fire, a start of the Jogre timer, l take a log, b take a bone.
 // From a search over the tiles, the pack and the XP curve: 139 logs and 50 Jogre fires from an empty pack.
-export const JOGRE_PLAN = 'GGbbGbbGbGbbGbGbGlGllGlGllGlGllGaPJGaPJaPJGaPJGaPJaPJGaPJaPJGaPJGlbGaPJGbbGbGlbGaPJGllGaPJGaPJlGaPJGGGbGbbGbbGbbG'
-    + 'bbGbbGbbGbbGbbGbbGbbGbbGbbGllGaPJGaPJlGaPJlGaPJGbGbbGlbGaPJlGaPJGbbGlbGaPJlGaPJbGlbGaPJlGaPJbGlbGaPJlGaPJlGaPJlGa'
-    + 'PJlGaPJlGaPJlGaPJlGlaPJGaPJlGaPJlGaPJlGaPJlGaPJlGaPJlGaPJlGaPJlGaPJlGaPJlGaPJlGaPJlGaPJlGaPJlGaPJlGaPJlGaPJlGaPJG';
+export const JOGRE_PLAN = 'GGbbGbbGGbbGGGGbbGGlbGGaPJbGGlbGaPJlGaPJlGGaPJlGaPJlGaPJlGaPJlGGaPJbGGllGGaPJlGGaPJlGGaPJaPJGGGbGbbGbbGbbGbbGbbGb'
+    + 'bGbbGbbGbbGlbGaPJlGaPJbGGbbGlbGaPJlGaPJbGGGlbGaPJlGaPJbGGbbGbbGlbGaPJlGaPJbGlbGaPJlGaPJbGllGaPJlGaPJlGaPJlGaPJlGa'
+    + 'PJlGaPJlGaPJGaPJlGaPJlGaPJlGaPJlGaPJlGaPJlGaPJlGaPJlGaPJlGaPJlGaPJlGaPJlGaPJlGaPJlGaPJlGaPJlGaPJlGaPJG';
 
 export interface JogreRoute {
     ops: FmOp[];
@@ -69,7 +69,7 @@ export function buildJogreRoute(plan = JOGRE_PLAN): JogreRoute {
         }
         if (c === 'a') {
             if (--packBones < 0 || levelForXp(xp) < JOGRE_MIN_LEVEL) throw Error('Jogre plan: no bone or level for the timer');
-            ops.push({ op: 'arm' });
+            ops.push({ op: 'arm', x: t.x, z: t.z });
             continue;
         }
         t.tick = tick;

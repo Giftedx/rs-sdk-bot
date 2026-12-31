@@ -15,8 +15,7 @@ const LOG_LEVELS: Readonly<Record<number, number>> = { 1511: 1, 1521: 15, 1519: 
 
 export type FmOp =
     | { op: 'pack-log' | 'ground-log' | 'take'; id: number; x: number; z: number }
-    | { op: 'arm' }
-    | { op: 'jogre'; x: number; z: number };
+    | { op: 'arm' | 'jogre'; x: number; z: number };
 
 export interface FmFire { op: 'pack-log' | 'ground-log' | 'jogre'; tick: number; x: number; z: number }
 export interface FmRunResult { ok: boolean; reason: string; fires: FmFire[]; rearms: number; skipped: number }
@@ -72,6 +71,7 @@ export async function runFmOps(s: Session, ops: readonly FmOp[], opt: { stop?: (
         // A Jogre fire can come one tick after a log fire, so its wait starts at once.
         while (o.op !== 'jogre' && s.tick() + 1 < free) await beat();
         if (o.op === 'arm') {
+            if (!on(o)) await walk(o);
             if (!useOn(OBJ_JOGRE_BONES)) { skip(o, 'no Jogre bone in the pack'); continue; }
             timerDue = s.tick() + 1 + TIMER;
             trace(`ARM t=${s.tick() + 1}`);
@@ -82,12 +82,16 @@ export async function runFmOps(s: Session, ops: readonly FmOp[], opt: { stop?: (
         if (o.op === 'take') {
             if (!ground(o.id, at)) { skip(o, `no ${o.id} at ${at.x},${at.z}`); continue; }
             void s.direct({ type: 'interactGroundItem', ...at, itemId: o.id, optionIndex: 3, reason: 'SDK' });
+            const held = s.sdk.getInventory().length;
             await beat();
-            for (let n = 0; !on(at) && n < 6; n++) await beat();
+            for (let n = 0; s.sdk.getInventory().length === held && n < 4; n++) await beat();
+            trace(`TAKE ${o.id} t=${s.tick()} held=${s.sdk.getInventory().length}`);
             continue;
         }
         if (o.op === 'jogre') {
             if (!on(at) && fires.at(-1)?.tick !== s.tick() && timerDue < s.tick()) await walk(at);
+            // Not on the tile: the fire came already, or an act before it was lost.
+            if (!on(at)) { skip(o, `not on ${at.x},${at.z}`); continue; }
             let burned = await pushed(at, timerDue + 2);
             for (let n = 0; !burned && n < 4 && !stop() && level() >= 30 && ground(OBJ_JOGRE_BONES, at); n++) {
                 while (s.tick() + 1 < free) await beat();

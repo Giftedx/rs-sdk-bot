@@ -19,12 +19,12 @@ if (import.meta.main) {
         const groundLog = () => { ops.push({ op: 'ground-log', id: MAGIC, x, z: Z }); lay.push({ x, id: MAGIC }); x--; };
         packLog();
         for (let k = 0; k < 3; k++) {
-            ops.push({ op: 'arm' }); packLog(); jogre();
-            ops.push({ op: 'arm' }); packLog(); jogre();
+            ops.push({ op: 'arm', x, z: Z }); packLog(); jogre();
+            ops.push({ op: 'arm', x, z: Z }); packLog(); jogre();
             groundLog();
         }
         ops.push({ op: 'take', id: OBJ_JOGRE_BONES, x, z: Z }); lay.push({ x, id: OBJ_JOGRE_BONES });
-        ops.push({ op: 'arm' }); packLog(); jogre();
+        ops.push({ op: 'arm', x, z: Z }); packLog(); jogre();
         groundLog();
         for (const l of [...lay].reverse()) {
             for (let n = 0; (pos().x !== l.x || pos().z !== Z) && n < 60; n++) {
