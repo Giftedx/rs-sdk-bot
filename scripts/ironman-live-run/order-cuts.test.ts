@@ -871,7 +871,7 @@ describe('the cuts of an account order', () => {
         expect(texts('wc-3t-draynor', cuts)[0]).toContain('gnome-mine.ts smith');
         expect(texts('wc-3t-draynor', cuts).slice(1)).toEqual(texts('wc-3t-draynor', ['early-lundail']));
         expect(() => texts('knights-sword', ['gnome-mine'])).toThrow('needs the kit of early-lundail');
-        expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('gnome-mine')).map(([name]) => name)).toEqual(['NextSafe', 'SmithOnly', 'SmithLamps', 'SlayOnly', 'RuneOnly', 'PrayOnly', 'CookOnly', 'MagicOnly', 'FishOnly', 'MineOnly', 'AttackOnly', 'SneakOnly', 'DefenceOnly', 'WoodOnly', 'RangeOnly']);
+        expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('gnome-mine')).map(([name]) => name)).toEqual(['NextSafe', 'SmithOnly', 'SmithLamps', 'SlayOnly', 'RuneOnly', 'PrayOnly', 'CookOnly', 'MagicOnly', 'FishOnly', 'MineOnly', 'AttackOnly', 'SneakOnly', 'DefenceOnly', 'WoodOnly', 'RangeOnly', 'HerbOnly']);
     });
     test('wood-board plays the first row from level 1 with no kit, coins or quest', () => {
         const cuts = loadIronmanAccountCuts('HaggisFeWood');
@@ -892,6 +892,16 @@ describe('the cuts of an account order', () => {
         expect(at('LAMP_SKILL=slayer')).toBeLessThan(at('slayer-training.ts 99'));
         expect(['knights-sword', 'grand-tree'].flatMap(row => texts(row, cuts)).filter(t => t.includes('gnome-mine.ts'))).toEqual([]);
         expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('slay-board')).map(([name]) => name)).toEqual(['SlayOnly']);
+    });
+    test('herb-board plays two quests, then the wall to 99, and ends there', () => {
+        const rows = loadIronmanAccountOrder('HerbOnly')!.slice(0, 2), cuts = loadIronmanAccountCuts('HerbOnly');
+        expect(rows).toEqual(['druidic-ritual', 'herb-druids']);
+        const steps = rows.flatMap(row => texts(row, cuts));
+        expect(['herb-board.ts meats', 'quest-druid.ts', 'herb-board.ts coast', 'quest-junglepotion.ts', 'herb-purse.ts 99'].map(part => steps.findIndex(t => t.includes(part)))).toEqual([0, 1, 2, 3, 4]);
+        // The quest stops where the wall opens: one way past the jogres, not three.
+        expect(steps[3]).toContain('JP_STOP=purse');
+        expect(parseStep(steps.at(-1)!).env.EXIT ?? steps.at(-1)).toContain('stay');
+        expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('herb-board')).map(([name]) => name)).toEqual(['HerbOnly']);
     });
     test('rune-board fishes for its fights, and repeats the guard fight with fish until it owns the talisman', () => {
         const cuts = loadIronmanAccountCuts('RuneOnly'), steps = (planRowSpec('body-talisman', loadIronmanAccountOrder('RuneOnly')!, cuts) as { steps: RowStep[] }).steps;
