@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1798683461098,
+ "at": 1798684262743,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -435,12 +435,18 @@
    "account": "Shaftmaker",
    "script": "scripts/aio-logistics.ts",
    "args": [
-    "bank-all"
+    "specialist-supplier",
+    "haggisattack",
+    "--kit=attack-quests"
    ],
-   "enabled": false,
+   "env": {
+    "FLEET_RUN_ID": "specialist-haggisattack-1798683686",
+    "STALL_TICKS": "3000"
+   },
+   "enabled": true,
    "repeat": false,
-   "goal": "kit holder for the Haggis specialist runs",
-   "role": "reserved"
+   "goal": "Attack specialist haggisattack: hand over the attack-quests kit",
+   "role": "specialist-supplier"
   },
   {
    "account": "Magicwanda",
