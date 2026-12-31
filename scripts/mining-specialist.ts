@@ -8,6 +8,7 @@ import { miningProfiles, MINING_SITES, incidentalMiningGems, runRotationMining, 
 import { dialCaster, enterMine, IronBeatCaster, leaveMine, localCaster, MEET, readyMiner, runIronBeat, type CasterLink } from '../packages/workers/src/gather/iron-beat-run';
 import { wearCasterArmour } from './companion-caster';
 import {
+    externalSupplierName,
     openHelperAndMain,
     skipTutorialFast,
     dropTutorialJunk,
@@ -212,7 +213,9 @@ if (import.meta.main) {
         const tutTicks = await skipTutorialFast(main, isStopped);
         await dropTutorialJunk(main, isStopped, 13);
         readyForTrade = true;
-        const tradeTicks = await receiveTradeFast(main, helper, supplies, isStopped, arm, { [OBJ_GLORY_4]: MINING_GLORY_IDS });
+        const tradeTicks = await receiveTradeFast(main, helper, supplies, isStopped, arm, { [OBJ_GLORY_4]: MINING_GLORY_IDS },
+            // A rehearsal names every helper. The first one holds the kit.
+            helper?.name ?? externalSupplierName()?.split(',')[0]);
         helperDone = settleHelper(helper).catch(err => {
             console.log(`WARN helper settle: ${String(err)}`);
         });

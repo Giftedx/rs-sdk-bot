@@ -211,6 +211,8 @@ interface SpecialistSpecDefinition {
     readonly supplier?: SpecialistSupplierDef;
     readonly suppliers?: () => readonly SpecialistSupplierDef[];
     readonly defaultSeed?: number;
+    /** The practice server counts the players of the live server. That count sets the time in which a rock comes back (player_count.rs2). */
+    readonly crowd?: true;
     readonly planTicks: number;
     readonly planSource: string;
     readonly targetCap: number;
@@ -704,8 +706,9 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
                 save: () => loadMod<typeof import('./specialist-gathering-cases')>('./specialist-gathering-cases').QUIET_CASTER,
             },
         ],
-        planTicks: 3500,
-        planSource: 'hosted extra:specialist-mining-beat, seeds 7, 8 and 9',
+        crowd: true,
+        planTicks: 3490,
+        planSource: 'hosted extra:specialist-mining-beat 3480/3486/3477t with 1,163 players online (<=3557t vs #1 3630t)',
         targetCap: 3557,
     },
 ];
@@ -958,10 +961,11 @@ async function runSingleSeedRehearsal(
     if (existsSync(outAbs)) {
         throw Error(`rehearse-specialist-cli: output directory already exists: ${normOut}`);
     }
+    const crowd = BY_ACCOUNT.get(seg.specialist.toLowerCase())?.crowd === true;
     const exitCode = await spawn(
         ['bun', 'packages/practice/src/rehearse.ts', '--specialist', segFile, '--start', '--out', normOut],
         root,
-        seed !== undefined ? { SIM_SEED: String(seed), SIM_SEED_ANCHOR: '^$' } : undefined,
+        seed !== undefined || crowd ? { ...(crowd ? { SIM_LIVE_CROWD: '1' } : {}), ...(seed !== undefined ? { SIM_SEED: String(seed), SIM_SEED_ANCHOR: '^$' } : {}) } : undefined,
     );
     const summary = collectRehearsalSummary(outAbs, seg);
     const boardKey = Object.keys(seg.expect.skills ?? {})[0] ?? '';
