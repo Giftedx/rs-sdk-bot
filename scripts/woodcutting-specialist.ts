@@ -4,6 +4,7 @@ import { componentId } from '../packages/core/src/logout';
 import { finish } from '../packages/core/src/bot';
 import type { Session } from '../packages/core/src/inprocess';
 import { waitTicks } from '../packages/core/src/ticks';
+import { isFlagged } from '../vendor/rs-sdk/sdk/pathfinding';
 import { hitBeatTick, planHitBeat, type HitBeatInput, type HitBeatState } from '../packages/workers/src/gather/knife-reset';
 import {
     openHelperAndMain,
@@ -100,6 +101,13 @@ export function logChance(kind: TreeKind, level: number): number {
     const k = KINDS[kind];
     if (level < k.level) return 0;
     return Math.min(1, (Math.floor(k.low * (99 - level) / 98) + Math.floor(k.high * (level - 1) / 98) + 1) / 256);
+}
+
+/** A wall on the stand tile towards the tree refuses the click, and the server then walks around the wall. */
+function wallTowards(x: number, z: number, t: Tree): boolean {
+    const size = KINDS[t.kind].size;
+    const side = x < t.x ? 0x8 : x >= t.x + size ? 0x80 : z < t.z ? 0x2 : 0x20;
+    return isFlagged(x, z, 0, side);
 }
 
 export interface TreeStand {
@@ -252,7 +260,7 @@ async function chopTo99(s: Session, stop: () => boolean, stats: ChopStats): Prom
         if (!target || !same(target.tree) || (levelAt === now && better)) {
             target = rankStands(up, pos, level, attacked ? 2.5 : 3).find(c => {
                 if (!guarded && !outOfGuardReach(c.x, c.z)) return false;
-                if (c.x === pos.x && c.z === pos.z) return true;
+                if (wallTowards(c.x, c.z, c.tree)) return false;
                 const key = `${c.x},${c.z}`;
                 if (!reach.has(key)) {
                     const path = s.sdk.findPath(c.x, c.z);
