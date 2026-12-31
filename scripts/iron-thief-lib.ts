@@ -167,6 +167,7 @@ export async function knockOutAlone(owner: ThiefOwner, den: Den, done: () => boo
         if (s.tick() - pulled >= 3) { pulled = s.tick(); pulledTo = { t, open: want === 'open' }; void s.direct({ type: 'interactLoc', x: c.x, z: c.z, locId: c.id, optionIndex: op.opIndex, reason: 'SDK' }); }
         return true;
     };
+    const followerAt = () => { const n = people(s, den.npc).find(x => x.index === following); return n ? `@${npcTile(n).x},${npcTile(n).z}` : ''; };
     const walk = (t: Tile): void => {
         if (far(me(), t) === 0 || s.tick() - moved < 2) return;
         moved = s.tick();
@@ -211,7 +212,7 @@ export async function knockOutAlone(owner: ThiefOwner, den: Den, done: () => boo
         // A click on the curtain is on its way: another walk would take it back.
         const pulling = t - pulled < 3 && !!pulledTo && isOpen(pulledTo.t) !== pulledTo.open;
         const phase = t - blowAt;
-        if (TRACE && phase > SLEEP_TICKS) note(`at ${here.x},${here.z} inside=${inside.map(n => `${n.index}@${npcTile(n).x},${npcTile(n).z}`)} follows=${following} open=${isOpen()} stop=${stop} gang=${gang.length}`);
+        if (TRACE && phase > SLEEP_TICKS) note(`at ${here.x},${here.z} inside=${inside.map(n => `${n.index}@${npcTile(n).x},${npcTile(n).z}`)} follows=${following}${followerAt()} open=${isOpen()} stop=${stop} gang=${gang.length}`);
         step: {
             if (pulling) break step;
             const mine = inside.length === 1 ? inside[0]! : undefined;
@@ -247,15 +248,20 @@ export async function knockOutAlone(owner: ThiefOwner, den: Den, done: () => boo
             const n = gang.find(x => x.index === following) ?? gang.find(x => useful(x) && x.reachable !== false && far(npcTile(x), den.curtain) <= den.reach);
             if (!n) { if (inDen(den, here) && !isOpen()) pull(den.curtain, 'open'); else walk(den.approach[0]!); break step; }
             if (n.reachable === false && inDen(den, here) && !isOpen()) { pull(den.curtain, 'open'); break step; }
+            // He follows straight at the leader and stops at a wall, so the talk and the way in start in the street.
+            if (following === undefined && pages === 0 && inDen(den, here)) { walk(den.approach[0]!); break step; }
             if (!lured(n)) break step;
-            if (inDen(den, here)) { if (far(here, den.deep[0]) > 0) walk(den.deep[0]); if (t - stopSince > 12) { following = undefined; walk(den.approach[0]!); } break step; }
+            if (stop >= den.approach.length || inDen(den, here)) {
+                if (far(here, den.straight) > 0) walk(den.straight);
+                if (t - stopSince > 10) { note('left outside'); following = undefined; stop = 0; stopSince = t; }
+                break step;
+            }
             const spot = den.approach[stop]!;
             if (far(here, spot) > 0) { walk(spot); break step; }
             if (!isOpen()) { pull(den.curtain, 'open'); break step; }
             if (far(npcTile(n), here) > 1) { if (t - stopSince > 8) { stopSince = t; stop = stop === 0 ? 1 : 0; } break step; }
             stopSince = t;
-            if (++stop < den.approach.length) walk(den.approach[stop]!);
-            else { stop = 0; walk(den.deep[0]); }
+            walk(den.approach[++stop] ?? den.straight);
         }
         await waitTicks(s, 1);
     }

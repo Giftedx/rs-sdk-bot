@@ -13,6 +13,7 @@ import { prayBefore } from '../../packages/workers/src/quest/sweep-travel';
 import { fightNeeds, mealTakes } from '../../packages/workers/src/quest/favour';
 import type { Session } from '../../packages/core/src/inprocess';
 import { openQuest } from './quest-lib';
+import { mealsLeft, Table } from '../iron-thief-lib';
 import { OWN_NPCS } from '../../packages/workers/src/quest/helpers';
 import { BEERS, FEUD_BLACKJACK, FEUD_COMPLETE, FEUD_ITEM as I, FEUD_MULTI_VARP, FEUD_THIEVING, FEUD_VARP, ALI_COINS, LEATHER_GLOVES, feudArmed, feudNeeds, feudState, feudStep, feudWeak, quietVillagers, urchinToHire, villagerLook, wantsDung as townDung, wantsSnake as townSnake, type FeudStep } from '../../packages/workers/src/quest/feud';
 import { errandKit, TELEPORT_RUNES, type Spot } from '../route/errand-kit';
@@ -64,6 +65,14 @@ handoff.QUEST_SCRIPT_ID = 'quest-feud';
 // A thief can have 10 hitpoints, and the line of the later fights would make it eat all its food.
 const q = await openQuest({ cap: 8000, eatAt: UNTIL_POCKETS ? 6 : 45, burst: true, keepAlive: UNTIL_POCKETS && !!handoff.QUEST_SESSION });
 const k = errandKit(q, 'FEUD');
+/** The thief carries kebabs, which heal by chance, so no food table holds them. It eats them itself: in the desert at the line of the
+ *  hitpoint floor there (twice the 4 of a camel), else before a missed pocket. Without a meal the floor and the retreat guard it as usual. */
+const table = ARMED ? new Table(q.s) : undefined;
+const offTable = table && q.s.onTick(() => {
+    const at = q.pos();
+    q.planLowHp(mealsLeft(q.s) > 0);
+    if (!q.dialogOpen() && !q.st()?.shop?.isOpen) table.keep(at && at.worldZ < 3116 && at.worldZ > 3000 ? 8 : 4);
+});
 const { held, go, talk, shut } = k;
 try {
     const state = () => feudState(k.word(FEUD_VARP), k.word(FEUD_MULTI_VARP));
@@ -430,6 +439,7 @@ try {
     await shut();
     await q.end(UNTIL_POCKETS ? pocketed() : UNTIL_BLACKJACK ? armed() : stage() >= FEUD_COMPLETE, `The Feud ${stage()}${UNTIL_BLACKJACK ? ` blackjack=${armed()}` : ''}`);
 } finally {
+    offTable?.();
     if (prevQuestId === undefined) delete handoff.QUEST_SCRIPT_ID; else handoff.QUEST_SCRIPT_ID = prevQuestId;
     await q.dispose();
 }

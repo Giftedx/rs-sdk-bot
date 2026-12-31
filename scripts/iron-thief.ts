@@ -22,7 +22,9 @@ const LEVEL_WARRIORS = 25, LEVEL_BANDITS = 45, LEVEL_THUGS = 65;
 const RELOG_TICKS = 6;
 const TO_GATE = [[3222, 3219], [3235, 3225], [3254, 3226], [3267, 3227]] as const, TO_KARIM = [[3274, 3227], [3277, 3205], [3275, 3190], [3274, 3183]] as const, TO_PALACE = [[3276, 3181], [3291, 3180], [3293, 3174]] as const;
 /** About 20 picks of a warrior fail on the way to level 45, 2 hitpoints each, and a kebab gives 4 or 5. The desert takes some more. */
-const KEBABS = 12;
+const KEBABS = 20;
+/** A warrior whose pocket was missed can hit once more before the logout. */
+const WARRIOR_DAMAGE = 4;
 
 export interface IronThiefArgs { account: string; cap: number; from: 'start' | 'quest' | 'bandits' | 'thugs'; goal: number; ticks: number; clock: string }
 export function parseIronThiefArgs(argv: readonly string[]): IronThiefArgs {
@@ -48,6 +50,7 @@ if (import.meta.main) {
     const xp = () => main.sdk.getSkillXp('Thieving') ?? 0;
     const coins = () => main.sdk.getInventory().find(i => i.id === OBJ_COINS)?.count ?? 0;
     const phase = (name: string) => console.log(`PHASE ${name} tick=${elapsed()} level=${level()} xp=${xp()} hp=${hp()} coins=${coins()} relogs=${relogs}`);
+    const guardFloor = (s: Session) => hpFloorOf(s)?.configure({ plannedLowHp: () => planned && mealsLeft(s) > 0 });
     const openMain = async () => {
         const mine = ++token;
         const s = await openBot(account, {
@@ -55,7 +58,7 @@ if (import.meta.main) {
             onSessionEnd: async (_s, detail) => { if (!relogging && !over) { stopFlag = true; console.log(`WARN thief session ended: ${detail}`); } },
         });
         // The loops eat before the next failure could end the hitpoints. Without a meal the floor of the session guards them as usual.
-        hpFloorOf(s)?.configure({ plannedLowHp: () => planned && mealsLeft(s) > 0 });
+        guardFloor(s);
         return s;
     };
     const owner: ThiefOwner = {
@@ -116,7 +119,7 @@ if (import.meta.main) {
             await walkCorners(main, TO_PALACE, 2, stopped);
             phase('palace');
             planned = true;
-            await pickAwake(owner, /^al-kharid warrior$/i, 2, () => level() >= LEVEL_BANDITS && coins() >= FEUD_COINS, stats.warriors);
+            await pickAwake(owner, /^al-kharid warrior$/i, WARRIOR_DAMAGE, () => level() >= LEVEL_BANDITS && coins() >= FEUD_COINS, stats.warriors);
             planned = false;
             phase('warriors');
         }
@@ -128,6 +131,7 @@ if (import.meta.main) {
             process.argv.push('UNTIL=pockets', 'ARMED=1');
             await import('./generated/quest-feud');
             handoff.QUEST_SESSION = undefined;
+            guardFloor(main);
             check(); phase('quest');
         }
         const t0 = elapsed(), x0 = xp();
