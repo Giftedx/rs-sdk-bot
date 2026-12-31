@@ -1271,7 +1271,8 @@ try {
     if (!inRoom && !has(ITEM.baxKey)) {
         await ratShield();
         await openHallDoor();
-        await dash('falls crate', [[2574, 9873], [2584, 9876]]);
+        // From the open door the first of these tiles lies 7 tiles back, beside the spiders.
+        await dash('falls crate', near(2581, 9876, 2) ? [[2584, 9876]] : [[2574, 9873], [2584, 9876]]);
         await dash('falls crate', [[2589, 9887]]);
         await step('falls crate', () => opLoc(LOC.baxCrate), () => has(ITEM.baxKey), 12, 3);
     }
