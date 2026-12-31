@@ -2158,6 +2158,8 @@ const PAID_START: Readonly<Record<string, (spec: StepRow) => StepRow>> = {
         strictSweep('waterfall', 'Waterfall Quest'),
     ] }),
 };
+/** The six logs of Tree Gnome Village, the pack of the next rows, and the stop for the kit of Waterfall Quest. */
+const FIRST_LOGS_KIT = 'FM_UNLOCK_SPARE_LOGS=6 FM_UNLOCK_KEEP=946,1265,1511,555,556,557,995,2309,1277 FM_UNLOCK_WATERFALL=1';
 /** The Attack XP before the reward of Fight Arena (304,375) that makes level 99 with it. */
 export const ARENA_LAST_XP = xpForLevel(99) - 304_375;
 
@@ -2204,11 +2206,14 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
         'dragon-slayer': spec => stepSetting(spec, 'steel-nails.ts', NAIL_CASTS),
     },
     // A new account that plays for Attack 99 alone: four quests, and the fights of the last one bring Attack to the XP that its reward lacks.
-    // Tree Gnome Village needs six logs, and no fire moves the Attack board, so the Firemaking row cuts the logs alone. The knife
+    // Tree Gnome Village needs six logs, and no fire moves the Attack board, so this row cuts the logs alone. The knife
     // (42 ticks) and the gloves of the ghost row are for later quests.
     'attack-board': {
         'restless-ghost': spec => stepReplace(spec, ' GHOST_ROUTE_KNIFE=1', '', ' GHOST_ROUTE_GLOVES=1', ''),
-        'fm-30-unlock': spec => ({ ...spec, checkSaves: undefined, steps: stepReplace(spec, 'fm-unlock.ts 30', 'fm-unlock.ts 1').steps.map(({ trains: _fires, ...step }) => step) }),
+        waterfall: spec => ({ ...spec, steps: [
+            { text: `scripts/route/fm-unlock.ts 1 ${FIRST_LOGS_KIT}`, quest: 'Waterfall Quest', skipIfOwnedIds: [1511], skipIfOwnedMin: 6 },
+            ...spec.steps,
+        ] }),
         'fight-arena': spec => stepSetting(spec, ' sweep arena', `ARENA_ATTACK_XP=${ARENA_LAST_XP}`),
     },
     // A new account that plays for Prayer 99 alone: four quests, then the bone yard (extra:solo-prayer-yard). The men give
@@ -2299,7 +2304,7 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
     // earth runes of Waterfall Quest and the arrow shafts of Fletching 10.
     'first-quests-carry': {
         'restless-ghost': spec => stepSetting(spec, 'quest-priest.ts', 'GHOST_ROUTE_GLOVES=1 GHOST_ROUTE_LOGS=1'),
-        'fm-30-unlock': spec => stepSetting(spec, 'fm-unlock.ts', 'FM_UNLOCK_SPARE_LOGS=6 FM_UNLOCK_KEEP=946,1265,1511,555,556,557,995,2309,1277 FM_UNLOCK_WATERFALL=1'),
+        'fm-30-unlock': spec => stepSetting(spec, 'fm-unlock.ts', FIRST_LOGS_KIT),
         waterfall: spec => ({ ...spec, steps: [ALMERA_WALK_STEP, strictSweep('waterfall', 'Waterfall Quest')] }),
         'knight-coins': spec => stepSetting(spec, 'strict-imp-beads.ts', 'STRICT_IMP_AEMAD=1'),
         'wc-3t-draynor': spec => ({ ...spec, steps: [...spec.steps, { text: 'scripts/route/fletch-unlock.ts 10', skipAtLevel: { skill: 'Fletching', level: 10 } }] }),

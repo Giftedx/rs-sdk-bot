@@ -907,16 +907,15 @@ describe('the cuts of an account order', () => {
         expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('smith-lamps')).map(([name]) => name)).toEqual(['SmithLamps']);
     });
     test('attack-board plays four quests, and Fight Arena fights until its reward makes level 99', () => {
-        const rows = loadIronmanAccountOrder('AttackOnly')!.slice(0, 5), cuts = loadIronmanAccountCuts('AttackOnly'), steps = rows.flatMap(row => texts(row, cuts));
-        expect(rows).toEqual(['restless-ghost', 'fm-30-unlock', 'waterfall', 'tree-gnome-village', 'fight-arena']);
-        expect(planOrderFor('AttackOnly').slice(0, 5)).toEqual(rows);
+        const rows = loadIronmanAccountOrder('AttackOnly')!.slice(0, 4), cuts = loadIronmanAccountCuts('AttackOnly'), steps = rows.flatMap(row => texts(row, cuts));
+        expect(rows).toEqual(['restless-ghost', 'waterfall', 'tree-gnome-village', 'fight-arena']);
+        expect(planOrderFor('AttackOnly').slice(0, 4)).toEqual(rows);
         expect(orderRefusal('AttackOnly', false)).toBeNull();
         // The imps of the next row give the XP that a short arena fight leaves open.
-        expect(texts(planOrderFor('AttackOnly')[5]!, cuts)[0]).toContain('STRICT_IMP_ATTACK=99');
+        expect(texts(planOrderFor('AttackOnly')[4]!, cuts)[0]).toContain('STRICT_IMP_ATTACK=99');
         expect(steps.filter(t => !t.includes('aio-quester.ts')).map(t => t.split(' ').slice(0, 2).join(' ').split('/').at(-1))).toEqual(['quest-priest.ts GHOST_ROUTE_LOGS=1', 'fm-unlock.ts 1', 'aio-logistics.ts walk-to']);
-        // Six logs for Tree Gnome Village and no fire: the row must not wait for Firemaking 30.
-        const logs = planRowSpec('fm-30-unlock', rows, cuts) as { steps: RowStep[]; checkSaves?: unknown };
-        expect([logs.steps[0]!.trains, logs.checkSaves, parseStep(logs.steps[0]!.text).env.FM_UNLOCK_SPARE_LOGS]).toEqual([undefined, undefined, '6']);
+        // Six logs for Tree Gnome Village and no fire.
+        expect(parseStep(steps[1]!).env.FM_UNLOCK_SPARE_LOGS).toBe('6');
         expect(parseStep(steps.at(-1)!).env.ARENA_ATTACK_XP).toBe('694083');
         expect(texts('fight-arena', loadIronmanAccountCuts('PrayOnly')).some(t => t.includes('ARENA_ATTACK_XP'))).toBe(false);
         expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('attack-board')).map(([name]) => name)).toEqual(['AttackOnly']);

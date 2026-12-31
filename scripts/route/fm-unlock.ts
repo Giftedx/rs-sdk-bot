@@ -326,6 +326,17 @@ export async function chop(s: Session, want: number) {
     }
 }
 
+/** From the trees to the burn line beside the Draynor bank, north of the jail guards. */
+async function toDraynor(s: Session): Promise<void> {
+    const p = s.sdk.getState()?.player;
+    if (!p || p.level === DRAYNOR_BURN_START.level && cheb({ x: p.worldX, z: p.worldZ }, DRAYNOR_BURN_START) <= 16) return;
+    if (p.level === 0 && p.worldX >= 3130 && p.worldZ >= 3220 && p.worldZ <= 3275) {
+        const walked = await walkPath(await sessionWalker(s), [...DRAYNOR_NORTH_BURN_ROUTE], { maxTicks: 180 });
+        if (walked.ok) return;
+    }
+    await walk(s, DRAYNOR_BURN_START, 'Draynor burn line');
+}
+
 export async function fmUnlock(s: Session, level = 30, cap = 2000, settings = fmUnlockKit()) {
     const start = s.tick(), xp0 = fmXp(s), q = routeHandle(s);
     const kit = montaiWantsLogs(q) ? settings : { ...settings, spareLogs: 0 };
@@ -335,6 +346,7 @@ export async function fmUnlock(s: Session, level = 30, cap = 2000, settings = fm
     if (logsOnly) {
         await prepare(s, level, () => kit.spareLogs, kit);
         await chop(s, kit.spareLogs);
+        await toDraynor(s);
     }
     for (let round = 0; round < ROUNDS && logsFor(fmXp(s), level) > 0; round++) {
         // Spare logs in the bank come out at the stop after the burn (bankKit).
@@ -345,15 +357,7 @@ export async function fmUnlock(s: Session, level = 30, cap = 2000, settings = fm
         if (want <= 0) break;
         const goal = goalFor();
         await chop(s, goal);
-        const p = s.sdk.getState()?.player;
-        if (p && (p.level !== DRAYNOR_BURN_START.level || cheb({ x: p.worldX, z: p.worldZ }, DRAYNOR_BURN_START) > 16)) {
-            if (p.level === 0 && p.worldX >= 3130 && p.worldZ >= 3220 && p.worldZ <= 3275) {
-                const walked = await walkPath(await sessionWalker(s), [...DRAYNOR_NORTH_BURN_ROUTE], { maxTicks: 180 });
-                if (!walked.ok) await walk(s, DRAYNOR_BURN_START, 'Draynor burn line');
-            } else {
-                await walk(s, DRAYNOR_BURN_START, 'Draynor burn line');
-            }
-        }
+        await toDraynor(s);
         const o = firemakingOptions({ TARGET_LEVEL: String(level), LOG: 'normal', TOOL_BUDGET: '0', PACK_ONLY: '1', CAP: String(cap), ...(kit.spareLogs ? { MAX_LOGS: String(want), KEEP_LOGS: '1' } : {}) });
         const r = await runFiremaking(s, o, DRAYNOR_SITE);
         burnt += r.logsBurnt ?? 0;
