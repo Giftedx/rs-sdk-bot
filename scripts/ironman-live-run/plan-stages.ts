@@ -549,6 +549,12 @@ export const RANGED_30_ARROW_STEP: RowStep = {
     text: `scripts/aio-market.ts ITEMS=^Bronze.arrow$ STOCK_TARGET=${RANGED_30_ARROWS} STOP_AT_TARGET=1 MAX_ITEMS=${RANGED_30_ARROWS} MAX_SPEND=150 FLOAT=150 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy data:archeryshop 600`,
     skipIfOwnedIds: [882], skipIfOwnedMin: RANGED_30_ARROWS, skipAtLevel: { skill: 'Ranged', level: 30 },
 };
+/** The cakes and the arrows of a new account at the rock crabs (cut `ranged-board`). Hickton in Catherby sells both kinds of arrow. */
+const CRAB_CAKES = 22, CRAB_IRON_ARROWS = 230, CRAB_BRONZE_ARROWS = 230;
+const crabArrows = (id: number, metal: string, count: number): RowStep => ({
+    text: `scripts/aio-market.ts ITEMS=^${metal}.arrow$ STOCK_TARGET=${count} STOP_AT_TARGET=1 MAX_ITEMS=${count} MAX_SPEND=1900 FLOAT=1900 COIN_RESERVE=0 OFFLINE_WAIT_TICKS=1000 -- shop-buy data:archeryshop2 900`,
+    trains: { skill: 'Ranged', level: 99 }, skipIfOwnedIds: [id], skipIfOwnedMin: count,
+});
 /**
  * Superheat bars from Smithing 87 (434,374 XP; HaggisIron's live status reads 447,422 before its Superheat row) to 99
  * with the 119 bars kept and the arrows-own tips made: planSmithFurnaceLoop gives 684 bars, one nature rune each.
@@ -2217,6 +2223,16 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
             ...spec.steps.map(s => s.text.includes('walk-to 2523 3495') ? { ...s, fundsRest: true as const } : s),
         ] }),
         'fight-arena': spec => stepSetting(spec, ' sweep arena', `ARENA_ATTACK_XP=${ARENA_LAST_XP}`),
+    },
+    // A new account that plays for Ranged 99 alone. Hazeel Cult pays 2,005 coins and Thieving 5 for the cake
+    // stall. The coins buy the arrows that the crabs break, and the starting bow is enough for them.
+    'ranged-board': {
+        'ranged-dragons': spec => ({ ...spec, steps: [
+            sweep('hazeelcult', 'Hazeel Cult'),
+            { text: `scripts/route/stall-cakes.ts ${CRAB_CAKES} BANK_PACK=1`, trains: { skill: 'Ranged', level: 99 }, skipIfOwnedIds: [1891, 1901], skipIfOwnedMin: CRAB_CAKES },
+            crabArrows(884, 'Iron', CRAB_IRON_ARROWS), crabArrows(882, 'Bronze', CRAB_BRONZE_ARROWS),
+            { text: 'scripts/iron-crabs.ts CAP=12000', trains: { skill: 'Ranged', level: 99 } },
+        ], evidence: 'extra:iron-crabs-full' }),
     },
     // A new account that plays for Prayer 99 alone: four quests, then the bone yard (extra:solo-prayer-yard). The men give
     // Thieving 5 for the cake stall, Betty the coins and the earth runes of Waterfall Quest, and Aemad the coins of Holy Grail.

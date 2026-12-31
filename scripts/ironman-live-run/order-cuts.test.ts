@@ -871,7 +871,7 @@ describe('the cuts of an account order', () => {
         expect(texts('wc-3t-draynor', cuts)[0]).toContain('gnome-mine.ts smith');
         expect(texts('wc-3t-draynor', cuts).slice(1)).toEqual(texts('wc-3t-draynor', ['early-lundail']));
         expect(() => texts('knights-sword', ['gnome-mine'])).toThrow('needs the kit of early-lundail');
-        expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('gnome-mine')).map(([name]) => name)).toEqual(['NextSafe', 'SmithOnly', 'SmithLamps', 'SlayOnly', 'RuneOnly', 'PrayOnly', 'AttackOnly']);
+        expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('gnome-mine')).map(([name]) => name)).toEqual(['NextSafe', 'SmithOnly', 'SmithLamps', 'SlayOnly', 'RuneOnly', 'PrayOnly', 'RangeOnly', 'AttackOnly']);
     });
     test('slay-board steals the food of Lost City, and leaves out the river trip and the nail kit', () => {
         const cuts = loadIronmanAccountCuts('SlayOnly'), steps = texts('slayer-99', cuts), at = (part: string) => steps.findIndex(t => t.includes(part));
@@ -906,6 +906,14 @@ describe('the cuts of an account order', () => {
         expect(loadIronmanAccountOrder('SmithLamps')).toEqual(loadIronmanAccountOrder('SmithOnly')!);
         expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('smith-lamps')).map(([name]) => name)).toEqual(['SmithLamps']);
     });
+    test('ranged-board plays Hazeel Cult for the coins of its arrows and goes to the rock crabs with them, for RangeOnly', () => {
+        const cuts = loadIronmanAccountCuts('RangeOnly'), row = loadIronmanAccountOrder('RangeOnly')![0]!, steps = texts(row, cuts);
+        expect(row).toBe('ranged-dragons');
+        expect(orderRefusal('RangeOnly', false)).toBeNull();
+        expect(steps.map(step => step.match(/hazeelcult|stall-cakes|Iron\.arrow|Bronze\.arrow|iron-crabs/)?.[0])).toEqual(['hazeelcult', 'stall-cakes', 'Iron.arrow', 'Bronze.arrow', 'iron-crabs']);
+        expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('ranged-board')).map(([name]) => name)).toEqual(['RangeOnly']);
+    });
+
     test('attack-board plays four quests, and Fight Arena fights until its reward makes level 99', () => {
         const rows = loadIronmanAccountOrder('AttackOnly')!.slice(0, 4), cuts = loadIronmanAccountCuts('AttackOnly'), steps = rows.flatMap(row => texts(row, cuts));
         expect(rows).toEqual(['restless-ghost', 'waterfall', 'tree-gnome-village', 'fight-arena']);

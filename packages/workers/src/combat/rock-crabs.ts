@@ -46,6 +46,7 @@ export function crabStep(seen: CrabSeen): CrabStep {
 }
 
 export interface CrabCamp { kills: number; shots: number; taken: number; ticks: number; idle: number; why: 'goal' | 'stop' | 'arrows' | 'ended' }
+/** A rock counts as dead after this many ticks beside it with no crab, or without a step on the way to it: water shuts some rocks in. */
 const DEAD_ROCK_TICKS = 40, WAKE_TICKS = 5, LOW_QUIVER = 15;
 
 /** Shoots crabs until `goal` or `stop`, or until no arrow is left. The session's guard eats. */
@@ -54,7 +55,7 @@ export async function shootCrabs(s: Session, o: { arrows: readonly number[]; goa
     const worn = () => s.sdk.getEquipment().find(i => i.slot === 13 && o.arrows.includes(i.id))?.count ?? 0;
     const pack = () => s.sdk.getInventory().find(i => o.arrows.includes(i.id));
     const out: CrabCamp = { kills: 0, shots: 0, taken: 0, ticks: 0, idle: 0, why: 'stop' };
-    let target: number | undefined, last = '', sentAt = -99, quiver = worn(), shotAt = -99, xp = s.sdk.getSkillXp('Ranged') ?? 0, xpAt = s.tick(), beside = 0, life: number | undefined;
+    let target: number | undefined, last = '', sentAt = -99, quiver = worn(), shotAt = -99, xp = s.sdk.getSkillXp('Ranged') ?? 0, xpAt = s.tick(), still = 0, was = '', life: number | undefined;
     for (;; await waitTicks(s, 1)) {
         const state = s.sdk.getState(), p = state?.player, now = s.tick();
         out.ticks = now - start;
@@ -83,7 +84,10 @@ export async function shootCrabs(s: Session, o: { arrows: readonly number[]; goa
         const step = crabStep({ me, crabs, rocks, piles, target, sinceShot: now - shotAt, dead: new Set(dead.keys()) });
         if (now - xpAt > 20 && target !== undefined) { last = ''; xpAt = now; }
         const key = step.do === 'shoot' || step.do === 'wake' ? `${step.do} ${step.index}` : step.do === 'take' ? `take ${step.x},${step.z}` : 'wait';
-        if (step.do === 'wake' && far(me, step) <= 1) { if (++beside > WAKE_TICKS) { dead.set(step.index, now); beside = 0; } } else beside = 0;
+        const here = `${me.x},${me.z}`;
+        still = step.do === 'wake' && here === was ? still + 1 : 0;
+        was = here;
+        if (step.do === 'wake' && still > WAKE_TICKS) { dead.set(step.index, now); still = 0; continue; }
         if (step.do === 'wait') out.idle++;
         if (key === last && now - sentAt < 8) continue;
         last = key; sentAt = now;
