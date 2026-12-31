@@ -129,7 +129,6 @@ class Caster {
   const drink = magicDrink(inv, base);
   if (drink && opts.doses?.some(level => doseOpens(base, boosted(spec), drink.adds, level))) return [this.drink(drink.item.slot)];
   const spell = bestItemSpell(inv, boosted(spec), opts.maxHold);
-  console.log(`TRC ${spec.tick()} b${base} c${boosted(spec)} x${skillXp(spec, 'Magic')} s${spell?.component} bombs${countItem(inv, ITEM_IDS.wizards_mind_bomb)} r${countItem(inv, ITEM_IDS.sapphire_ring)}`);
   if (!spell) return [];
   this.freeAt = spec.tick() + spell.hold;
   const acts: Promise<unknown>[] = [];
@@ -201,11 +200,8 @@ async function castWalk(spec: Session, caster: Caster, points: readonly PathTile
  await walkPath(walker, [{ ...goal, tol: 1 }], { maxTicks: Math.max(10, deadline - spec.tick()) });
 }
 
-/** The base level that a drink lifts to the 7 of the sapphire enchant. */
-const FIRST_BASE = 5;
-
 /**
- * A Wizard's mind bomb opens Confuse at Magic 1. One cast of it and one Wind Strike give Magic 5. When the creature hits back, the server
+ * A Wizard's mind bomb opens Confuse at Magic 1. One cast of it and one or two Wind Strikes give the level that the next drink lifts to 7. When the creature hits back, the server
  * refuses a spell on another one, so both spells go to the same one. A spell holds the next spell for 5 ticks, but not a bone. The target
  * stands some tiles off, because a hit from it closes the menu of the ring of dueling.
  */
@@ -217,7 +213,8 @@ async function firstLevels(spec: Session, deadline: number): Promise<void> {
  let castAt = -99;
  let buryAt = -99;
  while (spec.tick() < deadline) {
-  if (skillLevel(spec, 'Magic') >= FIRST_BASE) return;
+  // The current level lags behind the base level here, and the next drink must lift it to the 7 of the sapphire enchant.
+  if (Math.min(skillLevel(spec, 'Magic'), boosted(spec)) >= 5 && skillXp(spec, 'Magic') >= xpForLevel(5)) return;
   const now = skillXp(spec, 'Magic');
   if (now > xp) { xp = now; castAt = spec.tick() - 1; }
   const drink = xp === 0 && boosted(spec) < 3 ? magicDrink(pack(spec), skillLevel(spec, 'Magic')) : undefined;
