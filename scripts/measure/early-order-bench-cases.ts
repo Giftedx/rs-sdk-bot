@@ -256,6 +256,7 @@ function soloCases(): BenchCase[] {
             `${sweep(one)}${one === 'arena' ? ' ARENA_ATTACK_XP=389708' : ''}`, `${sweep(two)}${two === 'arena' ? ' ARENA_ATTACK_XP=694083' : ''}`], start)),
         // Magic with no quest: Thieving from level 1, two rounds of Curse, then High Alchemy on the natures of the Magic Guild.
         chain('extra:solo-magic-thief', ['scripts/generated/thieving60.ts TARGET=55 CAP=3000 CLEAN_FOOD=1',
+            'scripts/route/stall-cakes.ts 20',
             'scripts/aio-skiller.ts thieving knights -- TARGET_COINS=75000 TICKS=9000',
             shop('Body.rune', 220, 3500, 'betty'), shop('Water.rune', 480, 8500, 'betty'), shop('Earth.rune', 560, 12000, 'betty'),
             'scripts/aio-skiller.ts magic splash 66 4000', 'scripts/aio-skiller.ts magic splash 66 4000',
