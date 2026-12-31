@@ -112,7 +112,7 @@ export function nextTree(at: Tile, last: number, level: number, back: readonly n
     return best;
 }
 
-const KNIFE = 946, LOG = 1511, OAK_LOG = 1521, RUNE_AXE = 1359, THROWN = [864, 863], POTIONS = [2434, 139, 141, 143];
+const KNIFE = 946, LOG = 1511, OAK_LOG = 1521, HANDS = [1059, 1063], THROWN = [864, 863], POTIONS = [2434, 139, 141, 143];
 const MISSILES = 13;
 const pos = (s: Session): Tile | undefined => {
     const p = s.sdk.getState()?.player;
@@ -153,6 +153,8 @@ export async function readyThrower(s: Session): Promise<void> {
 /** The helper attacks the woodcutter. The server goes on with the attack, so a new click goes out only when no knife left for some ticks. */
 export class KnifeThrower {
     throws = 0;
+    readonly at: number[] = [];
+    readonly clicks: number[] = [];
     private left?: number;
     private lastThrow = -99;
     private clicked = -99;
@@ -160,11 +162,12 @@ export class KnifeThrower {
     async step(): Promise<void> {
         const n = this.s.tick(), st = this.s.sdk.getState();
         const count = st?.equipment.find(i => i && THROWN.includes(i.id))?.count ?? 0;
-        if (this.left !== undefined && count < this.left) { this.throws++; this.lastThrow = n; }
+        if (this.left !== undefined && count < this.left) { this.throws++; this.lastThrow = n; this.at.push(n); }
         this.left = count;
         const t = st?.nearbyPlayers.find(p => p.name.toLowerCase() === this.target.toLowerCase());
         if (!t || !count || n - this.lastThrow < 4 || n - this.clicked < 4) return;
         this.clicked = n;
+        this.clicks.push(n);
         await this.s.direct({ type: 'interactPlayer', playerIndex: t.index, optionIndex: 2, reason: 'SDK' });
     }
 }
@@ -175,14 +178,15 @@ export interface OakBeatOptions {
     readonly trace?: number;
     readonly respawn?: number;
 }
-export interface OakBeatResult { rolls: number; logs: number; ticks: number; hitRolls: number; knifeRolls: number; moves: number; damage: number; gaps: Record<number, number>; backs: Record<number, number> }
+export interface OakBeatResult { rolls: number; logs: number; ticks: number; hitRolls: number; knifeRolls: number; moves: number; damage: number; lost: number; expected: number; gaps: Record<number, number>; backs: Record<number, number> }
 
 export async function runOakBeat(s: Session, o: OakBeatOptions): Promise<OakBeatResult> {
     const begin = s.tick(), makeOne = componentId('skill_multi3:make1_a');
     let respawn = o.respawn ?? 20;
     const up = OAK_TREES.map(() => true), fell = OAK_TREES.map(() => 0), back = OAK_TREES.map(() => 0);
     const gaps: Record<number, number> = {}, backs: Record<number, number> = {};
-    const res = { rolls: 0, logs: 0, hitRolls: 0, knifeRolls: 0, moves: 0, damage: 0 };
+    const res = { rolls: 0, logs: 0, hitRolls: 0, knifeRolls: 0, moves: 0, damage: 0, lost: 0 };
+    let expected = 0;
     // `delay` is the tick on which a click rolls, `roll` the tick of the click that is on its way, `last` the last roll.
     let delay = -1, byKnife = false, roll = -1, last = begin, walkEnd = -1, waitFrom = begin, aim: NextTree | undefined;
     let xp = s.sdk.getSkillXp('Woodcutting') ?? 0;
@@ -208,8 +212,12 @@ export async function runOakBeat(s: Session, o: OakBeatOptions): Promise<OakBeat
         }
         let note = '';
         const nowXp = s.sdk.getSkillXp('Woodcutting') ?? 0;
-        if (roll === n) {
+        // The server writes this text for each roll. A click with a timer in the past gives no text and no roll.
+        const swung = (st.gameMessages ?? []).some(m => m.tick === n && /You swing your axe/i.test(m.text));
+        if (roll === n && !swung) { res.lost++; delay = -1; waitFrom = n; note = ' LOST'; }
+        else if (roll === n) {
             res.rolls++;
+            expected += logChance(OAK_TREES[aim!.tree]!.oak, level);
             if (nowXp > xp) res.logs++;
             if (byKnife) res.knifeRolls++; else res.hitRolls++;
             if (res.rolls > 1) gaps[n - last] = (gaps[n - last] ?? 0) + 1;
@@ -236,10 +244,10 @@ export async function runOakBeat(s: Session, o: OakBeatOptions): Promise<OakBeat
         const clear = () => {
             const low = (s.sdk.getSkill('Prayer')?.level ?? 0) <= 12, drink = low ? pack.find(i => POTIONS.includes(i.id)) : undefined;
             const keep = slot(LOG), junk = pack.filter(i => (i.id === LOG || i.id === OAK_LOG) && i.slot !== keep);
-            const axe = slot(RUNE_AXE), knife = slot(KNIFE);
+            const hands = pack.find(i => HANDS.includes(i.id));
             if (drink) send({ type: 'useInventoryItem', slot: drink.slot, optionIndex: drink.optionsWithIndex?.find(q => /^drink$/i.test(q.text))?.opIndex ?? 1 });
             if (junk.length) for (const j of junk.slice(0, 2)) send({ type: 'dropItem', slot: j.slot });
-            else if (!drink && axe !== undefined && knife !== undefined) send({ type: 'useItemOnItem', sourceSlot: axe, targetSlot: knife });
+            else if (!drink && hands) send({ type: 'useInventoryItem', slot: hands.slot, optionIndex: hands.optionsWithIndex?.find(q => /^wear$/i.test(q.text))?.opIndex ?? 2 });
         };
         const cut = () => {
             const knife = slot(KNIFE), log = slot(LOG);
@@ -278,5 +286,5 @@ export async function runOakBeat(s: Session, o: OakBeatOptions): Promise<OakBeat
         await Promise.all(acts);
         await waitTicks(s, 1);
     }
-    return { ...res, ticks: s.tick() - begin, gaps, backs };
+    return { ...res, expected: Math.round(expected * 10) / 10, ticks: s.tick() - begin, gaps, backs };
 }

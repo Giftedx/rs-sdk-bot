@@ -15,9 +15,11 @@ let ok = false, detail = '';
 try {
     await Promise.all([readyChopper(main), readyThrower(helper)]);
     const thrower = new KnifeThrower(helper, main.name), end = main.tick() + CAP;
+    const begin = main.tick();
     const off = helper.onTick(() => void thrower.step());
     const res = await runOakBeat(main, { stop: () => stopped() || main.tick() >= end, done: (rolls, xp) => rolls >= ROLLS || xp >= GOAL, trace: Number(args.BEAT_TRACE ?? 0) });
     off();
+    console.log(`THROWS ${thrower.at.map(t => t - begin).join(' ')}\nCLICKS ${thrower.clicks.map(t => t - begin).join(' ')}`);
     const ranged = helper.sdk.getSkill('Ranged'), xp = main.sdk.getSkillXp('Woodcutting') ?? 0;
     ok = (res.rolls >= ROLLS || xp >= GOAL) && res.damage === 0 && ranged?.baseLevel === 1;
     detail = `beatTicks=${res.ticks} perRoll=${(res.ticks / Math.max(1, res.rolls)).toFixed(3)} xp=${xp} throws=${thrower.throws} helperRangedXp=${ranged?.experience} hp=${main.sdk.getState()?.player?.hp} pray=${main.sdk.getSkill('Prayer')?.level} ${JSON.stringify(res)}`;

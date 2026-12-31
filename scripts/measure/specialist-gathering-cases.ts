@@ -173,7 +173,7 @@ export const SPECIALIST_GATHERING_EXTERNAL_CASES: BenchCase[] = [
         presetConfig: {
             position: { x: 3010, z: 3537, level: 0 },
             skills: { Prayer: 40, ...(mode === 'short' ? { Woodcutting: 62 } : {}) },
-            inventory: expandSupplyInventory({ 1359: 1, 946: 1, 1511: 1, 841: 1, 2434: 12 }),
+            inventory: expandSupplyInventory({ 1359: 1, 946: 1, 1511: 1, 841: 1, 1059: 1, 1063: 1, 2434: 12 }),
         },
         scriptArgs: ['{bot:b}', ...(mode === 'short' ? ['ROLLS=50', 'CAP=250', 'BEAT_TRACE=250'] : ['BEAT_TRACE=3200'])],
         companions: [{
