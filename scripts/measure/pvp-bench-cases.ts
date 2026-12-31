@@ -110,13 +110,14 @@ const DUEL_BUILDS: Readonly<Record<string, readonly [string, object]>> = {
   'verac-maul-60': ['duel-verac-maul', { ...MELEE, maulFollow: 0.6, spec: undefined }], 'verac-maul-75': ['duel-verac-maul', { ...MELEE, maulFollow: 0.75, spec: undefined }],
   'whip-melee': ['duel-plate-food', MELEE], 'whip-whipspec': ['duel-plate-food', { ...MELEE, ...whipSpec }],
   'ahrim-blood': ['duel-ahrim-blood', { ...MAGIC, damageSpell: 12929 }], 'ahrim-ice': ['duel-ahrim-ice', { ...MAGIC, damageSpell: 12891 }],
+  'staff-blood': ['duel-staff-blood', { ...MAGIC, damageSpell: 12929 }], 'hide-blood': ['duel-hide-blood', { ...MAGIC, damageSpell: 12929 }],
 };
 const GUARDS: Readonly<Record<string, object>> = { 0: {}, 4: { guardMelee: 4, provenStyle: 3 }, 6: { guardMelee: 6, provenStyle: 3 }, 10: { guardMelee: 10, provenStyle: 3 }, '6-predict': { guardMelee: 6 } };
 const GUARD_RIVALS: Readonly<Record<string, readonly [string, object]>> = {
   melee: ['duel-verac-food', MELEE], bow: ['duel-verac-food', { rotation: ['ranged'], spec: undefined }], mix: ['duel-verac-food', {}], mage: ['duel-ahrim-blood', { ...MAGIC, damageSpell: 12929 }],
 };
 const DUEL_RIVALS: Readonly<Record<string, readonly [string, object]>> = {
-  veracmelee: ['duel-verac-food', MELEE], plate: ['duel-plate-nostaff', {}], platemelee: ['duel-plate-food', MELEE], blood: ['duel-ahrim-blood', { ...MAGIC, damageSpell: 12929 }], army: [ARMY_TARGET_KIT, {}],
+  verac: ['duel-verac-food', MELEE], plate: ['duel-plate-nostaff', {}], blood: ['duel-ahrim-blood', { ...MAGIC, damageSpell: 12929 }],
 };
 
 export const kitFixture = (kit: string, x: number, z = 3555): SaveConfig => ({
@@ -1003,10 +1004,10 @@ export function buildPvpCases(sparEngine: Record<string, string>): BenchCase[] {
     ...Object.entries(GUARD_RIVALS).flatMap(([rival, [theirKit, theirs]]) => Object.entries(GUARDS).map(([name, o]) => sparMatrix(`extra:spar-duelopt-guard-${name}-vs-${rival}-x8`,
       Array.from({ length: 8 }, (_, i) => ((i >> 1) % 2 ? [theirKit, 'duel-verac-food'] : ['duel-verac-food', theirKit]) as [string, string]),
       ['SPAR_A=champion', 'SPAR_B=champion', 'SPAR_SWAP=1', `SPAR_A_OPTS=${JSON.stringify(o)}`, `SPAR_B_OPTS=${JSON.stringify(theirs)}`]))),
-    // Whole builds, the kit with its own turns, against five rivals. Every side prays by the real hits (provenStyle).
+    // Whole builds, the kit with its own turns, against the strongest rivals. Every side prays by the real hits (guardMelee).
     ...Object.entries(DUEL_RIVALS).flatMap(([rival, [theirKit, theirs]]) => Object.entries(DUEL_BUILDS).map(([name, [kit, o]]) => sparMatrix(`extra:spar-duelopt-build-${name}-vs-${rival}-x8`,
       Array.from({ length: 8 }, (_, i) => ((i >> 1) % 2 ? [theirKit, kit] : [kit, theirKit]) as [string, string]),
-      ['SPAR_A=champion', 'SPAR_B=champion', 'SPAR_SWAP=1', `SPAR_A_OPTS=${JSON.stringify({ provenStyle: 3, ...o })}`, `SPAR_B_OPTS=${JSON.stringify({ provenStyle: 3, ...theirs })}`]))),
+      ['SPAR_A=champion', 'SPAR_B=champion', 'SPAR_SWAP=1', `SPAR_A_OPTS=${JSON.stringify({ guardMelee: 6, ...o })}`, `SPAR_B_OPTS=${JSON.stringify({ guardMelee: 6, ...theirs })}`]))),
     // One fight option changed for the duel kit, on both kits the same, and against the plate. The sides change (SPAR_SWAP).
     ...['duel-verac-food', 'duel-plate-nostaff'].flatMap(rival => Object.entries(DUEL_OPTIONS).map(([name, o]) => sparMatrix(`extra:spar-duelopt-${name}-vs-${rival}-x8`,
       Array.from({ length: 8 }, (_, i) => ((i >> 1) % 2 ? [rival, 'duel-verac-food'] : ['duel-verac-food', rival]) as [string, string]), ['SPAR_A=champion', 'SPAR_B=champion', 'SPAR_SWAP=1', `SPAR_A_OPTS=${JSON.stringify(o)}`]))),
