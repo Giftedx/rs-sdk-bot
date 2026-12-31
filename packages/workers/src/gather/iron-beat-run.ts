@@ -366,9 +366,12 @@ export async function runIronBeat(s: Session, o: IronBeatOptions): Promise<IronB
         } else if (n >= clickAt) {
             misses++;
             dry++;
-            // A roll without luck: the knife goes out at once, before the next swing starts its long timer. When the roll cannot fail, the click
-            // came late and that timer runs: the swing goes on, and an input would only end it.
-            const late = o.swing !== undefined && ((s.sdk.getSkill('Mining')?.baseLevel ?? 1) >= SURE_LEVEL || dry >= 4);
+            // A roll without luck, or a gem in place of the ore: the knife goes out at once, before the next swing starts its long timer. So it does
+            // when no swing came: the click is late, and the server plays the knife after it. A swing without ore at a level that cannot fail means
+            // a late knife: the ore comes on the next tick, and an input would only end the swing.
+            const swung = st.gameMessages?.some(m => (m.tick === n || (early === n && m.tick === n - 1)) && /swing your pick/i.test(m.text));
+            const gem = st.gameMessages?.some(m => m.tick === n && /you just found/i.test(m.text));
+            const late = o.swing !== undefined && ((swung && !gem && (s.sdk.getSkill('Mining')?.baseLevel ?? 1) >= SURE_LEVEL) || dry >= 4);
             failed = o.swing === undefined || late;
             if (late) { delay = n + o.swing; waitSwing = n + o.swing; dry = 0; }
             else if (o.swing !== undefined) { delay = n; rolled = n; }
