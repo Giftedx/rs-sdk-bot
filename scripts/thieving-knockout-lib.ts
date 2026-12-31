@@ -129,11 +129,13 @@ export class Sleepers {
     /**
      * True when a blow on `npc` should come in `tick`. Two thugs that get up in one tick see each other, and no blow is possible
      * then, so a blow that would end together with a sleep of the other one waits a tick, if the other one still sleeps that long.
+     * A blow in the tick after the other one waits a tick too: the ends then lie two and three ticks apart, and a blow that comes
+     * one tick late still finds the other one asleep.
      */
     due(npc: number, other: number | undefined, tick: number): boolean {
         if (!this.awake(npc, tick)) return false;
         if (other === undefined || this.awake(other, tick) || this.awake(other, tick + 1)) return true;
-        return !this.endsIn(other, tick + SLEEP_TICKS);
+        return !this.endsIn(other, tick + SLEEP_TICKS) && this.until(other) !== tick + SLEEP_TICKS - 1;
     }
 }
 
@@ -166,6 +168,8 @@ export class KnockoutCrew {
     guest = false;
     private evicting = false;
     private leaving = false;
+    /** Helpers who stand in the street while their place is in the house. The curtain stays open for them. */
+    private readonly outsiders = new Set<number>();
     /** The tick in which the curtain was last seen going shut. */
     private shutAt: number | undefined;
     private closed = false;
@@ -352,6 +356,7 @@ export class KnockoutCrew {
             const tileOf = (index: number | undefined) => { const n = index === undefined ? undefined : seen.find(x => x.index === index); return n && npcTile(n); };
             const inside = (index: number | undefined) => { const p = tileOf(index); return !!p && inRoom(p); };
             const [a, b] = this.thugs;
+            if (inDen(den, me())) this.outsiders.delete(i);
             if (TRACE) {
                 const line = `at ${me().x},${me().z} thug ${this.thugs[i as 0 | 1]} lead=${this.leading} go=${this.go} evict=${this.evict} door=${curtain()?.id}`;
                 if (line !== shown) say(line);
@@ -404,7 +409,13 @@ export class KnockoutCrew {
                 }
             }
             if (i === 1 && !inside(b)) return;
-            if (!inDen(den, me())) { if (!isShut()) walk(den.within); else if (i !== 2) pull(den.curtain, 'open'); return; }
+            if (!inDen(den, me())) {
+                this.outsiders.add(i);
+                if (!isShut()) walk(den.within);
+                // Helper 2 opens it from within. When he is outside too, only the first of the others does, because two clicks shut it again.
+                else if (this.outsiders.has(2) && i === Math.min(...[...this.outsiders].filter(x => x !== 2))) pull(den.curtain, 'open');
+                return;
+            }
 
             // Each thug has strikers who stay beside him, because a late blow lets him see the next blow on the other one.
             // Helper 2 takes the one who gets up first, and everybody helps with one who is awake.
@@ -466,7 +477,7 @@ export class KnockoutCrew {
     }
 
     private wanted(a: number | undefined, b: number | undefined, inside: (x: number | undefined) => boolean): 'open' | 'shut' {
-        if (this.guest) return 'open';
+        if (this.guest || this.outsiders.size) return 'open';
         if (this.evict !== undefined) return this.evicting ? 'open' : 'shut';
         if (!inside(a)) return this.leading[0] || this.leaving ? 'open' : 'shut';
         return !inside(b) && (this.leaving || this.go !== undefined) ? 'open' : 'shut';
