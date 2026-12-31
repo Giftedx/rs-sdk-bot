@@ -166,3 +166,23 @@ export const SPECIALIST_GATHERING_EXTERNAL_CASES: BenchCase[] = [
     externalCase('woodcutting', WOODCUTTING_SPECIALIST_SUPPLIES, /\bticks=(\d+)/),
     externalCase('woodcutting', WOODCUTTING_SPECIALIST_SUPPLIES, /\bticks=(\d+)/, true),
 ];
+
+// A thief of level 65 between the second pocket and the blackjack of The Feud (varp 435: stage 9, options 2), and helpers of
+// level 99 in the same state with the blackjack in hand and auto-retaliate off (varp 172).
+const FEUD_POCKETS = { 435: 9 + (2 << 11) };
+const blackjackHelper = (x: number, z: number): SaveConfig => ({
+    position: { x, z, level: 0 }, skills: { Thieving: 99, Hitpoints: 90 }, varps: { ...FEUD_POCKETS, 172: 1, 173: 1 },
+    equipment: [{ id: 4599, count: 1, slot: 3 }],
+});
+const KNOCKOUT_HELPERS: [number, number][] = [[3350, 2948], [3351, 2948], [3350, 2954], [3350, 2955], [3349, 2955]];
+export const KNOCKOUT_CASES: BenchCase[] = [{
+    key: 'extra:thieving-knockout-picks',
+    script: 'scripts/measure/knockout-picks.ts',
+    preset: 'fresh_lumbridge',
+    presetConfig: { position: { x: 3351, z: 2956, level: 0 }, skills: { Thieving: 65, Hitpoints: 30 }, varps: { ...FEUD_POCKETS, 173: 1 } },
+    scriptArgs: [...KNOCKOUT_HELPERS.map((_, i) => `{bot:${'bcdef'[i]}}`), 'TICKS=200'],
+    companions: KNOCKOUT_HELPERS.map(([x, z], i) => ({ suffix: 'bcdef'[i]!, preset: 'fresh_lumbridge', presetConfig: blackjackHelper(x, z) })),
+    pass: stdout => /^RESULT ok /m.test(stdout),
+    timeoutMs: 600_000,
+    output: /\bperTick=([\d.]+)/,
+}];
