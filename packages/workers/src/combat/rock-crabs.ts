@@ -13,7 +13,7 @@ export const CRABS: ReadonlySet<number> = new Set([1265, 1267]), CRAB_ROCKS: Rea
 export interface CrabTile { x: number; z: number }
 export interface CrabSeen {
     me: CrabTile;
-    crabs: readonly (CrabTile & { index: number; hp?: number })[];
+    crabs: readonly (CrabTile & { index: number; hp?: number | null })[];
     rocks: readonly (CrabTile & { index: number })[];
     /** The own arrows on the ground. */
     piles: readonly (CrabTile & { id: number; count: number })[];
