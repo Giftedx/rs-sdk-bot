@@ -1247,28 +1247,6 @@ try {
             await waitTicks(s, 1);
         }
     };
-    // The way back passes the same spiders. The rat of the way in stands at the hall door by then, or another one lives there (each of
-    // the 6 plays of run 52940502547), so it covers the way back too when one more spider attack could take the reserve.
-    const RETURN_POINTS = 24;
-    const ratShieldBack = async (): Promise<void> => {
-        if (MIGHTY || prayerMax() < 43 || prayerPoints() >= RETURN_POINTS) return;
-        await dash('hall door', [[2584, 9876]]);
-        const from = s.tick(), lastHit = hitSince(from), at = pos()!;
-        const x = (n: any): number => n.tileX ?? n.x, z = (n: any): number => n.tileZ ?? n.z;
-        const away = (n: any): number => Math.max(Math.abs(x(n) - at.worldX), Math.abs(z(n) - at.worldZ));
-        const rat: any = (st()?.nearbyNpcs ?? []).filter((n: any) => /^rat$/i.test(n.name) && x(n) >= 2580 && z(n) <= 9884 && away(n) <= 6).sort((a: any, b: any) => away(a) - away(b))[0];
-        if (rat) {
-            let sent = -99;
-            while (lastHit() < 0 && !died && s.tick() - from < 10 && prayerPoints() >= WATERFALL_CROSS_PRAYER) {
-                await guard('rat shield back');
-                noteDrain('rat shield back');
-                if (s.tick() - sent >= 5) { sent = s.tick(); await attackRat(rat); }
-                await waitTicks(s, 1);
-            }
-            if (lastHit() >= 0 && prayerPoints() >= WATERFALL_CROSS_PRAYER) await leadRat('hall back', rat.index, { x: 2573, z: 9875 }, x => ({ x: x - 1, z: x - 1 >= 2577 ? 9876 : 9875 }), lastHit);
-        }
-        console.log(`WATERFALL_RAT_BACK rat=${rat ? `${x(rat)},${z(rat)}` : 'none'} last=${lastHit()} now=${s.tick()} ticks=${s.tick() - from} points=${prayerPoints()} at=${pos()?.worldX},${pos()?.worldZ}`);
-    };
     const ratShield = async (): Promise<void> => {
         if (MIGHTY || prayerMax() < 43 || prayerPoints() >= WATERFALL_TOMB_PRAYER) return;
         const from = s.tick();
@@ -1294,6 +1272,9 @@ try {
             // behind (no hit at 2574,9871 in 3 of 5 plays of bench 52934909297).
             const EDGE = { x: 2576, z: 9875 };
             const laneX = (z: number): number => z <= 9863 ? 2575 : z <= 9865 ? 2574 : z <= 9868 ? 2573 : z <= 9873 ? 2574 : z === 9874 ? 2575 : EDGE.x;
+            // The spiders stay north of the ledge, so a run goes that far, and the rat follows in the 8 ticks of its first hit.
+            await dash('hall edge', [[2574, 9869]]);
+            await waitUntil(s, () => lastHit() > first || died, { timeoutTicks: Math.max(1, first + 7 - s.tick()) });
             await leadRat('hall edge', target, EDGE, (_x, z) => ({ x: laneX(z + 1), z: z + 1 }), lastHit);
         } else {
             console.log(`WATERFALL_NO_RAT ${JSON.stringify((st()?.nearbyNpcs ?? []).filter((n: any) => /rat/i.test(n.name)).map((n: any) => [n.name, n.tileX ?? n.x, n.tileZ ?? n.z, n.distance]))}`);
@@ -1407,7 +1388,6 @@ try {
     }
     // The last spider on the way stands beside the ledge exit. With too few points left the account turns back there, not at
     // the door.
-    if (!inRoom && near(2589, 9887, 3)) await ratShieldBack();
     if (!inRoom) await dash('double door', near(2589,9887,3) ? [[2584,9876], approachDoor] : [approachDoor], reserveLow);
     while (!inRoom) {
         if (reserveLow()) {
