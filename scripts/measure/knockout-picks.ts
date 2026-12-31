@@ -24,13 +24,14 @@ try {
     let thief = GOAL ? undefined : pickSleepers(main, crew, t => { if (first < 0) first = t; });
     crew.start();
     const t0 = main.tick();
-    await waitUntil(main, () => crew.ready(crew.now(main)), { timeoutTicks: SETUP });
-    const setup = main.tick() - t0, both = crew.ready(crew.now(main));
+    const asleep = () => { const thug = crew.thugs[0]; return thug !== undefined && !crew.sleep.awake(thug, crew.now(main)); };
+    await waitUntil(main, asleep, { timeoutTicks: SETUP });
+    const setup = main.tick() - t0, down = asleep();
     thief ??= pickSleepers(main, crew);
     const x0 = xp(), t1 = main.tick(), p0 = crew.stats.picks;
     let asleepTicks = 0;
-    const count = main.onTick(() => { if (crew.ready(crew.now(main))) asleepTicks++; });
-    if (both) await waitUntil(main, () => main.tick() - t1 >= TICKS || (GOAL > 0 && (main.sdk.getSkill('Thieving')?.baseLevel ?? 1) >= GOAL), { timeoutTicks: TICKS + 5 });
+    const count = main.onTick(() => { if (asleep()) asleepTicks++; });
+    if (down) await waitUntil(main, () => main.tick() - t1 >= TICKS || (GOAL > 0 && (main.sdk.getSkill('Thieving')?.baseLevel ?? 1) >= GOAL), { timeoutTicks: TICKS + 5 });
     count();
     const gained = xp() - x0, ticks = main.tick() - t1;
     over = true;
@@ -38,5 +39,5 @@ try {
     const stats = crew.stats;
     console.log(`RATE thieving ${gained} ${ticks}`);
     const seen = (main.sdk.getState() as any)?.nearbyNpcs?.filter((n: any) => /menaphite/i.test(n.name)).map((n: any) => `${n.index}@${n.tileX ?? n.x},${n.tileZ ?? n.z}/${n.animId}`).join(' ');
-    await finish(all, both && (GOAL ? (main.sdk.getSkill('Thieving')?.baseLevel ?? 1) >= GOAL : gained / ticks >= 1400), `setup=${setup} both=${both} gained=${gained} ticks=${ticks} perTick=${(gained / Math.max(1, ticks)).toFixed(1)} picksInWindow=${crew.stats.picks - p0} bothAsleep=${asleepTicks} ${JSON.stringify(stats)} thugs=${seen}`);
+    await finish(all, down && (GOAL ? (main.sdk.getSkill('Thieving')?.baseLevel ?? 1) >= GOAL : gained / ticks >= 1400), `setup=${setup} down=${down} gained=${gained} ticks=${ticks} perTick=${(gained / Math.max(1, ticks)).toFixed(1)} picksInWindow=${crew.stats.picks - p0} asleep=${asleepTicks} ${JSON.stringify(stats)} thugs=${seen}`);
 } catch (e) { await finish(all, false, String((e as Error)?.stack ?? e)); }

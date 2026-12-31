@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { clickTile, followStep, leadStep, stepMap, stepsFrom, type CanStep } from './npc-lead';
-import { deputy, BANDIT_DEN, inDen, MENAPHITE_DEN, SLEEP_TICKS, planPocket, Sleepers, townBase } from './thieving-knockout-lib';
+import { deputy, BANDIT_DEN, inDen, MENAPHITE_DEN, SLEEP_TICKS, planPocket, PlayerOrder, Sleepers, townBase } from './thieving-knockout-lib';
 import { knockoutHelperSaves } from './measure/specialist-gathering-cases';
 import { KNOCKOUT_THIEF_KIT, parseKnockoutArgs } from './thieving-knockout-specialist';
 import { nextStop, stepsTo, type Stop } from './thieving-market-lib';
@@ -156,4 +156,27 @@ test('The thief takes the way round the furniture to a bandit in the far corner'
         return free(from.x + dx, from.z + dz) && (!dx || !dz || (free(from.x + dx, from.z) && free(from.x, from.z + dz)));
     };
     expect(planPocket({ x: 3358, z: 3000 }, 101, [{ index: 1, tile: { x: 3356, z: 3004 }, worth: 1, safe: t => sleep.sleeps(1, t, 102) }], room)).toEqual({ pick: 1 });
+});
+
+test('A pocket in the tick of the next blow counts only with the race', () => {
+    const sleep = new Sleepers(), end = 10 + SLEEP_TICKS;
+    sleep.blow(1, 10, true);
+    expect([false, true].map(race => sleep.sleeps(1, end, end, race))).toEqual([false, true]);
+    // The blow did not come: he is awake.
+    expect(sleep.sleeps(1, end + 1, end + 1, true)).toBe(false);
+    // A later end counts as a new blow in both cases, and its own tick only with the race.
+    expect([false, true].map(race => sleep.sleeps(1, end + SLEEP_TICKS, end + 1, race))).toEqual([false, true]);
+});
+
+test('A lost race stops the next ones until the helpers win in a new order', () => {
+    const order = new PlayerOrder();
+    order.struck(0, 5, true); order.struck(1, 5, false);
+    order.lost(6);
+    expect(order.open(7)).toBe(false);
+    order.struck(1, 10, false); order.struck(0, 10, true);
+    expect(order.open(11)).toBe(false);
+    order.struck(0, 15, false); order.struck(1, 15, true);
+    expect(order.open(16)).toBe(true);
+    order.lost(20);
+    expect([order.open(119), order.open(120)]).toEqual([false, true]);
 });
