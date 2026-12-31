@@ -887,7 +887,7 @@ export const SECOND_MELEE_WEAPON_STEP: RowStep = {
 };
 
 /** Mining 1 to 99 alone, from the tutorial or from where the account stands. */
-const MINING_BOARD_STEP: RowStep = { text: 'scripts/iron-mining-solo.ts -- CAP=4600', trains: { skill: 'Mining', level: 99 }, tries: 4, mustPass: true };
+const MINING_BOARD_STEP: RowStep = { text: 'scripts/iron-mining-solo.ts -- CAP=4095', trains: { skill: 'Mining', level: 99 }, tries: 4, mustPass: true };
 
 /** The start stage: a new account skips the tutorial (scripts/route/strict-start.ts). */
 export const START_ROW = 'start';
@@ -2273,6 +2273,10 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
             evidence: 'extra:smith-lamps-row plays the row from the state of a live account at its furnace, and extra:favour-iron-smith the quest alone',
             checkSaves: smithCheck('smith-iron-furnace', 0, 0),
         }),
+    },
+    // A new account that plays for Thieving 99 alone. Its pockets pay The Feud, and the blackjack of the quest gives the rest.
+    'thieving-board': {
+        'thieve-knights': spec => ({ ...spec, steps: [{ text: 'scripts/iron-thief.ts -- CAP=6000', trains: { skill: 'Thieving', level: 99 } }], evidence: 'extra:iron-thief-route' }),
     },
     // The nails and the adamant axe come from the mine under the Grand Tree, where that quest ends, and from the anvil of
     // Varrock on the way to the willows. The Mining Guild trip after The Knight's Sword goes, and the bank stop for the next

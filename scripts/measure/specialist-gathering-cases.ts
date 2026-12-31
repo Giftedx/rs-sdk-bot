@@ -317,6 +317,23 @@ export const SPECIALIST_GATHERING_EXTERNAL_CASES: BenchCase[] = [
         timeoutMs: 600_000,
         output: /\bticks=(\d+)/,
     })),
+    ...([
+        // The same run after a lost login: on the boat to Karamja, at Brimhaven with the kit, and in the iron mine.
+        ['deck', { x: 2956, z: 3143, level: 1 }, { 1265: 1, 1351: 1, 1511: 1, 995: 41 }, 1],
+        ['brimhaven', { x: 2774, z: 3227, level: 0 }, { 1265: 1, 1511: 1, 946: 1, 995: 41 }, 1],
+        ['mine', { x: 2603, z: 3235, level: 0 }, { 1265: 1, 1511: 1, 946: 1, 440: 9 }, 90],
+    ] as const).map(([place, position, items, mining]): BenchCase => ({
+        key: `extra:iron-mining-again-${place}`,
+        solo: true,
+        script: 'scripts/iron-mining-solo.ts',
+        preset: 'fresh_lumbridge',
+        presetConfig: { position, skills: { Mining: mining }, inventory: expandSupplyInventory(items) },
+        scriptArgs: place === 'mine' ? ['CAP=3000'] : ['UNTIL=iron', 'CAP=1500'],
+        engineEnv: { SIM_LIVE_CROWD: '1' },
+        pass: stdout => /^RESULT ok /m.test(stdout),
+        timeoutMs: 600_000,
+        output: /\bticks=(\d+)/,
+    })),
     {
         // The whole Mining run of a new account with the helper of the hobgoblin mine in the same process.
         key: 'extra:specialist-mining-beat',
@@ -387,5 +404,30 @@ export const SPECIALIST_GATHERING_EXTERNAL_CASES: BenchCase[] = [
         pass: stdout => /^RESULT ok helper ready/m.test(stdout),
         timeoutMs: 600_000,
         output: /\bticks=(\d+)/,
+    },
+];
+
+// The Iron Man thief who works alone. The bench stages start after the second pocket of The Feud (varp 435: stage 9, options 2)
+// with the blackjack in hand and the hitpoints of a new account.
+const IRON_THIEF_WINE = Array.from({ length: 13 }, () => ({ id: 1993, count: 1 }));
+const IRON_THIEF_FEUD = { 435: 9 + (2 << 11), 173: 1 };
+const ironThiefCase = (key: string, presetConfig: SaveConfig, scriptArgs: string[], output: RegExp): BenchCase => ({
+    key, script: 'scripts/iron-thief.ts', preset: 'fresh_lumbridge', presetConfig, scriptArgs: [...scriptArgs, 'CLOCK={bot:b}', 'THIEF_TRACE=1'],
+    companions: [{ suffix: 'b', preset: 'fresh_lumbridge' }],
+    pass: stdout => /^RESULT ok /m.test(stdout), timeoutMs: 1_200_000, output,
+});
+export const IRON_THIEF_CASES: BenchCase[] = [
+    ironThiefCase('extra:iron-thief-thugs', { position: { x: 3351, z: 2960, level: 0 }, skills: { Thieving: 65, Hitpoints: 10 }, varps: IRON_THIEF_FEUD,
+        equipment: [{ id: 4599, count: 1, slot: 3 }], inventory: IRON_THIEF_WINE }, ['FROM=thugs', 'TICKS=400'], /\bperTick=([\d.]+)/),
+    ironThiefCase('extra:iron-thief-bandits', { position: { x: 3357, z: 2997, level: 0 }, skills: { Thieving: 45, Hitpoints: 10 }, varps: IRON_THIEF_FEUD,
+        equipment: [{ id: 4599, count: 1, slot: 3 }], inventory: IRON_THIEF_WINE }, ['FROM=bandits', 'GOAL=65', 'TICKS=500'], /\bperTick=([\d.]+)/),
+    ironThiefCase('extra:iron-thief-quest', { position: { x: 3293, z: 3174, level: 0 }, skills: { Thieving: 45, Hitpoints: 10 }, varps: { 173: 1 },
+        inventory: [{ id: 995, count: 560 }, ...Array.from({ length: 3 }, () => ({ id: 1971, count: 1 }))] }, ['FROM=quest', 'GOAL=46'], /\bscored=(\d+)/),
+    ironThiefCase('extra:iron-thief-route', FRESH_TUTORIAL_START, [], /\bscored=(\d+)/),
+    // The row of the live order SneakOnly. Its thief has no clock account, so play it with --wall-clock: the world runs on while he is offline.
+    {
+        key: 'extra:iron-thief-row', script: 'scripts/chain.ts', preset: 'fresh_lumbridge', presetConfig: FRESH_TUTORIAL_START, timeoutMs: 2_400_000, output: /\bscored=(\d+)/,
+        scriptArgs: ['scripts/ironman-live-run/run-module.ts --script scripts/ironman-live-run/plan-row-live.ts --row thieve-knights IRONMAN_PLAN_ACCOUNT=SneakOnly IRONMAN_ELIGIBLE=1'],
+        pass: stdout => /\bRESULT ok level=99 /.test(stdout) && /^\s*\|?\s*PLAN_ROW_DONE /m.test(stdout),
     },
 ];

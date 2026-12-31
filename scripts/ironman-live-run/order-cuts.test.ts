@@ -871,7 +871,7 @@ describe('the cuts of an account order', () => {
         expect(texts('wc-3t-draynor', cuts)[0]).toContain('gnome-mine.ts smith');
         expect(texts('wc-3t-draynor', cuts).slice(1)).toEqual(texts('wc-3t-draynor', ['early-lundail']));
         expect(() => texts('knights-sword', ['gnome-mine'])).toThrow('needs the kit of early-lundail');
-        expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('gnome-mine')).map(([name]) => name)).toEqual(['NextSafe', 'SmithOnly', 'SmithLamps', 'SlayOnly', 'RuneOnly', 'PrayOnly', 'CookOnly', 'FishOnly', 'MineOnly', 'AttackOnly']);
+        expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('gnome-mine')).map(([name]) => name)).toEqual(['NextSafe', 'SmithOnly', 'SmithLamps', 'SlayOnly', 'RuneOnly', 'PrayOnly', 'CookOnly', 'FishOnly', 'MineOnly', 'AttackOnly', 'SneakOnly']);
     });
     test('slay-board steals the food of Lost City, and leaves out the river trip and the nail kit', () => {
         const cuts = loadIronmanAccountCuts('SlayOnly'), steps = texts('slayer-99', cuts), at = (part: string) => steps.findIndex(t => t.includes(part));
@@ -944,10 +944,16 @@ describe('the cuts of an account order', () => {
         expect(steps).toEqual(['scripts/iron-fishing-specialist.ts CAP=4067']);
         expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('fishing-board')).map(([name]) => name)).toEqual(['FishOnly']);
     });
+    test('thieving-board plays one script to Thieving 99, for SneakOnly alone', () => {
+        const row = loadIronmanAccountOrder('SneakOnly')![0]!, steps = texts(row, loadIronmanAccountCuts('SneakOnly'));
+        expect(row).toBe('thieve-knights');
+        expect(steps.map(t => t.split(' ')[0])).toEqual(['scripts/iron-thief.ts']);
+        expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('thieving-board')).map(([name]) => name)).toEqual(['SneakOnly']);
+    });
     test('mining-board plays one script to Mining 99 in the start stage and in its row, for MineOnly alone', () => {
         const row = loadIronmanAccountOrder('HaggisFeMine')![0]!, cuts = loadIronmanAccountCuts('HaggisFeMine');
         expect(row).toBe('mine-zoo-iron');
-        for (const id of ['start', row]) expect(texts(id, cuts)).toEqual(['scripts/iron-mining-solo.ts -- CAP=4600']);
+        for (const id of ['start', row]) expect(texts(id, cuts)).toEqual(['scripts/iron-mining-solo.ts -- CAP=4095']);
         expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('mining-board')).map(([name]) => name)).toEqual(['MineOnly']);
         // The live runner plans the whole order before the first row, so the rows after it must hold too.
         expect(simulateIronmanSchedule(loadIronmanAccountOrder('HaggisFeMine')!, loadIronmanActivities(), { takenAt: 'none', boards: new Map() }, 'realistic', undefined, cuts).unfinishedBoards).toBe(0);

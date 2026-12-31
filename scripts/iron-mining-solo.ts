@@ -3,7 +3,7 @@
 // roll, and no cut ends.
 // Nothing comes from another player.
 // Usage: bun scripts/iron-mining-solo.ts <account> [CAP=ticks] [TRACE=ticks] [UNTIL=iron]
-import { existsSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { initPathfinding, isTileWalkable } from '../vendor/rs-sdk/sdk/pathfinding';
 import { disembark, sail, sendTalkPlan } from '../packages/core/src/boat';
 import { finish, openBot } from '../packages/core/src/bot';
@@ -14,6 +14,8 @@ import { sessionWalker, walkPath } from '../packages/core/src/walk';
 import { runIronBeat } from '../packages/workers/src/gather/iron-beat-run';
 import { attachIronmanShopGuard } from '../packages/workers/src/market/ironman-shop-guard';
 import { skipTutorialFast, walkWaypointsSafe } from './gathering-specialist-lib';
+import { RELOG_TICKS } from './iron-fishing-specialist';
+import { onStarterIsland } from './rune-starter';
 
 const COINS = 995, SHORTBOW = 841, KNIFE = 946, LOG = 1511, BRONZE_PICKAXE = 1265, BRONZE_AXE = 1351, FARE = 30;
 /** pickaxes.obj: mining_rate 7. */
@@ -31,20 +33,29 @@ const COPPER_AND_TIN = [2090, 2091, 2094, 2095];
 const account = process.argv[2];
 if (!account) throw Error('usage: bun scripts/iron-mining-solo.ts <account>');
 const args = Object.fromEntries(process.argv.slice(3).filter(a => a.includes('=')).map(a => a.split('=') as [string, string]));
-const CAP = Number(args.CAP ?? 4600), TRACE = Number(args.TRACE ?? 0);
+/** The ticks of all logins of the account together, at which the run stops: rank 1 of the board. */
+const CAP = Number(args.CAP ?? 4095), TRACE = Number(args.TRACE ?? 0);
 const s = await openBot(account);
 attachOwnKillLootGuard(s, { log: l => console.log(l) });
 const guard = attachIronmanShopGuard(s, { account });
-const t0 = s.tick(), over = () => s.tick() - t0 >= CAP || existsSync(`.practice/stop-${account}`) || existsSync('.practice/stop-all');
+await waitUntil(s, () => !!s.sdk.getState()?.player, { timeoutTicks: 20 });
+const t0 = s.tick(), clockFile = `.practice/iron-mining-${account.toLowerCase()}.json`;
+/** The ticks of the logins before this one. A new account has none, also when a file of an older account with this name is there. */
+let before = 0;
+try { if ((s.sdk.getSkillXp('Mining') ?? 0) > 0 || !onStarterIsland(s.sdk.getState()!.player!)) before = JSON.parse(readFileSync(clockFile, 'utf8')).ticks + RELOG_TICKS; } catch { /* the first login has no file */ }
+const elapsed = () => before + s.tick() - t0;
+const keepClock = () => { mkdirSync('.practice', { recursive: true }); writeFileSync(clockFile, JSON.stringify({ ticks: elapsed() })); };
+s.onTick(() => { if ((s.tick() - t0) % 25 === 0) keepClock(); });
+const over = () => elapsed() >= CAP || existsSync(`.practice/stop-${account}`) || existsSync('.practice/stop-all');
 const held = (id: number) => countById(s.sdk.getInventory(), id);
 const level = () => s.sdk.getSkill('Mining')?.baseLevel ?? 1;
 const marks: string[] = [];
 let minHp = 99;
 s.onTick(() => { minHp = Math.min(minHp, s.sdk.getSkill('Hitpoints')?.level ?? 99); });
 const mark = (name: string) => {
-    marks.push(`${name}=${s.tick() - t0}`);
+    marks.push(`${name}=${elapsed()}`);
     const p = s.sdk.getState()?.player;
-    console.log(`MARK ${name} t=${s.tick() - t0} at=${p?.worldX},${p?.worldZ} mining=${level()} hp=${s.sdk.getSkill('Hitpoints')?.level} minHp=${minHp} coins=${held(COINS)}`);
+    console.log(`MARK ${name} t=${elapsed()} at=${p?.worldX},${p?.worldZ} mining=${level()} hp=${s.sdk.getSkill('Hitpoints')?.level} minHp=${minHp} coins=${held(COINS)}`);
 };
 const walk = (...points: [number, number, number][]) => walkWaypointsSafe(s, points, over);
 const at = () => { const p = s.sdk.getState()?.player; return { x: p?.worldX ?? 0, z: p?.worldZ ?? 0, level: p?.level ?? 0 }; };
@@ -182,6 +193,7 @@ try {
 } catch (e) {
     detail = `error=${e instanceof Error ? e.stack ?? e.message : String(e)}`;
 }
-const total = s.tick() - t0;
+const total = elapsed();
+keepClock();
 guard();
 await finish([s], ok, `level=${level()} xp=${s.sdk.getSkillXp('Mining')} ticks=${total} minHp=${minHp} ${marks.join(' ')} ${detail}`);
