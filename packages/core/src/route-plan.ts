@@ -310,11 +310,11 @@ const WARM_TRIPS: readonly (readonly [Tile, Tile])[] = WARM_HUBS.flatMap(to => W
 /**
  * Plans walks before the login, while no clock runs. The first plan of a process starts the route finder and measures each
  * leg on the ground. That takes 0.4 to 1.6 s, up to 4 ticks. The finder keeps the measured legs, so a later plan takes about
- * 0.05 s. `items`: teleport items in the pack, which open other legs. It also stays for the breaks of a long run (WORKER_IDLE_MS is 30 s).
+ * 0.05 s. `items`: teleport items in the pack, which open other legs, as fewer coins for the fares do. It also stays for the breaks of a long run (WORKER_IDLE_MS is 30 s).
  */
-export async function warmRoutePlans(trips: readonly (readonly [Tile, Tile])[] = WARM_TRIPS, items: readonly string[] = []): Promise<void> {
+export async function warmRoutePlans(trips: readonly (readonly [Tile, Tile])[] = WARM_TRIPS, items: readonly string[] = [], coins = 60_000): Promise<void> {
     process.env.ROUTE_WORKER_IDLE_MS ??= '600000';
-    const acct: Account = { skills: { Magic: 60 }, varps: {}, items: [...items], coins: 60_000 };
+    const acct: Account = { skills: { Magic: 60 }, varps: {}, items: [...items], coins };
     const started = performance.now();
     setRouteWarming(true);
     try {

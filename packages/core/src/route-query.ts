@@ -259,7 +259,7 @@ export function postToRouteWorker<T>(buildMsg: (id: number, sharedAreas: unknown
         };
         const abort = () => fail(signal?.reason);
         const started = performance.now();
-        let asked: { from?: unknown; to?: unknown } = {};
+        let asked: { from?: unknown; to?: unknown; acct?: { coins?: number; items?: unknown } } = {};
         workerPending.set(id, {
             started,
             withMeta,
@@ -267,7 +267,7 @@ export function postToRouteWorker<T>(buildMsg: (id: number, sharedAreas: unknown
                 cleanup();
                 const ms = Math.round(performance.now() - started);
                 // A walk plan holds the tick of a lockstep world, and a scored rehearsal allows 400 ms. warmRoutePlans can plan it before the login.
-                if (ms > 200 && process.env.SIM_LOCKSTEP === '1' && !warming) console.log('ROUTE_SLOW ' + JSON.stringify({ ms, from: asked.from, to: asked.to }));
+                if (ms > 200 && process.env.SIM_LOCKSTEP === '1' && !warming) console.log('ROUTE_SLOW ' + JSON.stringify({ ms, from: asked.from, to: asked.to, coins: asked.acct?.coins, items: asked.acct?.items, timing: (value as { timing?: unknown } | null)?.timing }));
                 resolve(value as T);
             },
             reject: error => { cleanup(); reject(error); },
