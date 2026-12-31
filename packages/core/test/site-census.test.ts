@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { RosterRow } from '../src/roster-feed';
-import { censusExclude, gateRerunLogin, gateSiteOf, hunterComes, hunterTooNear, lundailWayOf, KILLER_FEED_ERRORS, KILLER_GATE_MAX_MS, parseSiteToken, playersIn, playersInView, RESOURCE_SITES, siteBox, SiteQuiet, siteQuietTicks, siteToken, throughLever, waitSiteClear, watchSite } from '../src/site-census';
+import { censusExclude, gateRerunLogin, gateSiteOf, hunterComes, hunterTooNear, lundailWayOf, KILLER_FEED_ERRORS, KILLER_GATE_MAX_MS, parseSiteToken, playersIn, playersInView, RESOURCE_SITES, SITE_NEIGHBOURS_ENV, siteBox, SiteQuiet, siteQuietTicks, siteToken, throughLever, waitSiteClear, watchSite } from '../src/site-census';
 import { LIVE_SERVER } from '../src/websocket-proxy';
 
 const row = (name: string, x: number, z: number, level = 0): RosterRow => [1, name, x, z, level, 126];
@@ -291,4 +291,15 @@ test('the players in view count like the players of the feed', () => {
     const state = { player: { level: 0 }, nearbyPlayers: [seen('Hunter', 3218, 3731, 126), seen('Own', 3226, 3745, 126), seen('Low', 3150, 3700, 40)] };
     expect(playersIn(playersInView(state), siteBox('bone-yard', 126), new Set(['own']))).toEqual(['Hunter']);
     expect(playersInView(null)).toEqual([]);
+});
+
+test('a player too strong for the Wilderness level, or a known neighbour, counts only inside the yard', () => {
+    const at = (name: string, z: number, combat: number): RosterRow => [1, name, 3226, z, 0, combat], box = () => siteBox('bone-yard', 93);
+    expect(playersIn([at('Strong', 3680, 126), at('Even', 3680, 121), at('Trainer', 3680, 91)], box())).toEqual(['Even', 'Trainer']);
+    expect([93, 95].map(level => playersIn([at('Rival', 3680, 125)], siteBox('bone-yard', level)))).toEqual([[], ['Rival']]);
+    process.env[SITE_NEIGHBOURS_ENV] = 'trainer, Other';
+    try {
+        expect(playersIn([at('Even', 3680, 121), at('Trainer', 3680, 91)], box())).toEqual(['Even']);
+        expect(playersIn([at('Strong', 3730, 126), at('Trainer', 3730, 91)], box())).toEqual(['Strong', 'Trainer']);
+    } finally { delete process.env[SITE_NEIGHBOURS_ENV]; }
 });
