@@ -528,7 +528,8 @@ async function runCompanionMain(args: string[]): Promise<void> {
             kit: role === 'tank' ? undefined : spec.kit,
             postTileOffsetX: Number(offsetRaw ?? 0),
             stopFile,
-            cap: 20000,
+            // The practice world runs fast while the specialist plans its walks before the login.
+            cap: 60000,
         });
         await finish([s], res.ok, res.detail);
     } catch (e) {
