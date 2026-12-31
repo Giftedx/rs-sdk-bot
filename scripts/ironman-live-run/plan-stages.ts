@@ -885,6 +885,8 @@ export const SECOND_MELEE_WEAPON_STEP: RowStep = {
     skipIfOwnedIds: [...FIRE_MELEE_WEAPON_IDS, STEEL_SCIMITAR],
 };
 
+const FIRE_BOARD_STEP: RowStep = { text: 'scripts/iron-firemaking-solo.ts -- CAP=6200', trains: { skill: 'Firemaking', level: 99 }, tries: 8, mustPass: true };
+
 /** The start stage: a new account skips the tutorial (scripts/route/strict-start.ts). */
 export const START_ROW = 'start';
 
@@ -2443,6 +2445,12 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
             // No later row of this account needs laws: the batch makes those of the trips and of the quest alone.
             ...spec.steps.filter(s => !s.text.includes('guild-runes.ts')).map(s => ({ ...s, text: s.text.replace(/KEEP_LAWS=\d+/, `KEEP_LAWS=${FAVOUR_LAWS}`) })),
         ] }),
+    },
+    // An account for the Firemaking board alone (ORDER_CUTS fire-board): one script from the tutorial to 99, on the logs that lie in
+    // the lumber yard. It goes on after a lost login from the XP and the place of the account.
+    'fire-board': {
+        [START_ROW]: spec => ({ ...spec, steps: [FIRE_BOARD_STEP], evidence: 'extra:iron-firemaking-solo' }),
+        'fm-30-unlock': ({ checkSaves: _, ...spec }) => ({ ...spec, steps: [FIRE_BOARD_STEP], evidence: 'extra:iron-firemaking-solo' }),
     },
     // An account for the Slayer board alone (ORDER_CUTS slay-board): Lost City opens Chaeldar, whose tasks are the longest.
     'slay-board': {

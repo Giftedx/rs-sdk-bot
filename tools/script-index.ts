@@ -39,6 +39,7 @@ export const OUTSIDE_CATALOG: Readonly<Record<string, string>> = {
  'scripts/generated/thieveguards.ts': 'practice measurement of 300 ticks from a preset guard thieving recording',
  'scripts/generated/thieveknights.ts': 'practice measurement of 300 ticks from a preset knight thieving recording',
  'scripts/haggis-gate.ts': 'the launch gate of the main account',
+ 'scripts/iron-firemaking-solo.ts': 'Iron Man order FireOnly: the live-runner starts it for a new account alone',
  'scripts/ironman-cooking-specialist.ts': 'Iron Man route: the one step of the order CookOnly (scripts/ironman-live-run/plan-stages.ts), a new account to Cooking 99',
  'scripts/iron-fishing-specialist.ts': 'the Fishing board route of a new Iron Man account; the launch order FishOnly plays it',
  'scripts/monitor.ts': 'fleet control: the watchdog of the machine and the swarm',
