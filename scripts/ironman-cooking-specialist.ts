@@ -5,7 +5,7 @@
 // 3. Take the 25 coins of the tutorial from the Draynor bank. Buy a fly rod and the last feathers from Gerrant.
 // 4. Catch trout and salmon at the Lumbridge river and cook them on fires beside it (runLumbridgeFlyCooking, FISH_COOK_ONLY).
 // Each step looks at the pack and the levels first, so a stopped run goes on where it stands.
-// Usage: bun scripts/ironman-cooking-specialist.ts <account> [CAP=7000] [FEATHERS=520]
+// Usage: bun scripts/ironman-cooking-specialist.ts <account> [CAP=7000] [FEATHERS=520] [PENS=3229,3298/3188,3278]
 import { existsSync } from 'node:fs';
 import { gatherItems } from '../packages/core/src/gather';
 import type { Session } from '../packages/core/src/inprocess';
@@ -13,10 +13,11 @@ import { hasIronmanLossGate } from '../packages/core/src/ironman-loss-gate';
 import { componentId } from '../packages/core/src/logout';
 import { setCombatStyleSeen } from '../packages/core/src/open-board-style';
 import { waitUntil } from '../packages/core/src/ticks';
+import { parseWaitOffline, waitOfflineText } from '../packages/core/src/wait-offline';
 import { getWorld } from '../packages/core/src/bot';
 import { openShopNpc } from '../packages/workers/src/bank-artisan/amulet-trip';
 import { createFishingDriver, runLumbridgeFlyCooking, runStagedFishing } from '../packages/workers/src/gather/fishing';
-import { burstShopBuy, GERRANT_SHOP, runFeathers } from '../packages/workers/src/gather/foraging';
+import { burstShopBuy, GERRANT_SHOP, LUMBRIDGE_PENS, runFeathersAtPens } from '../packages/workers/src/gather/foraging';
 import { chopRiverLog, normalTrees } from '../packages/workers/src/gather/river-fire';
 import { normalizeGatherConfig } from '../packages/workers/src/gather/types';
 import { attachIronmanShopGuard } from '../packages/workers/src/market/ironman-shop-guard';
@@ -30,7 +31,6 @@ const XP_99 = 998_458;
 const BANK_COINS = 25, ROD_COINS = 5;
 /** Trees on the road into Draynor, and the net spots there. */
 const ROAD_TREES = { x: 3104, z: 3257 }, DRAYNOR_SPOTS = { x: 3087, z: 3229 }, DRAYNOR_BANK = { x: 3092, z: 3245, level: 0 };
-const PEN = '3229,3298';
 /** Fly fishing takes Fishing 20 (freshfish.rs2). */
 const FLY_LEVEL = 20;
 /** Bread heals 5 and shrimps 3. A chicken hits 1. */
@@ -41,15 +41,23 @@ const USER_EVENTS = 5;
 
 /** The feathers that the coins of the tutorial buy at 2 each, and a shortfall that the river worker gets itself. */
 const SHOP_FEATHERS = 10, RIVER_SHORTFALL = 60;
+/**
+ * The tick of the script at which the route leaves the pens with the feathers it has, when these fill three loads or more.
+ * Three seeds with free pens had all of them at 1,198 to 1,560. The river worker comes back for the rest.
+ */
+const PEN_END = 2_000, LEAST_FEATHERS = 66;
+/** Gerrant gets a rod each 100 ticks (port_sarim.inv fishingshop). The runner waits that long logged out and plays the step again. */
+const ROD_RESTOCK = 100;
+export const noRodText = (): string => `next acquisition: Gerrant has no fly fishing rod, contested (${waitOfflineText(ROD_RESTOCK)})`;
 
 export type CookStep = 'knife' | 'feathers' | 'shrimps' | 'rod' | 'river';
 /** The next step of the route for what the account has. */
-export function cookStep(o: { knife: boolean; rod: boolean; fishing: number; feathers: number; cookingXp: number; target: number }): CookStep {
+export function cookStep(o: { knife: boolean; rod: boolean; fishing: number; feathers: number; cookingXp: number; target: number; late?: boolean }): CookStep {
     if (!o.knife) return 'knife';
     const ready = o.rod && o.fishing >= FLY_LEVEL;
     // A run that stopped at the river comes back with fewer feathers and more Cooking XP.
     const need = ready ? Math.ceil(o.target * Math.max(0, 1 - o.cookingXp / XP_99)) - RIVER_SHORTFALL : o.target - SHOP_FEATHERS;
-    if (o.feathers < need) return 'feathers';
+    if (o.feathers < (o.late ? Math.min(need, LEAST_FEATHERS) : need)) return 'feathers';
     return o.fishing < FLY_LEVEL ? 'shrimps' : o.rod ? 'river' : 'rod';
 }
 
@@ -93,7 +101,7 @@ if (import.meta.main) {
     const walk = (to: { x: number; z: number; level?: number }) => navigateWorld(main, to.x, to.z, to.level ?? 0);
     const step = () => cookStep({
         knife: itemQty(main, KNIFE) > 0, rod: itemQty(main, FLY_ROD) > 0, fishing: base(main, 'Fishing'),
-        feathers: itemQty(main, FEATHER), cookingXp: cookXp(main), target,
+        feathers: itemQty(main, FEATHER), cookingXp: cookXp(main), target, late: elapsed() >= PEN_END,
     });
     const chopOne = () => chopRiverLog(main, { log: LOGS, over: stop, pick: trees => [...trees].sort((a, b) => a.distance - b.distance)[0] });
     const off = hasIronmanLossGate(main.client) ? attachIronmanShopGuard(main, { account }) : undefined;
@@ -127,6 +135,11 @@ if (import.meta.main) {
             await walk(GERRANT_SHOP);
             await openShopNpc(main, /^gerrant$/i, 'fly fishing');
             await waitUntil(main, () => stop() || (main.sdk.getState()?.shop?.shopItems ?? []).length > 0, { timeoutTicks: 5 });
+            const rods = main.sdk.getState()?.shop?.shopItems.find(i => i.id === FLY_ROD);
+            if (rods?.count === 0) {
+                await main.direct({ type: 'closeModal', reason: 'SDK' });
+                throw Error(noRodText());
+            }
             await burstShopBuy(main, /^fly fishing rod$/i, 1, stop);
             if (itemQty(main, FLY_ROD) > 0) await burstShopBuy(main, /^feather$/i, target, stop);
             await main.direct({ type: 'closeModal', reason: 'SDK' });
@@ -138,8 +151,9 @@ if (import.meta.main) {
             const style = await setCombatStyleSeen(main, () => main.direct({ type: 'setCombatStyle', style: 1, reason: 'SDK' }),
                 () => main.sdk.getState()?.combatStyle?.currentStyle === 1);
             if (!style) throw Error('the sword kept its style');
-            await runFeathers(main, {
-                pen: PEN, target: target - SHOP_FEATHERS, ticks: Math.max(1, cap - elapsed()), stop,
+            await runFeathersAtPens(main, {
+                pens: setting('PENS', LUMBRIDGE_PENS.join('/')).split('/'), target: target - SHOP_FEATHERS, ticks: Math.max(1, cap - elapsed()),
+                stop: () => stop() || (elapsed() >= PEN_END && itemQty(main, FEATHER) >= LEAST_FEATHERS),
                 guard: async () => { if ((at()?.hp ?? 10) <= EAT_AT) await eatAnyFood(main); },
             });
         },
@@ -155,7 +169,7 @@ if (import.meta.main) {
                 await steps[next]();
             } catch (e) {
                 // A spot that moved, a random event or a full shop queue: the same step plays again from the pack.
-                if (stop() || ++faults > 6) throw e;
+                if (stop() || ++faults > 6 || parseWaitOffline(String(e)) !== null) throw e;
                 console.log(`COOK_AGAIN ${next} ${String((e as Error)?.message ?? e).slice(0, 160)}`);
                 await waitTicks(main, 1);
             }

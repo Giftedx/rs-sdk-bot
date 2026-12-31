@@ -5261,7 +5261,7 @@ const SARDINE_COOK_XP = 1000, SARDINE_TARGET_LEVEL = 15, SARDINE_BASE_PRICE = 10
 /** Cooking XP of a raw fish at 25x (cooking_generic.dbrow). */
 const RIVER_COOK_XP: Readonly<Record<number, number>> = { [RAW_TROUT]: 1750, [RAW_SALMON]: 2250 };
 /** Mean Fishing and Cooking XP of a catch from Fishing 74 to 99: 43 of 100 are salmon (extra:fishing-lumbridge-fly-74-99, 561 fish). */
-const RIVER_SALMON_SHARE = 0.43, RIVER_CATCH_XP = 1465, RIVER_MEAN_COOK_XP = 1965, RIVER_BEST_COOK_XP = 2050;
+const RIVER_SALMON_SHARE = 0.43, RIVER_CATCH_XP = 1465, RIVER_MEAN_COOK_XP = 1965;
 /** Spare catches kept for the last load. Its full pack drops a trout for each of them, so it holds about 22 salmon. */
 const RIVER_LAST_SPARE = 30;
 /** Cooking XP that the last load can miss by a bad share of salmon and still finish the skill. */
@@ -5490,8 +5490,7 @@ export async function runLumbridgeFlyCooking(s: Session, cfg: NormalizedGatherCo
     const done = () => fishingLeft() <= 0 && (untilLevel < 99 || cookingLeft() <= 0);
     const rawHeld = () => held(RAW_TROUT) + held(RAW_SALMON);
     const rawXp = () => held(RAW_TROUT) * RIVER_COOK_XP[RAW_TROUT]! + held(RAW_SALMON) * RIVER_COOK_XP[RAW_SALMON]!;
-    // A run to Cooking 99 alone counts the feathers by a high share of salmon: the pen is 28 ticks away for the last ones.
-    const cooksShort = () => (untilLevel < 99 ? 0 : Math.max(0, Math.ceil((cookingLeft() - rawXp()) / (cookOnly ? RIVER_BEST_COOK_XP : RIVER_COOK_XP[RAW_TROUT]!))));
+    const cooksShort = () => (untilLevel < 99 ? 0 : Math.max(0, Math.ceil((cookingLeft() - rawXp()) / RIVER_COOK_XP[RAW_TROUT]!)));
     const split = tickSplit<'kit' | 'walk' | 'fish' | 'cook' | 'bank'>(['kit', 'walk', 'fish', 'cook', 'bank'], () => s.tick());
     const got = { cooked: 0, burnt: 0, loads: 0, banked: 0, fires: 0 };
 
@@ -5509,7 +5508,8 @@ export async function runLumbridgeFlyCooking(s: Session, cfg: NormalizedGatherCo
     const owned = (id: number) => held(id) + (wornAxe()?.id === id ? 1 : 0);
     const bestAxe = () => RIVER_AXES.find(id => owned(id) > 0);
     // Shrimps of the pack give the first cooking levels in the place of the sardines.
-    const kitHeld = (id: number) => owned(id) + (id === RAW_SARDINE ? held(RAW_SHRIMPS) : 0);
+    // A run to Cooking 99 alone fishes with the feathers it has, and goes back to the chickens when none is left.
+    const kitHeld = (id: number) => (cookOnly && id === FEATHERS && held(id) > 0 ? Infinity : owned(id) + (id === RAW_SARDINE ? held(RAW_SHRIMPS) : 0));
     const lackAll = () => lumbridgeKitLack(kitHeld, fishingLeft(), cooksShort(), s.sdk.getSkillXp('Cooking') ?? 0, cook99);
     /** What the run goes for. A kit-only run takes the axe and the tinderbox from a bank that it visits, and makes no trip for them. */
     const lackNow = () => {
@@ -5680,6 +5680,11 @@ export async function runLumbridgeFlyCooking(s: Session, cfg: NormalizedGatherCo
             if (!lack && !alsoBanked) return;
             const p = pos()!;
             const nearRiver = Math.max(Math.abs(p.worldX - LUMBRIDGE_RIVER.x), Math.abs(p.worldZ - LUMBRIDGE_RIVER.z)) <= 60;
+            if (cookOnly && lack && !lack.rod && lack.feathers > 0 && nearRiver) {
+                const { runFeathersAtPens } = await import('./foraging');
+                await runFeathersAtPens(s, { target: held(FEATHERS) + lack.feathers, ticks: Math.max(200, cap - used()), stop: over, deps: cfg.deps });
+                continue;
+            }
             if (lack && !lack.rod && lack.feathers > 0 && lack.feathers <= RIVER_PEN_FEATHERS && nearRiver) {
                 const { runFeathers } = await import('./foraging');
                 await runFeathers(s, { pen: '3229,3298', target: held(FEATHERS) + lack.feathers, ticks: Math.max(200, cap - used()), stop: over, deps: cfg.deps });
