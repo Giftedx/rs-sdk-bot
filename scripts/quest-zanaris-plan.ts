@@ -40,3 +40,11 @@ export const SPIRIT_GONE_TICKS = 3;
  * spirit that another player called can leave in the middle of the fight, and only a new chop calls the next one.
  */
 export const callSpiritAgain = (goneTicks: number): boolean => goneTicks >= SPIRIT_GONE_TICKS;
+
+/** The zombie that attacks this account comes first, then the nearest one. The cave is no multi-combat area: while a zombie hits, the server refuses
+ *  each attack on another one with "I'm already under attack!", and the account stood 500 ticks beside it (hosted run 52957296642). */
+export function zombieTarget<T extends { targetIndex?: number; distance: number }>(zombies: readonly T[], selfSlot: number | undefined): T | undefined {
+    const own = typeof selfSlot === 'number' && selfSlot >= 0;
+    const hitsMe = (n: T) => own ? n.targetIndex === 32768 + selfSlot : (n.targetIndex ?? -1) >= 32768;
+    return [...zombies].sort((a, b) => Number(hitsMe(b)) - Number(hitsMe(a)) || a.distance - b.distance)[0];
+}
