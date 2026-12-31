@@ -47,10 +47,13 @@ try {
     // A second start after a lost connection holds the axe and the knife, and goes on at the oaks.
     if (!held(s, STEEL_AXE) || !held(s, KNIFE)) {
         await walkWaypointsSafe(s, [[KNIFE_AT.x, KNIFE_AT.z, 1]], stop);
-        for (let i = 0; i < 40 && !held(s, KNIFE) && !stop(); i++) {
-            const g = s.sdk.findGroundItem(/^knife$/i);
-            if (g) await s.bot.pickupItem(g); else await waitTicks(s, 1);
+        // Only the knife of the world: the pile of another player ends Iron Man status. A taken one is back after 100 ticks.
+        for (const from = s.tick(); s.tick() - from < 220 && !held(s, KNIFE) && !stop();) {
+            const g = s.sdk.getState()?.groundItems.find(i => i.id === KNIFE && i.x === KNIFE_AT.x && i.z === KNIFE_AT.z);
+            if (g) await s.bot.pickupItem(g);
+            if (!held(s, KNIFE)) await waitTicks(s, 1);
         }
+        if (!held(s, KNIFE)) throw Error('no knife at its place in Lumbridge castle');
         mark('knife');
         const keep = new Set([STEEL_AXE, BRONZE_AXE, KNIFE, NORMAL_LOGS, SHORTBOW, ARROWS, SHAFTS]);
         let want = SHAFT_LOGS + SHORTBOW_LOGS + LONGBOW_LOGS + 1;
