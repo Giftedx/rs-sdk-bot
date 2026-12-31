@@ -482,9 +482,9 @@ A click that reaches the server one tick late starts a new 4-tick attempt for a 
 |---|---|
 | `extra:fm-jogre-cadence`, 12 magic logs and 7 bone fires | 44 ticks, no log later than 4 ticks |
 | `skiller:firemaking:jogre`, 48 seeds, no late clicks (the plan ticks come from this row) | 568-628, mean 591.5, median 592; 48 under 630, 47 at most 617 |
-| `skiller:firemaking:jogre`, 24 seeds, late share 0.008 (`SIM_LATE_CLICKS=1`) | 580-636, median 606; 22 under 630, 18 at most 618 |
-| The same seeds, late share 0.04 | 600-672, median 628; 15 under 630, 6 at most 618 |
-| The same seeds, late share 0.08 | 633-703, median 664; none under 630 |
+| `skiller:firemaking:jogre`, 48 seeds, late share 0.008 (`SIM_LATE_CLICKS=1`) | 576-671, mean 602, median 600; 45 under 630, 43 at most 617 |
+| 24 of these seeds, late share 0.04 | 600-672, median 628; 15 under 630, 6 at most 618 |
+| The same 24 seeds, late share 0.08 | 633-703, median 664; none under 630 |
 
 The spread is the failed rolls below level 43. All of them come in the first 12 logs.
 
