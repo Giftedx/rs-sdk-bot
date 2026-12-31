@@ -97,66 +97,76 @@ class Caster {
   return this.spec.tick() - this.lastCast >= 3;
  }
 
- /** One spell with its drink, or nothing. The caller sends its walk packet first. */
+ /** One spell, or the dose that opens a better one, or nothing. */
  cast(opts: { arena?: boolean; until?: number } = {}): Promise<unknown>[] {
   const { spec } = this;
   if (!this.free()) return [];
   if (opts.until !== undefined && skillXp(spec, 'Magic') >= xpForLevel(opts.until)) return [];
   const inv = pack(spec);
-  const base = skillLevel(spec, 'Magic');
-  const acts: Promise<unknown>[] = [];
-  let level = boosted(spec);
   const potion = inv.find(i => POTION_IDS.includes(i.id));
-  if (potion && spec.tick() - this.lastDrink >= 3 && doseOpensSpell(base, level, inv, opts.arena === true)) {
+  if (potion && spec.tick() - this.lastDrink >= 3 && doseOpensSpell(skillLevel(spec, 'Magic'), boosted(spec), inv, opts.arena === true)) {
    this.lastDrink = spec.tick();
-   level = Math.max(level, base + BOOST);
-   acts.push(spec.direct({ type: 'useInventoryItem', slot: potion.slot, optionIndex: 1, reason: 'SDK' }));
+   return [spec.direct({ type: 'useInventoryItem', slot: potion.slot, optionIndex: 1, reason: 'SDK' })];
   }
-  const spell = bestItemSpell(inv, level);
-  if (!spell) return acts;
-  if (spec.sdk.getState()?.dialog?.isOpen) acts.unshift(spec.direct({ type: 'closeModal', reason: 'SDK' }));
-  acts.push(spec.direct({ type: 'spellOnItem', slot: spell.slot, spellComponent: spell.component, reason: 'SDK' }));
+  const spell = bestItemSpell(inv, boosted(spec));
+  if (!spell) return [];
   this.lastCast = spec.tick();
+  const acts: Promise<unknown>[] = [];
+  if (spec.sdk.getState()?.dialog?.isOpen) acts.push(spec.direct({ type: 'closeModal', reason: 'SDK' }));
+  acts.push(spec.direct({ type: 'spellOnItem', slot: spell.slot, spellComponent: spell.component, reason: 'SDK' }));
   return acts;
  }
 }
 
 const d8 = (a: PathTile, b: PathTile) => Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z));
+const WEARABLE_RINGS: readonly number[] = [2554, 2552, 2550, 2568];
 
-/** Walks to `to` and casts on the way. A spell costs 2 ticks of the walk, and the queue of steps survives it. */
-async function castWalk(spec: Session, caster: Caster, to: PathTile, deadline: number, until?: number): Promise<void> {
+/**
+ * Walks through `points` and casts on the way. The server moves a held player along the steps that it already has, so a spell
+ * costs no step. Three rules follow from World.ts and Player.ts:
+ * a walk packet in the tick of a spell loses its steps, so a walk packet has a tick of its own;
+ * a queued level-up stops the steps after a walk packet, until an item click clears moveClickRequest (OpHeldHandler.ts);
+ * a held player loses the steps of a new walk packet, so the packet goes out on a free tick.
+ */
+async function castWalk(spec: Session, caster: Caster, points: readonly PathTile[], deadline: number, until?: number): Promise<void> {
  const walker = await sessionWalker(spec, { noFareFloat: true });
  const here = () => { const p = playerPos(spec); return p ? { x: p.worldX, z: p.worldZ } : undefined; };
  const from = here();
  if (!from) throw Error('castWalk has no position');
- const tiles = [from, ...expandPath(from, walker.plan(0, from, to))];
+ const tiles: PathTile[] = [from];
+ for (const to of points) tiles.push(...expandPath(tiles.at(-1)!, walker.plan(0, tiles.at(-1)!, to)));
+ const end = tiles.length - 1;
  let at = 0;
- let sent = -1;
+ let sent = 0;
  let still = 0;
+ let wear = false;
+ let last = from;
  while (spec.tick() < deadline) {
-  const p = here();
-  if (p) {
-   const before = at;
-   for (let i = Math.min(tiles.length - 1, at + 30); i > at; i--) {
-    if (d8(tiles[i]!, p) === 0) { at = i; break; }
-   }
-   still = at === before ? still + 1 : 0;
-   if (d8(p, to) <= 1) return;
-   if (still >= 8) break;
-  }
+  const p = here() ?? last;
+  for (let i = Math.min(end, at + 12); i > at; i--) if (d8(tiles[i]!, p) <= d8(tiles[at]!, p)) { at = i; break; }
+  still = d8(p, last) === 0 ? still + 1 : 0;
+  last = p;
+  if (d8(p, tiles[end]!) <= 1) return;
+  if (still >= 10) break;
   if (caster.free()) {
-   const acts: Promise<unknown>[] = [];
-   if (sent < 0 || (sent < tiles.length - 1 && sent - at <= 12) || still >= 4) {
-    sent = Math.min(tiles.length - 1, at + 24);
-    acts.push(spec.direct({ type: 'walkTo', x: tiles[sent]!.x, z: tiles[sent]!.z, running: true, reason: 'SDK' }));
+   if (sent === 0 || (sent < end && sent - at <= 8) || still >= 3) {
+    sent = Math.min(end, at + 45);
+    wear = true;
+    await spec.direct({ type: 'walkTo', x: tiles[sent]!.x, z: tiles[sent]!.z, running: true, reason: 'SDK' });
+   } else {
+    const acts: Promise<unknown>[] = [];
+    const ring = wear ? pack(spec).find(i => WEARABLE_RINGS.includes(i.id)) : undefined;
+    if (ring) acts.push(spec.direct({ type: 'useInventoryItem', slot: ring.slot, optionIndex: 2, reason: 'SDK' }));
+    wear = false;
+    acts.push(...caster.cast({ until }));
+    await Promise.all(acts);
    }
-   acts.push(...caster.cast({ until }));
-   await Promise.all(acts);
   }
   await waitTicks(spec, 1);
  }
- console.log(`CAST_WALK_FALLBACK at=${here()?.x},${here()?.z} to=${to.x},${to.z}`);
- await walkPath(walker, [{ ...to, tol: 1 }], { maxTicks: Math.max(10, deadline - spec.tick()) });
+ const goal = tiles[end]!;
+ console.log(`CAST_WALK_FALLBACK at=${last.x},${last.z} to=${goal.x},${goal.z}`);
+ await walkPath(walker, [{ ...goal, tol: 1 }], { maxTicks: Math.max(10, deadline - spec.tick()) });
 }
 
 /** Wind Strike to Magic 3, with a bone buried on each tick between two casts, then the other bones. */
@@ -164,7 +174,9 @@ async function strikeAndBury(spec: Session, deadline: number): Promise<void> {
  const windStrike = componentId('magic:wind_strike');
  let minds = countItem(pack(spec), ITEM_IDS.mindrune);
  let lastCast = -99;
+ let lastBury = -99;
  while (spec.tick() < deadline) {
+  if (spec.tick() - lastBury < 2) { await waitTicks(spec, 1); continue; }
   const inv = pack(spec);
   const left = countItem(inv, ITEM_IDS.mindrune);
   if (left < minds) { minds = left; lastCast = spec.tick() - 1; }
@@ -177,7 +189,7 @@ async function strikeAndBury(spec: Session, deadline: number): Promise<void> {
    .filter(n => n.reachable !== false && n.optionsWithIndex.some(o => /^attack$/i.test(o.text)) && /^(chicken|rat|giant rat|spider|giant spider|goblin|imp|man|woman)$/i.test(n.name))
    .sort((a, b) => a.distance - b.distance)[0];
   if (npc && npc.distance <= 9) acts.push(spec.direct({ type: 'spellOnNpc', npcIndex: npc.index, spellComponent: windStrike, reason: 'SDK' }));
-  else if (bone) acts.push(spec.direct({ type: 'useInventoryItem', slot: bone.slot, optionIndex: 1, reason: 'SDK' }));
+  else if (bone) { lastBury = spec.tick(); acts.push(spec.direct({ type: 'useInventoryItem', slot: bone.slot, optionIndex: 1, reason: 'SDK' })); }
   else if (npc) acts.push(spec.direct({ type: 'spellOnNpc', npcIndex: npc.index, spellComponent: windStrike, reason: 'SDK' }));
   await Promise.all(acts);
   await waitTicks(spec, 1);
@@ -206,7 +218,7 @@ const depositAllBut = (spec: Session, keep: ReadonlySet<number>): BankClick[] =>
 };
 
 const WALK_KEEP: ReadonlySet<number> = new Set([
- ITEM_IDS.cosmicrune, ITEM_IDS.waterrune, ITEM_IDS.airrune, ITEM_IDS.earthrune, NATURE_RUNE, ITEM_IDS.knife, SAPPHIRE_NOTE,
+ ITEM_IDS.cosmicrune, ITEM_IDS.waterrune, ITEM_IDS.airrune, ITEM_IDS.earthrune, NATURE_RUNE, ITEM_IDS.knife, SAPPHIRE_NOTE, ITEM_IDS.ring_of_dueling_8, 2554,
 ]);
 
 /** Turns the notes into rings at the Castle Wars chest. Most of the sapphire rings stay notes, which low alchemy takes one by one. */
@@ -294,7 +306,7 @@ async function fightForms(spec: Session, caster: Caster, deadline: number): Prom
    if (!wave) throw Error(`no wave at Magic ${boosted(spec)}`);
    if (spec.sdk.getState()?.dialog?.isOpen) acts.push(spec.direct({ type: 'closeModal', reason: 'SDK' }));
    acts.push(spec.direct({ type: 'spellOnNpc', npcIndex: boss.index, spellComponent: componentId(wave), reason: 'SDK' }));
-  } else if (!boss || since === 1) {
+  } else if (!boss || since === 1 || since === 2) {
    acts.push(...caster.cast({ arena: true }));
   }
   await Promise.all(acts);
@@ -346,14 +358,14 @@ export async function runMageExternal(
   logPhase(spec, start, 'mage_cw_loaded');
 
   const caster = new Caster(spec);
-  await castWalk(spec, caster, { x: 2562, z: 3299 }, deadline, ARENA_BASE);
+  await castWalk(spec, caster, [{ x: 2443, z: 3090 }, { x: 2448, z: 3090 }, { x: 2562, z: 3299 }], deadline, ARENA_BASE);
   const walker = await sessionWalker(spec, { noFareFloat: true });
   await walkPath(walker, [{ x: ARDOUGNE_LEVER.x, z: ARDOUGNE_LEVER.z, tol: 1 }], { maxTicks: Math.max(10, deadline - spec.tick()) });
   logPhase(spec, start, `mage_lever lvl=${skillLevel(spec, 'Magic')}`);
   await pullArdougneLever(spec, deadline);
-  await castWalk(spec, caster, { x: 3158, z: 3950 }, deadline, ARENA_BASE);
+  await castWalk(spec, caster, [{ x: 3158, z: 3950 }], deadline, ARENA_BASE);
   await slashWebAt(spec, 3158, 3951, 3158, 3952, () => (playerPos(spec)?.worldZ ?? 0) >= 3952, deadline);
-  await castWalk(spec, caster, { x: 3096, z: 3957 }, deadline, ARENA_BASE);
+  await castWalk(spec, caster, [{ x: 3096, z: 3957 }], deadline, ARENA_BASE);
   await passArenaDoorToCave(spec, deadline);
   logPhase(spec, start, `mage_cave lvl=${skillLevel(spec, 'Magic')}`);
 
