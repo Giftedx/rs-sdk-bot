@@ -33,10 +33,11 @@ const ID = {
 } as const;
 
 const entry = (id: number, name: string, count: number): SupplyEntry => ({ id, name, count });
+/** No energy potion: run energy never goes down on the server (NODE_INFINITE_RUN, Player.ts updateEnergy). */
 export const CAMP_TRADE_1: readonly SupplyEntry[] = [
     entry(ID.bones, 'Dragon bones', 11), entry(ID.heads, 'Headless arrow', 50), entry(ID.tips, 'Bronze arrowtips', 50),
     entry(ID.shirt, 'Desert shirt', 1), entry(ID.robe, 'Desert robe', 1), entry(ID.boots, 'Desert boots', 1),
-    entry(1712, 'Amulet of glory(4)', 1), entry(3853, 'Games necklace(8)', 1), entry(3016, 'Super energy(4)', 1),
+    entry(1712, 'Amulet of glory(4)', 1), entry(3853, 'Games necklace(8)', 1),
     entry(2434, 'Prayer potion(4)', 1), entry(1897, 'Chocolate cake', 3),
 ];
 /** 10 bars for Smithing 20 and 9 for the dart tip: each try at the tip works 37.9% of the time (quest_desertrescue.rs2:627). */
@@ -45,7 +46,7 @@ export const CAMP_TRADE_2: readonly SupplyEntry[] = [
     entry(ID.pass, 'Shantay pass', 1), entry(1823, 'Waterskin(4)', 1),
 ];
 export const CAMP_TRADE_3: readonly SupplyEntry[] = [
-    entry(3032, 'Agility potion(4)', 6), entry(1897, 'Chocolate cake', 3), entry(2434, 'Prayer potion(4)', 1), entry(3016, 'Super energy(4)', 2),
+    entry(3032, 'Agility potion(4)', 6), entry(1897, 'Chocolate cake', 3), entry(2434, 'Prayer potion(4)', 1),
 ];
 /** What supplier A holds for the first trade: the trade and the glory for its own way to Edgeville. */
 const SUPPLIER_A_PACK: readonly SupplyEntry[] = CAMP_TRADE_1.map(e => e.id === 1712 ? { ...e, count: 2 } : e);
