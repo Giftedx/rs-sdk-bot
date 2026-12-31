@@ -1256,13 +1256,16 @@ try {
         const shut = () => findLoc(l => l.id === 1519 && l.x === 2582 && l.z === 9876);
         const door = shut();
         if (!door) return;
+        // A click on the door itself walks. A run that is under way goes on after it, so the run comes first.
+        await s.direct({ type: 'walkTo', x: 2581, z: 9876, running: true, reason: 'SDK' });
         let sent = -99;
         for (let i = 0; i < 20 && shut(); i++) {
             await guard('hall door');
             noteDrain('hall door');
-            if (s.tick() - sent >= 9) { sent = s.tick(); await opLoc(door, opIndex(door, /^open$/i)); }
+            if (s.tick() - sent >= 5 && (near(2581, 9876, 3) || i >= 8)) { sent = s.tick(); await opLoc(door, opIndex(door, /^open$/i)); }
             await waitTicks(s, 1);
         }
+        console.log(`WATERFALL_HALL_DOOR open tick=${s.tick()} at=${pos()?.worldX},${pos()?.worldZ}`);
     };
     if (!inRoom) coverHall();
     if (!inRoom && !has(ITEM.baxKey)) {
