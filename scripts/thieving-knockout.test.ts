@@ -192,3 +192,27 @@ test('A new order of the helpers makes the thief ask again', () => {
     order.struck(0, 10, false); order.struck(1, 10, true);
     expect(order.safe([0, 1])).toBe(false);
 });
+
+test('Two ends within one sleep: the next blow waits for the second one', () => {
+    const sleep = new Sleepers();
+    sleep.blow(1, 10);
+    sleep.up(1, 13);
+    // The end of the first sleep comes at 15. A blow at 13 would last until 15 only.
+    expect(sleep.due(1, undefined, 13)).toBe(false);
+    expect(sleep.nextBlow(1)).toBe(15);
+    expect(sleep.due(1, undefined, 15)).toBe(true);
+    expect(sleep.sleeps(1, 14, 13)).toBe(false);
+    expect(sleep.sleeps(1, 15, 13)).toBe(false);
+    expect(sleep.sleeps(1, 15, 13, true)).toBe(true);
+    expect(sleep.sleeps(1, 16, 13)).toBe(true);
+});
+
+test('With an end three ticks away the blow comes at once', () => {
+    const sleep = new Sleepers();
+    sleep.blow(1, 10);
+    sleep.up(1, 12);
+    expect(sleep.due(1, undefined, 12)).toBe(true);
+    sleep.blow(1, 12);
+    expect(sleep.until(1)).toBe(15);
+    expect(sleep.nextBlow(1)).toBe(17);
+});

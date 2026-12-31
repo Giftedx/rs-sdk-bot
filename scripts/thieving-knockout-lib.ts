@@ -12,6 +12,8 @@ import { initPathfinding } from '../vendor/rs-sdk/sdk/pathfinding';
 import { clickTile, leadStep, stepMap, stepsFrom, type CanStep } from './npc-lead';
 
 export const SLEEP_TICKS = 5;
+/** Two ends so close together count as one. */
+const END_PAUSE = 2;
 /** A failed blow costs two delays of one tick, and then ~npc_retaliate(8) wakes a sleeper. */
 export const ANGER_TICKS = 10;
 const ANIM_ASLEEP = 838, ANIM_UP = 808;
@@ -146,6 +148,16 @@ export class Sleepers {
         const k = this.from.get(npc);
         return k === undefined ? undefined : Math.min(...[...this.ends.get(npc)!].filter(e => e > k));
     }
+    /**
+     * The tick of the next blow: the first end after which no other end follows within two ticks. A blow before such an end lasts only until
+     * then and leaves an end of its own, and the thug would get up several times in each five ticks from there on. With an end three or four
+     * ticks away the blow comes at once, because the wait of one or two ticks after it costs less.
+     */
+    nextBlow(npc: number): number | undefined {
+        let e = this.until(npc);
+        for (let x: number | undefined = e; x !== undefined; x = [...this.ends.get(npc)!].find(y => y > e! && y <= e! + END_PAUSE)) e = x;
+        return e;
+    }
     /** True when a blow in `tick` finds him awake. */
     awake(npc: number, tick: number): boolean { const e = this.until(npc); return e === undefined || tick >= e; }
     /** True when a pocket in `tick` finds him asleep. */
@@ -155,9 +167,9 @@ export class Sleepers {
      * server runs the players of a tick one after the other, and he sleeps again when one of the helpers comes before the thief.
      */
     sleeps(npc: number, tick: number, known: number, race = false): boolean {
-        const e = this.until(npc);
-        if (race && e !== undefined && (tick === e || tick > e && tick > known)) return true;
-        return tick <= known || e === undefined || tick < e ? this.safe(npc, tick) : (tick - e) % SLEEP_TICKS !== 0;
+        const e = this.until(npc), b = this.nextBlow(npc);
+        if (race && b !== undefined && (tick === b || tick > b && tick > known)) return true;
+        return tick <= known || e === undefined || b === undefined || tick < e ? this.safe(npc, tick) : tick > b && (tick - b) % SLEEP_TICKS !== 0;
     }
     /**
      * True when a blow on `npc` should come in `tick`. Two thugs that get up in one tick see each other, and no blow is possible
@@ -166,7 +178,7 @@ export class Sleepers {
      * one tick late still finds the other one asleep.
      */
     due(npc: number, other: number | undefined, tick: number): boolean {
-        if (!this.awake(npc, tick)) return false;
+        if (!this.awake(npc, tick) || [...this.ends.get(npc) ?? []].some(e => e > tick && e <= tick + END_PAUSE)) return false;
         if (other === undefined || this.awake(other, tick) || this.awake(other, tick + 1)) return true;
         return !this.endsIn(other, tick + SLEEP_TICKS) && this.until(other) !== tick + SLEEP_TICKS - 1;
     }
@@ -336,6 +348,8 @@ export class KnockoutCrew {
     private readonly caught = new Map<number, number>();
     /** The tick in which the curtain was last seen going shut. */
     private shutAt: number | undefined;
+    /** The same for the inner curtain. */
+    private innerShutAt: number | undefined;
     private closed = false;
     /** Helpers who are not in the crew yet or left it, because their food ran low. */
     private readonly absent = new Set<number>();
@@ -551,6 +565,8 @@ export class KnockoutCrew {
                 if (line !== shown) say(line);
                 shown = line;
             }
+            /** Nobody gets up in the next three ticks. */
+            const quiet = () => ![a, b].some(x => x !== undefined && inside(x) && [t, t + 1, t + 2, t + 3].some(e => sleep.endsIn(x, e)));
             if (i === porter) this.direct(t, a, b, seen, inside, tileOf);
             if (i === porter) {
                 if (!isShut()) this.shutAt = undefined; else this.shutAt ??= t;
@@ -559,12 +575,21 @@ export class KnockoutCrew {
                 // It would open by itself in the tick of a blow. So he opens and shuts it before that, in two ticks without a blow.
                 if (den.reopens && want === 'shut' && this.shutAt !== undefined && t - this.shutAt >= CURTAIN_TICKS - 40) {
                     if (far(me(), den.within) > 0) { walk(den.within); return; }
-                    if (![a, b].some(x => x !== undefined && (sleep.endsIn(x, t + 1) || sleep.endsIn(x, t + 2)))) pull(den.curtain, 'open');
+                    if (quiet()) pull(den.curtain, 'open');
                     return;
                 }
             }
             // A curtain goes back to its first state after 200 ticks (misc_locs.rs2), and the inner one starts open.
-            if (i === this.worker(3) && den.inner && inDen(den, me()) && !seen.some(n => far(npcTile(n), den.inner!) === 0) && pull(den.inner, 'shut')) return;
+            if (i === this.worker(3) && den.inner && inDen(den, me()) && !seen.some(n => far(npcTile(n), den.inner!) === 0)) {
+                if (pull(den.inner, 'shut')) { this.innerShutAt = undefined; return; }
+                this.innerShutAt ??= t;
+                // A thug who gets up while it hangs open can step into the back room. So helper 3 opens and shuts it before that, while the thug sleeps.
+                if (t - this.innerShutAt >= CURTAIN_TICKS - 40 && inside(a)) {
+                    const front = at(den.inner.x, den.inner.z + 1);
+                    if (far(me(), front) > 0) { if (quiet()) { walk(front); return; } }
+                    else if (quiet()) { pull(den.inner, 'open'); return; }
+                }
+            }
 
             if (i === den.rest) return;
             // From far away he sees no thug, so he first comes near.
@@ -792,7 +817,7 @@ export function pickSleepers(s: Session, crew: KnockoutCrew, onPick: (tick: numb
             idleAt = t;
             // The bandits have no Lure for a thief who works for neither side. Nothing else to do in the tick of the next blow, so he asks for his place in the order. When he comes first, a talk opens, and the next click ends it.
             const one = near.filter(n => inDen(crew.den, npcTile(n))), options = one[0]?.optionsWithIndex ?? [], op = options.find(o => /^lure$/i.test(o.text)) ?? options.find(o => /^talk-to$/i.test(o.text));
-            if (one.length === 1 && op && !slack && !race && crew.sleep.until(one[0]!.index) === next && beside(npcTile(one[0]!), me)) {
+            if (one.length === 1 && op && !slack && !race && crew.sleep.nextBlow(one[0]!.index) === next && beside(npcTile(one[0]!), me)) {
                 asked = next;
                 void s.direct({ type: 'interactNpc', npcIndex: one[0]!.index, optionIndex: op.opIndex, reason: 'SDK' });
             }
@@ -803,7 +828,7 @@ export function pickSleepers(s: Session, crew: KnockoutCrew, onPick: (tick: numb
         const open = near.find(n => n.index === move.pick)!, op = open.optionsWithIndex.find(o => /^pickpocket$/i.test(o.text));
         if (!op) return;
         sent = t; target = open.index;
-        if (race && crew.sleep.until(open.index) === next) { raced = next; crew.note(`t=${t} race`); }
+        if (race && crew.sleep.nextBlow(open.index) === next) { raced = next; crew.note(`t=${t} race`); }
         void s.direct({ type: 'interactNpc', npcIndex: open.index, optionIndex: op.opIndex, reason: 'SDK' });
     };
     const off = s.onTick(() => plan(false));
