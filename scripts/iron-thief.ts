@@ -5,9 +5,9 @@
 // CLOCK: an idle account of the practice server. Its world stands still while nobody is logged in, and the thief stays out after a failed blow.
 import { existsSync } from 'node:fs';
 import type { Session } from '../packages/core/src/inprocess';
-import { closeWithin, finish, logoutSession, OBJ_COINS, openBot, skipTutorialFast } from './gathering-specialist-lib';
+import { finish, logoutSession, OBJ_COINS, openBot, skipTutorialFast } from './gathering-specialist-lib';
 import { BREAD, buyKebabs, buyTownKebabs, KEBAB, knockOutAlone, mealsLeft, passTollGate, pickAwake, SHRIMPS, Table, thiefStats, walkCorners, type ThiefOwner } from './iron-thief-lib';
-import { RELOG_GATE_WAIT, RELOG_RETRY } from '../packages/core/src/bot/relog';
+import { RELOG_GATE_WAIT, RELOG_REOPEN, relogSession } from '../packages/core/src/bot/relog';
 import { setLoginWait } from '../packages/core/src/relog-chain';
 import { hpFloorOf } from '../packages/core/src/hp-floor';
 import { LIVE_TICK_MS } from '../packages/core/src/websocket-proxy';
@@ -27,11 +27,10 @@ const TO_GATE = [[3222, 3219], [3235, 3225], [3254, 3226], [3267, 3227]] as cons
 const KEBABS = 16, DESERT_MEALS = 7, TOWN_MEALS = 11, THUG_MEALS = 20;
 const WARRIOR_DAMAGE = 2;
 /**
- * A production server refuses the 5th login of one device in a row with less than 15 seconds between them, and the 30th of one address with
- * less than 60 (engine World.ts loginDeviceAttempts, loginAddressAttempts; WorldConfig rateLimit*Login). All clients have one device number, so
- * these leave room for a login of another account. Time offline costs nothing on the board.
+ * A production server refuses the 5th login of one device in a row with less than 15 seconds between them, unless its owner set another limit
+ * (engine World.ts loginDeviceAttempts). The live server took 15 in a row, so the thief pauses after 12. Time offline costs nothing on the board.
  */
-const LOGIN_CHAINS = [{ most: 3, gapMs: 15_500 }, { most: 24, gapMs: 61_000 }];
+const LOGIN_CHAINS = [{ most: 12, gapMs: 15_500 }];
 
 export interface IronThiefArgs { account: string; cap: number; from: 'start' | 'quest' | 'bandits' | 'thugs'; goal: number; ticks: number; clock: string }
 export function parseIronThiefArgs(argv: readonly string[]): IronThiefArgs {
@@ -49,7 +48,7 @@ if (import.meta.main) {
     process.env.FLEE_GUARD ??= '0';
     process.env.PRAYER_GUARD ??= '0';
     const { account, cap, from, goal, ticks, clock: clockName } = parseIronThiefArgs(process.argv.slice(2));
-    let stopFlag = false, over = false, relogging = false, token = 0, relogs = 0, past = 0, sessStart = 0, lowest = 99, planned = false, leaving = false, paused = 0;
+    let stopFlag = false, over = false, relogging = false, relogs = 0, past = 0, sessStart = 0, lowest = 99, planned = false, leaving = false, paused = 0;
     let main!: Session, clock: Session | undefined;
     const elapsed = () => past + Math.max(0, main.tick() - sessStart);
     const stopRequested = () => stopFlag || existsSync(`.practice/stop-${account}`) || existsSync('.practice/stop-all');
@@ -62,14 +61,18 @@ if (import.meta.main) {
     const phase = (name: string) => console.log(`PHASE ${name} tick=${elapsed()} level=${level()} xp=${xp()} hp=${hp()} coins=${coins()} relogs=${relogs}`);
     const guardFloor = (s: Session) => hpFloorOf(s)?.configure({ plannedLowHp: () => leaving || (planned && mealsLeft(s) > 0) });
     const openMain = async () => {
-        const mine = ++token;
         const s = await openBot(account, {
-            onStop: async () => { if (mine === token) stopFlag = true; },
+            onStop: async () => { stopFlag = true; },
             onSessionEnd: async (_s, detail) => { if (!relogging && !over) { stopFlag = true; console.log(`WARN thief session ended: ${detail}`); } },
         });
         // The loops eat before the next failure could end the hitpoints. Without a meal the floor of the session guards them as usual.
         guardFloor(s);
         return s;
+    };
+    /** The login of a relog again, after a refusal that ends by itself. */
+    const reopen = async (old: Session, beforeLogin: () => Promise<void>): Promise<Session> => {
+        setLoginWait(account, beforeLogin);
+        try { return await (old as unknown as { [RELOG_REOPEN]: () => Promise<Session> })[RELOG_REOPEN](); } finally { setLoginWait(account, null); }
     };
     const now = () => clock ? clock.tick() * LIVE_TICK_MS : Date.now();
     const chains = LOGIN_CHAINS.map(() => ({ n: 0, last: -Infinity }));
@@ -84,23 +87,25 @@ if (import.meta.main) {
         session: () => main, check, level,
         relog: async (away = 0) => {
             relogging = true;
+            const old = main;
+            let until = 0;
+            setLoginWait(account, null);
+            // It runs after the fleet's claim and straight before the connection, so the gaps are those that the server sees.
+            const beforeLogin = async () => { until ||= now() + away * LIVE_TICK_MS; await pauseOffline(until - now()); await paceLogin(); };
             try {
-                const out = await logoutSession(main);
-                if (out !== 'logged-out' && out !== 'disconnected') throw Error(`relog logout failed: ${out}`);
-                past += Math.max(1, main.tick() - sessStart);
-                relogs++;
-                await closeWithin([main], 5000);
-                await pauseOffline(away * LIVE_TICK_MS);
                 for (let attempt = 0; ; attempt++) {
-                    try { main = await openMain(); break; } catch (err) {
-                        // The thief is offline, so a wait costs no tick: for the server's login limit, for a place under the
-                        // fleet's cap that another login took, and for the release gate.
+                    try { main = attempt === 0 ? await relogSession(old, { beforeLogin }) : await reopen(old, beforeLogin); break; } catch (err) {
+                        // The thief is offline, so a wait costs no tick: for the server's login limit and for a place under the
+                        // fleet's cap that another login took.
                         const text = String(err), limit = /attempts exceeded/i.test(text), place = /fleet accounts are online/i.test(text) || RELOG_GATE_WAIT.test(text);
-                        if (attempt >= (place ? 36 : 6) || stopRequested() || !(limit || place || RELOG_RETRY.test(text))) throw err;
+                        if (attempt >= 36 || stopRequested() || !(limit || place)) throw err;
                         console.log(`WARN login ${attempt + 1} waits: ${text.slice(0, 160)}`);
-                        await Bun.sleep(limit ? (attempt < 2 ? 16_000 : 61_000) : place ? 5_000 : 500 * (attempt + 1));
+                        await Bun.sleep(limit ? (attempt < 2 ? 16_000 : 61_000) : 5_000);
                     }
                 }
+                past += Math.max(1, old.tick() - sessStart);
+                relogs++;
+                guardFloor(main);
                 sessStart = main.tick();
                 return main;
             } finally { relogging = false; }
@@ -126,7 +131,6 @@ if (import.meta.main) {
         }
     };
 
-    // It runs after the fleet's claim and straight before the connection, so the gaps are those that the server sees.
     setLoginWait(account, paceLogin);
     let ok = false, detail = '', stageTicks = 0, stageXp = 0;
     const stats = { men: thiefStats(), warriors: thiefStats(), bandits: thiefStats(), thugs: thiefStats() };
