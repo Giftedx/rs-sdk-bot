@@ -101,7 +101,8 @@ const PLAN = {
     // The stage changes before the last choice, so the talk ends there.
     caveGuard: ['R', 2462, 'R', 'R', 'R', 2462, 'R', 'R', 'R', 'R', 'R'],
     shabimKey: ['R', 'R', 2471, 'R', 'R', 'R', 'R', 'R', 2461, 'R', 'R', 'R', 'R', 'R'],
-    siad: ['R', 2494, 'R', 'R', 2498, 'R', 'R', 2473, 'R', 'R', 'R', 2461, 'R', 'R', 'R', 'R', 'R'],
+    // One more continue closes the page that shows the end of this talk.
+    siad: ['R', 2494, 'R', 'R', 2498, 'R', 'R', 2473, 'R', 'R', 'R', 2461, 'R', 'R', 'R', 'R'],
     shabimPlans: ['R', 'R', 'R', 2461, 'R', 'R', 2461, 'R', 'R', 'R'],
     squeeze: ['R', 'R', 2461],
     lift: ['R', 'R', 2461, 'R', 'R', 'R', 'R', 'R', 'R', 'R', 'R', 'R', 2461, 'R', 'R', 'R', 'R', 'R', 'R'],
@@ -119,6 +120,8 @@ interface Act {
     /** Every page of this talk is a continue page: click five in each tick until ok. */
     mash?: boolean;
     max?: number;
+    /** A hit closes the page of a talk: click the NPC again in the same tick, before the next hit. */
+    talk?: boolean;
     /** Ticks that the player stands still before the click goes out again. */
     wait?: number;
 }
@@ -158,7 +161,7 @@ export async function runCampRoute(s: Session, crew: CampCrew, tools: Tools, cap
     });
     const act = async (label: string, o: Act): Promise<void> => {
         const wait = o.wait ?? 3, max = o.max ?? 60;
-        let sent = -1, planned = false, before = '', shut = false, still = 0, last = '';
+        let sent = -1, planned = false, before = '', shut = false, still = 0, last = '', opened = false;
         for (let t = 0; t < max; t++) {
             await q.guard(label);
             if (o.ok()) return step(label);
@@ -168,13 +171,15 @@ export async function runCampRoute(s: Session, crew: CampCrew, tools: Tools, cap
             if (!q.dialogOpen()) shut = true;
             if (q.dialogOpen() && sent >= 0 && s.tick() > sent && (shut || now !== before)) {
                 still = 0;
+                opened = true;
                 if (o.mash) q.sendPlan(MASH);
                 else if (o.plan && !planned) {
                     planned = true;
-                    await q.waitUntil(() => o.ok(), q.sendPlan(o.plan));
+                    await q.waitUntil(() => o.ok() || !!o.talk && !q.dialogOpen(), q.sendPlan(o.plan));
                     continue;
                 } else { await q.converse(o.pats ?? [], () => o.ok() || !q.dialogOpen(), 30); continue; }
-            } else if (sent < 0 || still >= wait) {
+            } else if (sent < 0 || still >= wait || o.talk && opened && !q.dialogOpen()) {
+                opened = false;
                 before = now; shut = !now; sent = s.tick(); planned = false; still = 0;
                 o.send();
             }
@@ -240,7 +245,7 @@ export async function runCampRoute(s: Session, crew: CampCrew, tools: Tools, cap
             send: () => { drop(rubbish(), 3); const g = q.findLoc((l: any) => /shantay pass/i.test(l.name) && cheb(l, { x: 3302, z: 3116 }) <= 5); if (g) opLoc(g, 1); },
             ok: () => me().z <= 3115, plan: PLAN.gate, pats: [/doesn't scare me/i], wait: 6,
         });
-        await act('irena', {
+        await act('irena', { talk: true,
             send: talk(/^irena$/i), plan: PLAN.irena, pats: [/what's the matter/i, /is there a reward/i, /okay irena, calm down/i],
             ok: () => q.sawText(/red silk scarf/i) && !q.dialogOpen(),
         });
@@ -277,7 +282,7 @@ export async function runCampRoute(s: Session, crew: CampCrew, tools: Tools, cap
         await mineIn();
         await toCaveGuard();
         step('run to the cave guard');
-        await act('cave guard', {
+        await act('cave guard', { talk: true,
             send: () => { const n = caveGuard(); if (n) void q.talkTo(n); }, plan: PLAN.caveGuard,
             pats: [/mine in a different area/i, /you're quite right sir/i, /understand each other perfectly/i],
             ok: () => /get some pineapples around here/i.test(page()) || q.sawText(/winks at you knowingly/i),
@@ -288,7 +293,7 @@ export async function runCampRoute(s: Session, crew: CampCrew, tools: Tools, cap
         const SHABIM = /^al shabim$/i;
         const toShabim = async () => { await run(3173, 3026, 2, 90, () => { const n = q.npc(SHABIM); return !!n && n.distance <= 12; }); step('run to shabim'); };
         await toShabim();
-        await act('shabim key', { send: talk(SHABIM), plan: PLAN.shabimKey, pats: [/looking for a pineapple/i, /yes, i'm interested/i, /lost the key/i], ok: () => q.has(ID.bedKey) });
+        await act('shabim key', { talk: true, send: talk(SHABIM), plan: PLAN.shabimKey, pats: [/looking for a pineapple/i, /yes, i'm interested/i, /lost the key/i], ok: () => q.has(ID.bedKey) });
         q.milestone(11);
         crew.atHalfway();
 
@@ -302,7 +307,7 @@ export async function runCampRoute(s: Session, crew: CampCrew, tools: Tools, cap
         await act('ladder up', { send: () => opLoc({ id: 1747, x: 3290, z: 3036 }, 1), ok: () => me().level === 1 });
         await act('bookcase', { send: () => opLoc({ id: 2678, x: 3284, z: 3032 }, 2), ok: () => /subject of sailing/i.test(page()) });
         for (let i = 0; i < 4 && !q.has(ID.plans); i++) {
-            await act('siad', {
+            await act('siad', { talk: true,
                 send: talk(/^captain siad$/i), plan: PLAN.siad, wait: 5,
                 pats: [/wanted to have a chat/i, /you seem to have a lot of books/i, /interested in sailing/i, /cut of your jib/i], ok: () => /looks quite distracted/i.test(page()),
             });
@@ -314,7 +319,7 @@ export async function runCampRoute(s: Session, crew: CampCrew, tools: Tools, cap
         if (curtainShut()) await act('curtain out', { send: () => opLoc(CURTAIN, 1), ok: () => !curtainShut(), wait: 2 });
         await gateOut();
         await toShabim();
-        await act('shabim plans', {
+        await act('shabim plans', { talk: true,
             send: talk(SHABIM), plan: PLAN.shabimPlans, pats: [/yes, i'm very interested/i, /kind of curious/i],
             ok: () => q.sawText(/bring me the item when it is finished/i) && !q.dialogOpen(),
         });
@@ -348,7 +353,7 @@ export async function runCampRoute(s: Session, crew: CampCrew, tools: Tools, cap
         await mineIn();
         await toCaveGuard();
         step('run to the cave guard');
-        await act('pineapple', { send: () => { const n = caveGuard(); if (n) void q.talkTo(n); }, mash: true, ok: () => !q.has(ID.pineapple) });
+        await act('pineapple', { talk: true, send: () => { const n = caveGuard(); if (n) void q.talkTo(n); }, mash: true, ok: () => !q.has(ID.pineapple) });
         await act('cave east', { send: () => opLoc({ id: 2699, x: 3281, z: 9415 }, 1), ok: () => me().x >= 3285, wait: 4 });
         const LOW_CART = { id: 2684, x: 3303, z: 9417 }, ANA_CART = { id: 2684, x: 3318, z: 9430 };
         const lowBarrel = () => q.findLoc((l: any) => l.id === 2681 && cheb(l, { x: 3303, z: 9417 }) <= 3);
@@ -381,7 +386,7 @@ export async function runCampRoute(s: Session, crew: CampCrew, tools: Tools, cap
         await act('upper barrel', { send: () => opLoc({ id: 2680, x: 3278, z: 3017 }, 2), mash: true, ok: () => q.has(ID.ana) });
         const CART = { id: 2682, x: 3287, z: 3023 };
         await act('ana on the wagon', { send: () => useOnLoc(ID.ana, CART), ok: () => !q.has(ID.ana) });
-        await act('driver', {
+        await act('driver', { talk: true,
             send: talk(/^mine cart driver$/i), plan: PLAN.driver, ok: () => q.sawText(/jump in the cart then|get in the cart or i'll go without you/i),
             pats: [/^nice cart/i, /one wagon wheel/i, /one good turn/i, /fired\.\.\. no, shot/i, /in for a penny/i, /it's like this/i, /prison riot/i, /you can't leave me here/i],
         });
