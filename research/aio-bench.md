@@ -114,6 +114,7 @@ keeps last-run estimates. It is not a receipt ledger for concurrent writes to di
 ## Fishing 99 on a new Iron Man account
 
 **Claim:** a new Iron Man account reaches 99 Fishing from the tutorial in 3,290 to 3,459 ticks at seeds 7 to 12, mean 3,400, with no helper. Firemaking 30 from 8 normal logs and one lump of swamp paste open Sea Slug, which gives 179,375 XP (level 74). Two loads of raw tuna and swordfish then pay for about 510 feathers in the Fishing Guild shop. Fly fishing with the knife reset does the rest, one roll each 3 ticks. **Conditions:** hosted lockstep, one player online, the ground and shop guards of a solo run on. **Rule:** the guild shop puts one feather back each tick (`fishing_guild.inv`), so the second purchase is cheaper than the shelf of the first visit says. **Evidence:** `extra:specialist-iron-fishing`, hosted run 52920014621. `extra:specialist-iron-fishing-rival` plays it with two other players who take the nearest tar and the knife. **Gap:** no live proof. Other players share the tar, the knife and the shop, and the fallbacks of the script for that are not tested.
+**Order:** `FishOnly` (account HaggisIronFi) plays the route with the start stage. Hosted route chain 52925775061, seeds 7 to 12: 3,406, 3,409, 3,388, 3,510, 3,539 and 3,403 ticks. With late clicks as on the live server (run 52925779025): 3,434, 3,463, 3,400, 3,564, 3,497 and 3,479. When other players hold the nearest tar and the knife (run 52925789106, seeds 7 and 8): 3,606 and 3,476.
 
 ## The knife reset on the Ardougne zoo iron
 
