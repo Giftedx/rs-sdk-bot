@@ -304,7 +304,7 @@ export interface IronBeatOptions {
     readonly trace?: number;
     readonly respawn?: number;
 }
-export interface IronBeatResult { made: number; ticks: number; rate: number; misses: number; pairs: number; flips: number; damage: number; minHp: number; gaps: Record<number, number>; backs: Record<number, number>; thinkMs: [number, number, number] }
+export interface IronBeatResult { made: number; ticks: number; rate: number; misses: number; pairs: number; flips: number; damage: number; minHp: number; gaps: Record<number, number>; backs: Record<number, number>; early: number; thinkMs: [number, number, number] }
 
 export async function runIronBeat(s: Session, o: IronBeatOptions): Promise<IronBeatResult> {
     const ROCKS = IRON_BEAT_ROCKS, begin = s.tick(), makeOne = componentId('skill_multi3:make1_a');
@@ -316,6 +316,8 @@ export async function runIronBeat(s: Session, o: IronBeatOptions): Promise<IronB
     let made = 0, damage = 0, misses = 0, pairs = 0, minHp = 99, flips = 0;
     let silent = 0, silentAt = -Infinity;
     let left: { tick: number; at: Spot } | undefined;
+    /** The tile on which the miner stands for the next roll. */
+    let goal: Spot = START;
     /** The tick of the next cast in the plan. */
     let castAt: number | undefined;
     let lead: 1 | 2 = 1, facing = s.sdk.getState()?.player?.combat?.targetType === 'player', waitTo = -99, castTick = begin - 1;
@@ -397,10 +399,11 @@ export async function runIronBeat(s: Session, o: IronBeatOptions): Promise<IronB
         const clock = (now: boolean): CastClock | undefined => (o.link && silent < 3 ? { last: castTick, lead, now } : undefined);
         const cast = () => { castTick = n + 1; wanted = n; };
         const aim = () => { waitTo = n + 2; silent++; silentAt = n; cast(); };
-        const beside = (r: Spot) => Math.abs(r.x - at.x) + Math.abs(r.z - at.z) === 1;
-        let note = '';
+        const pick = (from: Spot, up: (i: number) => boolean) => ROCKS.map((_, i) => i)
+            .filter(i => up(i) && Math.abs(ROCKS[i]!.x - from.x) + Math.abs(ROCKS[i]!.z - from.z) === 1).sort((a, b) => downAt[a]! - downAt[b]!)[0];
+        let note = '', rock: number | undefined;
         if (delay === n + 1 && n >= walkEnd) {
-            const i = ROCKS.map((_, i) => i).filter(i => locs[i] && beside(ROCKS[i]!)).sort((a, b) => downAt[a]! - downAt[b]!)[0];
+            const i = rock = pick(at, i => !!locs[i]);
             if (i !== undefined) {
                 const loc = locs[i]!;
                 if (pack.length >= 26) drop(1);
@@ -425,6 +428,7 @@ export async function runIronBeat(s: Session, o: IronBeatOptions): Promise<IronB
             else if (waitTo > n) { drop(2); note = ' wait'; }
             else if (next) {
                 const steps = plan.stepsFrom(at).get(`${next.stand.x},${next.stand.z}`) ?? 0, cut = next.roll - n <= 3;
+                goal = next.stand;
                 if (steps > 0) {
                     send({ type: 'walkTo', x: next.stand.x, z: next.stand.z, running: true });
                     walkEnd = n + Math.ceil(steps / 2);
@@ -446,11 +450,17 @@ export async function runIronBeat(s: Session, o: IronBeatOptions): Promise<IronB
         if (o.link && wanted !== n && gap >= CAST_TICKS && (gap >= LOCK_TICKS || castAt === n + 1 || (gap >= GUARD_TICKS && (castAt ?? 0) <= n))) { cast(); note += ' guard'; }
         o.link?.signal(n, wanted === n);
         think.push(performance.now() - woke);
+        // The clicks of this tick are out. Search now for the state that the next tick shows when all goes well.
+        if (rock !== undefined) plan.next(n + 1, at, back.map((b, i) => (i === rock ? n + 1 + respawn : b)), clock(lead === 1));
+        else if (o.link && lead === 2 && delay === n + 2) {
+            const i = pick(goal, i => !!locs[i] || back[i]! <= n + 1);
+            if (i !== undefined) plan.next(n + 2, goal, back.map((b, k) => (k === i ? n + 2 + respawn : b)), clock(true));
+        }
         if (n - begin < (o.trace ?? 0)) console.log(`BEAT ${n - begin} p=${at.x},${at.z} ${ore ? 'ORE' : failed ? 'FAIL' : '-'}${hit ? ' HIT' : ''} L${lead} d=${delay - n} up=${locs.map(u => (u ? 1 : 0)).join('')} made=${made}${note} ${(st.gameMessages ?? []).filter(m => m.tick === n).map(m => m.text).join('|')}`);
         await Promise.all(acts);
         await waitTicks(s, 1);
     }
-    return { made, ticks: s.tick() - begin, rate: (last - first) / Math.max(1, made - 1), misses, pairs, flips, damage, minHp, gaps, backs, thinkMs: spread(think) };
+    return { made, ticks: s.tick() - begin, rate: (last - first) / Math.max(1, made - 1), misses, pairs, flips, damage, minHp, gaps, backs, early: plan.ready, thinkMs: spread(think) };
 }
 
 /** The middle, the 99th percentile and the highest of some times. */

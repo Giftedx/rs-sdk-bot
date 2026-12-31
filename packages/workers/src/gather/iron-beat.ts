@@ -27,6 +27,9 @@ const id = (x: number, z: number) => `${x},${z}`;
 export class IronBeatPlan {
     readonly stands: readonly { readonly at: Spot; readonly rocks: readonly number[] }[];
     private readonly steps = new Map<string, Map<string, number>>();
+    private readonly kept: { readonly key: string; readonly next: NextRoll | undefined }[] = [];
+    /** The answers that a call before had made ready. */
+    ready = 0;
     private readonly fars = new Map<number, readonly (number | undefined)[]>();
 
     constructor(readonly rocks: readonly Spot[], readonly respawn: number, private readonly blocked: ReadonlySet<string> = new Set()) {
@@ -78,8 +81,20 @@ export class IronBeatPlan {
      * The next roll after a roll (or an idle tick) at `last`. `back[i]` is the first tick on which rock i shows its ore again, or
      * -Infinity when it shows it now. A click goes out on a tick that shows the ore and rolls one tick later. Without `clock` only the
      * knife sets the rolls. The search keeps the `width` best lines over `depth` rolls.
+     * A call one tick early with the state that the next tick will show keeps its answer. The live server has little time left after a tick
+     * arrives, so the clicks after an ore must go out without a search.
      */
     next(last: number, at: Spot, back: readonly number[], clock?: CastClock, depth = 14, width = 100): NextRoll | undefined {
+        const key = [last, at.x, at.z, clock?.last, clock?.lead, clock?.now !== false, depth, width, ...back.map(b => Math.max(b, last))].join();
+        const kept = this.kept.find(k => k.key === key);
+        if (kept) { this.ready++; return kept.next; }
+        const next = this.search(last, at, back, clock, depth, width);
+        this.kept.push({ key, next });
+        if (this.kept.length > 4) this.kept.shift();
+        return next;
+    }
+
+    private search(last: number, at: Spot, back: readonly number[], clock: CastClock | undefined, depth: number, width: number): NextRoll | undefined {
         const lead = clock?.lead ?? 1, begin = clock?.last ?? 0;
         // One number for the state of a line: a live tick does not wait for this search, and text keys take most of its time.
         const base = Math.max(this.respawn, ...back.map(b => b - last)) + 2, many = this.stands.length;
