@@ -75,14 +75,17 @@ export function bestItemSpell(inv: readonly { id: number; slot: number }[], leve
  return note && { slot: note.slot, component: LOW_ALCH.component() };
 }
 
-/** Whether a dose now opens a spell: one that the base level plus the dose reaches and the current level does not. */
+/** The level after a dose: 4 more than now, and never more than 4 over the base level (stat_change in consume_effects.dbrow). */
+export const afterDose = (base: number, current: number): number => Math.max(current, Math.min(current, base) + BOOST);
+
+/** Whether a dose now opens a spell that the current level does not. */
 export function doseOpensSpell(base: number, current: number, inv: readonly { id: number }[], arena: boolean): boolean {
  const needed = [
   ...ENCHANT_TIERS.filter(t => inv.some(i => i.id === t.ringId)).map(t => t.level),
   ...(inv.some(i => i.id === SAPPHIRE_NOTE) ? [LOW_ALCH.level] : []),
   ...(arena ? WAVES.map(w => w.level) : []),
  ];
- return needed.some(level => current < level && level <= base + BOOST);
+ return needed.some(level => current < level && level <= afterDose(base, current));
 }
 
 const pack = (spec: Session): Item[] => spec.sdk.getInventory() as Item[];
@@ -156,14 +159,14 @@ async function castWalk(spec: Session, caster: Caster, points: readonly PathTile
   if (still >= 10) break;
   if (caster.free()) {
    if (sent === 0 || (sent < end && sent - at <= 8) || still >= 3) {
-    // The client routes inside its loaded scene of 104 by 104 tiles, and one walk packet holds 25 turns.
-    const base = walker.buildArea?.();
-    const inScene = (q: PathTile) => q.x - (base?.mapBuildBaseX ?? p.x - 20) >= 2 && q.x - (base?.mapBuildBaseX ?? p.x - 81) <= 101
-     && q.z - (base?.mapBuildBaseZ ?? p.z - 20) >= 2 && q.z - (base?.mapBuildBaseZ ?? p.z - 81) <= 101;
-    sent = Math.min(end, at + (still >= 3 ? 15 : 60));
-    while (sent > at + 1 && !inScene(tiles[sent]!)) sent--;
+    // The client routes inside its loaded scene, and it refuses a target that it cannot route to.
     wear = true;
-    await spec.direct({ type: 'walkTo', x: tiles[sent]!.x, z: tiles[sent]!.z, running: true, reason: 'SDK' });
+    for (const look of [60, 45, 30, 20, 12]) {
+     sent = Math.min(end, at + look);
+     const r = await spec.direct({ type: 'walkTo', x: tiles[sent]!.x, z: tiles[sent]!.z, running: true, reason: 'SDK' }) as { success?: boolean; data?: { outOfRange?: boolean } } | undefined;
+     if (r?.success !== false && !r?.data?.outOfRange) break;
+     console.log(`CAST_WALK_SHORTER at=${p.x},${p.z} look=${look} ${JSON.stringify(r).slice(0, 120)}`);
+    }
    } else {
     const acts: Promise<unknown>[] = [];
     const ring = wear ? pack(spec).find(i => WEARABLE_RINGS.includes(i.id)) : undefined;
@@ -180,21 +183,23 @@ async function castWalk(spec: Session, caster: Caster, points: readonly PathTile
  await walkPath(walker, [{ ...goal, tol: 1 }], { maxTicks: Math.max(10, deadline - spec.tick()) });
 }
 
-/** Wind Strike to Magic 3 on the farthest target in range, so that it does not reach the player before the teleport. */
+/**
+ * One Water Strike with a dose of Magic potion gives Magic 3, also when it misses. The target stands some tiles off, because a hit
+ * from it closes the menu of the ring of dueling.
+ */
 async function strikeToLevel3(spec: Session, deadline: number): Promise<void> {
- const windStrike = componentId('magic:wind_strike');
- let minds = countItem(pack(spec), ITEM_IDS.mindrune);
- let lastCast = -99;
+ const strike = componentId('magic:water_strike');
  while (spec.tick() < deadline) {
   if (skillLevel(spec, 'Magic') >= 3) return;
-  const left = countItem(pack(spec), ITEM_IDS.mindrune);
-  if (left < minds) { minds = left; lastCast = spec.tick() - 1; }
-  const near = spec.sdk.getNearbyNpcs()
-   .filter(n => n.reachable !== false && n.optionsWithIndex.some(o => /^attack$/i.test(o.text)) && /^(chicken|rat|giant rat|spider|giant spider|goblin|imp|man|woman)$/i.test(n.name))
-   .sort((a, b) => a.distance - b.distance);
-  const npc = near.filter(n => n.distance <= 8).at(-1) ?? near[0];
-  if (npc && spec.tick() - lastCast >= 4) {
-   await spec.direct({ type: 'spellOnNpc', npcIndex: npc.index, spellComponent: windStrike, reason: 'SDK' });
+  const potion = pack(spec).find(i => POTION_IDS.includes(i.id));
+  if (boosted(spec) < 5 && potion) {
+   await spec.direct({ type: 'useInventoryItem', slot: potion.slot, optionIndex: 1, reason: 'SDK' });
+  } else {
+   const near = spec.sdk.getNearbyNpcs()
+    .filter(n => n.reachable !== false && n.optionsWithIndex.some(o => /^attack$/i.test(o.text)) && /^(chicken|rat|giant rat|spider|giant spider|goblin|imp|man|woman)$/i.test(n.name))
+    .sort((a, b) => a.distance - b.distance);
+   const npc = near.find(n => n.distance >= 4 && n.distance <= 8) ?? near[0];
+   if (npc) await spec.direct({ type: 'spellOnNpc', npcIndex: npc.index, spellComponent: strike, reason: 'SDK' });
   }
   await waitTicks(spec, 1);
  }
@@ -236,6 +241,7 @@ const depositAllBut = (spec: Session, keep: ReadonlySet<number>): BankClick[] =>
 
 const WALK_KEEP: ReadonlySet<number> = new Set([
  ITEM_IDS.cosmicrune, ITEM_IDS.waterrune, ITEM_IDS.airrune, ITEM_IDS.earthrune, NATURE_RUNE, ITEM_IDS.knife, SAPPHIRE_NOTE, ITEM_IDS.ring_of_dueling_8, 2554,
+ ...POTION_IDS,
 ]);
 
 /** Turns the notes into rings at the Castle Wars chest. Most of the sapphire rings stay notes, which low alchemy takes one by one. */
@@ -245,7 +251,6 @@ async function loadForWalk(spec: Session, deadline: number): Promise<void> {
  if (!notes) throw Error('no sapphire ring notes at Castle Wars');
  await sendBankClicks(spec, [{ type: 'bankDeposit', slot: notes.slot, amount: 5, reason: 'SDK' }, ...depositAllBut(spec, WALK_KEEP)], false);
  await sendBankClicks(spec, [
-  ...withdraw(spec, 3040, 1),
   ...withdraw(spec, ITEM_IDS.sapphire_ring, 5),
   ...withdraw(spec, ITEM_IDS.ruby_ring, 14),
  ], true);
@@ -289,7 +294,7 @@ async function loadForFight(spec: Session, caster: Caster, deadline: number): Pr
    ], true);
    return;
   }
-  await sendBankClicks(spec, withdraw(spec, ITEM_IDS.diamond_ring, Math.min(free - 1, missing())), true);
+  await sendBankClicks(spec, [...withdraw(spec, 3040, 1), ...withdraw(spec, ITEM_IDS.diamond_ring, Math.min(free - 2, missing()))], true);
   while (spec.tick() < deadline && missing() > 0 && countItem(pack(spec), ITEM_IDS.diamond_ring) > 0) {
    await Promise.all(caster.cast({ until: ARENA_BASE }));
    await waitTicks(spec, 1);
@@ -320,7 +325,12 @@ async function fightForms(spec: Session, caster: Caster, deadline: number): Prom
   const since = spec.tick() - lastWave;
   if (boss && since >= 4) {
    const wave = bestWave(boosted(spec), inv);
-   if (!wave) throw Error(`no wave at Magic ${boosted(spec)}`);
+   if (!wave) {
+    acts.push(...caster.cast({ arena: true }));
+    await Promise.all(acts);
+    await waitTicks(spec, 1);
+    continue;
+   }
    if (spec.sdk.getState()?.dialog?.isOpen) acts.push(spec.direct({ type: 'closeModal', reason: 'SDK' }));
    acts.push(spec.direct({ type: 'spellOnNpc', npcIndex: boss.index, spellComponent: componentId(wave), reason: 'SDK' }));
   } else if (!boss || since === 1 || since === 2) {
@@ -365,7 +375,7 @@ export async function runMageExternal(
    deadlineTick: deadline,
   });
   logPhase(spec, start, 'mage_trade');
-  const gear = [ITEM_IDS.staff_of_fire, ITEM_IDS.amulet_of_magic, ITEM_IDS.boots_wizard, 577, 579];
+  const gear = [ITEM_IDS.staff_of_fire, ITEM_IDS.amulet_of_magic, ITEM_IDS.boots_wizard, 577];
   await Promise.all(pack(spec).filter(i => gear.includes(i.id)).map(i => spec.direct({ type: 'useInventoryItem', slot: i.slot, optionIndex: 2, reason: 'SDK' })));
   await waitTicks(spec, 1);
   await strikeToLevel3(spec, deadline);
@@ -379,7 +389,7 @@ export async function runMageExternal(
   const walker = await sessionWalker(spec, { noFareFloat: true });
   // The door of the chest room is shut, and walkPath opens it.
   await walkPath(walker, [{ x: 2447, z: 3089, tol: 1 }], { maxTicks: 30 });
-  await castWalk(spec, caster, [{ x: 2562, z: 3299 }], deadline, ARENA_BASE);
+  await castWalk(spec, caster, [{ x: 2564, z: 3308 }], deadline, ARENA_BASE);
   await walkPath(walker, [{ x: ARDOUGNE_LEVER.x, z: ARDOUGNE_LEVER.z, tol: 1 }], { maxTicks: Math.max(10, deadline - spec.tick()) });
   logPhase(spec, start, `mage_lever lvl=${skillLevel(spec, 'Magic')}`);
   await pullArdougneLever(spec, deadline);

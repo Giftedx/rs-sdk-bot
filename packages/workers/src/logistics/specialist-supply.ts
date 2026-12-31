@@ -751,7 +751,7 @@ export const MAGIC_ARENA_GIVE: readonly { id: number; count: number }[] = [
     { id: SPECIALIST_ITEM_IDS.amulet_of_magic, count: 1 },
     { id: SPECIALIST_ITEM_IDS.boots_wizard, count: 1 },
     { id: 577, count: 1 },
-    { id: 579, count: 1 },
+    { id: 3040, count: 1 },
     { id: SPECIALIST_ITEM_IDS.ring_of_dueling_8, count: 1 },
     { id: SPECIALIST_ITEM_IDS.knife, count: 1 },
     { id: SPECIALIST_ITEM_IDS.mindrune, count: 25 },
