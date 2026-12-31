@@ -7,7 +7,6 @@ import { expandPath, type PathTile } from '../packages/core/src/walk/path';
 import { sessionWalker, walkPath } from '../packages/core/src/walk';
 import { MAGIC_ARENA_GIVE, MAGIC_ARENA_NOTED } from '../packages/workers/src/logistics/specialist-supply';
 import { findLongPath, initPathfinding } from '../vendor/rs-sdk/sdk/pathfinding';
-import { rubRingOfDueling } from './combat-quest-specialists';
 import {
  countItem,
  fastTradeExternalReceive,
@@ -44,6 +43,7 @@ import {
 
 const NATURE_RUNE = 561;
 const SAPPHIRE_NOTE = 1638;
+const DUELING_RING_IDS: readonly number[] = [2552, 2554];
 const PRAYER_POTION_IDS: readonly number[] = [2434, 139, 141, 143];
 /** The ticks from a spell to the next packet that the server takes: enchant.rs2 and low alchemy delay by 1, high alchemy by 3 (alchemy.rs2). */
 const HOLD = 3;
@@ -160,15 +160,12 @@ async function castWalk(spec: Session, caster: Caster, points: readonly PathTile
  let still = 0;
  let wear = false;
  let last = from;
- let trace = '';
- let xp0 = skillXp(spec, 'Magic');
  while (spec.tick() < deadline) {
   const p = here() ?? last;
-  { const x = skillXp(spec, 'Magic'); trace += `${x > xp0 ? `+${Math.round(x - xp0)}` : ''}${d8(p, last) || 's'}`; xp0 = x; }
   for (let i = Math.min(end, at + 12); i > at; i--) if (d8(tiles[i]!, p) <= d8(tiles[at]!, p)) { at = i; break; }
   still = d8(p, last) === 0 ? still + 1 : 0;
   last = p;
-  if (d8(p, tiles[end]!) <= 1) { console.log(`WALKTRACE ${trace}`); return; }
+  if (d8(p, tiles[end]!) <= 1) return;
   if (still >= 10) break;
   if (caster.free()) {
    // The steps must last for the hold of the next spell, at 2 tiles a tick.
@@ -179,16 +176,14 @@ async function castWalk(spec: Session, caster: Caster, points: readonly PathTile
     for (const look of [60, 45, 30, 20, 12]) {
      sent = Math.min(end, at + look);
      const r = await spec.direct({ type: 'walkTo', x: tiles[sent]!.x, z: tiles[sent]!.z, running: true, reason: 'SDK' }) as { success?: boolean; data?: { outOfRange?: boolean } } | undefined;
-     if (r?.success !== false && !r?.data?.outOfRange) { trace += `W${look}`; break; }
+     if (r?.success !== false && !r?.data?.outOfRange) break;
     }
    } else {
     const acts: Promise<unknown>[] = [];
     const ring = wear ? pack(spec).find(i => WEARABLE_RINGS.includes(i.id)) : undefined;
     if (ring) acts.push(spec.direct({ type: 'useInventoryItem', slot: ring.slot, optionIndex: 2, reason: 'SDK' }));
     wear = false;
-    const n = acts.length;
     acts.push(...caster.cast({ until, doses: WALK_DOSE_LEVELS }));
-    trace += `${ring ? 'R' : ''}${acts.length > n ? 'C' : 'x'}`;
     await Promise.all(acts);
    }
   }
@@ -209,9 +204,8 @@ async function confuseToLevel7(spec: Session, deadline: number): Promise<void> {
  let xp = 0;
  let target = -1;
  let since = 0;
- let trace = '';
  while (spec.tick() < deadline) {
-  if (skillLevel(spec, 'Magic') >= 7) { console.log(`FIRSTTRACE ${trace}`); return; }
+  if (skillLevel(spec, 'Magic') >= 7) return;
   const now = skillXp(spec, 'Magic');
   // One target at a time, so the XP belongs to it. A creature that is weak already gives none, and its turn ends after 8 ticks.
   if (target >= 0 && (now > xp || spec.tick() - since > 8)) { used.add(target); target = -1; }
@@ -223,7 +217,6 @@ async function confuseToLevel7(spec: Session, deadline: number): Promise<void> {
    const near = spec.sdk.getNearbyNpcs()
     .filter(n => n.distance <= 9 && n.reachable !== false && n.optionsWithIndex.some(o => /^attack$/i.test(o.text)) && /^(chicken|rat|giant rat|spider|giant spider|goblin|imp|man|woman)$/i.test(n.name));
    const npc = near.find(n => n.index === target) ?? near.filter(n => !used.has(n.index)).sort((a, b) => b.distance - a.distance)[0];
-   trace += `|${skillXp(spec, 'Magic')}/${boosted(spec)} ${npc?.name}#${npc?.index}d${npc?.distance} n${near.length} u${used.size}`;
    if (npc) {
     if (npc.index !== target) { target = npc.index; since = spec.tick(); }
     await spec.direct({ type: 'spellOnNpc', npcIndex: npc.index, spellComponent: confuse, reason: 'SDK' });
@@ -232,6 +225,23 @@ async function confuseToLevel7(spec: Session, deadline: number): Promise<void> {
   await waitTicks(spec, 1);
  }
  throw Error('confuseToLevel7 exceeded cap');
+}
+
+/**
+ * Ring of dueling to Castle Wars. A hit closes the menu, and the menu needs 2 ticks without a hit, so the next rub goes out at once.
+ * The server refuses a rub while the last one or the teleport holds the player, so a rub on each tick does no harm.
+ */
+async function ringToCastleWars(spec: Session, deadline: number): Promise<void> {
+ while (spec.tick() < deadline) {
+  const p = playerPos(spec);
+  if (p && p.level === 0 && d8({ x: p.worldX, z: p.worldZ }, { x: 2440, z: 3090 }) <= 8) return;
+  const dialog = spec.sdk.getDialog();
+  const pick = dialog?.isOpen && !dialog.isWaiting ? dialog.options.find(o => /castle wars/i.test(o.text)) : undefined;
+  const ring = pack(spec).find(i => DUELING_RING_IDS.includes(i.id));
+  if (pick) await spec.direct({ type: 'clickDialogOption', optionIndex: pick.index, reason: 'SDK' });
+  else if (ring) await spec.direct({ type: 'useInventoryItem', slot: ring.slot, optionIndex: 4, reason: 'SDK' });
+  await waitTicks(spec, 1);
+ }
 }
 
 const bankRows = (spec: Session): Item[] => (spec.sdk.getState()?.bank?.items ?? []) as Item[];
@@ -377,11 +387,8 @@ async function fightForms(spec: Session, caster: Caster, deadline: number): Prom
  let lastWave = -99;
  let waves = 0;
  let lastPray = -99;
- let trace = `rings=${countItem(pack(spec), ITEM_IDS.diamond_ring)} `;
- let xp0 = skillXp(spec, 'Magic');
  while (spec.tick() < deadline && (playerPos(spec)?.worldZ ?? 0) < 4500) {
   const inv = pack(spec);
-  { const x = skillXp(spec, 'Magic'); trace += x > xp0 ? `+${Math.round(x - xp0)}` : '.'; xp0 = x; if (!spec.sdk.getNearbyNpcs().some(n => FORM_IDS.includes(n.id))) trace += '_'; }
   const doses = countItem(inv, ITEM_IDS.wizards_mind_bomb) > CHARGE_DRINKS ? FIGHT_DOSE_LEVELS : [];
   const left = countItem(inv, ITEM_IDS.bloodrune);
   if (left < blood) { blood = left; lastWave = spec.tick() - 1; waves++; }
@@ -411,7 +418,6 @@ async function fightForms(spec: Session, caster: Caster, deadline: number): Prom
   await waitTicks(spec, 1);
  }
  console.log(`MAGE_WAVES ${waves}`);
- console.log(`FIGHTTRACE ${trace}`);
 }
 
 export async function runMageExternal(
@@ -436,7 +442,7 @@ export async function runMageExternal(
  await waitTicks(spec, 1);
  await confuseToLevel7(spec, deadline);
  logPhase(spec, start, `mage_bones lvl=${skillLevel(spec, 'Magic')} pray=${skillLevel(spec, 'Prayer')} worn=${spec.sdk.getState()?.equipment?.length}`);
- await rubRingOfDueling(spec, /castle wars/i, { x: 2440, z: 3090 }, stop);
+ await ringToCastleWars(spec, deadline);
  await buryBones(spec, deadline, 2);
  await loadForWalk(spec, deadline);
  logPhase(spec, start, 'mage_cw_loaded');
