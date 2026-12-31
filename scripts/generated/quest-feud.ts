@@ -63,7 +63,7 @@ const handoff = globalThis as { QUEST_SCRIPT_ID?: string; QUEST_SESSION?: Sessio
 const prevQuestId = handoff.QUEST_SCRIPT_ID;
 handoff.QUEST_SCRIPT_ID = 'quest-feud';
 // A thief can have 10 hitpoints, and the line of the later fights would make it eat all its food.
-const q = await openQuest({ cap: 8000, eatAt: UNTIL_POCKETS ? 6 : 45, burst: true, keepAlive: UNTIL_POCKETS && !!handoff.QUEST_SESSION });
+const q = await openQuest({ cap: 8000, eatAt: UNTIL_POCKETS ? 6 : 45, burst: true, keepAlive: UNTIL_POCKETS && !!handoff.QUEST_SESSION, lowHpPlanned: ARMED });
 const k = errandKit(q, 'FEUD');
 /** The thief carries kebabs, which heal by chance, so no food table holds them. It eats them itself: in the desert at the line of the
  *  hitpoint floor there (twice the 4 of a camel), else before a missed pocket. Without a meal the floor and the retreat guard it as usual. */

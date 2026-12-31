@@ -13,6 +13,8 @@ import { SLEEP_TICKS, inDen, npcTile, type Den, type Tile } from './thieving-kno
 
 const CURTAIN_SHUT = 1528, CURTAIN_OPEN = 1529;
 const LURE_PAGES = 3;
+/** This long without a blow: a new login ends whatever holds the thief. */
+const STUCK_TICKS = 150;
 const BLOW_DAMAGE = 4, TOWN_KEBABS = 6;
 /** The npc attacks 10 ticks after a failed blow, and the logout takes 3 of them. */
 const ANGER_TICKS = 9;
@@ -182,9 +184,9 @@ export async function pickAwake(owner: ThiefOwner, name: RegExp, damage: number,
 /** Knocks out one of the gang alone in a closed house and picks his pockets until `done`. */
 export async function knockOutAlone(owner: ThiefOwner, den: Den, done: () => boolean, stats: ThiefStats): Promise<void> {
     let s = owner.session(), log = new Messages(s), table = new Table(s);
-    let blowAt = -99, struckAt = -99, moved = -99, pulled = -99, pulledTo: { t: Tile; open: boolean } | undefined, following: number | undefined, lureAt = -99, pages = 0, stop = 0, stopSince = 0, lines = 0;
+    let gainAt = s.tick(), blowAt = -99, struckAt = -99, moved = -99, pulled = -99, pulledTo: { t: Tile; open: boolean } | undefined, following: number | undefined, lureAt = -99, pages = 0, stop = 0, stopSince = 0, lines = 0;
     const note = (text: string) => { if (TRACE && lines++ < 3000) console.log(`THIEF t=${s.tick()} ${text}`); };
-    const reset = () => { log = new Messages(s); table = new Table(s); blowAt = struckAt = moved = pulled = lureAt = -99; following = undefined; pages = 0; stop = 0; };
+    const reset = () => { log = new Messages(s); table = new Table(s); blowAt = struckAt = moved = pulled = lureAt = -99; following = undefined; pages = 0; stop = 0; gainAt = s.tick(); };
     const st = () => s.sdk.getState() as any;
     const me = (): Tile => ({ x: st().player.worldX, z: st().player.worldZ });
     const curtain = (t: Tile) => (st()?.nearbyLocs ?? []).find((l: any) => l.x === t.x && l.z === t.z && (l.id === CURTAIN_SHUT || l.id === CURTAIN_OPEN));
@@ -245,6 +247,8 @@ export async function knockOutAlone(owner: ThiefOwner, den: Den, done: () => boo
             else if (/during combat/i.test(m)) { stats.combat++; relog = true; }
             else if (/^you pick the/i.test(m)) stats.picks++;
         }
+        if (blowAt === t) gainAt = t;
+        if (t - gainAt > STUCK_TICKS) { note('stuck'); relog = true; }
         if (relog) { note('relog'); s = await owner.relog(away); reset(); continue; }
         if (!table.keep(BLOW_DAMAGE)) {
             await buyTownKebabs(s, den, TOWN_KEBABS, () => owner.check());
@@ -257,7 +261,8 @@ export async function knockOutAlone(owner: ThiefOwner, den: Den, done: () => boo
         if (TRACE && phase > SLEEP_TICKS) note(`at ${here.x},${here.z} inside=${inside.map(n => `${n.index}@${npcTile(n).x},${npcTile(n).z}`)} follows=${following}${followerAt()} open=${isOpen()} stop=${stop} gang=${gang.length}`);
         step: {
             if (pulling) break step;
-            const mine = inside.length === 1 ? inside[0]! : undefined;
+            // A bandit of level 56 cannot be knocked out before level 55, so he counts as a guest too.
+            const mine = inside.length === 1 && useful(inside[0]!) ? inside[0]! : undefined;
             if (mine && inDen(den, here)) {
                 if (phase >= 0 && phase < SLEEP_TICKS - 1) {
                     // Asleep: pockets in the ticks after the blow, and the curtain in the place of one of them.
@@ -277,7 +282,7 @@ export async function knockOutAlone(owner: ThiefOwner, den: Den, done: () => boo
                 break step;
             }
             stats.busy++;
-            if (inside.length === 1) {
+            if (inside.length === 1 && useful(inside[0]!)) {
                 // One waits in the house already: in, and the curtain shut behind.
                 const guest = following === inside[0]!.index ? undefined : gang.find(n => n.index === following);
                 if (guest && far(npcTile(guest), den.curtain) < 3 && far(here, den.away) > 1) { leadOut(guest); break step; }
@@ -286,9 +291,9 @@ export async function knockOutAlone(owner: ThiefOwner, den: Den, done: () => boo
                 else walk(den.within);
                 break step;
             }
-            if (inside.length > 1) {
+            if (inside.length > 0) {
                 // Two of them see each other. One follows out, and the relog in the street leaves him there.
-                const guest = inside.find(n => n.index === following) ?? inside[0]!;
+                const guest = inside.find(n => n.index === following) ?? inside.find(n => !useful(n)) ?? inside.reduce((a, b) => far(npcTile(b), den.curtain) < far(npcTile(a), den.curtain) ? b : a);
                 if (!isOpen()) { if (far(here, den.curtain) > 2 && !inDen(den, here)) walk(den.approach[1]!); else pull(den.curtain, 'open'); break step; }
                 leadOut(guest);
                 break step;
