@@ -443,7 +443,7 @@ export const SPECIALIST_COMBAT_QUESTS_CASES: BenchCase[] = [
     duelCase('extra:specialist-duel-ranged', OWNED_DUEL_TANKS, 'ranged-duel', s => Number(/\branged=99@(\d+)/.exec(s)?.[1] ?? Infinity) <= RANGED_LIMIT),
     duelCase('extra:specialist-slayer-melee', OWNED_DUEL_TANKS, 'slayer-melee', s => /\bdefence=60@\d+/.test(s)),
     slayerCase('extra:specialist-slayer-opening', 'key'),
-    slayerCase('extra:specialist-slayer', 'slayer'),
+    slayerCase('fighter:specialist-slayer', 'slayer'),
     slayerCase('extra:specialist-slayer-cuts', 'slayer', true),
     launchCase('extra:specialist-launch-duel', 'route'),
     launchCase('extra:specialist-launch-duel-cut-tank', 'cut-tank'),

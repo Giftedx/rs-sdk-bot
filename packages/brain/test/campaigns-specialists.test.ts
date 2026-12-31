@@ -75,7 +75,7 @@ describe('Declarative specialist Campaign specs & manifest loading', () => {
         expect(specKeys).toEqual(boardKeys);
         expect(SPECIALIST_CAMPAIGN_SPECS).toHaveLength(30);
         expect(RETIRED_SPECIALIST_CAMPAIGN_SPECS).toHaveLength(4);
-        expect(ALL_SPECIALIST_CAMPAIGN_SPECS).toHaveLength(33);
+        expect(ALL_SPECIALIST_CAMPAIGN_SPECS).toHaveLength(34);
 
         for (const name of RESERVED_ACCOUNTS) {
             expect(isReservedSpecialistAccount(name)).toBe(true);
@@ -231,7 +231,7 @@ describe('Declarative specialist Campaign specs & manifest loading', () => {
         expect(blood.state).toBe('staging');
 
         const withRetired = loadCampaignManifests({ root: tempRoot, now: NOW, includeRetiredSpecialists: true });
-        expect(withRetired).toHaveLength(24);
+        expect(withRetired).toHaveLength(25);
         expect(withRetired.some((c) => c.account === 'justthetip' && c.protectedClock)).toBe(true);
         expect(withRetired.some((c) => c.account === 'nockandload' && c.stagingHolder === 'NabTheKnob')).toBe(true);
     });

@@ -630,7 +630,7 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
         suppliers: slayerSuppliers,
         defaultSeed: 8,
         planTicks: SLAYER_PLAN_TICKS,
-        planSource: 'hosted-bench extra:specialist-slayer 69955/66701/65471t on seeds 7/8/9 (<=78645t vs #1 80250t)',
+        planSource: 'hosted-bench fighter:specialist-slayer 69955/66701/65471t on seeds 7/8/9 (<=78645t vs #1 80250t)',
         targetCap: 78_645,
     },
     {

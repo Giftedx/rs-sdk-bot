@@ -87,7 +87,7 @@ describe('Campaigns, Missions & DemandEngine', () => {
         const manifests = loadCampaignManifests({ root: tempRoot, now: NOW });
         expect(Object.keys(SPECIALIST_BOARDS)).toHaveLength(30);
         const active = Object.keys(SPECIALIST_BOARDS).filter(isActiveSpecialist);
-        expect(active).toHaveLength(29 - RECYCLED_SPECIALISTS.length);
+        expect(active).toHaveLength(30 - RECYCLED_SPECIALISTS.length);
         expect(manifests).toHaveLength(1 + active.length);
         // A recycled specialist (it has logged in) gets no specialist campaign.
         for (const name of RECYCLED_SPECIALISTS) expect(manifests.some((c) => c.account === name)).toBe(false);

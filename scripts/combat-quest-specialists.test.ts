@@ -332,7 +332,7 @@ describe('Combat-quest specialists: safety, targeting, and registration', () => 
             'extra:specialist-duel-ranged',
             'extra:specialist-slayer-melee',
             'extra:specialist-slayer-opening',
-            'extra:specialist-slayer',
+            'fighter:specialist-slayer',
             'extra:specialist-slayer-cuts',
             'extra:specialist-launch-duel',
             'extra:specialist-launch-duel-cut-tank',

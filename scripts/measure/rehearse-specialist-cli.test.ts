@@ -182,6 +182,10 @@ test('all ready specialists construct valid --specialist segments matching board
                 expect(sup.args).toContain('{ACTOR}');
                 expect(sup.env?.FLEE_GUARD).toBe('0');
                 expect(sup.env?.DEATH_RECOVERY).toBe('0');
+            } else if (account === 'HaggisSlayer' && sup !== sups[0]) {
+                expect(sup.args).toEqual(['--companion', '{ACTOR}', 'tank', 'slayer-melee', sup === sups[1] ? '1' : '0']);
+                expect(sup.env?.FLEE_GUARD).toBe('0');
+                expect(sup.env?.DEATH_RECOVERY).toBe('0');
             } else if (account === 'HaggisMining' && sup === sups[1]) {
                 expect([sup.script, sup.args]).toEqual(['scripts/companion-caster.ts', ['{ACTOR}', '0', '6000']]);
             } else {
