@@ -460,10 +460,21 @@ export async function burstTradeInner(spec: Session, helper: Session, opts: Burs
  let lastHelperObsId = startHObsId;
  let pendingHelperReply = false;
  let pendingSpecReply = false;
+ let caughtUp = false;
 
  while (spec.tick() < opts.deadlineTick) {
   const st = spec.sdk.getTradeState();
   const ht = helper.sdk.getTradeState();
+
+  // The server opens and closes a trade for both players in one tick. If only one client shows it, the other client has
+  // not read that tick yet: let it catch up once, or each later step acts on a state that is one tick old.
+  if (st.isOpen === ht.isOpen) caughtUp = false;
+  else if (!caughtUp) {
+   caughtUp = true;
+   const behind = sawConfirm === st.isOpen ? spec : helper;
+   await waitTicks(behind, 1);
+   continue;
+  }
 
   if (!st.isOpen && !ht.isOpen) {
    if (tradeAccepted()) return;
@@ -541,7 +552,7 @@ export async function burstTradeInner(spec: Session, helper: Session, opts: Burs
 
   lastOpenReqTick = -10;
 
-  if (st.isOpen !== ht.isOpen && spec.sdk.getState()?.dialog?.isOpen) {
+  if (!st.isOpen && ht.isOpen && spec.sdk.getState()?.dialog?.isOpen) {
    await spec.direct({ type: 'closeModal', reason: 'SDK' });
   }
 
