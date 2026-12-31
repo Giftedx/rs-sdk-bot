@@ -44,6 +44,7 @@ export const OUTSIDE_CATALOG: Readonly<Record<string, string>> = {
  'scripts/companion-tank.ts': 'specialist route: holds one Deserted Keep post, or takes duels at the Duel Arena, for a combat specialist; tools/specialist-launch.ts --tanks starts it',
  'scripts/companion-thrower.ts': 'specialist route: prepares the helper that throws knives in the Woodcutting run at the oaks (scripts/woodcutting-oak-beat.ts), or shows that it is ready',
  'scripts/specialist-companions.ts': 'module of tools/specialist-launch.ts: the jobs of the holder and the tanks, and the checks of their levels, stock and memory',
+ 'scripts/specialist-holders.ts': 'module of tools/specialist-launch.ts: the part, the checks and the job of each holder when the rehearsal had several suppliers',
  'scripts/ranged-live-prep.ts': 'specialist prep worker for Ranged live kit: buys Thessalia leather body, brews and decants Prayer potions (scripts/ranged-specialist.ts)',
  'scripts/session-check.ts': 'fleet control: the login and logout check of a session recovery',
  'scripts/squad-ready.ts': 'report: the kit of each gang squad account from its own stock, each missing piece with its nearest owned donor, and the staging plan',
