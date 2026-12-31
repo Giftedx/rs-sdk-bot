@@ -22,7 +22,7 @@ export const KNOCKOUT_THIEF_KIT: Readonly<Record<number, number>> = {
 };
 /** Two casts of Teleother Camelot: 2 soul runes and 1 law rune each. */
 export const SUPPLIER_CAST_KIT: Readonly<Record<number, number>> = { 566: 4, 563: 2 };
-const TELEOTHER_CAMELOT = 12455, TELEOTHER_OFFER = 12468, TELEOTHER_ACCEPT = 12566, ACCEPT_AID_ON = 12464;
+const TELEOTHER_CAMELOT = 12455, TELEOTHER_OFFER = 12468, TELEOTHER_ACCEPT = 12566, ACCEPT_AID_ON = 12464, OPTION_AID_VARP = 427;
 /** The corners of the shortest way from Camelot to the market of East Ardougne: 209 tiles. */
 const CAMELOT_WAY: [number, number, number][] = ([[2753, 3473], [2752, 3472], [2752, 3461], [2749, 3458], [2742, 3458], [2735, 3451], [2735, 3443], [2723, 3431], [2723, 3420], [2720, 3413], [2720, 3402], [2718, 3395], [2718, 3372],
     [2714, 3369], [2710, 3363], [2706, 3358], [2705, 3347], [2704, 3330], [2703, 3325], [2694, 3315], [2693, 3309], [2690, 3306], [2677, 3306], [2668, 3305], [2666, 3308]] as [number, number][]).map(([x, z]) => [x, z, 2]);
@@ -47,6 +47,8 @@ if (import.meta.main) {
     process.env.FLEE_GUARD ??= '0';
     process.env.PRAYER_GUARD ??= '0';
     const { account, supplier: supplierName, guards, bandits, thugs, cap, fromQuest } = parseKnockoutArgs(process.argv.slice(2));
+    // A helper who waits or keeps a door gets no experience and no items. The cap of this script ends the run instead.
+    process.env.STALL_TICKS ??= String(cap);
     let stopFlag = false, over = false, relogging = false, token = 0, relogs = 0, past = 0, sessStart = 0;
     let main!: Session;
     const helpers: Session[] = [];
@@ -107,7 +109,10 @@ if (import.meta.main) {
             if (seen) { cast = t; casts++; void mage.direct({ type: 'spellOnPlayer', playerIndex: seen.index, spellComponent: TELEOTHER_CAMELOT, reason: 'SDK' }); }
             return false;
         }, { timeoutTicks: 40 });
-        if (!there()) throw Error(`no Teleother to Camelot: casts=${casts}`);
+        if (!there()) {
+            const said = (s: Session) => (s.sdk.getState() as any)?.gameMessages?.slice(-5).map((m: any) => m.text).join(' / ');
+            throw Error(`no Teleother to Camelot: casts=${casts} aid=${(main.client as any)?.var?.[OPTION_AID_VARP]} modal=${(main.client as any)?.mainModalId} mage: ${said(mage)} thief: ${said(main)}`);
+        }
     };
 
     let ok = false, detail = '';

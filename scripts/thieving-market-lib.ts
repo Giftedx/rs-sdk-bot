@@ -18,7 +18,7 @@ export const MARKET_STALLS_EARLY: readonly Stall[] = [
 /** Every stall of the square hides what is behind it, also when it is bare. */
 const BLOCKERS = [...BAKER_EAST_BLOCKERS, ...[[2655, 3311], [2662, 3314], [2656, 3302], [2663, 3296], [2667, 3303], [2657, 3314], [2658, 3297]].map(([x, z]) => ({ x: x!, z: z!, width: 2, length: 2 }))];
 const sight: StallSight = (x, z, toX, toZ) => geometricStallSight(x, z, toX, toZ, BLOCKERS);
-const AREA = { x: 2645, z: 3288, width: 36, length: 38 };
+const AREA = { x: 2645, z: 3288, width: 46, length: 38 };
 /** From the arrival at a stall to the experience: the click, p_arrivedelay and p_delay. */
 const STEAL_TICKS = 3, DEPTH = 5, NEVER = 999;
 /** After a hit no stall opens for 10 ticks, and a guard follows for a few tiles only: the thief runs here and comes back. */
