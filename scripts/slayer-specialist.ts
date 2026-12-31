@@ -188,10 +188,10 @@ export function childOf(leg: SlayerLeg, account: string): { args: string[]; env:
 }
 
 /** One pair of levels for each set of monsters that can kill the account, over the ranges [highest, lowest]. */
-export function monsterGroups(combat: readonly [number, number], hits: readonly [number, number]): { hitpoints: number; combatLevel: number }[] {
+export function monsterGroups(combat: readonly [number, number], hits: readonly [number, number], prayer = 90): { hitpoints: number; combatLevel: number }[] {
     const groups = new Map<string, { hitpoints: number; combatLevel: number }>();
-    for (let combatLevel = combat[0]; combatLevel >= combat[1]; combatLevel -= 3) for (let hitpoints = hits[0]; hitpoints >= hits[1]; hitpoints -= 3) {
-        const key = routeDangerAccountKey({ skills: { magic: 60, prayer: 90, hitpoints }, combatLevel, varps: {}, items: [] });
+    for (let combatLevel = combat[0]; combatLevel >= combat[1]; combatLevel--) for (let hitpoints = hits[0]; hitpoints >= hits[1]; hitpoints--) {
+        const key = routeDangerAccountKey({ skills: { magic: 60, prayer, hitpoints }, baseSkills: { prayer: 90 }, combatLevel, varps: {}, items: [] });
         if (!groups.has(key)) groups.set(key, { hitpoints, combatLevel });
     }
     return [...groups.values()];
@@ -211,8 +211,8 @@ async function runLegs(account: string): Promise<void> {
     const purse = ['dramen_staff', 'necklace_of_minigames_8', 'lawrune', 'airrune', 'waterrune', 'earthrune', 'firerune'];
     // One pair of levels for each set of deadly monsters, from the last tasks back to the end of the duels.
     for (const who of monsterGroups([126, 81], [99, 45])) {
-        await warmRoutePlans([...WARM_HUBS.map(to => [turael, to] as const), ...starts.map(from => [from, turael] as const), ...camps.map(to => [turael, to] as const)], purse, { ...who, coins: 15_000 });
-        await warmRoutePlans(starts.flatMap(from => camps.map(to => [from, to] as const)), purse, { ...who, coins: 15_000 });
+        await warmRoutePlans([...WARM_HUBS.map(to => [turael, to] as const), ...starts.map(from => [from, turael] as const), ...camps.map(to => [turael, to] as const)], purse, { ...who, skills: { strength: 70 }, coins: 15_000 });
+        await warmRoutePlans(starts.flatMap(from => camps.map(to => [from, to] as const)), purse, { ...who, skills: { strength: 70 }, coins: 15_000 });
     }
     await warmRoutePlans();
     for (const leg of nextLegs(done)) {

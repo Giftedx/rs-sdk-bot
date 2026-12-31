@@ -1,7 +1,7 @@
 import { test, expect } from 'bun:test';
 import { isProtectedIronmanName } from '../src/ironman-accounts';
 import { NAMES, pickName } from '../src/names';
-import { RECYCLED_SPECIALISTS, RESERVED_ACCOUNTS, SPECIALIST_BOARDS, isActiveSpecialist } from '../src/specialist-boards';
+import { RECYCLED_SPECIALISTS, RESERVED_ACCOUNTS, SECOND_NAMES, SPECIALIST_BOARDS, isActiveSpecialist, withSecondNames } from '../src/specialist-boards';
 import { SPECIALIST_BOARDS as LAUNCH_BOARDS } from '../src/specialist-launch';
 
 test('the launch gate reads the same specialist registry', () => {
@@ -24,7 +24,7 @@ test('each skill board has a specialist, and each specialist a name from the nam
 test('the reserved list is the main account and every specialist that has never logged in', () => {
     expect([...RESERVED_ACCOUNTS].sort()).toEqual([
         'bigboner', 'bigswinger', 'castmyload', 'cutmyjewels', 'fullblooded',
-        'grindmyherb', 'haggis', 'haggisagile', 'haggiscraft', 'haggisfire', 'haggisflame', 'haggisherb', 'haggismage', 'haggisminer', 'haggisslayer', 'haggissmith', 'haggiswood',
+        'grindmyherb', 'haggis', 'haggisagile', 'haggiscraft', 'haggisfire', 'haggisflame', 'haggisgems', 'haggisherb', 'haggismage', 'haggisminer', 'haggispick', 'haggisrunner', 'haggisslayer', 'haggisslays', 'haggissmith', 'haggistimber', 'haggiswood',
         'morningwood', 'polevaulter', 'pouchstuffed', 'rocksolid',
         'saltysausage', 'steelrod', 'stickyfinger', 'tipmyshaft',
     ]);
@@ -41,6 +41,15 @@ test('the reserved list is the main account and every specialist that has never 
     expect(SPECIALIST_BOARDS.morningwood).toEqual({ name: 'Woodcutting', category: 9 });
     expect(SPECIALIST_BOARDS.haggisflame).toEqual({ name: 'Firemaking', category: 12 });
     expect(SPECIALIST_BOARDS.saltysausage).toEqual({ name: 'Cooking', category: 8 });
+});
+
+test('a second name has the board of the first one, and a name that the server takes', () => {
+    for (const [second, first] of Object.entries(SECOND_NAMES)) {
+        expect(second).toMatch(/^[a-z0-9]{1,12}$/);
+        expect(SPECIALIST_BOARDS[second]).toEqual(SPECIALIST_BOARDS[first]!);
+        expect(isActiveSpecialist(second)).toBe(true);
+    }
+    expect(() => withSecondNames([{ account: 'haggiswood' }], (row, account) => ({ ...row, account }))).toThrow('no row of');
 });
 
 test('an ordinary account never receives a specialist name', () => {

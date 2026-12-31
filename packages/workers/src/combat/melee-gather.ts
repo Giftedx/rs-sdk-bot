@@ -1,4 +1,4 @@
-import { applyOpenBoardKitStyle, asksForBow, huntAmmoMin, openBoardLoadoutOptions, openBoardLoadoutStyle, openRangedKit, rangedAmmoLeft } from './open-board-kit';
+import { applyOpenBoardKitStyle, asksForBow, huntAmmoMin, openBoardLoadoutOptions, openBoardLoadoutStyle, openRangedKit, rangedAmmoLeft, stylePolicy } from './open-board-kit';
 import { existsSync } from 'node:fs';
 import { isStopFilePresent } from '../stop';
 import { resolve } from 'node:path';
@@ -3956,7 +3956,8 @@ export async function runMeleeGatherCli(
     const stallWords = () => combatStallWords(cowStop.reason());
     const lifeDied = combatLifeWatch(ownedSession, cleanupScope);
     const runEnd = () => (lifeDied() ? 'died' : undefined) ?? stopEnd();
-    const foodWant = combatFoodWanted(targetConf);
+    // COMBAT_FOOD=<pieces>: a weak account takes more, because the admission counts the plain food of the pack as cover.
+    const foodWant = combatFoodWanted(env.COMBAT_FOOD ? { ...targetConf, food: Number(env.COMBAT_FOOD) } : targetConf);
     let foodless = false;
     // The survival check of each fight (admission.ts). A run that only picks up items, or takes them by Telekinetic
     // Grab, does not fight.
@@ -4127,7 +4128,7 @@ export async function runMeleeGatherCli(
                 await rechargeCombatAltarIfLow(s, { threshold: 0.7, stop: travelStop, label: TARGET_KEY, skip });
             }
             if (recoveringPotions && !(await walk(conf.bankSpot.x, conf.bankSpot.z, 2))) throw Error('combat final bank position unavailable');
-            if (kitChanged) await applyOpenBoardKitStyle(s, `combat ${TARGET_KEY} bank`);
+            if (kitChanged) await applyOpenBoardKitStyle(s, `combat ${TARGET_KEY} bank`, stylePolicy(env));
             return true;
         };
 
@@ -4202,7 +4203,7 @@ export async function runMeleeGatherCli(
         const failedLootUntil = new Map<string, number>();
         const approachUntil = new Map<number, number>();
         const targets = combatTargetPicker(s, TARGET_KEY);
-        if (TARGET_KEY !== 'cow') await applyOpenBoardKitStyle(s, `combat ${TARGET_KEY}`);
+        if (TARGET_KEY !== 'cow') await applyOpenBoardKitStyle(s, `combat ${TARGET_KEY}`, stylePolicy(env));
         try {
             while (!alreadyUntilHeld && !over() && !lifeDied() && (!cleanupScope || !cowStop.stop())) {
             if (until.allSatisfied()) break;

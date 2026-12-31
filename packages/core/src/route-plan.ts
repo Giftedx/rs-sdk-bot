@@ -313,10 +313,10 @@ const WARM_TRIPS: readonly (readonly [Tile, Tile])[] = WARM_HUBS.flatMap(to => W
  * 0.05 s. `items`: teleport items in the pack, which open other legs, as fewer coins for the fares do. `who`: the planner
  * closes the ground of the monsters that can kill the account, so each group of levels has other legs. It also stays for the breaks of a long run (WORKER_IDLE_MS is 30 s).
  */
-export async function warmRoutePlans(trips: readonly (readonly [Tile, Tile])[] = WARM_TRIPS, items: readonly string[] = [], who: { hitpoints?: number; combatLevel?: number; coins?: number } = {}): Promise<void> {
+export async function warmRoutePlans(trips: readonly (readonly [Tile, Tile])[] = WARM_TRIPS, items: readonly string[] = [], who: { hitpoints?: number; combatLevel?: number; coins?: number; prayer?: number; skills?: Record<string, number> } = {}): Promise<void> {
     process.env.ROUTE_WORKER_IDLE_MS ??= '600000';
-    const { hitpoints = 90, combatLevel = 120, coins = 60_000 } = who;
-    const acct: Account = { skills: { magic: 60, prayer: 90, hitpoints }, combatLevel, varps: {}, items: [...items], coins };
+    const { hitpoints = 90, combatLevel = 120, coins = 60_000, prayer = 90 } = who;
+    const acct: Account = { skills: { magic: 60, ...who.skills, prayer, hitpoints }, baseSkills: { prayer: 90 }, combatLevel, varps: {}, items: [...items], coins };
     const started = performance.now();
     setRouteWarming(true);
     try {
