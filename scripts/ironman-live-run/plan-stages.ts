@@ -2435,6 +2435,13 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
             ...spec.steps.filter(s => !s.text.includes('guild-runes.ts')).map(s => ({ ...s, text: s.text.replace(/KEEP_LAWS=\d+/, `KEEP_LAWS=${FAVOUR_LAWS}`) })),
         ] }),
     },
+    // An account for the Herblore board alone (ORDER_CUTS herb-board). It ends at the wall on the tick of Herblore 99.
+    'herb-board': {
+        'herb-druids': spec => ({ ...spec, steps: [
+            strictSweep('junglepotion', 'Jungle Potion'),
+            { text: `${HERB_PURSE_STEP} EXIT=stay`, trains: { skill: 'Herblore', level: 99 } },
+        ] }),
+    },
     // An account for the Slayer board alone (ORDER_CUTS slay-board): Lost City opens Chaeldar, whose tasks are the longest.
     'slay-board': {
         'knights-sword': withoutNailKit, 'grand-tree': withoutNailKit,

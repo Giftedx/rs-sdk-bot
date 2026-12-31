@@ -3,7 +3,8 @@
 // for the way out it goes to the nearest bank first, then by boat to Karamja, into the cave and to the wall. It ends in
 // Varrock or Falador by teleport, or outside the cave entrance when the bank has no runes.
 // Needs: Druidic Ritual, Jungle Potion at the Rogue's Purse stage or complete, Herblore 3, 60 coins, two free pack slots.
-// Usage: bun scripts/route/herb-purse.ts <account> [herblore level] [TARGET_LEVEL=<level>] [CAP=<ticks>] [EXIT=varrock|falador|walk]
+// Usage: bun scripts/route/herb-purse.ts <account> [herblore level] [TARGET_LEVEL=<level>] [CAP=<ticks>] [EXIT=varrock|falador|walk|stay]
+// EXIT=stay ends at the wall, for an account that has nothing left to do.
 import { finish, openBot } from '../../packages/core/src/bot';
 import { mealIds } from '../../packages/core/src/meals';
 import type { Session } from '../../packages/core/src/inprocess';
@@ -27,7 +28,7 @@ const COINS = 995;
 /** The boat to Brimhaven, and the boat back for an account that walks out. */
 const BOAT_COINS = 2 * KARAMJA_SHIP_FARE;
 /** The towns of the way out, best first. One teleport saves the climb and the 236 tiles back to the Brimhaven boat. */
-const EXITS: Readonly<Record<string, readonly BankTownTeleport[]>> = { varrock: ['varrock', 'falador'], falador: ['falador', 'varrock'], walk: [] };
+const EXITS: Readonly<Record<string, readonly BankTownTeleport[]>> = { varrock: ['varrock', 'falador'], falador: ['falador', 'varrock'], walk: [], stay: [] };
 /** pothole_cave_entrance: Search opens the dialogue that jumps into the cave (quest_junglepotion.rs2). */
 const POTHOLE = { id: 2584, x: 2824, z: 3118 };
 /** Food for a player that the jogres attack on the way through the cave. */
@@ -35,13 +36,13 @@ const LOW_COMBAT_FOOD = 10;
 /** Ways to the wall in one run: a death, a teleport out of the cave or a full pack takes another. */
 const MAX_WAYS = 4;
 
-export function parsePurseArgs(rest: readonly string[], env: Record<string, string | undefined> = process.env): { level: number; cap: number; exits: readonly BankTownTeleport[] } {
+export function parsePurseArgs(rest: readonly string[], env: Record<string, string | undefined> = process.env): { level: number; cap: number; exits: readonly BankTownTeleport[]; stay?: true } {
     const given = new Map(rest.flatMap(a => { const m = /^([A-Z_]+)=(.*)$/.exec(a); return m ? [[m[1]!, m[2]!] as const] : []; }));
     const level = Number(rest.find(a => /^\d+$/.test(a)) ?? given.get('TARGET_LEVEL') ?? env.TARGET_LEVEL ?? 99);
     const cap = Number(given.get('CAP') ?? env.CAP ?? 20_000);
-    const exits = EXITS[given.get('EXIT') ?? env.EXIT ?? 'varrock'];
-    if (!Number.isInteger(level) || level < 4 || level > 99 || !Number.isInteger(cap) || cap < 100 || !exits) throw Error('invalid herb-purse options (level 4..99, CAP >= 100, EXIT varrock, falador or walk)');
-    return { level, cap, exits };
+    const exit = given.get('EXIT') ?? env.EXIT ?? 'varrock', exits = EXITS[exit];
+    if (!Number.isInteger(level) || level < 4 || level > 99 || !Number.isInteger(cap) || cap < 100 || !exits) throw Error('invalid herb-purse options (level 4..99, CAP >= 100, EXIT varrock, falador, walk or stay)');
+    return { level, cap, exits, ...(exit === 'stay' ? { stay: true as const } : {}) };
 }
 
 /** The runes that the way to the cave leaves in the pack: those of the way out. The router would cast with the law rune before
@@ -61,7 +62,7 @@ async function refusal(s: Session): Promise<string | undefined> {
     return open ? undefined : "Jungle Potion has not reached the Rogue's Purse stage";
 }
 
-export async function runHerbPurse(account: string, level: number, cap: number, exits: readonly BankTownTeleport[]): Promise<void> {
+export async function runHerbPurse(account: string, level: number, cap: number, exits: readonly BankTownTeleport[], stay = false): Promise<void> {
     const s = await openBot(account);
     const xp = () => s.sdk.getSkillXp('Herblore') ?? 0;
     const start = s.tick(), startXp = xp(), targetXp = xpForLevel(level);
@@ -131,7 +132,7 @@ export async function runHerbPurse(account: string, level: number, cap: number, 
         }
     }
     const ok = stop === 'target' || stop === 'cap';
-    if (ok && inCave()) {
+    if (ok && inCave() && !stay) {
         // The drops go out on the tick of the cast or of the first step: a drop stops neither.
         await dropSlotsBurst(a => s.direct(a), pack().filter(i => i.id === UNID_PURSE || i.id === CLEAN_PURSE).map(i => i.slot));
         const exit = exitPlan({}), from = s.tick();
@@ -146,9 +147,9 @@ export async function runHerbPurse(account: string, level: number, cap: number, 
 if (import.meta.main) {
     const [account, ...rest] = process.argv.slice(2);
     if (!account) {
-        console.error('RESULT fail usage: bun scripts/route/herb-purse.ts <account> [herblore level] [TARGET_LEVEL=<level>] [CAP=<ticks>] [EXIT=varrock|falador|walk]');
+        console.error('RESULT fail usage: bun scripts/route/herb-purse.ts <account> [herblore level] [TARGET_LEVEL=<level>] [CAP=<ticks>] [EXIT=varrock|falador|walk|stay]');
         process.exit(2);
     }
-    const { level, cap, exits } = parsePurseArgs(rest);
-    await runHerbPurse(account, level, cap, exits);
+    const { level, cap, exits, stay } = parsePurseArgs(rest);
+    await runHerbPurse(account, level, cap, exits, stay);
 }
