@@ -192,7 +192,6 @@ async function walkCutAndOpenBank(spec: Session, messages: LevelMessages, deadli
   messages.cut(cuts);
   const spare = spec.sdk.getInventory().filter(i => !keep.has(i.id) || (ready && i.id === ITEM_IDS.uncut_opal)).slice(0, room - cuts);
   await drop(spec, spare.map(i => i.slot));
-  console.log(`EDGE_WALK ${spec.tick()} at=${at} xp=${xp} boxes=${messages.waiting} cuts=${cuts} walk=${walk ? 1 : 0} click=${click ? 1 : 0} dlg=${spec.sdk.getState()?.dialog?.isOpen ? 1 : 0} inv=${spec.sdk.getInventory().length}`);
   if (walk) await spec.direct({ type: 'walkTo', x: EDGE_BANK_STAND.x, z: EDGE_BANK_STAND.z, running: true, reason: 'SDK' });
   else if (click) await clickBooth(spec);
   // The next message shows only after this one closes, and each item click closes it.
@@ -292,7 +291,6 @@ export async function craftAtEdgevilleBank(
    const kept = new Set(inv.filter(i => !deposits.some(d => d.id === i.id)).map(i => i.slot));
    const free = Array.from({ length: 28 }, (_, s) => s).filter(s => !kept.has(s)).slice(0, row.count);
    const first = held.slice(0, USER_EVENTS - 2 - deposits.length);
-   console.log(`EDGE_BANK ${spec.tick()} lvl=${skillLevel(spec, 'Crafting')} xp=${xp} held=${held.length} row=${row.count} dep=${deposits.length} cut=${first.length} boxes=${boxes}`);
    for (const d of deposits) await spec.direct({ type: 'bankDeposit', slot: d.slot, amount: -1, reason: 'SDK' });
    await spec.direct({ type: 'bankWithdraw', slot: row.slot, amount: -1, reason: 'SDK' });
    await ownTileWalk(spec);
@@ -308,7 +306,6 @@ export async function craftAtEdgevilleBank(
   const plan = planEdgeCuts(xp, goal, gems, held.length, boxes);
   if (!Number.isFinite(plan.ticks)) throw Error(`crafting: ${gems.length} gems left at ${xp} xp, too few for ${goal} xp`);
   const now = held.slice(0, plan.cuts);
-  console.log(`EDGE_TICK ${spec.tick()} lvl=${skillLevel(spec, 'Crafting')} xp=${xp} held=${held.length} banked=${banked} boxes=${boxes} dlg=${st?.dialog?.isOpen ? 1 : 0} plan=${plan.cuts}${plan.bank ? '+bank' : ''} left=${plan.ticks} inv=${inv.length}`);
   await cut(spec, chisel, now.map(h => h.slot));
   if (plan.bank) {
    await clickBooth(spec);
