@@ -1,5 +1,5 @@
 {
- "generatedBy": "bun tools/item-sources.ts",
+ "generatedBy": "bun packages/knowledge/src/item-sources.ts",
  "notes": [
   "src is a content-relative path and 1-based line under vendor/rs-sdk/server/content, or the snapshot file for ge and owned.",
   "cost keeps helper ticks, coins and risk apart; realSecondsPerUnit is wall-clock wait beyond the ticks. Each has a basis: content, model, measured or unknown.",
