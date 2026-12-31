@@ -10,14 +10,8 @@ import { countById as countRows } from '../../../core/src/inventory-count';
 import { baseId } from '../../../core/src/obj-pack';
 import { resolveBotEnvPath } from '../../../core/src/practice-paths';
 import { itemsById as catalogItemsById } from '../../../knowledge/src/runtime-catalog';
-<<<<<<< HEAD
 import { MAXED_ALTAR_KIT, MAXED_BANK_TRADES, MAXED_CHICKEN_PEN, MAXED_START_KIT, type MaxedKitRow } from './maxed-kit';
-import { planTripOffThread } from '../../../core/src/route-plan';
-||||||| 28eae60211
-import { planTripOffThread } from '../../../core/src/route-plan';
-=======
 import { planTripOffThread, warmRoutePlans } from '../../../core/src/route-plan';
->>>>>>> claude/slayer-maxed-new
 import { RESERVED_ACCOUNTS } from '../../../core/src/specialist-boards';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { goTo, sessionWalker, walkPath, walkRoute, withoutTeleports } from '../../../core/src/walk';
