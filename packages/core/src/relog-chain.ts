@@ -5,6 +5,7 @@ import type { SessionCore as Session } from './session-types';
 const successors = new WeakMap<object, Session>();
 const relogEnded = new WeakSet<object>();
 const pending = new WeakSet<object>();
+const pendingNames = new Map<string, number>();
 
 /** The session that replaced `s` through relogs, or `s` itself. */
 export function latestSession<T extends Session>(s: T): T {
@@ -21,7 +22,15 @@ export const markRelogEnded = (s: Session): void => { relogEnded.add(s); };
 
 /** True from the start of relogSession(s) until it returns or throws: the end of `s` is planned. */
 export const isRelogPending = (s: Session): boolean => pending.has(s);
-export const setRelogPending = (s: Session, on: boolean): void => { if (on) pending.add(s); else pending.delete(s); };
+export const setRelogPending = (s: Session, on: boolean): void => {
+    if (pending.has(s) !== on) {
+        const name = String(s.name).toLowerCase(), left = (pendingNames.get(name) ?? 0) + (on ? 1 : -1);
+        if (left > 0) pendingNames.set(name, left); else pendingNames.delete(name);
+    }
+    if (on) pending.add(s); else pending.delete(s);
+};
+/** True while any session of this account relogs, for code that holds only the name (live-account-cap.ts). */
+export const isAccountRelogPending = (name: string): boolean => pendingNames.has(name.toLowerCase());
 
 /** The session that a loan (scripts/ironman-live-run/plan-row-live.ts borrowSession) was made of, or undefined for a real session. */
 export const BORROWED_FROM = Symbol.for('rsbot.borrowedFrom');

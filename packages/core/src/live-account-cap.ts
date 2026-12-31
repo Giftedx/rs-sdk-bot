@@ -8,7 +8,8 @@
 //
 // A session renews its slot file while it lives, and a lost connection leaves the file. The place then stays with the
 // account for SLOT_MS, every other login counts it, and the account logs in again without a wait for the feed: its
-// character stands alone in the game and is hit. A confirmed logout gives the place back at once.
+// character stands alone in the game and is hit. A logout of a planned relog (relogSession) leaves the file in the same way,
+// so no login takes the place of an account that comes back. Any other confirmed logout gives the place back at once.
 //
 // The text of a slot names the login that wrote it. When a second login takes an account over, the first session can
 // neither renew nor free the slot of the second one.
@@ -23,6 +24,7 @@ import { join } from 'node:path';
 import { playerNameForms } from '../../../vendor/rs-sdk/sdk/action-quantity';
 import { PROTECTED_IRONMAN_ACCOUNTS } from './ironman-accounts';
 import { liveRoot } from './practice-paths';
+import { isAccountRelogPending } from './relog-chain';
 import { readWorldRoster } from './roster-feed';
 import { tradePartners } from './tradeguard';
 import { gameDialAddress, LIVE_SERVER } from './websocket-proxy';
@@ -142,7 +144,7 @@ export async function takeLiveAccountPlace(name: string, deps: {
         renew();
         const timer = setInterval(renew, deps.renewMs ?? RENEW_MS);
         timer.unref();
-        void session.ended.then(({ reason }) => { clearInterval(timer); if (reason === 'logged-out') quiet(free); else renew(); });
+        void session.ended.then(({ reason }) => { clearInterval(timer); if (reason === 'logged-out' && !isAccountRelogPending(name)) quiet(free); else renew(); });
     };
     if (kept) {
         quiet(() => writeFileSync(slot, returning));

@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, u
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fleetAccounts, LIVE_ACCOUNT_CAP, liveAccountCapRefusal, takeLiveAccountPlace } from '../src/live-account-cap';
+import { setRelogPending } from '../src/relog-chain';
 
 const dirs: string[] = [];
 const slots = () => { const dir = mkdtempSync(join(tmpdir(), 'live-cap-')); dirs.push(dir); return dir; };
@@ -146,6 +147,29 @@ test('of two runs that wait for one place, the first one gets it and the second 
     online.splice(0, 1, 'HaggisLuck'); await tick();
     expect(got).toEqual(['HaggisLuck', 'HaggisIronSl']);
     await Promise.all([first, second]);
+});
+
+test('a planned relog keeps its place at a full fleet while an Iron Man run waits, and the count stays at the cap', async () => {
+    const names = Array.from({ length: 11 }, (_, i) => `bot${i}`), dir = slots(), online = [...names], most: number[] = [];
+    const deps = { owned: new Set([...names, 'haggisluck']), dir, log: () => {}, online: async () => [...online] };
+    const enter = (name: string) => { online.push(name); most.push(online.length); };
+    const live = () => { let end = (_: { reason: string }) => {}; return { ended: new Promise<{ reason: string }>(done => { end = done; }), end: (reason: string) => end({ reason }) }; };
+    online.pop();
+    const first = live(); (await takeLiveAccountPlace('bot10', deps))(first); enter('bot10');
+    let open = () => {}, in_ = false;
+    const luck = takeLiveAccountPlace('HaggisLuck', { ...deps, sleep: () => new Promise<void>(done => { open = done; }) }).then(() => { in_ = true; enter('HaggisLuck'); });
+    const look = async () => { await Bun.sleep(5); open(); await Bun.sleep(5); };
+    await look();
+    // The specialist logs out for a planned break. The run counts in that gap and gets nothing.
+    const session = { name: 'Bot10' } as never;
+    setRelogPending(session, true); online.pop(); first.end('logged-out'); await look();
+    expect(in_).toBe(false);
+    const second = live(); (await takeLiveAccountPlace('bot10', deps))(second); enter('bot10'); setRelogPending(session, false); await look();
+    expect(in_).toBe(false);
+    // It logs out for good: now the place is free.
+    online.pop(); second.end('logged-out'); await look(); await luck;
+    expect(in_).toBe(true);
+    expect(Math.max(...most)).toBe(11);
 });
 
 test('the wait of an Iron Man run ends after 15 minutes, and an account of the team does not wait', async () => {
