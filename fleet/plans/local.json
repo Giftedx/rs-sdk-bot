@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1798699844454,
+ "at": 1798700468801,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -601,9 +601,9 @@
     "PRAYER_GUARD": "0",
     "EAT_GUARD": "0",
     "STALL_TICKS": "3000",
-    "FLEET_RUN_ID": "specialist-haggissmith-1798699643"
+    "FLEET_RUN_ID": "specialist-haggissmith-1798700008"
    },
-   "enabled": false,
+   "enabled": true,
    "repeat": false,
    "goal": "Smithing specialist haggissmith: supplier 1 of 2",
    "role": "specialist-supplier"
@@ -623,12 +623,27 @@
     "PRAYER_GUARD": "0",
     "EAT_GUARD": "0",
     "STALL_TICKS": "3000",
-    "FLEET_RUN_ID": "specialist-haggissmith-1798699643"
+    "FLEET_RUN_ID": "specialist-haggissmith-1798700008"
    },
-   "enabled": false,
+   "enabled": true,
    "repeat": false,
    "goal": "Smithing specialist haggissmith: supplier 2 of 2",
    "role": "specialist-supplier"
+  },
+  {
+   "account": "Sausagefest",
+   "script": "scripts/chain.ts",
+   "args": [
+    "scripts/generated/fishing30.ts TRAIN_SKILL=Fishing TARGET_LEVEL=40 --",
+    "scripts/aio-skiller.ts CAP=3000 DEMAND_ID=goal:supply_chain:377 BATCH_UNITS=79 -- fishing cage cage"
+   ],
+   "env": {
+    "ROUNDS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "goal:supply_chain:377",
+   "role": "army"
   }
  ],
  "army": [
@@ -650,7 +665,6 @@
   "fingerblastr",
   "fingersmith",
   "hocuspokeus",
-  "knightrider",
   "mineyourbiz",
   "mmtha0205",
   "mmthv2350",
@@ -661,7 +675,6 @@
   "pocketpython",
   "pocketrocket",
   "quickhandjob",
-  "sausagefest",
   "sporrandip",
   "swordinhand",
   "thefullmonty",
