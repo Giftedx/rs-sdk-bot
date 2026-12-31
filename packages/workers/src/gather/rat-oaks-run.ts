@@ -6,7 +6,7 @@ import { RETALIATE_ON } from '../../../core/src/retaliate';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { KNIFE, NORMAL_LOGS, OAK_LOGS } from './knife-reset';
 import {
-    FARM_TREES, FIELD_DOOR, FIELD_GATE, idOf, inMap, NO_RAT, PEN_DOORS, planLure, planRatBeat, RAT_DOOR, RAT_SPAWN, RAT_SWING, ratTick,
+    FARM_TREES, FIELD_DOOR, FIELD_GATE, idOf, inMap, NO_RAT, OPEN_LEAVES, PEN_DOORS, planLure, planRatBeat, RAT_DOOR, RAT_SPAWN, RAT_SWING, ratTick,
     SHOT_STAND, steelChance, steelWorth, stepToTree, tileOf, type RatBeat, type RatInput, type Tile,
 } from './rat-oaks';
 
@@ -18,15 +18,16 @@ const send = (s: Session, a: Record<string, unknown>) => s.direct({ ...a, reason
 const walk = (s: Session, to: Tile, running = true) => send(s, { type: 'walkTo', x: to[0], z: to[1], running });
 const wornArrows = (s: Session) => s.sdk.getState()?.equipment.find(i => i?.id === ARROWS);
 
-/** The closed door on `at`, or undefined when it is open or out of view. */
-function closedDoor(s: Session, at: Tile) {
+/** The click that opens the closed door on `at`, or shuts the open one. Undefined when the door has no such option or is out of view. */
+function doorClick(s: Session, at: Tile, verb: RegExp) {
     for (const l of s.sdk.getState()?.nearbyLocs ?? []) {
         if (l.x !== at[0] || l.z !== at[1] || !/door|gate/i.test(l.name)) continue;
-        const op = l.optionsWithIndex.find(o => /^open$/i.test(o.text));
+        const op = l.optionsWithIndex.find(o => verb.test(o.text));
         if (op) return { type: 'interactLoc', x: l.x, z: l.z, locId: l.id, optionIndex: op.opIndex };
     }
     return undefined;
 }
+const closedDoor = (s: Session, at: Tile) => doorClick(s, at, /^open$/i);
 async function openDoor(s: Session, at: Tile, stop: Stop): Promise<void> {
     for (let i = 0; i < 6 && !stop(); i++) {
         const door = closedDoor(s, at);
@@ -95,23 +96,24 @@ async function wakeRat(s: Session, stop: Stop, log: (l: string) => void): Promis
 }
 
 async function lure(s: Session, index: number, stop: Stop, trace: (l: string) => void): Promise<number> {
-    const begin = s.tick();
-    let gate = false;
+    const begin = s.tick(), leaf = OPEN_LEAVES[0]!;
     for (let blind = 0; !stop();) {
-        const at = here(s), rat = rats(s).find(r => r.npc.index === index);
-        if (!at || !rat || s.tick() - begin > 200) {
-            if (++blind > 6 || s.tick() - begin > 200) throw Error(`lost the rat on the way at ${at?.join(',')} after ${s.tick() - begin} ticks`);
+        const at = here(s), rat = rats(s).find(r => r.npc.index === index), t = s.tick() - begin;
+        if (!at || !rat || t > 200) {
+            if (++blind > 6 || t > 200) throw Error(`lost the rat on the way at ${at?.join(',')} after ${t} ticks`);
             await waitTicks(s, 1);
             continue;
         }
         blind = 0;
-        const path = planLure(at, rat.at, false);
-        trace(`LURE t=${s.tick() - begin} me=${at.join(',')} rat=${rat.at.join(',')} left=${path?.length ?? '-'} to=${path?.[1]?.join(',') ?? '-'}`);
+        const shut = FIELD_GATE.map(g => closedDoor(s, g)).find(Boolean), through = at[1] >= leaf[1] && rat.at[1] >= leaf[1];
+        const gate = shut && through ? 'shut' : 'open', path = planLure(at, rat.at, gate);
+        trace(`LURE t=${t} me=${at.join(',')} rat=${rat.at.join(',')} gate=${shut ? 'shut' : 'open'} left=${path?.length ?? '-'} to=${path?.[1]?.join(',') ?? '-'}`);
         if (!path) throw Error(`no way for the rat from ${rat.at.join(',')} with the player at ${at.join(',')}`);
-        if (path.length <= 1) return s.tick() - begin;
-        const shut = gate ? undefined : FIELD_GATE.map(g => closedDoor(s, g)).find(Boolean);
-        if (!shut && FIELD_GATE.some(g => far(at, g) <= 8)) gate = true;
-        if (shut && FIELD_GATE.some(g => far(at, g) <= 1)) await send(s, shut);
+        if (path.length <= 1) {
+            if (gate === 'shut') return t;
+            const close = doorClick(s, leaf, /^close$/i);
+            if (close) await send(s, close);
+        } else if (shut && !through && FIELD_GATE.some(g => far(at, g) <= 1)) await send(s, shut);
         else if (far(path[1]!, at) > 0) await walk(s, path[1]!, false);
         await waitTicks(s, 1);
     }

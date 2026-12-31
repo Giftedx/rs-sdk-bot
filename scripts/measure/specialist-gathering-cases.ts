@@ -226,6 +226,19 @@ export const SPECIALIST_GATHERING_EXTERNAL_CASES: BenchCase[] = [
         timeoutMs: 600_000,
         output: /\bbeatTicks=(\d+)/,
     })),
+    ...(['', '-late', '-axe'] as const).map((kind): BenchCase => ({
+        // The whole Woodcutting run of a new Iron Man account alone. "-axe" stops with the steel axe in the pack.
+        key: `extra:iron-woodcutting-solo${kind}`,
+        script: 'scripts/iron-woodcutting-solo.ts',
+        preset: 'fresh_lumbridge',
+        presetConfig: FRESH_TUTORIAL_START,
+        scriptArgs: ['TRACE=6000', ...(kind === '-axe' ? ['UNTIL=axe', 'CAP=1500'] : [])],
+        engineEnv: { SIM_LIVE_CROWD: '1', ...(kind === '-late' ? { SIM_LATE_CLICKS: '1' } : {}) },
+        solo: true,
+        pass: kind === '-axe' ? stdout => /^RESULT ok /m.test(stdout) : specialistPass,
+        timeoutMs: 600_000,
+        output: /\bticks=(\d+)/,
+    })),
     {
         // Oaks in the low Wilderness with a helper that throws knives (oak-beat.ts): 120 rolls from Woodcutting 62 prove the timer.
         key: 'extra:wood-knife-beat-short',

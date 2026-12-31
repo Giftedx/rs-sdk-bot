@@ -23,6 +23,9 @@ export const LURE_GOAL: Tile = [3003, 3312];
 /** The doors on the way from the road through the house to the pen and out to the field, and the gate to the oaks. */
 export const PEN_DOORS: readonly Tile[] = [[3026, 3287], [3024, 3291]], FIELD_DOOR: Tile = [3022, 3296], RAT_DOOR: Tile = [3020, 3293];
 export const FIELD_GATE: readonly Tile[] = [[3031, 3313], [3032, 3313]];
+/** The open gate stands on the west side of these tiles and closes the way to the oaks (gates.rs2), so the player shuts it behind the rat. */
+export const OPEN_LEAVES: readonly Tile[] = [[3031, 3314], [3031, 3315]];
+export type Gate = 'open' | 'shut';
 export const SHOT_STAND: Tile = [3021, 3293];
 
 export interface FarmTree { readonly x: number; readonly z: number; readonly size: number; readonly oak: boolean }
@@ -32,7 +35,7 @@ export const FARM_TREES: readonly FarmTree[] = [
 ];
 
 interface Farm { readonly flags: Int32Array; readonly near: number[][]; readonly run: number[][]; readonly toOaks: Int16Array; readonly beside: number[][] }
-let farm: Farm | undefined;
+const farms = new Map<Gate, Farm>();
 const flagAt = (f: Int32Array, x: number, z: number) => f[idOf(x, z)]!;
 
 function canStep(f: Int32Array, x: number, z: number, dx: number, dz: number): boolean {
@@ -44,15 +47,19 @@ function canStep(f: Int32Array, x: number, z: number, dx: number, dz: number): b
     return (flagAt(f, nx, nz) & corner) === 0 && open(nx, nz, dx, dz) && open(nx, z, dx, 0) && open(x, nz, 0, dz);
 }
 
-/** Read the collision map once. initPathfinding() must run first; the map counts each door as open. */
-function theFarm(): Farm {
-    if (farm) return farm;
+/** Read the collision map once. initPathfinding() must run first; the map counts each door as open and holds no open leaf. */
+function theFarm(gate: Gate = 'shut'): Farm {
+    const old = farms.get(gate);
+    if (old) return old;
     const flags = new Int32Array(N), near: number[][] = [], beside: number[][] = [];
     for (let i = 0; i < N; i++) {
         const [x, z] = tileOf(i);
         for (const m of [1, 2, 4, 8, 16, 32, 64, 128]) if (isFlagged(x, z, 0, m)) flags[i]! |= m;
         if (isFlagged(x, z, 0, 0x100 | 0x40000 | 0x200000)) flags[i]! |= 0x100;
     }
+    const wall = (x: number, z: number, side: number) => { flags[idOf(x, z)]! |= side; };
+    if (gate === 'open') for (const [x, z] of OPEN_LEAVES) { wall(x, z, 0x80); wall(x - 1, z, 0x8); }
+    else for (const [x, z] of FIELD_GATE) { wall(x, z, 0x2); wall(x, z + 1, 0x20); }
     for (let i = 0; i < N; i++) {
         const [x, z] = tileOf(i), to: number[] = [];
         const solid = (flags[i]! & 0x100) !== 0;
@@ -61,15 +68,17 @@ function theFarm(): Farm {
         beside.push(solid ? [] : FARM_TREES.flatMap((t, k) => (((x === t.x - 1 || x === t.x + t.size) && z >= t.z && z < t.z + t.size) || ((z === t.z - 1 || z === t.z + t.size) && x >= t.x && x < t.x + t.size) ? [k] : [])));
     }
     const run = near.map((n, i) => [...new Set([i, ...n, ...n.flatMap(q => near[q]!)])]);
-    const toOaks = new Int16Array(N).fill(9999), queue = [idOf(...LURE_GOAL)];
+    const toOaks = new Int16Array(N).fill(9999), queue = [idOf(...(gate === 'open' ? OPEN_LEAVES[0]! : LURE_GOAL))];
     toOaks[queue[0]!] = 0;
     for (const at of queue) for (const n of near[at]!) if (toOaks[n] === 9999) { toOaks[n] = toOaks[at]! + 1; queue.push(n); }
-    return farm = { flags, near, run, toOaks, beside };
+    const made = { flags, near, run, toOaks, beside };
+    farms.set(gate, made);
+    return made;
 }
 
 /** The next tile of the rat, as PathingEntity.pathToTarget and the naive step of the server give it. */
-export function ratStep(rat: number, me: number): number {
-    const { flags } = theFarm(), [x, z] = tileOf(rat), [a, b] = tileOf(me), dx = x - a, dz = z - b;
+export function ratStep(rat: number, me: number, gate: Gate = 'shut'): number {
+    const { flags } = theFarm(gate), [x, z] = tileOf(rat), [a, b] = tileOf(me), dx = x - a, dz = z - b;
     if (Math.abs(dx) + Math.abs(dz) <= 1) return rat;
     const sum = dx + dz, diff = dx - dz;
     let wx = a, wz = b;
@@ -87,9 +96,13 @@ export function keepsRat(x: number, z: number): boolean {
     return Math.max(dx, dz) <= RAT_RANGE && !(dx === RAT_RANGE && dz === RAT_RANGE);
 }
 
-/** The tiles of the player, tick by tick, that bring the rat to the oaks. Undefined when no way is left. */
-export function planLure(me: Tile, rat: Tile, runs = true): Tile[] | undefined {
-    const { run, near, toOaks } = theFarm(), goal = idOf(...LURE_GOAL);
+/**
+ * The tiles of the player, tick by tick, that bring the rat through the open gate, and with the gate shut again to the oaks.
+ * Undefined when no way is left.
+ */
+export function planLure(me: Tile, rat: Tile, gate: Gate, runs = false): Tile[] | undefined {
+    const { run, near, toOaks } = theFarm(gate), goal = idOf(...(gate === 'open' ? OPEN_LEAVES[0]! : LURE_GOAL));
+    const there = (r: number) => (gate === 'open' ? tileOf(r)[1] >= OPEN_LEAVES[0]![1] : toOaks[r]! <= 2);
     const start = idOf(...me) * N + idOf(...rat), cost = new Map<number, number>([[start, 0]]), from = new Map<number, number>(), done = new Set<number>();
     const weight = 1.3, buckets: number[][] = [];
     const push = (p: number, k: number) => { (buckets[p] ??= []).push(k); };
@@ -100,12 +113,12 @@ export function planLure(me: Tile, rat: Tile, runs = true): Tile[] | undefined {
         done.add(key);
         if (done.size > 60_000) return undefined;
         const m = Math.floor(key / N), r = key % N, spent = cost.get(key)!;
-        if (m === goal && toOaks[r]! <= 2) {
+        if (m === goal && there(r)) {
             const path: Tile[] = [];
             for (let k: number | undefined = key; k !== undefined; k = from.get(k)) path.unshift(tileOf(Math.floor(k / N)));
             return path;
         }
-        const moved = ratStep(r, m), [rx, rz] = tileOf(moved);
+        const moved = ratStep(r, m, gate), [rx, rz] = tileOf(moved);
         for (const n of runs ? run[m]! : [m, ...near[m]!]) {
             const [x, z] = tileOf(n);
             if (!keepsRat(x, z) || Math.max(Math.abs(rx - x), Math.abs(rz - z)) > 9) continue;
