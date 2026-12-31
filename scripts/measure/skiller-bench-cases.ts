@@ -2893,13 +2893,13 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         inventory: [{ id: 385, count: 4 }] },
     })),
     // Ranged from level 1 at the rock crabs with the bow of a new account and iron arrows (scripts/iron-crabs.ts): 1,500 ticks at
-    // three levels, and the whole way to 99 (-full), which also gives the arrows and the food that it takes. -road starts at the arrow shop
-    // in Catherby with 10 Hitpoints.
-    ...([[1, 10, 1500, ''], [40, 35, 1500, ''], [75, 65, 1500, ''], [1, 10, 0, ''], [1, 10, 0, '-def30'], [1, 10, 0, '-def30-road']] as const).map(([level, hp, ticks, how]): BenchCase => ({
+    // three levels, and the whole way to 99 (-full), which also gives the arrows and the food that it takes. -cows starts at the arrow shop
+    // in Ardougne with 10 Hitpoints.
+    ...([[1, 10, 1500, ''], [40, 35, 1500, ''], [75, 65, 1500, ''], [1, 10, 0, ''], [1, 10, 0, '-def30'], [1, 10, 0, '-def30-cows']] as const).map(([level, hp, ticks, how]): BenchCase => ({
       key: `extra:iron-crabs-${ticks ? level : 'full'}${how}`, script: 'scripts/iron-crabs.ts', preset: 'fresh_lumbridge',
-      scriptArgs: [...(ticks ? [`TICKS=${ticks}`] : []), ...(/def(\d+)/.exec(how)?.slice(1).map(d => `DEFENCE=${d}`) ?? []), 'CAP=12000'], pass: (s: string) => ok(s) && /iron-crabs level=\d+/.test(s) && /^CRABS_ROAD /m.test(s) === how.includes('road'),
+      scriptArgs: [...(ticks ? [`TICKS=${ticks}`] : []), ...(/def(\d+)/.exec(how)?.slice(1).map(d => `DEFENCE=${d}`) ?? []), ...(how.includes('cows') ? ['COWS=43'] : []), 'CAP=12000'], pass: (s: string) => ok(s) && /iron-crabs level=\d+/.test(s) && /^CRABS_COWS /m.test(s) === how.includes('cows'),
       timeoutMs: ticks ? 600_000 : 1_800_000, output: ticks ? /xpPerTick=([\d.]+)/ : / ticks=(\d+)/,
-      presetConfig: { position: how.includes('road') ? { x: 2822, z: 3442, level: 0 } : { x: 2704, z: 3727, level: 0 }, skills: { Ranged: level, Hitpoints: hp },
+      presetConfig: { position: how.includes('cows') ? { x: 2614, z: 3293, level: 0 } : { x: 2704, z: 3727, level: 0 }, skills: { Ranged: level, Hitpoints: hp },
         equipment: [{ id: 841, count: 1, slot: 3 }, { id: 884, count: ticks ? 600 : 120, slot: 13 }], inventory: [...(ticks ? [] : [{ id: 882, count: 500 }]), ...Array.from({ length: how ? 4 : 26 }, () => ({ id: 1891, count: 1 }))] },
     })),
     // The other half of extra:ranged-dragons-whole-babies at the Edgeville giants: 223,000 XP from the Falador bank and back.

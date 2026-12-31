@@ -1,13 +1,14 @@
 // Ranged to GOAL at the rock crabs east of Rellekka (packages/workers/src/combat/rock-crabs.ts), with the bow and the arrows that the account
 // wears or holds, and with its food. It walks there first and picks its arrows up again.
-// Usage: bun scripts/iron-crabs.ts <account> [GOAL=99] [TICKS=<most ticks at the crabs>] [DEFENCE=<level>] [DEFENCE_FROM=30] [KITE=1] [CAP=12000]
-// DEFENCE trains Defence to this level first, from Ranged DEFENCE_FROM on (CrabDefence). KITE steps back from the crabs between two shots. Bench: extra:iron-crabs-<level>.
+// Usage: bun scripts/iron-crabs.ts <account> [GOAL=99] [TICKS=<most ticks at the crabs>] [DEFENCE=<level>] [DEFENCE_FROM=30] [KITE=1] [CAP=12000] [COWS=<level>] [CRABS=0]
+// DEFENCE trains Defence to this level first, from Ranged DEFENCE_FROM on (CrabDefence). KITE steps back from the crabs between two shots. COWS shoots the cows of Ardougne to this Hitpoints
+// level first, and CRABS=0 ends there: the wolf on the road to the crabs needs Hitpoints 43. Bench: extra:iron-crabs-<level>.
 import { finish, openBot } from '../packages/core/src/bot';
 import { sessionWalker, walkPath } from '../packages/core/src/walk';
 import { equipBatchFastOrBot } from '../packages/workers/src/combat/tick-combat';
 import { ensureRangedRapidStyle } from '../packages/workers/src/combat/ranged-dragons';
 import { eatToFull } from './eat-to-full';
-import { roadAhead, CATHERBY_PEOPLE, CRAB_BEACH, IdleZones, shootCrabs, WOLF_ROAD_HITPOINTS } from '../packages/workers/src/combat/rock-crabs';
+import { BEFORE_WOLF, COW_FIELD, CRAB_BEACH, IdleZones, shootCrabs, WOLF_ROAD_HITPOINTS } from '../packages/workers/src/combat/rock-crabs';
 
 /** The best first: a shortbow takes iron arrows at Ranged 1. */
 const ARROWS = [884, 882], BOWS = [853, 849, 843, 841];
@@ -30,26 +31,24 @@ try {
     if (!bow || !arrow) throw Error('no bow or no arrows');
     const wear = [bow, arrow].filter(id => !s.sdk.getEquipment().some(e => e.id === id));
     if (wear.length) await equipBatchFastOrBot(s as any, wear, { timeoutTicks: 6, stackIds: new Set([arrow]) });
-    const at = s.sdk.getState()?.player, hpLevel = () => s.sdk.getSkill('Hitpoints')?.baseLevel ?? 1;
-    if (at && at.worldZ < 3560 && hpLevel() < WOLF_ROAD_HITPOINTS) {
-        const road = await walkPath(await sessionWalker(s), [{ ...CATHERBY_PEOPLE.at, tol: 3 }], { stop: over });
-        if (!road.ok) throw Error(`the way to the people of Catherby failed: ${road.detail ?? ''}`);
+    const hpLevel = () => s.sdk.getSkill('Hitpoints')?.baseLevel ?? 1, south = () => (s.sdk.getState()?.player?.worldZ ?? 0) < 3600;
+    const COWS = arg('COWS', 0);
+    if (south() && hpLevel() < COWS) {
+        const t = s.tick(), field = await walkPath(await sessionWalker(s), [{ ...COW_FIELD.at, tol: 4 }], { stop: over });
+        if (!field.ok) throw Error(`the way to the cows failed: ${field.detail ?? ''}`);
         if (!await ensureRangedRapidStyle(s)) throw Error('Rapid is not set');
-        const t = s.tick(), camp = await shootCrabs(s, { arrows: ARROWS, goal: () => hpLevel() >= WOLF_ROAD_HITPOINTS, stop: over, field: CATHERBY_PEOPLE });
-        console.log(`CRABS_ROAD ${JSON.stringify({ ticks: s.tick() - t, walk: road.ticks, hp: hp(), max: hpLevel(), ranged: level(), arrows: arrows(), why: camp.why })}`);
+        const camp = await shootCrabs(s, { arrows: ARROWS, goal: () => hpLevel() >= COWS, stop: over, field: COW_FIELD });
+        console.log(`CRABS_COWS ${JSON.stringify({ walk: field.ticks, hp: hp(), hpMin, max: hpLevel(), ranged: level(), hurt, left: arrows(), ...camp, ticks: s.tick() - t })}`);
+        if (camp.why !== 'goal') throw Error(`the cows end with Hitpoints ${hpLevel()} of ${COWS}: ${camp.why}`);
     }
-    const toCrabs = async () => {
-        const p = s.sdk.getState()?.player;
-        let last: Awaited<ReturnType<typeof walkPath>> | undefined;
-        for (const part of roadAhead({ x: p?.worldX ?? 0, z: p?.worldZ ?? 0 })) {
-            if ((s.sdk.getState()?.player?.worldZ ?? 0) < 3600) await eatToFull(s);
-            last = await walkPath(await sessionWalker(s), [part], { stop: over });
-            if (!last.ok) break;
-        }
-        return last!;
-    };
-    let way = await toCrabs();
-    if (!way.ok && !over()) { console.log(`CRABS_WAY_AGAIN ${way.detail ?? ''}`); way = await toCrabs(); }
+    if (arg('CRABS', 1) === 0) { await finish([s], hpLevel() >= COWS, `iron-crabs cows hitpoints=${hpLevel()} level=${level()} ticks=${s.tick() - start} hpMin=${hpMin} hurt=${hurt} arrows=${arrows()}`); process.exit(process.exitCode ?? 0); }
+    if (south() && hpLevel() < WOLF_ROAD_HITPOINTS) throw Error(`the wolf on the road to the crabs needs Hitpoints ${WOLF_ROAD_HITPOINTS}, the account has ${hpLevel()}`);
+    if (south()) {
+        const before = await walkPath(await sessionWalker(s), [{ ...BEFORE_WOLF, tol: 3 }], { stop: over });
+        if (!before.ok) throw Error(`the way to the wolf failed: ${before.detail ?? ''}`);
+        await eatToFull(s);
+    }
+    const way = await walkPath(await sessionWalker(s), [{ x: CRAB_BEACH.x, z: CRAB_BEACH.z, tol: 4 }], { stop: over });
     if (!way.ok) throw Error(`the way to the crabs failed: ${way.detail ?? ''}`);
     if (!await ensureRangedRapidStyle(s)) throw Error('Rapid is not set');
     console.log(`CRABS_WAY ${JSON.stringify({ ticks: s.tick() - start, hp: hp(), arrows: arrows() })}`);

@@ -9,19 +9,13 @@ import { equipBatchFastOrBot } from './tick-combat';
  * at most, and an account with 10 Hitpoints can start here.
  */
 export const CRAB_BEACH = { x: 2706, z: 3720, level: 0 };
-/** The only road from Catherby to the beach. The planner closes the ground of a wolf (6 tiles of this road) and of a black unicorn (41 tiles) to an
- *  account with few Hitpoints, but an account that stands on such ground may walk out of it (danger/guard.ts guardWalk). So a part ends on the first tile
- *  of each ground. The damage check of the walk still judges each part. Without the parts, the walker turned to the dead end at 2693,3596. */
-export const CRAB_ROAD: readonly { x: number; z: number; tol: number }[] = [
-    { x: 2656, z: 3588, tol: 0 }, { x: 2673, z: 3626, tol: 2 }, { x: 2695, z: 3652, tol: 0 }, { ...CRAB_BEACH, tol: 4 },
-];
-/** The parts of the road that are still ahead of a tile. East of the wolf, up to z 3600, are pockets between walls: from there it goes back to the first part. */
-export const roadAhead = (t: { x: number; z: number }): typeof CRAB_ROAD =>
-    CRAB_ROAD.slice(t.z < 3588 || (t.z < 3600 && t.x > 2657) ? 0 : t.z < 3625 ? 1 : t.z < 3652 ? 2 : 3);
-/** The road from Catherby to the beach has four tiles in reach of a wolf that hits up to 6, with walls on the other side. The walk guard wants more than
- *  12 Hitpoints for it. So a new account first shoots the people beside the arrow shop: 7 Hitpoints each, hits up to 1, and none attacks first. */
-export const CATHERBY_PEOPLE: CrabField = { ids: new Set([1, 2, 3, 4, 5, 6]), at: { x: 2816, z: 3440 }, holds: t => far(t, { x: 2810, z: 3436 }) <= 14 };
-export const WOLF_ROAD_HITPOINTS = 13;
+/** The cows north-east of the Ardougne market: 8 Hitpoints each, hits up to 1, and none attacks first. Aemad in the market sells bronze arrows. */
+export const COW_FIELD: CrabField = { ids: new Set([81]), at: { x: 2664, z: 3347 }, holds: t => t.x >= 2654 && t.x <= 2676 && t.z >= 3341 && t.z <= 3358 };
+/** The only road to the beach leads through the ground of a wolf (level 64). That ground is closed to an account with fewer Hitpoints than this
+ *  (danger/threat.ts deadly), and no other road goes there. */
+export const WOLF_ROAD_HITPOINTS = 43;
+/** The last tile south of the wolf. A highwayman can hit on the way there, and one Hitpoint short closes the ground: the account eats here. */
+export const BEFORE_WOLF = { x: 2668, z: 3568 };
 export interface CrabField { ids: ReadonlySet<number>; at: CrabTile; holds: (t: CrabTile) => boolean }
 export const CRABS: ReadonlySet<number> = new Set([1265, 1267]), CRAB_ROCKS: ReadonlySet<number> = new Set([1266, 1268]);
 export interface CrabTile { x: number; z: number }

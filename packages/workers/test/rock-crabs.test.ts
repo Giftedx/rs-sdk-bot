@@ -1,5 +1,7 @@
 import { expect, test } from 'bun:test';
-import { CRAB_BEACH, CRAB_SPOTS, crabStep, crabStyle, IdleZones, inCrabField, type CrabSeen, roadAhead } from '../src/combat/rock-crabs';
+import { CRAB_BEACH, CRAB_SPOTS, crabStep, crabStyle, IdleZones, inCrabField, type CrabSeen, WOLF_ROAD_HITPOINTS } from '../src/combat/rock-crabs';
+import { loadHunters } from '../../core/src/danger/catalog';
+import { deadly } from '../../core/src/danger/threat';
 
 const seen = (o: Partial<CrabSeen>) => crabStep({ me: { x: 10, z: 10 }, crabs: [], rocks: [], piles: [], sinceShot: 99, dead: new Set(), ...o });
 const crab = { index: 1, x: 11, z: 10 }, rock = { index: 2, x: 14, z: 10 }, pile = { id: 884, x: 11, z: 10, count: 3 };
@@ -59,10 +61,8 @@ test('the archer ends his crab before he leaves the idle zones, and leaves the a
     expect(seen({ crabs: [crab], piles: [pile], rocks: [rock], leave })).toEqual({ do: 'back', ...leave });
 });
 
-test('the road to the crabs goes on from the part where the account stands', () => {
-    expect(roadAhead({ x: 2816, z: 3440 }).map(p => p.z)).toEqual([3588, 3626, 3652, 3720]);
-    expect(roadAhead({ x: 2662, z: 3598 }).map(p => p.z)).toEqual([3588, 3626, 3652, 3720]);
-    expect(roadAhead({ x: 2656, z: 3588 }).map(p => p.z)).toEqual([3626, 3652, 3720]);
-    expect(roadAhead({ x: 2670, z: 3625 }).map(p => p.z)).toEqual([3652, 3720]);
-    expect(roadAhead({ x: 2694, z: 3660 }).map(p => p.z)).toEqual([3720]);
+test('the wolf on the road to the crabs is deadly below the Hitpoints that the script asks for', () => {
+    const wolf = loadHunters().find(h => h.id === 95)!;
+    expect(deadly(wolf, 20, WOLF_ROAD_HITPOINTS - 1)).toBe(true);
+    expect(deadly(wolf, 20, WOLF_ROAD_HITPOINTS)).toBe(false);
 });

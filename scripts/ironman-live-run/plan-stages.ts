@@ -550,9 +550,9 @@ export const RANGED_30_ARROW_STEP: RowStep = {
     skipIfOwnedIds: [882], skipIfOwnedMin: RANGED_30_ARROWS, skipAtLevel: { skill: 'Ranged', level: 30 },
 };
 /** The cakes and the arrows of a new account at the rock crabs (cut `ranged-board`). Hickton in Catherby sells both kinds of arrow. */
-const CRAB_CAKES = 4, CRAB_IRON_ARROWS = 120, CRAB_BRONZE_ARROWS = 480;
-const crabArrows = (id: number, count: number): RowStep => ({
-    text: `scripts/route/shelf-buy.ts SHELF_SHOP=hicktons-archery-emporium SHELF_ITEM=${id} SHELF_COUNT=${count}`,
+const CRAB_CAKES = 4, COW_ARROWS = 150, CRAB_IRON_ARROWS = 120, CRAB_BRONZE_ARROWS = 400;
+const crabArrows = (id: number, count: number, shop = 'hicktons-archery-emporium'): RowStep => ({
+    text: `scripts/route/shelf-buy.ts SHELF_SHOP=${shop} SHELF_ITEM=${id} SHELF_COUNT=${count}`,
     trains: { skill: 'Ranged', level: 99 }, skipIfOwnedIds: [id], skipIfOwnedMin: count,
 });
 /**
@@ -2233,6 +2233,10 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
             { text: 'scripts/route/sell-goods.ts betty', quest: 'Hazeel Cult', skipIfOwnedIds: [557], skipIfOwnedMin: 6, fundsRest: true },
             sweep('hazeelcult', 'Hazeel Cult', ['HAZEEL_SIDE=evil']),
             { text: `scripts/route/stall-cakes.ts ${CRAB_CAKES}`, trains: { skill: 'Ranged', level: 99 }, skipIfOwnedIds: [1891, 1901], skipIfOwnedMin: CRAB_CAKES },
+            // The wolf on the road to the crabs is deadly below Hitpoints 43: the cows beside the market give them.
+            { text: 'scripts/aio-logistics.ts walk-to 2614 3293 0', trains: { skill: 'Hitpoints', level: 43 }, skipIfOwnedIds: [882], skipIfOwnedMin: COW_ARROWS },
+            { ...crabArrows(882, COW_ARROWS, 'aemads-adventuring-supplies'), trains: { skill: 'Hitpoints', level: 43 } },
+            { text: 'scripts/iron-crabs.ts COWS=43 CRABS=0', trains: { skill: 'Hitpoints', level: 43 } },
             // One visit to Hickton with the coins in the pack: the shop buyer goes to the bank after each 50 arrows.
             { text: 'scripts/aio-logistics.ts walk-to 2822 3442 0', trains: { skill: 'Ranged', level: 99 }, skipIfOwnedIds: [882], skipIfOwnedMin: CRAB_BRONZE_ARROWS },
             crabArrows(884, CRAB_IRON_ARROWS), crabArrows(882, CRAB_BRONZE_ARROWS),
