@@ -34,7 +34,7 @@ export const FARM_TREES: readonly FarmTree[] = [
     ...([[3000, 3311], [3000, 3309], [3002, 3307], [3002, 3316], [3010, 3308], [3008, 3304], [3013, 3306], [3008, 3315]] as const).map(([x, z]) => ({ x, z, size: 2, oak: false })),
 ];
 
-interface Farm { readonly flags: Int32Array; readonly near: number[][]; readonly run: number[][]; readonly toOaks: Int16Array; readonly beside: number[][] }
+export interface Farm { readonly flags: Int32Array; readonly near: number[][]; readonly run: number[][]; readonly toOaks: Int16Array; readonly beside: number[][] }
 const farms = new Map<Gate, Farm>();
 const flagAt = (f: Int32Array, x: number, z: number) => f[idOf(x, z)]!;
 
@@ -48,7 +48,7 @@ function canStep(f: Int32Array, x: number, z: number, dx: number, dz: number): b
 }
 
 /** Read the collision map once. initPathfinding() must run first; the map counts each door as open and holds no open leaf. */
-function theFarm(gate: Gate = 'shut'): Farm {
+export function theFarm(gate: Gate = 'shut'): Farm {
     const old = farms.get(gate);
     if (old) return old;
     const flags = new Int32Array(N), near: number[][] = [], beside: number[][] = [];
@@ -77,20 +77,20 @@ function theFarm(gate: Gate = 'shut'): Farm {
 }
 
 /** The next tile of the rat, as PathingEntity.pathToTarget and the naive step of the server give it. */
-export function ratStep(rat: number, me: number, gate: Gate = 'shut'): number {
-    const { flags } = theFarm(gate), [x, z] = tileOf(rat), [a, b] = tileOf(me), dx = x - a, dz = z - b;
+export function ratStep(rat: number, me: number, gate: Gate = 'shut', taken = -1): number {
+    const { flags } = theFarm(gate), free = (i: number) => i !== taken, [x, z] = tileOf(rat), [a, b] = tileOf(me), dx = x - a, dz = z - b;
     if (Math.abs(dx) + Math.abs(dz) <= 1) return rat;
     const sum = dx + dz, diff = dx - dz;
     let wx = a, wz = b;
     if (diff < 0 && sum < 0) wx--; else if (sum >= 0 && diff <= 0) wz++; else if (diff > 0 && sum > 0) wx++; else wz--;
     const sx = Math.sign(wx - x), sz = Math.sign(wz - z);
-    if (sx && sz && canStep(flags, x, z, sx, sz)) return idOf(x + sx, z + sz);
-    if (sx && canStep(flags, x, z, sx, 0)) return idOf(x + sx, z);
-    if (sz && canStep(flags, x, z, 0, sz)) return idOf(x, z + sz);
+    if (sx && sz && free(idOf(x + sx, z + sz)) && canStep(flags, x, z, sx, sz)) return idOf(x + sx, z + sz);
+    if (sx && free(idOf(x + sx, z)) && canStep(flags, x, z, sx, 0)) return idOf(x + sx, z);
+    if (sz && free(idOf(x, z + sz)) && canStep(flags, x, z, 0, sz)) return idOf(x, z + sz);
     return rat;
 }
 
-const next = (rat: number, me: number): boolean => { const [x, z] = tileOf(rat), [a, b] = tileOf(me); return Math.abs(x - a) + Math.abs(z - b) === 1; };
+export const next = (rat: number, me: number): boolean => { const [x, z] = tileOf(rat), [a, b] = tileOf(me); return Math.abs(x - a) + Math.abs(z - b) === 1; };
 /** One walked step brings the player there. A corner of a tree can put a tile beside the player 2 steps away, which needs a run. */
 export const oneStep = (from: number, to: number): boolean => theFarm().near[from]!.includes(to);
 export function keepsRat(x: number, z: number): boolean {

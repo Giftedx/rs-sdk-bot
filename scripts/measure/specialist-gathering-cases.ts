@@ -226,6 +226,22 @@ export const SPECIALIST_GATHERING_EXTERNAL_CASES: BenchCase[] = [
         timeoutMs: 600_000,
         output: /\bbeatTicks=(\d+)/,
     })),
+    ...(['', '-late'] as const).map((late): BenchCase => ({
+        // The same oaks with both rats of the pen (rat-pair.ts).
+        key: `extra:rat-pair-short${late}`,
+        script: 'scripts/measure/rat-oaks.ts',
+        preset: 'fresh_lumbridge',
+        presetConfig: {
+            position: { x: 3030, z: 3288, level: 0 },
+            skills: { Woodcutting: 50 },
+            inventory: [{ id: 1353, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }, { id: 841, count: 1 }, { id: 882, count: 25 }],
+        },
+        scriptArgs: ['ROLLS=150', 'CAP=900', 'BEAT_TRACE=700', 'PAIR=1'],
+        engineEnv: { SIM_LIVE_CROWD: '1', ...(late ? { SIM_LATE_CLICKS: '1' } : {}) },
+        pass: stdout => /^RESULT ok /m.test(stdout),
+        timeoutMs: 600_000,
+        output: /\bbeatTicks=(\d+)/,
+    })),
     ...(['', '-late', '-axe'] as const).map((kind): BenchCase => ({
         // The whole Woodcutting run of a new Iron Man account alone. "-axe" stops with the steel axe in the pack.
         key: `extra:iron-woodcutting-solo${kind}`,

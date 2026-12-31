@@ -12,14 +12,14 @@ import {
 
 const SHORTBOW = 841, ARROWS = 882;
 type Stop = () => boolean;
-const here = (s: Session): Tile | undefined => { const p = s.sdk.getState()?.player; return p ? [p.worldX, p.worldZ] : undefined; };
-const far = (a: Tile, b: Tile) => Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1]));
-const send = (s: Session, a: Record<string, unknown>) => s.direct({ ...a, reason: 'SDK' } as never);
-const walk = (s: Session, to: Tile, running = true) => send(s, { type: 'walkTo', x: to[0], z: to[1], running });
-const wornArrows = (s: Session) => s.sdk.getState()?.equipment.find(i => i?.id === ARROWS);
+export const here = (s: Session): Tile | undefined => { const p = s.sdk.getState()?.player; return p ? [p.worldX, p.worldZ] : undefined; };
+export const far = (a: Tile, b: Tile) => Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1]));
+export const send = (s: Session, a: Record<string, unknown>) => s.direct({ ...a, reason: 'SDK' } as never);
+export const walk = (s: Session, to: Tile, running = true) => send(s, { type: 'walkTo', x: to[0], z: to[1], running });
+export const wornArrows = (s: Session) => s.sdk.getState()?.equipment.find(i => i?.id === ARROWS);
 
 /** The click that opens the closed door on `at`, or shuts the open one. Undefined when the door has no such option or is out of view. */
-function doorClick(s: Session, at: Tile, verb: RegExp) {
+export function doorClick(s: Session, at: Tile, verb: RegExp) {
     for (const l of s.sdk.getState()?.nearbyLocs ?? []) {
         if (l.x !== at[0] || l.z !== at[1] || !/door|gate/i.test(l.name)) continue;
         const op = l.optionsWithIndex.find(o => verb.test(o.text));
@@ -27,7 +27,7 @@ function doorClick(s: Session, at: Tile, verb: RegExp) {
     }
     return undefined;
 }
-const closedDoor = (s: Session, at: Tile) => doorClick(s, at, /^open$/i);
+export const closedDoor = (s: Session, at: Tile) => doorClick(s, at, /^open$/i);
 async function openDoor(s: Session, at: Tile, stop: Stop): Promise<void> {
     for (let i = 0; i < 6 && !stop(); i++) {
         const door = closedDoor(s, at);
@@ -37,7 +37,7 @@ async function openDoor(s: Session, at: Tile, stop: Stop): Promise<void> {
     }
     if (!stop()) throw Error(`the door at ${at.join(',')} did not open`);
 }
-async function goTo(s: Session, to: Tile, stop: Stop, within = 0): Promise<void> {
+export async function goTo(s: Session, to: Tile, stop: Stop, within = 0): Promise<void> {
     for (let i = 0; i < 5 && !stop(); i++) {
         const at = here(s);
         if (at && far(at, to) <= within) return;
@@ -61,11 +61,11 @@ export async function readyBow(s: Session): Promise<void> {
     await send(s, { type: 'clickComponent', componentId: RETALIATE_ON });
 }
 
-const rats = (s: Session) => (s.sdk.getState()?.nearbyNpcs ?? []).filter(n => /^rat$/i.test(n.name) && n.hp !== 0)
+export const rats = (s: Session) => (s.sdk.getState()?.nearbyNpcs ?? []).filter(n => /^rat$/i.test(n.name) && n.hp !== 0)
     .map(n => ({ npc: n, at: [n.tileX ?? n.x, n.tileZ ?? n.z] as Tile })).filter(r => inMap(...r.at));
 
 /** From the road at 3030,3288 to the pen. Opens each door that the way out needs, too. */
-async function enterFarm(s: Session, stop: Stop): Promise<void> {
+export async function enterFarm(s: Session, stop: Stop): Promise<void> {
     await openDoor(s, PEN_DOORS[0]!, stop);
     await openDoor(s, PEN_DOORS[1]!, stop);
     await openDoor(s, FIELD_DOOR, stop);
