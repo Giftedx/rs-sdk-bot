@@ -3429,3 +3429,26 @@ auto-retaliates with a dragon dagger (p). Times are ticks from the first tick to
     So shared holds alone bring nothing, and Tele Block by three casters is the part that stops enemies. No account of the army died. Evidence: hosted runs 52693694506 (seeds 25 to 39), 52694189118
     and 52693426842 (seeds 25 to 69), branch `claude/next-pvp-chase`. Gap: the wait against no wait is not settled, because the two benches disagree; the
     single-way pocket and the guards of the Lava Maze are not measured with the repair.
+108. **In a duel, the armour decides, so the account brings the build that beats what the rival wears.** Claim: with no Wilderness and no way to run, robes lose to
+    the bow, dragonhide loses to Verac's flail, and Verac's set loses to Ice Barrage. Wins of 48 fights, and the net damage for each 100 ticks:
+
+    | Build | against Ahrim's robes, Ice Barrage | against dragonhide, bow | against Verac's set, flail only | against Torag's plate, whip and bow |
+    |---|---|---|---|---|
+    | dragonhide, magic shortbow, longbow special | 48, +51.5 | 24, +0.2 | 0, -57.1 | 8, -25.1 |
+    | Verac's set, flail only, longbow special | 1, -57.3 | 48, +49.4 | 29, +4.9 | 46, +41.3 |
+    | Ahrim's set, Ice Barrage, spare recoil rings | 25, +6.6 | 0, -38.1 | 48, +60.0 | 26, +11.7 |
+    | Ahrim's robes, Saradomin Strike with Charge | 11, -14.2 | 1, -31.1 | 30, +20.9 | 41, +37.5 |
+
+    The duel mode reads the rival's worn armour before each duel and brings the answer (`packages/workers/src/pvp/duel-book.ts`). In the arena, with the bank, the boosts and
+    the change of gear between duels, it won 32 of 32 duels against the four kinds of armour, 53 to 66 ticks (median) from one duel to the next.
+    Conditions: maxed accounts, bench `^extra:spar-duelopt-build-`, seeds 21 to 28, both sides on `scripts/pk-champion.json` with `mainStyle`; `^extra:duel-book-`, seeds 7 and 8.
+    Evidence: hosted runs 53037286986, 53037300847, 53037250985. Gap: every rival is this fight loop; no fight against another bot or a person.
+109. **A weapon shown for one tick beat the overhead of this loop at every hit, and `mainStyle` answers it.** Claim: a melee build that shows the bow for the one tick before
+    each hit (`fakieLast`) met Protect from Melee at 3% of its hits, because the loop followed the shown weapon and the predictions. With `mainStyle: 10, mainShare: 0.6` the loop prays against
+    the weapon that the rival held in six of the last ten ticks. Net damage for each 100 ticks, without and with it: melee only -43.5 and -20.3, a mage -63.8 and -22.7, bow only +27.7 and +30.3, a rival that
+    changes its style +0.4 and +1.2. Conditions: 48 fights for each cell, seeds 21 to 28, `^extra:spar-duelopt-guard-`. Evidence: hosted run 53036860932. A count of the rival's attack animations does not work: a hit
+    taken in the same tick covers the animation. Gap: not in the champion file, so the other PvP modes do not have it.
+110. **The loop cast Charge again and again.** The server does not send varp 272 (`all.varp` has no transmit), so the client reads 0, and the loop took that for "no charge": 462 casts in 8 fights, each in place of an
+    attack. The game's messages now decide. The Saradomin Strike build against Verac's set went from -36.9 to +24.2 for each 100 ticks. Evidence: hosted runs 53035671415 and 53036221217.
+111. **A Barrows weapon that was used once was never wielded again**, because its id changes at the first hit and the kit held the old id. `heldKit` follows the id. Verac's set against the plate went from
+    -19.7 to +14.4 for each 100 ticks. Evidence: hosted runs 53031055276 and 53031676658.
