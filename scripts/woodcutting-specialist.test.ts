@@ -1,57 +1,33 @@
-import { describe, expect, test } from 'bun:test';
-import {
-    WOODCUTTING_SPECIALIST_SUPPLIES,
-    BARB_OAK_CENTERS,
-    BARB_NORMAL_CENTERS,
-    OBJ_RUNE_AXE,
-    OBJ_KNIFE,
-    OBJ_LOGS,
-    OBJ_DRAGON_BONES,
-    OBJ_PRAYER_POTION_4,
-    OBJ_HOLY_SYMBOL,
-    planWoodcuttingTotals,
-    selectInlineOakDropSlot,
-} from './woodcutting-specialist';
-import { OBJ_DUELING_8 } from './gathering-specialist-lib';
-import { xpForLevel } from '../packages/planner/src/curve';
+import { expect, test } from 'bun:test';
+import { dropSlots, isBesideTree, logChance, OBJ_LOGS, OBJ_WILLOW_LOGS, rankStands, TWIN_TREES, WOODCUTTING_SPECIALIST_SUPPLIES } from './woodcutting-specialist';
 
-describe('woodcutting specialist hybrid 2t/3t route', () => {
-    test('supply inventory fits cleanly inside the 25 free slots after dropping tutorial junk', () => {
-        // Stackable Air/Mind runes take 1 slot each; 15 junk items dropped leave 25 slots for the 25-slot kit.
-        const stackables = new Set([556, 558]);
-        const slotsUsed = Object.entries(WOODCUTTING_SPECIALIST_SUPPLIES)
-            .reduce((n, [id, count]) => n + (stackables.has(Number(id)) ? 1 : count), 0);
-        expect(slotsUsed).toBeLessThanOrEqual(25);
-        expect(WOODCUTTING_SPECIALIST_SUPPLIES[OBJ_RUNE_AXE]).toBe(1);
-        expect(WOODCUTTING_SPECIALIST_SUPPLIES[OBJ_KNIFE]).toBe(1);
-        expect(WOODCUTTING_SPECIALIST_SUPPLIES[OBJ_LOGS]).toBe(1);
-        expect(WOODCUTTING_SPECIALIST_SUPPLIES[OBJ_DUELING_8]).toBe(1);
-        expect(WOODCUTTING_SPECIALIST_SUPPLIES[556]).toBe(150);
-        expect(WOODCUTTING_SPECIALIST_SUPPLIES[558]).toBe(150);
-        expect(WOODCUTTING_SPECIALIST_SUPPLIES[OBJ_DRAGON_BONES]).toBe(11);
-        expect(WOODCUTTING_SPECIALIST_SUPPLIES[OBJ_PRAYER_POTION_4]).toBe(5);
-        expect(WOODCUTTING_SPECIALIST_SUPPLIES[OBJ_HOLY_SYMBOL]).toBe(1);
-    });
+const NEAR_OAKS = { x: 2594, z: 3065 };
 
-    test('normal-to-oak totals hit level 99 in 3 normal + 1,064 oak logs across multiway Draynor Jail oaks', () => {
-        const totals = planWoodcuttingTotals();
-        expect(totals.normalLogs).toBe(3);
-        expect(totals.oakLogs).toBe(1064);
-        expect(totals.totalXp).toBeGreaterThanOrEqual(xpForLevel(99));
-        expect(BARB_OAK_CENTERS.length).toBe(3);
-        expect(BARB_NORMAL_CENTERS.length).toBe(4);
-    });
+test('the kit fits in the 25 free slots after the junk drop', () => {
+    const stackables = new Set([556, 558]);
+    const slots = Object.entries(WOODCUTTING_SPECIALIST_SUPPLIES).reduce((n, [id, count]) => n + (stackables.has(Number(id)) ? 1 : count), 0);
+    expect(slots).toBeLessThanOrEqual(25);
+});
 
-    test('selectInlineOakDropSlot picks a single oak/willow slot on a full 28-slot inventory to avoid a 1t drop stall', () => {
-        const fakeSess: any = {
-            sdk: {
-                getInventory: () => [
-                    { id: OBJ_LOGS, slot: 0, count: 1 },
-                    { id: OBJ_KNIFE, slot: 1, count: 1 },
-                    ...Array.from({ length: 26 }, (_, i) => ({ id: 1521, slot: i + 2, count: 1 })),
-                ],
-            },
-        };
-        expect(selectInlineOakDropSlot(fakeSess)).toBe(2);
-    });
+test('the stand between two trees of a kind wins', () => {
+    const oak = rankStands(TWIN_TREES, NEAR_OAKS, 20, 3)[0]!;
+    expect(TWIN_TREES.filter(t => t.kind === 'oak' && isBesideTree(oak.x, oak.z, t))).toHaveLength(2);
+    const willow = rankStands(TWIN_TREES, { x: 2605, z: 3060 }, 90, 2.5)[0]!;
+    expect({ x: willow.x, z: willow.z }).toEqual({ x: 2606, z: 3058 });
+});
+
+test('oaks win at level 40 and willows win at level 90', () => {
+    expect(rankStands(TWIN_TREES, NEAR_OAKS, 40, 2.5)[0]!.tree.kind).toBe('oak');
+    expect(rankStands(TWIN_TREES, NEAR_OAKS, 90, 2.5)[0]!.tree.kind).toBe('willow');
+});
+
+test('a rune axe always takes an oak log from level 60 and no willow log below level 30', () => {
+    expect(logChance('oak', 61)).toBe(1);
+    expect(logChance('willow', 29)).toBe(0);
+    expect(logChance('willow', 99)).toBeCloseTo(176 / 256, 5);
+});
+
+test('the drops keep three normal logs for the knife', () => {
+    const inv = [...Array.from({ length: 4 }, (_, slot) => ({ id: OBJ_LOGS, slot })), { id: OBJ_WILLOW_LOGS, slot: 9 }];
+    expect(dropSlots(inv)).toEqual([9, 3]);
 });
