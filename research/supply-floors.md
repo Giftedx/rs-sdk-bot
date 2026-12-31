@@ -471,9 +471,14 @@ A log fire and a Jogre bone fire have separate clocks, so the 4 ticks of a log d
 2,250 XP. A walk or a click on a ground item clears the timer. So the log after the start of the timer comes from the pack, and
 its fire pushes the player to the next tile, where a second bone lies. Each bone fire uses 2 bones and no ticks.
 
-Route (`scripts/firemaking-jogre.ts`): 139 logs and 48 bone fires in place of 157 logs. 8 helpers lay 275 items: logs 2,
-oak 4, willow 9, maple 16, yew 30, magic 118, Jogre bones 96. Jogres drop the bones. 22 magic logs lie after the plan, and the
-first ground logs of a tier have a log of the tier before beside them. They burn when a fire was lost.
+Route (`scripts/firemaking-jogre.ts`): 135 logs and 63 bone fires in place of 157 logs. 8 helpers bring 320 items: logs 2,
+oak 4, willow 9, maple 16, yew 33, magic 130, Jogre bones 126. Jogres drop the bones. 33 magic logs lie after the plan, and the
+first logs of a tier have a log of the tier before beside them. They burn when a fire was lost.
+
+4 helpers lay 218 items. 4 helpers each hand over a full pack of 27 items in the 4 ticks between two log fires, so the player
+picks up less and starts the bone timer more often. CODE-READ (`interface_trade/scripts/trade.rs2`): the player asks before its
+log burns, and then the same clicks end the trade in time for both orders of the two players. A log click closes an open trade
+and the items go back, so a failed trade costs bone fires and no log fire. A second try comes one fire later.
 
 A click that reaches the server one tick late starts a new 4-tick attempt for a log. `SIM_LATE_CLICKS` plays such clicks, and
 `scripts/measure/fm-line-world.ts` gives the share of runs under a time from a copy of the server rules.

@@ -44,9 +44,9 @@ export const JOGRE_WALLS: ReadonlySet<string> = new Set(['3089,3260', '3089,3258
 // One letter for each act: G ground log, P pack log, J Jogre fire, a start of the Jogre timer, l take a log, b take a bone,
 // r trade request before a fire, T trade of a full pack after it.
 // From a search over the tiles, the pack and the XP curve: 133 logs and 67 Jogre fires from an empty pack.
-export const JOGRE_PLAN = 'GGGlPGlbPGbbGbbGlbGGaPJbGlbGaPJlGGaPJlGaPJlGaPJlGaPJlGGaPJbGGlbGGaPJlGGaPJlGGaPJrGTGaPJaPJPaPJaPJPaPJaPJPaPJaPJPPa'
-    + 'PJaPJGaPJGGGlrPTGaPJaPJPPaPJaPJPaPJaPJPaPJaPJGaPJaPJGaPJlGaPJrGTGaPJaPJGaPJaPJGGaPJaPJGaPJaPJGaPJaPJGaPJaPJGaPJlGa'
-    + 'PJrGTGaPJaPJGaPJaPJGaPJaPJGaPJaPJGaPJaPJGaPJaPJGaPJbGGllGaPJaPJGGlbGaPJ';
+export const JOGRE_PLAN = 'bGGGbbGGbbGGbbGlbGllGGaPJGllGaPJGGaPJGaPJlGaPJGaPJlGGaPJbGGlbGGaPJlGGaPJlGGaPJrGTGaPJaPJPaPJaPJPaPJaPJPaPJaPJPPaPJ'
+    + 'aPJGaPJGGGlrPTGaPJaPJPPaPJaPJPaPJaPJPaPJaPJGaPJaPJGaPJlGaPJrGTGaPJaPJGaPJaPJGGaPJaPJGaPJaPJGaPJaPJGaPJaPJGaPJlGaPJ'
+    + 'rGTGaPJaPJGaPJaPJGaPJaPJGaPJaPJGaPJaPJGaPJaPJGaPJbGGllGaPJaPJGGlbGaPJ';
 /** The logs and the bones of each trade. */
 export const JOGRE_TRADES: readonly (readonly [number, number])[] = [[16, 11], [15, 12], [13, 14], [13, 14]];
 

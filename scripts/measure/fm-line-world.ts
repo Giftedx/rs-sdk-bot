@@ -32,6 +32,8 @@ export async function playLine(ops: readonly FmOp[], drops: readonly Drop[], o: 
     const shuffle = o.order ?? Math.random;
     let order: Trader[] = [], reroll = 0, given = 0;
     let tick = 0, xp = o.xp ?? 0, clock = -1, freeAt = 0, timer = 0, trigger = false, lateTicks = 0;
+    // The level messages: `levels` wait, one is open. Each opens in the queue step of a tick, after the clicks and the bone timer.
+    let levels = 0, message = false, closing = false;
     let target: { id: number; x: number; z: number; op: number } | undefined, way: { x: number; z: number } | undefined, resume: (() => void) | undefined;
     const watchers = new Set<() => void>();
     const level = () => levelForXp(xp);
@@ -41,7 +43,7 @@ export async function playLine(ops: readonly FmOp[], drops: readonly Drop[], o: 
         const at = { x: me.x, z: me.z };
         me.x += JOGRE_WALLS.has(`${me.x},${me.z}`) ? 1 : -1;
         freeAt = tick + 1;
-        resume = () => { const k = lying(id, at); if (k >= 0) ground.splice(k, 1); xp += gain; };
+        resume = () => { const k = lying(id, at); if (k >= 0) ground.splice(k, 1); const was = level(); xp += gain; if (level() > was) levels++; };
     };
     const light = (id: number, x: number, z: number) => {
         const kind = tier(id)!;
@@ -85,7 +87,7 @@ export async function playLine(ops: readonly FmOp[], drops: readonly Drop[], o: 
         if (Math.abs(other.x - t.x) + Math.abs(other.z - t.z) !== 1) return;
         const who = t.ask;
         t.ask = -1;
-        if (other.screen || (other === me && resume)) return;
+        if (other.screen || (other === me && (resume || message))) return;
         t.partner = who;
         if (other.partner === k && t.status === 'asked') {
             for (const p of [t, other]) Object.assign(p, { screen: 'offer', status: '', ask: -1, way: undefined });
@@ -103,6 +105,8 @@ export async function playLine(ops: readonly FmOp[], drops: readonly Drop[], o: 
     const packet = (a: Act) => {
         if (a.type === 'clickComponent' || a.type === 'clickComponentWithOption') { tradeClick(me, a); return; }
         close(me);
+        // A close click works in the queue step. Each other click closes the message at once.
+        if (a.type === 'closeModal') closing = true; else message = false;
         if (a.type === 'interactPlayer') { target = undefined; way = undefined; me.ask = Number(a.playerIndex); return; }
         if (a.type !== 'closeModal') me.ask = -1;
         if (a.type === 'interactGroundItem') { way = undefined; target = { id: Number(a.itemId), x: Number(a.x), z: Number(a.z), op: Number(a.optionIndex) }; return; }
@@ -136,13 +140,15 @@ export async function playLine(ops: readonly FmOp[], drops: readonly Drop[], o: 
     const turn = () => {
         if (tick < freeAt) return;
         if (resume) { resume(); resume = undefined; }
+        if (closing) closing = message = false;
         if (me.screen) return;
-        if (timer && tick >= timer && tick >= freeAt) {
+        if (timer && tick >= timer && tick >= freeAt && !message) {
             const k = lying(OBJ_JOGRE_BONES, me);
             if (k < 0) timer = 0;
             else if (roll()) { timer = 0; burn(OBJ_JOGRE_BONES, JOGRE_XP); return; } else timer = tick + 3;
         }
         if (tick <= freeAt && resume) return;
+        if (levels && !message) { levels--; message = true; }
         const there = () => !!target && me.x === target.x && me.z === target.z;
         const act = () => {
             const t = target!;
@@ -153,9 +159,9 @@ export async function playLine(ops: readonly FmOp[], drops: readonly Drop[], o: 
             ground.splice(k, 1);
             if (room >= 0) pack[room] = t.id; else pack.push(t.id);
         };
-        if (me.ask >= 0) { moved(); request(me); return; }
+        if (me.ask >= 0) { moved(); if (!message) request(me); return; }
         // The server lights or takes a ground item in a tick without a step.
-        if (target) { moved(); if (there()) act(); else step(target); } else if (way) { step(way); if (me.x === way.x && me.z === way.z) way = undefined; }
+        if (target) { moved(); if (!there()) step(target); else if (!message) act(); } else if (way) { step(way); if (me.x === way.x && me.z === way.z) way = undefined; }
     };
     const session = (t: Trader) => ({
         tick: () => tick,
@@ -163,7 +169,7 @@ export async function playLine(ops: readonly FmOp[], drops: readonly Drop[], o: 
         direct: (a: Act) => { t.inbox.push(a); return Promise.resolve({ success: true }); },
         sdk: {
             getState: () => ({
-                player: { worldX: t.x, worldZ: t.z }, groundItems: ground, tick, modalOpen: t.screen !== '',
+                player: { worldX: t.x, worldZ: t.z }, groundItems: ground, tick, modalOpen: t.screen !== '', dialog: { isOpen: t === me && message },
                 nearbyPlayers: all.flatMap((p, index) => (p === t ? [] : [{ index, name: NAME(index), worldX: p.x, worldZ: p.z }])),
             }),
             getTradeState: () => ({

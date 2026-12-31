@@ -210,9 +210,9 @@ describe('Declarative specialist Campaign specs & manifest loading', () => {
         expect(fmCounts.get(1521)).toBe(4);
         expect(fmCounts.get(1519)).toBe(9);
         expect(fmCounts.get(1517)).toBe(16);
-        expect(fmCounts.get(1515)).toBe(30);
-        expect(fmCounts.get(1513)).toBe(118);
-        expect(fmCounts.get(3125)).toBe(96);
+        expect(fmCounts.get(1515)).toBe(33);
+        expect(fmCounts.get(1513)).toBe(130);
+        expect(fmCounts.get(3125)).toBe(126);
 
         const retiredFletch = getSpecialistCampaignSpec('justthetip')!;
         expect(retiredFletch.status).toBe('retired');
