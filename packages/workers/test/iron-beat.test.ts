@@ -42,6 +42,25 @@ test.each([1, 2] as const)('with hits at lead %d an ore takes less than 2.9 tick
     expect(beat.longest).toBeLessThanOrEqual(LOCK_TICKS);
 });
 
+test('one late cast still holds the monsters off', () => {
+    // npc_combat.rs2 lets a monster attack 8 ticks after the last cast.
+    for (const lead of [1, 2] as const) expect(play(new IronBeatPlan(ROCKS, 13), 120, lead).longest + 1).toBeLessThan(8);
+});
+
+test('the search gives the same roll as the search with objects did', () => {
+    // The choices of the search with objects: stand x, stand z, rock, roll, hit, cast.
+    const plan = new IronBeatPlan(ROCKS, 13), never = -Infinity, seen: unknown[] = [];
+    for (const [at, back, clock] of [
+        [[3098, 3765], [113, never, never, never, 105, 104, 110, never], { last: 96, lead: 2 }],
+        [[3102, 3765], [never, 109, never, 103, 106, never, 113, 108], { last: 98, lead: 1, now: false }],
+        [[3100, 3764], [never, never, never, never, 113, never, never, never], undefined],
+    ] as const) {
+        const n = plan.next(100, { x: at[0], z: at[1] }, back, clock)!;
+        seen.push([n.stand.x, n.stand.z, n.rock, n.roll, n.hit, n.cast]);
+    }
+    expect(seen).toEqual([[3098, 3766, 1, 103, false, 101], [3100, 3767, 2, 103, false, 104], [3098, 3765, 0, 103, false, undefined]]);
+});
+
 test('a step around a rock corner counts as two steps', () => {
     expect(new IronBeatPlan(ROCKS, 13).stepsFrom({ x: 3100, z: 3767 }).get('3101,3766')).toBe(2);
 });

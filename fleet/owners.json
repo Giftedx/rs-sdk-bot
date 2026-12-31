@@ -40,6 +40,10 @@
    "side": "local",
    "server": "rs-sdk-demo.fly.dev"
   },
+  "KnifeLobber": {
+   "side": "local",
+   "server": "rs-sdk-demo.fly.dev"
+  },
   "Magicwanda": {
    "side": "local",
    "server": "rs-sdk-demo.fly.dev"
@@ -105,6 +109,10 @@
    "server": "rs-sdk-demo.fly.dev"
   },
   "Shaftsinker": {
+   "side": "local",
+   "server": "rs-sdk-demo.fly.dev"
+  },
+  "SplashyRocks": {
    "side": "local",
    "server": "rs-sdk-demo.fly.dev"
   },

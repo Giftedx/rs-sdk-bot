@@ -153,7 +153,7 @@ export function parseAckEvidence(ackText: string): AckEvidence {
 export type SupplierDigest = { count: number; source: string | null; configHash: string | null };
 
 export function computeSuppliersDigest(
-    specs: readonly { save: unknown; script: string; args?: string[]; env?: Record<string, string> }[],
+    specs: readonly { save: unknown; script: string; args?: string[]; env?: Record<string, string>; openedBy?: 'worker' }[],
     rootDir: string,
     hashClosure: (entries: string[], root: string, memo?: Map<string, unknown>) => string,
     resolveEntries: (script: string, args: string[], root: string) => string[],
@@ -167,6 +167,7 @@ export function computeSuppliersDigest(
         args: s.args ?? [],
         env: Object.entries(s.env ?? {}).sort(([a], [b]) => a.localeCompare(b)),
         save: s.save,
+        ...(s.openedBy ? { openedBy: s.openedBy } : {}),
     }));
     const configHash = createHash('sha256').update(JSON.stringify(normalized)).digest('hex');
     return {count: specs.length, source, configHash};

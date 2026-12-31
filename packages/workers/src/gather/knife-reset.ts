@@ -194,3 +194,49 @@ export async function runWcKnifeCycle(p: WcKnifeCycleParams): Promise<{
     await p.waitTicks(2);
     return { mode: 'standard', dropped: safeDropSlot !== undefined, modalClosed };
 }
+
+/** One input of the hit beat: end the interaction, click the tree, or cut with the knife and click the tree. */
+export type HitBeatInput = 'none' | 'clear' | 'click' | 'knife';
+
+/** `delay` is `%action_delay`. `chopping` is true while the server repeats the click on the tree. */
+export interface HitBeatState {
+    delay: number;
+    chopping: boolean;
+}
+
+/** Play tick `t` as the server does: the input, then a hit of the attacker, then the interaction with the tree. */
+export function hitBeatTick(s: HitBeatState, t: number, input: HitBeatInput, hit: boolean): HitBeatState & { roll: boolean } {
+    let { delay, chopping } = s;
+    if (input === 'clear') chopping = false;
+    if (input === 'knife') delay = knifeDelay(delay, t);
+    if (input === 'click' || input === 'knife') chopping = true;
+    // auto_retaliate.rs2 returns while the player has an interaction, so a hit on a chopping player changes nothing.
+    if (hit && !chopping && delay < t) delay = t + 1;
+    const roll = chopping && delay === t;
+    if (chopping && delay < t) delay = t + 3;
+    return { delay, chopping, roll };
+}
+
+/**
+ * Pick the input of tick `t` that gives the most rolls in the next `depth` ticks, and the earliest rolls among equals.
+ * `hits` holds the ticks in which the attacker swings. One attacker with a swing each 5 ticks gives 2 rolls in 5 ticks.
+ */
+export function planHitBeat(s: HitBeatState, t: number, hits: ReadonlySet<number>, depth = 13): HitBeatInput {
+    const seen = new Map<string, readonly [number, HitBeatInput]>();
+    const best = (st: HitBeatState, at: number): readonly [number, HitBeatInput] => {
+        if (at >= t + depth) return [0, 'none'];
+        const key = `${at},${Math.max(st.delay, at - 1)},${st.chopping}`;
+        const old = seen.get(key);
+        if (old) return old;
+        let top: readonly [number, HitBeatInput] = [-1, 'none'];
+        for (const input of ['none', 'clear', 'click', 'knife'] as const) {
+            if (input === 'knife' && st.delay >= at) continue;
+            const next = hitBeatTick(st, at, input, hits.has(at));
+            const value = best(next, at + 1)[0] + (next.roll ? 1000 - (at - t) : 0);
+            if (value > top[0]) top = [value, input];
+        }
+        seen.set(key, top);
+        return top;
+    };
+    return best(s, t)[1];
+}
