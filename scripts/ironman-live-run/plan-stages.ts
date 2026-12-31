@@ -2408,9 +2408,6 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
             checkSaves: stringCheck(ALL_BOW_STRINGS),
         }),
     },
-    // The second Smithing pick of The Tourist Trap spares 124 bars and 25 platebodies of the Superheat row. The Grand Tree
-    // trains the Agility 25 that it needs, and laps of the Wilderness course on the way from Lundail give the rest of the pick.
-    // An account for the Slayer board alone (ORDER_CUTS slay-board): Lost City opens Chaeldar, whose tasks are the longest.
     // An account for the Runecraft board alone (ORDER_CUTS rune-board). Plague City, 51 Magic and the body talisman open the
     // teleport loop, and both lamps of One Small Favour replace half of the trips. When the laws of one Lundail trip end, bank
     // batches at the Body altar give the rest. The law talisman of the troll quests would save some ticks, but the Troll General killed
@@ -2441,6 +2438,7 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
             ...spec.steps.filter(s => !s.text.includes('guild-runes.ts')).map(s => ({ ...s, text: s.text.replace(/KEEP_LAWS=\d+/, `KEEP_LAWS=${FAVOUR_LAWS} BODY_BATCH=1`) })),
         ] }),
     },
+    // An account for the Slayer board alone (ORDER_CUTS slay-board): Lost City opens Chaeldar, whose tasks are the longest.
     'slay-board': {
         'knights-sword': withoutNailKit, 'grand-tree': withoutNailKit,
         'rune-mysteries': spec => ({ ...spec, steps: spec.steps.filter(s => s.quest === 'Rune Mysteries Quest') }),
@@ -2449,6 +2447,8 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
         // and failed in one of three plays, so the Slayer worker buys its fish at Alfonse's (buySlayerMeals).
         'slayer-99': spec => ({ ...spec, steps: [SLAY_CAKES_STEP, strictSweep('zanaris', 'Lost City'), ...spec.steps.filter(s => s.text !== SLAYER_MEALS_STEP.text)] }),
     },
+    // The second Smithing pick of The Tourist Trap spares 124 bars and 25 platebodies of the Superheat row. The Grand Tree
+    // trains the Agility 25 that it needs, and laps of the Wilderness course on the way from Lundail give the rest of the pick.
     'two-smithing-picks': {
         'tourist-trap': spec => stepReplace(spec, 'TOURIST_TRAP_PICKS=agility,smithing', 'TOURIST_TRAP_PICKS=smithing,smithing'),
         'grand-tree': spec => { const row = stepSetting(spec, ' sweep grandtree ', 'GT_COURSE=1'); return { ...row, steps: [AGILITY_25_STEP, ...row.steps] }; },
