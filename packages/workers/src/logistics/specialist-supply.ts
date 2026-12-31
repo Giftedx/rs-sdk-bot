@@ -10,6 +10,7 @@ import { countById as countRows } from '../../../core/src/inventory-count';
 import { baseId } from '../../../core/src/obj-pack';
 import { resolveBotEnvPath } from '../../../core/src/practice-paths';
 import { itemsById as catalogItemsById } from '../../../knowledge/src/runtime-catalog';
+import { MAXED_ALTAR_KIT, MAXED_BANK_TRADES, MAXED_CHICKEN_PEN, MAXED_START_KIT, type MaxedKitRow } from './maxed-kit';
 import { planTripOffThread, warmRoutePlans } from '../../../core/src/route-plan';
 import { CRAFTING_EDGE_KITS, RESERVED_ACCOUNTS, type CraftingStones } from '../../../core/src/specialist-boards';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
@@ -903,6 +904,10 @@ export const SLAYER_RUN_KIT: readonly KitSpecItem[] = [
     ...SLAYER_SPECIALIST_KIT.map(b => ({ ...b, count: b.count + (SLAYER_MELEE_KIT.find(a => a.id === b.id)?.count ?? 0) })),
 ];
 
+const maxedSpec = ({ id, certId, count, name }: MaxedKitRow): KitSpecItem => ({ id, name, count, stackable: STACKABLE_IDS.has(id) || (certId === undefined && count > 1) });
+/** All that one holder brings to a Maxed run. */
+export const MAXED_KIT: readonly KitSpecItem[] = mergeKitSpecs(MAXED_START_KIT.map(maxedSpec), [...MAXED_ALTAR_KIT, ...MAXED_BANK_TRADES.flat()].map(maxedSpec));
+
 export const SPECIALIST_KITS = {
     attack: ATTACK_SPECIALIST_KIT,
     'attack-pvp': ATTACK_PVP_SPECIALIST_KIT,
@@ -921,6 +926,7 @@ export const SPECIALIST_KITS = {
     'slayer-melee': SLAYER_MELEE_KIT,
     slayer: SLAYER_SPECIALIST_KIT,
     'slayer-run': SLAYER_RUN_KIT,
+    maxed: MAXED_KIT,
     ranged: RANGED_SPECIALIST_KIT,
     'ranged-msb': RANGED_SPECIALIST_MSB_KIT,
     'ranged-live': RANGED_SPECIALIST_LIVE_KIT,
@@ -1099,6 +1105,17 @@ export function resolveSupplierKitPlan(kitName: string | undefined = process.env
                 { kit: SLAYER_KIT_GIVE.map(g => invSpec(g.certId ?? g.id, g.count)), handoff: SLAYER_HANDOFF, bank: DEFAULT_STAGE_BANK, noted: false },
             ],
             combined: SPECIALIST_KITS['slayer-run'],
+        };
+    }
+    if (raw === 'maxed') {
+        const give = (rows: readonly { id: number; certId?: number; count: number }[]) => rows.map(g => invSpec(g.certId ?? g.id, g.count));
+        return {
+            name: 'maxed',
+            legs: [
+                { kit: give(MAXED_START_KIT), handoff: MAXED_CHICKEN_PEN, bank: DEFAULT_STAGE_BANK, noted: false },
+                ...[MAXED_ALTAR_KIT, ...MAXED_BANK_TRADES].map(rows => ({ kit: give(rows), handoff: DEFAULT_STAGE_BANK, bank: DEFAULT_STAGE_BANK, noted: false })),
+            ],
+            combined: SPECIALIST_KITS.maxed,
         };
     }
     if (raw === 'herblore') {
@@ -1593,6 +1610,9 @@ export async function runSpecialistServe(args: readonly string[], env: Record<st
         // The kit has a ring of dueling, and the planner then compares its teleports too.
         await warmRoutePlans(trips, ['ring_of_dueling_8'], low);
     }
+    if (plan.name === 'runecraft' && parseSupplierRole(args, env) === 'runner') await warmRoutePlans([[BODY_RUINS, EDGEVILLE_BANK], [{ x: 3051, z: 3441, level: 0 }, EDGEVILLE_BANK], [EDGEVILLE_BANK, BODY_RUINS]], [], { hitpoints: 10, combatLevel: 3 });
+    // The first walk loads the local path finder. Five runners that load it in the same tick held that tick for 0.55 s.
+    if (plan.name === 'runecraft') (await import('../../../../vendor/rs-sdk/sdk/pathfinding')).initPathfinding();
     const s = await openBot(holder);
     const stop = () => stopFile();
     try {
@@ -1608,7 +1628,7 @@ export async function runSpecialistServe(args: readonly string[], env: Record<st
             }
         }
         const kitName = activePlan.name;
-        if (kitName !== 'prayer' && kitName !== 'smithing' && kitName !== 'runecraft' && kitName !== 'crafting' && kitName !== 'crafting-cw' && kitName !== 'crafting-edge' && kitName !== 'magic-bank' && kitName !== 'magic-arena' && kitName !== 'slayer' && kitName !== 'slayer-run' && kitName !== 'woodcutting-oaks' && kitName !== 'herblore' && kitName !== 'magic' && kitName !== 'firemaking' && kitName !== 'agility') {
+        if (kitName !== 'prayer' && kitName !== 'smithing' && kitName !== 'runecraft' && kitName !== 'crafting' && kitName !== 'crafting-cw' && kitName !== 'crafting-edge' && kitName !== 'magic-bank' && kitName !== 'magic-arena' && kitName !== 'slayer' && kitName !== 'slayer-run' && kitName !== 'maxed' && kitName !== 'woodcutting-oaks' && kitName !== 'herblore' && kitName !== 'magic' && kitName !== 'firemaking' && kitName !== 'agility') {
             const peerRe = exactNameRe(specialist);
             for (let legIdx = 0; legIdx < activePlan.legs.length; legIdx++) {
                 const leg = activePlan.legs[legIdx]!;
@@ -1752,7 +1772,8 @@ export async function runSpecialistServe(args: readonly string[], env: Record<st
                     await moveGroundTo(s, BODY_ALTAR_STAND, 0, stop);
                     const batchCount = Math.min(26, countById(s.sdk.getInventory(), SPECIALIST_ITEM_IDS.blankrune));
                     const res = await serveFastBatch(s, specialist, [invSpec(SPECIALIST_ITEM_IDS.blankrune, batchCount)], t0, CAP, stop, {
-                        exitAfterAbsenceTicks: 120, insideCheck: insideBody, primeOnArrival: trips > 0,
+                        // The specialist can be offline while the runners bank (RC_BURSTS).
+                        exitAfterAbsenceTicks: 600, insideCheck: insideBody, primeOnArrival: trips > 0,
                     });
                     if (res === 'ok') { sawSpecialist = true; trips++; await exitPortal(s, stop, insideBody); }
                     else if (res === 'finished') { sawSpecialist = true; break; }
@@ -1845,7 +1866,7 @@ export async function runSpecialistServe(args: readonly string[], env: Record<st
             await moveGroundTo(s, LUMBRIDGE_HANDOFF, 2, stop);
             emitReady();
             allDone = (await serveFastBatch(s, specialist, batch, t0, CAP, stop)) === 'ok';
-        } else if (kitName === 'slayer' || kitName === 'slayer-run') {
+        } else if (kitName === 'slayer' || kitName === 'slayer-run' || kitName === 'maxed') {
             allDone = true;
             for (const leg of activePlan.legs) {
                 if (!hasExactKit(s.sdk.getInventory(), leg.kit)) await withdrawExactKit(s, leg.kit, bankTile, stop);

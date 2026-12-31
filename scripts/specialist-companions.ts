@@ -190,8 +190,14 @@ export const COMPANION_STALL_TICKS = '3000';
 /** The Slayer run opens with the Defence leg of the duels, so it takes the same tanks. */
 const swingBoardOf = (board: string): string => (board.toLowerCase() === 'slayer' ? 'defence' : board.toLowerCase());
 
+/** The two tanks of the Ranged leg of the Maxed run come after the altars, about tick 2,600. */
+export const isMaxed = (board: string): boolean => board.toLowerCase() === 'overall';
+const MAXED_STALL_TICKS = '6000';
+export const stallTicksOf = (board: string): string => (isMaxed(board) ? MAXED_STALL_TICKS : COMPANION_STALL_TICKS);
+
 /** The place of the normal swings of a rehearsed environment, or null for a route with no such swings. */
 export function swingPlaceOf(board: string, env: Readonly<Record<string, string>>): SwingPlace | null {
+    if (isMaxed(board)) return 'duel';
     if (board.toLowerCase() === 'ranged') return env.SWING_PLACE === 'duel' ? 'duel' : null;
     if (!MELEE_BOARD_NAMES.includes(swingBoardOf(board))) return null;
     if (resolveSwingMode(resolveMeleeWeaponId(env.WEAPON_ID ?? ''), env.SWING_MODE ?? '') !== 'normal') return null;
@@ -320,7 +326,7 @@ export function companionJobs(o: {
             repeat: false,
             env: {
                 FLEET_RUN_ID: o.runId,
-                ...(place ? { SWING_MODE: 'normal', SWING_PLACE: place, STALL_TICKS: COMPANION_STALL_TICKS } : {}),
+                ...(place ? { SWING_MODE: 'normal', SWING_PLACE: place, STALL_TICKS: stallTicksOf(o.board) } : {}),
                 ...(place && potions && post === POTION_TANK ? { TANK_KIT: '1' } : {}),
             },
         });

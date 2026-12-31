@@ -73,6 +73,7 @@ export const BLOCKED_ROUTES: Readonly<Record<string, string>> = {
   'logistics:gathering-supplier': 'serves trades from a specialist runner that another process drives; covered as companion in extra:specialist-<skill> gathering cases',
   'logistics:specialist-supplier': 'serves trades from a specialist runner that another process drives; covered as companion in extra:specialist-attack',
   'fighter:attack-specialist': 'needs scripts/aio-logistics.ts specialist-supplier running as a companion process; covered end-to-end in extra:specialist-attack',
+  'fighter:specialist-maxed': 'needs a holder, five runners and two duel tanks; covered end to end by scripts/measure/rehearse-specialist-cli.ts HaggisMaxed',
   'quester:mode:hero-owned': 'needs an order file that names two owned accounts',
   'quester:mode:legends-owned': 'needs an order file that names the owned account',
   'logistics:loadout-import': 'offline setup conversion; the CLI and chain adapter are covered by unit tests without a game engine',

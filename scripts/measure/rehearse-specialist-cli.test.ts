@@ -27,6 +27,7 @@ import {
     MELEE_PVP_SCIM_WHIP_KIT,
     MELEE_PVP_WHIP_KIT,
     SLAYER_MELEE_KIT,
+    MAXED_KIT,
     MAGIC_ARENA_SPECIALIST_KIT,
     MAGIC_BANK_SPECIALIST_KIT,
     SMITHING_SPECIALIST_KIT,
@@ -94,6 +95,7 @@ test('all ready specialists construct valid --specialist segments matching board
         'HaggisSlayer',
         'HaggisSmith',
         'HaggisThief',
+        'HaggisMaxed',
         'HaggisWood',
         'HaggisAgile',
         'HaggisTimber',
@@ -102,6 +104,7 @@ test('all ready specialists construct valid --specialist segments matching board
         'HaggisGems',
         'HaggisSlays',
         'HaggisSwipe',
+        'HaggisMaxxed',
     ]);
 
     const expectedBills: Record<string, readonly { id: number; count: number }[]> = {
@@ -141,6 +144,8 @@ test('all ready specialists construct valid --specialist segments matching board
         HaggisSlayer: SLAYER_MELEE_KIT.map(k => ({ id: k.id, count: k.count })),
         HaggisSlays: SLAYER_MELEE_KIT.map(k => ({ id: k.id, count: k.count })),
         HaggisSmith: SMITHING_SPECIALIST_KIT.map(k => ({ id: k.id, count: k.count })),
+        HaggisMaxed: MAXED_KIT.map(k => ({ id: k.id, count: k.count })),
+        HaggisMaxxed: MAXED_KIT.map(k => ({ id: k.id, count: k.count })),
         HaggisTimber: WOODCUTTING_OAK_KIT.map(k => ({ id: k.id, count: k.count })),
         HaggisPick: MINING_BEAT_KIT.map(k => ({ id: k.id, count: k.count })),
         HaggisRunner: [...CAMP_TRADE_1, ...CAMP_TRADE_2, ...CAMP_TRADE_3, ...SPARE_BARS].map(k => ({ id: k.id, count: k.count })),
@@ -186,6 +191,8 @@ test('all ready specialists construct valid --specialist segments matching board
         HaggisSlayer: 78_645,
         HaggisSlays: 78_645,
         HaggisSmith: 1056,
+        HaggisMaxed: 90_892,
+        HaggisMaxxed: 90_892,
         HaggisTimber: 2791,
         HaggisPick: 3557,
         HaggisRunner: 5321,
@@ -226,6 +233,8 @@ test('all ready specialists construct valid --specialist segments matching board
                 expect(sup.args).toEqual(['--companion', '{ACTOR}', 'tank', 'slayer-melee', sup === sups[1] ? '1' : '0']);
                 expect(sup.env?.FLEE_GUARD).toBe('0');
                 expect(sup.env?.DEATH_RECOVERY).toBe('0');
+            } else if (['HaggisMaxed', 'HaggisMaxxed'].includes(account) && sup.args?.includes('--companion')) {
+                expect(sup.args).toContain('ranged-duel');
             } else if (['HaggisWood', 'HaggisTimber'].includes(account) && sup === sups[1]) {
                 expect([sup.script, sup.args]).toEqual(['scripts/companion-thrower.ts', ['--check']]);
             } else if (account === 'HaggisFlame' || account === 'HaggisFire') {

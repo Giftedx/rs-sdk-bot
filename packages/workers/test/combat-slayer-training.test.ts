@@ -770,6 +770,11 @@ test('Prayer potions: the pack takes seven vials, a drink never wastes points, a
     expect(slayerWithdrawals([], bank)).toEqual([{ id: 385, amount: 4 }, { id: 2440, amount: 2 }, { id: 145, amount: 2 }, { id: 2434, amount: 7 }]);
     const crowded = Array.from({ length: 16 }, () => ({ id: 1, count: 1 }));
     expect(slayerWithdrawals(crowded, bank).reduce((n, r) => n + r.amount, crowded.length)).toBe(23);
+    // The kit of quests fills 16 slots and leaves no vial. With the setting, five vials go in before the boosts.
+    const quests = [1590, 1540, 4155, ...Array(13).fill(1)].map(id => ({ id, count: 1 }));
+    process.env.SLAYER_VIALS_FIRST = '1';
+    try { expect(slayerWithdrawals(quests, bank)).toEqual([{ id: 385, amount: 3 }, { id: 2434, amount: 5 }, { id: 2440, amount: 1 }, { id: 145, amount: 1 }]); } finally { delete process.env.SLAYER_VIALS_FIRST; }
+    expect(slayerWithdrawals(quests, bank)).toEqual([{ id: 385, amount: 4 }, { id: 2440, amount: 2 }, { id: 145, amount: 1 }]);
     expect([71, 70].map(p => slayerPrayerDrinkDue(p, 90, false))).toEqual([false, false]);
     expect([62, 61].map(p => slayerPrayerDrinkDue(p, 90, false))).toEqual([false, true]);
     expect([10, 9].map(p => slayerPrayerDrinkDue(p, 90, true))).toEqual([false, true]);

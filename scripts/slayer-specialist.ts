@@ -88,7 +88,8 @@ async function take(s: Session, pack: readonly Item[], stop: () => boolean): Pro
     await s.bot.closeBank();
 }
 
-async function depositEverything(s: Session): Promise<void> {
+/** Opens the bank and puts the whole pack in it. */
+export async function depositEverything(s: Session): Promise<void> {
     await openedBank(s);
     await depositPack(s);
     if (s.sdk.getInventory().length) throw Error('deposit left ' + s.sdk.getInventory().length + ' items');
@@ -160,7 +161,8 @@ async function keyPackLeg(s: Session, stop: () => boolean): Promise<string> {
     return 'key pack ready';
 }
 
-async function sessionLeg(account: string, leg: string, cap: number, play: (s: Session, stop: () => boolean) => Promise<string>): Promise<void> {
+/** One leg on its own login, or on the login that holdAccount lends. */
+export async function sessionLeg(account: string, leg: string, cap: number, play: (s: Session, stop: () => boolean, cap: number) => Promise<string | void>, run = 'slayer'): Promise<void> {
     let stopped = false;
     const s = await openBot(account, { onStop: async () => { stopped = true; } });
     const start = s.tick();
@@ -169,10 +171,10 @@ async function sessionLeg(account: string, leg: string, cap: number, play: (s: S
     try {
         await waitUntil(s, st => !!st?.inGame && !!st.player, { timeoutTicks: 20 });
         await waitTicks(s, 2);
-        detail = await play(s, stop);
+        detail = await play(s, stop, cap) ?? '';
         ok = !stop();
     } catch (e) { detail = String(e); }
-    await finish([s], ok, `slayer-${leg} ticks=${s.tick() - start} ${detail}`);
+    await finish([s], ok, `${run}-${leg} ticks=${s.tick() - start} ${detail}`);
 }
 
 /** The command of a leg that another script plays. */
@@ -197,6 +199,23 @@ export function monsterGroups(combat: readonly [number, number], hits: readonly 
     return [...groups.values()];
 }
 
+/** Plans the walks to all camps before the login. The levels open doors, and each set of open doors has its own plans. */
+export async function warmSlayerTrips(skills: Record<string, number> = { strength: 70 }, tools: readonly string[] = []): Promise<void> {
+    // The walk goes to the camp with the ids of its monsters, and a plan to the bare tile is another plan.
+    // The camps of all tasks, from the altar of Lumbridge, from the door of Zanaris, from Chaeldar, from Camelot and from Turael.
+    const turael = { x: 2931, z: 3536, level: 0 }, starts = [WARM_HUBS[0]!, { x: 3201, z: 3169, level: 0 }, CHAELDAR_TILE, WARM_HUBS[2]!];
+    const camps = [...Object.values(ALL_SLAYER_CAMPS), ...Object.values(STRONG_SLAYER_CAMPS)];
+    const purse = [...tools, 'dramen_staff', 'necklace_of_minigames_8', 'lawrune', 'airrune', 'waterrune', 'earthrune', 'firerune'];
+    // One pair of levels for each set of deadly monsters, from the last tasks back to the end of the duels.
+    for (const who of monsterGroups([126, 81], [99, 45])) {
+        await warmRoutePlans([...WARM_HUBS.map(to => [turael, to] as const), ...starts.map(from => [from, turael] as const), ...camps.map(to => [turael, to] as const)], purse, { ...who, skills, coins: 15_000 });
+        await warmRoutePlans(starts.flatMap(from => camps.map(to => [from, to] as const)), purse, { ...who, skills, coins: 15_000 });
+        // The pack can hold the pass of the Kharidian Desert, which opens the camps behind the gate.
+        if (tools.length) await warmRoutePlans(camps.map(to => [turael, to] as const), [...purse, 'shantay_pass'], { ...who, skills, coins: 15_000 });
+    }
+    await warmRoutePlans();
+}
+
 /** Plays the legs that the account still lacks on one login. */
 async function runLegs(account: string): Promise<void> {
     // A rehearsal names the holder among the tanks. The holder takes no duel.
@@ -205,17 +224,7 @@ async function runLegs(account: string): Promise<void> {
     // The melee leg gets its own settings back in childOf; the other legs keep their defaults.
     for (const key of [...Object.keys(SLAYER_MELEE_ENV), 'CAP']) delete process.env[key];
     const done = readDone(account).slice(), until = process.env.SLAYER_UNTIL ?? 'slayer', held = holdAccount(account);
-    // The walk goes to the camp with the ids of its monsters, and a plan to the bare tile is another plan.
-    // The camps of all tasks, from the altar of Lumbridge, from the door of Zanaris, from Chaeldar, from Camelot and from Turael.
-    const turael = { x: 2931, z: 3536, level: 0 }, starts = [WARM_HUBS[0]!, { x: 3201, z: 3169, level: 0 }, CHAELDAR_TILE, WARM_HUBS[2]!];
-    const camps = [...Object.values(ALL_SLAYER_CAMPS), ...Object.values(STRONG_SLAYER_CAMPS)];
-    const purse = ['dramen_staff', 'necklace_of_minigames_8', 'lawrune', 'airrune', 'waterrune', 'earthrune', 'firerune'];
-    // One pair of levels for each set of deadly monsters, from the last tasks back to the end of the duels.
-    for (const who of monsterGroups([126, 81], [99, 45])) {
-        await warmRoutePlans([...WARM_HUBS.map(to => [turael, to] as const), ...starts.map(from => [from, turael] as const), ...camps.map(to => [turael, to] as const)], purse, { ...who, skills: { strength: 70 }, coins: 15_000 });
-        await warmRoutePlans(starts.flatMap(from => camps.map(to => [from, to] as const)), purse, { ...who, skills: { strength: 70 }, coins: 15_000 });
-    }
-    await warmRoutePlans();
+    await warmSlayerTrips();
     for (const leg of nextLegs(done)) {
         if (hasStopFile(account, ROOT)) return held.end(false, 'stop file');
         const { args, env } = childOf(leg, account);

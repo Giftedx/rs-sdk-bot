@@ -57,6 +57,13 @@ export async function practiceOfflineWait(port: number, ticks: number, fetchFn: 
     return { start, tick };
 }
 
+/** Waits until a practice world has run `ticks` ticks more. Other accounts are logged in and run it, so practiceOfflineWait cannot. */
+export async function practiceSharedWait(port: number, ticks: number, fetchFn: typeof fetch = fetch, sleep: (ms: number) => Promise<unknown> = ms => Bun.sleep(ms)): Promise<void> {
+    const read = async () => (await (await fetchFn(`http://127.0.0.1:${port}/tick`, { signal: AbortSignal.timeout(5_000) })).json() as { tick: number }).tick;
+    const end = await read() + ticks;
+    while (await read() < end) await sleep(2);
+}
+
 /** World ticks since the clock started, logged in or out, and a logged-out wait on the same clock. */
 export interface OfflineClock {
     elapsed(): number;
@@ -87,6 +94,21 @@ export function offlineClock(o: {
             elapsed: () => (now() - t0) / LIVE_TICK_MS,
             wait: async ticks => { if (ticks > 0) await sleep(offlineWaitMs(ticks)); },
             dialTicks: LIVE_DIAL_TICKS,
+        };
+    }
+    const shared = Number(env.PRACTICE_TICK_PORT);
+    if (env.SIM_LOCKSTEP === '1' && Number.isInteger(shared) && shared > 0) {
+        const t0 = o.tick();
+        let run = 0;
+        return {
+            elapsed: () => o.tick() - t0 + run,
+            wait: async ticks => {
+                const n = Math.round(ticks);
+                if (n < 1) return;
+                await practiceSharedWait(shared, n, o.fetchFn, o.sleep);
+                run += n;
+            },
+            dialTicks: PRACTICE_DIAL_TICKS,
         };
     }
     const port = Number(env.BENCH_SNAPSHOT_PORT);

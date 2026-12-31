@@ -162,7 +162,25 @@ async function withdrawExactBatch(s: Session, want: ReadonlyArray<readonly [numb
     }
 }
 
-async function runEnchant(s: Session, target: 43 | 75, nextKit: readonly (readonly [number, number])[] = []): Promise<string> {
+/** Loads of 26 rings: rubies to level 57, the diamonds, then the other rubies. */
+/** The staff, the nature runes and the cosmic runes stay in the pack. */
+const RING_SLOTS = 25;
+export function ringLoads({ ruby, diamond }: { ruby: number; diamond: number }): (readonly [number, number])[][] {
+    const loads: (readonly [number, number])[][] = [];
+    const first = Math.min(12, ruby);
+    let rest = ruby - first, left = diamond;
+    for (let head = first; head + left + rest > 0; head = 0) {
+        const load: (readonly [number, number])[] = head ? [[1641, head]] : [];
+        const d = Math.min(RING_SLOTS - head, left), r = left - d ? 0 : Math.min(RING_SLOTS - head - d, rest);
+        if (d) load.push([1643, d]);
+        if (r) load.push([1641, r]);
+        left -= d; rest -= r;
+        loads.push(load);
+    }
+    return loads;
+}
+
+async function runEnchant(s: Session, target: 43 | 75, nextKit: readonly (readonly [number, number])[] = [], stock?: { ruby: number; diamond: number }): Promise<string> {
     const t0 = s.tick();
     const xp0 = xp(s, 'Magic');
     const targetXp = xpForLevel(target);
@@ -178,7 +196,7 @@ async function runEnchant(s: Session, target: 43 | 75, nextKit: readonly (readon
     const batches: ReadonlyArray<readonly (readonly [number, number])[]> = target === 43 ? [
         [[SAPPHIRE_RING, 12], [EMERALD_RING, 14]],
         [[EMERALD_RING, 2], ...nextKit],
-    ] : [
+    ] : stock ? ringLoads(stock) : [
         // From the level 53 floor after smith-20: 9 ruby then 81 diamond rings.
         [[lower, 9], [upper, 17]], [[upper, 26]], [[upper, 26]], [[upper, 12]],
     ];
@@ -188,7 +206,8 @@ async function runEnchant(s: Session, target: 43 | 75, nextKit: readonly (readon
         while (s.tick() - t0 < (target === 43 ? 250 : 500) && (level(s, 'Magic') < target || xp(s, 'Magic') < targetXp)) {
             const lvl = level(s, 'Magic');
             const cur = inv(s);
-            const ring = cur.find(i => i.id === (lvl >= unlock ? upper : lower));
+            const best = cur.find(i => i.id === (lvl >= unlock ? upper : lower));
+            const ring = best ?? (stock ? cur.find(i => i.id === lower) : undefined);
             if (!ring) break;
             const comp = ring.id === upper ? lvl2 : lvl1;
             const before = countId(s, ring.id);
@@ -207,7 +226,7 @@ async function runEnchant(s: Session, target: 43 | 75, nextKit: readonly (readon
     const totalXp = xp(s, 'Magic');
     const gained = totalXp - xp0;
     const lvl = level(s, 'Magic');
-    if (lvl < target || totalXp < targetXp) {
+    if (!stock && (lvl < target || totalXp < targetXp)) {
         throw Error(`${mode} incomplete: level=${lvl} xp=${gained} totalXp=${totalXp} casts=${casts} ticks=${ticks}`);
     }
     return `mode=${mode} ticks=${ticks} casts=${casts} level=${lvl} xp=${gained} xpPerTick=${(gained / Math.max(1, ticks)).toFixed(1)}`;
@@ -264,6 +283,32 @@ export async function windToDraynor(s: Session, stop: () => boolean): Promise<vo
 export async function runDeliveredBankPrep(s: Session): Promise<string> {
     await withdrawExactBatch(s, [[564, 118], [555, 12], [OBJ_UNFINISHED_FRUIT_BLAST, 8], [OBJ_LEMON_SLICES, 8], [1987, 1], [1937, 1]]);
     return runBankPrep(s, false);
+}
+
+/** Magic 7 to about 70 and Smithing 20 at the bank, from the rings that the accounts have. Cooking has its own leg. */
+export async function runStockBankPrep(s: Session, rings: { ruby: number; diamond: number }): Promise<string> {
+    const start = s.tick(), stop = () => s.tick() - start >= 500;
+    await withdrawExactBatch(s, [[564, 12 + 16 + rings.ruby + rings.diamond], [555, 12]]);
+    const casts = rings.ruby + rings.diamond ? 100 : 220;
+    const heat: readonly (readonly [number, number])[] = [[1387, 1], [561, casts]];
+    console.log('BANK_PHASE ' + await runEnchant(s, 43, heat));
+    if (!countId(s, 1387) || countId(s, 561) < casts) await withdrawExactBatch(s, heat);
+    if (!(await equipBatchFastOrBot(s, [1387], { stop })).ok) throw Error('Superheat requires the fire staff');
+    console.log('BANK_PHASE ' + await runSmith20(s, rings.diamond ? [[557, 10 * rings.diamond]] : []));
+    if (rings.ruby + rings.diamond) console.log('BANK_PHASE ' + await runEnchant(s, 75, [], rings));
+    // Superheat gives 1,325 Magic XP in 3 ticks and uses iron ore instead of the rings that nobody sells.
+    const heated = s.tick(), xp0 = xp(s, 'Magic'), superheat = componentId('magic:superheat_item');
+    while (level(s, 'Magic') < 75) {
+        if (s.tick() - heated >= 600) throw Error(`Superheat stopped at Magic ${level(s, 'Magic')}`);
+        const ore = inv(s).find(i => i.id === IRON_ORE), before = countId(s, IRON_ORE);
+        if (!ore) { await withdrawExactBatch(s, [[IRON_ORE, Math.min(RING_SLOTS, Math.ceil((xpForLevel(75) - xp(s, 'Magic')) / 1325))]]); continue; }
+        if (s.sdk.getState()?.dialog?.isOpen) await s.direct({ type: 'closeModal', reason: 'SDK' });
+        await s.direct({ type: 'spellOnItem', slot: ore.slot, spellComponent: superheat, reason: 'SDK' });
+        await waitTicks(s, 1);
+        if (countId(s, IRON_ORE) < before) await waitTicks(s, 2);
+    }
+    console.log(`BANK_PHASE mode=superheat-75 ticks=${s.tick() - heated} level=${level(s, 'Magic')} xp=${xp(s, 'Magic') - xp0}`);
+    return `bank smithing=${level(s, 'Smithing')} magic=${level(s, 'Magic')} ticks=${s.tick() - start}`;
 }
 
 async function runBankPrep(s: Session, fromChickens: boolean): Promise<string> {
