@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1798694405738,
+ "at": 1798695025630,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -551,6 +551,23 @@
    "repeat": false,
    "goal": "Defence specialist haggisdef: duel tank 1",
    "role": "specialist-tank"
+  },
+  {
+   "account": "Masterbaiter",
+   "script": "scripts/aio-logistics.ts",
+   "args": [
+    "specialist-supplier",
+    "haggisherb",
+    "--kit=herblore"
+   ],
+   "env": {
+    "FLEET_RUN_ID": "specialist-haggisherb-1798694518",
+    "STALL_TICKS": "3000"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "Herblore specialist haggisherb: hand over the herblore kit",
+   "role": "specialist-supplier"
   }
  ],
  "army": [
