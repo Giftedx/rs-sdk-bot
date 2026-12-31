@@ -1501,6 +1501,15 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { ...PRESETS.quest_crest!, position: { x: 3254, z: 3420, level: 0 }, inventory: [], varps: { ...PRESETS.quest_crest!.varps, 148: 2 }, bank: [...(PRESETS.quest_crest!.inventory ?? [])] },
       pass: (s: string) => ok(s) && /^QUEST_SWEEP_BANK_DONE /m.test(s) && /^CREST_FROM 2$/m.test(s) && /^MILESTONE gauntlets /m.test(s)
         && /^QUEST_SWEEP_RESUME .*"stage":2/m.test(s) && !/^MILESTONE [12] /m.test(s) },
+    // A login at the perfect gold rocks with 28 of 28 slots: the prep makes room, mines both ores and ends with the bars. Varp 149 = 48 is
+    // the state of the levers that opens the door of the room.
+    { key: 'extra:crest-prep-full-pack', script: 'scripts/route/crest-prep.ts', preset: 'quest_crest', scriptArgs: [], timeoutMs: 600_000,
+      presetConfig: { ...PRESETS.quest_crest!, position: { x: 2739, z: 9688, level: 0 }, coins: 0, varps: { ...PRESETS.quest_crest!.varps, 148: 2, 149: 48 },
+        skills: { ...PRESETS.quest_crest!.skills, Mining: 99, Smithing: 99, Fishing: 99, Cooking: 99, Magic: 99 },
+        inventory: [303, 1755, 946, 1511, 361, 361, 361, 1265, 329, 329, 329, 329, 329, 329, 1603, 1603, 305, 311, 315, 359, 365, 359, 373].map(id => ({ id, count: 1 }))
+            .concat([[563, 20], [554, 200], [555, 60], [556, 300], [995, 14_000]].map(([id, count]) => ({ id: id!, count: count! }))),
+        bank: [[1592, 1], [1597, 1], [2446, 2], [557, 60], [560, 60]].map(([id, count]) => ({ id: id!, count: count! })) },
+      pass: (s: string) => ok(s) && !/^MINE_STALL .*"item":446/m.test(s) },
     // The perfect ring and necklace lie in the bank, and no bar or ruby is left. The sweep takes both pieces to Avan.
     { key: 'extra:sweep-crest-banked-jewellery', script: 'scripts/aio-quester.ts', preset: 'quest_crest', scriptArgs: ['sweep', 'crest'], timeoutMs: 600_000,
       presetConfig: { ...PRESETS.quest_crest!, position: { x: 3254, z: 3420, level: 0 }, inventory: [], varps: { ...PRESETS.quest_crest!.varps, 148: 6 },
