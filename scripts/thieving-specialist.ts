@@ -259,6 +259,8 @@ export async function runArdougneStunRelogThieving(opts: {
     refill?: (session: Session, stop: () => boolean) => Promise<boolean>;
     relogSession: (current: Session) => Promise<Session>;
     isStopped: () => boolean;
+    /** Ends the run with success before the goal level, for example at a coin target. */
+    enough?: (s: Session) => boolean;
 }): Promise<StunRelogThievingResult> {
     let main = opts.main;
     const goalLevel = opts.goalLevel ?? 99;
@@ -320,7 +322,7 @@ export async function runArdougneStunRelogThieving(opts: {
                 console.log(`PHASE thieve_lvl_${milestone} tick=${elapsedNow()} relogs=${relogs} stuns=${stuns} attempts=${attempts}`);
             }
         }
-        if (lvl >= goalLevel) {
+        if (lvl >= goalLevel || opts.enough?.(main)) {
             ok = true;
             break;
         }
@@ -329,7 +331,7 @@ export async function runArdougneStunRelogThieving(opts: {
             continue;
         }
 
-        const tier = lvl < 5 && st.player.worldX >= 3150
+        const tier = lvl < 25 && st.player.worldX >= 3150
             ? { ...selectPickpocketTier(lvl), anchor: { x: 3222, z: 3222 } }
             : selectPickpocketTier(lvl);
 
