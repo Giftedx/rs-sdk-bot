@@ -58,7 +58,13 @@ type Npc = { index: number; name: string; x: number; z: number; tileX?: number; 
 export const npcTile = (n: Pick<Npc, 'x' | 'z' | 'tileX' | 'tileZ'>): Tile => ({ x: n.tileX ?? n.x, z: n.tileZ ?? n.z });
 export const inDen = (den: Den, t: Tile): boolean => t.x >= den.min.x && t.x <= den.max.x && t.z >= den.min.z && t.z <= den.max.z;
 const far = (a: Tile, b: Tile) => Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z));
-const beside = (a: Tile, b: Tile) => Math.abs(a.x - b.x) + Math.abs(a.z - b.z) <= 1;
+/** A click reaches an npc from the four tiles around it, and not from its own tile. */
+const beside = (a: Tile, b: Tile) => Math.abs(a.x - b.x) + Math.abs(a.z - b.z) === 1;
+/** The free tile beside `npc` that is nearest to `me`. */
+function spotBeside(den: Den, npc: Tile, me: Tile, thugs: readonly Tile[]): Tile | undefined {
+    return [at(npc.x, npc.z + 1), at(npc.x, npc.z - 1), at(npc.x + 1, npc.z), at(npc.x - 1, npc.z)]
+        .filter(q => inDen(den, q) && ![...den.furniture, ...thugs].some(f => far(f, q) === 0)).sort((x, y) => far(x, me) - far(y, me))[0];
+}
 
 /**
  * Who sleeps in which tick. Each blow queues its own end (npc_queue 9), and a blow before that end does not take it back: a thug
@@ -78,6 +84,7 @@ export class Sleepers {
     glance(npc: number, tick: number): void { this.end(npc, tick + ANGER_TICKS); }
     /** The npc stands up in `tick`. */
     up(npc: number, tick: number): void { if ((this.from.get(npc) ?? tick) < tick) this.end(npc, tick); }
+    lastBlow(npc: number): number | undefined { return this.from.get(npc); }
     endsIn(npc: number, tick: number): boolean { return !!this.ends.get(npc)?.has(tick); }
     /** The first end after the last blow, or undefined for one that never got a blow. */
     until(npc: number): number | undefined {
@@ -189,7 +196,7 @@ export class KnockoutCrew {
     private helper(s: Session, i: number): () => void {
         const { den, sleep } = this, evictor = this.helpers.length - 1;
         let lastMessage = -1, struck: number | undefined, following: number | undefined, lureAt = -99, pages = 0, lostAt = -1, moved = -99;
-        let stop = 0, waited = 0, ledAt = -99, ate = -99, stunned = -99, shown = '';
+        let stop = 0, waited = 0, ledAt = -99, ate = -99, stunned = -99, followed = -99, shown = '';
         const st = () => s.sdk.getState() as any;
         const thugsSeen = (): Npc[] => (st()?.nearbyNpcs ?? []).filter((n: Npc) => den.npc.test(n.name));
         const me = (): Tile => ({ x: st().player.worldX, z: st().player.worldZ });
@@ -222,9 +229,12 @@ export class KnockoutCrew {
             }
             if (pages > 0) {
                 following = pages >= LURE_PAGES ? n.index : undefined;
+                followed = this.now(s);
                 pages = 0; lureAt = -99; lostAt = -1;
                 say(`lure ${n.index} ${following === undefined ? 'refused' : 'follows'}`);
             }
+            // A blow ends the walk behind the leader.
+            if (following === n.index && (sleep.lastBlow(n.index) ?? -99) > followed) following = undefined;
             if (following === n.index) {
                 if (far(npcTile(n), me()) <= 6) lostAt = -1;
                 else if (lostAt < 0) lostAt = s.tick();
@@ -345,8 +355,7 @@ export class KnockoutCrew {
             if (n && click(n, /^knock-out$/i)) { struck = target; return; }
             const p = tileOf(own)!;
             if (beside(p, me())) return;
-            const spot = [at(p.x, p.z + 1), at(p.x, p.z - 1), at(p.x + 1, p.z), at(p.x - 1, p.z)].filter(q => inDen(den, q) && !den.furniture.some(f => far(f, q) === 0))
-                .sort((x, y) => far(x, me()) - far(y, me()))[0];
+            const spot = spotBeside(den, p, me(), order.map(x => tileOf(x)!));
             if (spot) walk(spot);
         };
     }
@@ -399,10 +408,16 @@ export function pickSleepers(s: Session, crew: KnockoutCrew, onPick: (tick: numb
             if (meal) { ate = t; void s.direct({ type: 'useInventoryItem', slot: meal.slot, optionIndex: 1, reason: 'SDK' }); }
         }
         if (t < last + 1 || (sent > last && t < sent + 2)) return;
+        const off0 = (n: Npc) => far(npcTile(n), me) === 0 ? 1 : 0;
         const open = near.filter(n => crew.sleep.safe(n.index, next))
-            .sort((x, y) => far(npcTile(x), me) - far(npcTile(y), me) || crew.sleep.until(x.index)! - crew.sleep.until(y.index)!)[0];
+            .sort((x, y) => off0(x) - off0(y) || far(npcTile(x), me) - far(npcTile(y), me) || crew.sleep.until(x.index)! - crew.sleep.until(y.index)!)[0];
         const op = open?.optionsWithIndex.find(o => /^pickpocket$/i.test(o.text));
         if (!open || !op) return;
+        if (far(npcTile(open), me) === 0) {
+            const spot = spotBeside(crew.den, me, me, near.map(npcTile));
+            if (spot) void s.direct({ type: 'walkTo', x: spot.x, z: spot.z, running: true, reason: 'SDK' });
+            return;
+        }
         sent = t; target = open.index;
         void s.direct({ type: 'interactNpc', npcIndex: open.index, optionIndex: op.opIndex, reason: 'SDK' });
     });
