@@ -96,7 +96,10 @@ try {
     // left, the Hitpoints floor eats it first.
     const planHp = () => q.planLowHp(arenaLockedNow(q.s) && !q.has(ITEM.food));
     planHp();
-    offDone = q.s.onTick(() => { planHp(); if (q.msgCount(/quest complete|completed the\s+fight arena/i) > 0) questDone = true; });
+    // A session that ended another quest before this one still holds its message.
+    const doneMsgs = (): number => q.msgCount(/quest complete|completed the\s+fight arena/i);
+    const doneMsgs0 = doneMsgs();
+    offDone = q.s.onTick(() => { planHp(); if (doneMsgs() > doneMsgs0) questDone = true; });
     const prayers = (): any => q.st()?.prayers;
     const points = (): number => prayers()?.prayerPoints ?? 0;
     const pfmOn = (): boolean => points() > 0 && prayers()?.activePrayers?.[PFM] === true;
