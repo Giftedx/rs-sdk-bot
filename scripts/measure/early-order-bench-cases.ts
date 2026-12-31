@@ -234,4 +234,16 @@ function orderCases(): BenchCase[] {
     ];
 }
 
-export const EARLY_ORDER_BENCH_CASES: readonly BenchCase[] = [...unlockCases(), ...squireCases(), ...ritualCases(), ...orderCases()];
+/** A new Iron Man account that plays for one skill board only: 25 coins, no level and no quest. */
+function soloCases(): BenchCase[] {
+    const start = { position: { x: 3222, z: 3218, level: 0 }, varps: {}, inventory: items({ [COINS]: 25 }) };
+    const men = (picks: number) => `scripts/aio-skiller.ts thieving pickpocket-at-site man ${picks} ${picks * 5} ${300 + picks * 90} MEMBERS=1 WALK=1 HP_FLOOR=3 EAT_AT=3 REST=1`;
+    const sweep = (quest: string) => `scripts/aio-quester.ts sweep ${quest} ${STRICT_SWEEP_ENV.join(' ')}`;
+    return [
+        // Druidic Ritual gives Herblore 3 and level 15. The purse wall opens at its stage of Jungle Potion.
+        chain('extra:solo-herblore', [men(20), sweep('druid'), sweep('junglepotion'), 'scripts/route/herb-purse.ts 99 CAP=20000 EXIT=walk'], start),
+        chain('extra:solo-herblore-quests', [men(20), sweep('druid'), sweep('junglepotion'), 'scripts/route/herb-purse.ts 25 CAP=2000 EXIT=walk'], start),
+    ];
+}
+
+export const EARLY_ORDER_BENCH_CASES: readonly BenchCase[] = [...unlockCases(), ...squireCases(), ...ritualCases(), ...orderCases(), ...soloCases()];
