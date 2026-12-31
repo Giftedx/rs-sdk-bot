@@ -19,10 +19,11 @@ const HERBS: Array<[string, number, { x: number; z: number }, number, number]> =
 ];
 
 // The way to the snake weed for an account that the jungle can kill: it keeps clear of the jungle spiders (level 44) and
-// the hobgoblins, and comes to the vine from the south, away from the tribesmen (maps/m43_47.jm2). The router gives such
+// the hobgoblins, and comes to the vine from the south, away from the tribesmen (maps/m43_47.jm2). It also goes round the two houses with a
+// tbwt_bamboo_door, which opens only in the Tai Bwo Wannai Trio quest (quest_tbwt.rs2:70). The router gives such
 // an account no route here. JP_LOW_COMBAT=1 takes it.
-const SNAKE_WEED_WAY = [[2795, 3076], [2788, 3070], [2784, 3063], [2781, 3056], [2784, 3049], [2788, 3042], [2788, 3035], [2785, 3028], [2780, 3023], [2780, 3016],
-    [2777, 3009], [2770, 3002], [2763, 3008], [2760, 3011]].map(([x, z]) => ({ x: x!, z: z!, tol: 2 }));
+const SNAKE_WEED_WAY = [[2797, 3078], [2791, 3073], [2792, 3067], [2793, 3061], [2798, 3058], [2800, 3053], [2799, 3047], [2798, 3041], [2796, 3035], [2790, 3030],
+    [2785, 3027], [2780, 3023], [2780, 3017], [2779, 3011], [2773, 3005], [2767, 3004], [2761, 3010]].map(([x, z]) => ({ x: x!, z: z!, tol: 2 }));
 const LOW_COMBAT = process.env.JP_LOW_COMBAT === '1';
 
 const q = await openQuest({ cap: 3000, burst: true });
