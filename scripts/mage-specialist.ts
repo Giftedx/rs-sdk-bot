@@ -156,7 +156,12 @@ async function castWalk(spec: Session, caster: Caster, points: readonly PathTile
   if (still >= 10) break;
   if (caster.free()) {
    if (sent === 0 || (sent < end && sent - at <= 8) || still >= 3) {
-    sent = Math.min(end, at + 45);
+    // The client routes inside its loaded scene of 104 by 104 tiles, and one walk packet holds 25 turns.
+    const base = walker.buildArea?.();
+    const inScene = (q: PathTile) => q.x - (base?.mapBuildBaseX ?? p.x - 20) >= 2 && q.x - (base?.mapBuildBaseX ?? p.x - 81) <= 101
+     && q.z - (base?.mapBuildBaseZ ?? p.z - 20) >= 2 && q.z - (base?.mapBuildBaseZ ?? p.z - 81) <= 101;
+    sent = Math.min(end, at + (still >= 3 ? 15 : 60));
+    while (sent > at + 1 && !inScene(tiles[sent]!)) sent--;
     wear = true;
     await spec.direct({ type: 'walkTo', x: tiles[sent]!.x, z: tiles[sent]!.z, running: true, reason: 'SDK' });
    } else {
