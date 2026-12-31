@@ -8,6 +8,7 @@ import { mealIds } from '../../packages/core/src/meals';
 import { PRAYER_ALTARS } from '../../packages/core/src/altar-catalog';
 import { finish, getWorld, openBot } from '../../packages/core/src/bot';
 import { inWilderness } from '../../packages/core/src/danger';
+import { hpFloorOf } from '../../packages/core/src/hp-floor';
 import { accountServer } from '../../packages/core/src/ironman-status';
 import { censusExclude, playersIn, playersInView, SITE_CLEARED_ENV, siteBox } from '../../packages/core/src/site-census';
 import { objSpawns } from '../../packages/core/src/spawn-index';
@@ -55,7 +56,12 @@ const YARD_ONLY = process.env.YARD_ONLY === '1', ONLY_VISITOR_WAIT = 10, ONLY_WA
 /** The longest wait before the login for the first frame of the feed. */
 const FEED_START_MS = 10_000;
 /** A practice run plays a hunter at this tick, one time (PRACTICE_HUNTER_AT), to prove the logout and the way back. */
-let practiceHunterAt = Number(process.env.PRACTICE_HUNTER_AT ?? 0);
+let practiceHunterAt = Number(process.env.PRACTICE_HUNTER_AT ?? 6_000);
+
+/** Trial: the account drops its food at this tick, one time, and stands still until the skeletons kill it. */
+let practiceDeathAt = Number(process.env.PRACTICE_DEATH_AT ?? 2_500);
+let dieNow: () => boolean = () => false;
+let lowHpOn: () => void = () => {};
 
 interface YardResult { buried: number; trips: number; deaths: number; stop: string }
 
@@ -116,6 +122,19 @@ async function yardTrip(q: QuestPrepHandle, targetXp: number, keep: number, dead
     const look = () => watch.observe(at(), s.tick(), spawn => up(spawns.indexOf(spawn)));
     let windowAt = s.tick(), windowXp = xp(), blockedTicks = 0, kept = 0, keptAt = s.tick();
     while (xp() < targetXp || q.cnt(PLAIN_BONES) < keep) {
+        if (dieNow()) {
+            practiceDeathAt = 0;
+            console.log(`PRACTICE_DEATH start tick=${s.tick()} hp=${s.sdk.getSkill('Hitpoints')?.level} food=${q.inv().filter(i => mealIds().includes(i.id)).length}`);
+            hpFloorOf(s)?.stop();
+            lowHpOn();
+            for (const i of q.inv().filter(i => mealIds().includes(i.id))) { await s.direct({ type: 'dropItem', slot: i.slot, reason: 'SDK' }); await waitTicks(s, 1); }
+            for (let i = 0; i < 400 && (s.sdk.getSkill('Hitpoints')?.level ?? 0) > 0 && inWilderness(q.pos()!.worldX, q.pos()!.worldZ); i++) {
+                if (i % 5 === 0 && q.cheb(3276, 3782) > 1) await s.direct({ type: 'walkTo', x: 3276, z: 3782, running: true, reason: 'SDK' });
+                await waitTicks(s, 1);
+            }
+            console.log(`PRACTICE_DEATH end tick=${s.tick()} hp=${s.sdk.getSkill('Hitpoints')?.level}`);
+            await waitTicks(s, 5);
+        }
         await q.guard('bone yard');
         if (s.tick() > deadline) { result.stop = 'cap'; return; }
         if (xp() < targetXp || q.cnt(PLAIN_BONES) > kept) keptAt = s.tick();
@@ -176,6 +195,7 @@ export async function runBoneYard(account: string, level = 99, cap = 12_000, kee
     // The practice world has no other players and no feed.
     const yardClear = () => { visitors.accept(radar.tracks.values(), Date.now()); return !live || visitors.clear(Date.now(), radar.fresh()); };
     const own = live ? censusExclude({ site: 'bone-yard', account, owned: ownedAccounts(server) }) : new Set([account.toLowerCase()]);
+    dieNow = () => !live && startXp < 330_000 && practiceDeathAt > 0 && s.tick() - start >= practiceDeathAt;
     const combat = s.sdk.getState()!.player!.combatLevel, box = siteBox('bone-yard', combat);
     let hunters: string[] = [];
     const offRadar = s.onTick(() => {
@@ -191,6 +211,7 @@ export async function runBoneYard(account: string, level = 99, cap = 12_000, kee
     while (!result.stop && result.trips < MAX_TRIPS) {
         result.trips++;
         const q = await openQuest({ session: s, ownsSession: false, name: account, cap: cap + 1000, eatAt: Math.min(40, Math.floor((s.sdk.getSkill('Hitpoints')?.baseLevel ?? 99) / 2)), food: [...mealIds()], stop: () => hunters.length > 0 });
+        lowHpOn = () => q.planLowHp(true);
         try {
             await yardTrip(prepHandle(q), targetXp, keep, start + cap, result, yardClear);
         } catch (e) {
