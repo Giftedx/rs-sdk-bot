@@ -158,12 +158,15 @@ async function castWalk(spec: Session, caster: Caster, points: readonly PathTile
  let still = 0;
  let wear = false;
  let last = from;
+ let trace = '';
+ let xp0 = skillXp(spec, 'Magic');
  while (spec.tick() < deadline) {
   const p = here() ?? last;
+  { const x = skillXp(spec, 'Magic'); trace += `${x > xp0 ? `+${Math.round(x - xp0)}` : ''}${d8(p, last) || 's'}`; xp0 = x; }
   for (let i = Math.min(end, at + 12); i > at; i--) if (d8(tiles[i]!, p) <= d8(tiles[at]!, p)) { at = i; break; }
   still = d8(p, last) === 0 ? still + 1 : 0;
   last = p;
-  if (d8(p, tiles[end]!) <= 1) return;
+  if (d8(p, tiles[end]!) <= 1) { console.log(`WALKTRACE ${trace}`); return; }
   if (still >= 10) break;
   if (caster.free()) {
    if (sent === 0 || (sent < end && sent - at <= 12) || still >= 3) {
@@ -172,14 +175,16 @@ async function castWalk(spec: Session, caster: Caster, points: readonly PathTile
     for (const look of [60, 45, 30, 20, 12]) {
      sent = Math.min(end, at + look);
      const r = await spec.direct({ type: 'walkTo', x: tiles[sent]!.x, z: tiles[sent]!.z, running: true, reason: 'SDK' }) as { success?: boolean; data?: { outOfRange?: boolean } } | undefined;
-     if (r?.success !== false && !r?.data?.outOfRange) break;
+     if (r?.success !== false && !r?.data?.outOfRange) { trace += `W${look}`; break; }
     }
    } else {
     const acts: Promise<unknown>[] = [];
     const ring = wear ? pack(spec).find(i => WEARABLE_RINGS.includes(i.id)) : undefined;
     if (ring) acts.push(spec.direct({ type: 'useInventoryItem', slot: ring.slot, optionIndex: 2, reason: 'SDK' }));
     wear = false;
+    const n = acts.length;
     acts.push(...caster.cast({ until, dose: WALK_DOSE_LEVEL }));
+    trace += `${ring ? 'R' : ''}${acts.length > n ? 'C' : 'x'}`;
     await Promise.all(acts);
    }
   }
