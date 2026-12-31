@@ -7,12 +7,13 @@
 import { getWorld } from '../../packages/core/src/bot';
 import { countById } from '../../packages/core/src/inventory-count';
 import { componentId } from '../../packages/core/src/logout';
+import { tileKnownBlocked } from '../../packages/core/src/world';
 import { dropSlotsFast } from '../../packages/core/src/tick-burst';
 import { runSessionCookingBatch } from '../../packages/workers/src/bank-artisan/cooking';
 import { STAGING_FOODS } from '../../packages/workers/src/combat/trip-kit';
 import { foodRecipe } from '../../packages/workers/src/bank-artisan/recipes';
 import { createFishingDriver, runStagedFishing } from '../../packages/workers/src/gather/fishing';
-import { lightFire } from '../../packages/workers/src/gather/foraging';
+import { lightRiverFire, litFires, planFireTile } from '../../packages/workers/src/gather/river-fire';
 import { closeBankChecked, depositAllExcept, openBankChecked, prepHandle, withdrawIdsChecked } from '../../packages/workers/src/quest/prep-utils';
 import { buyFromShops, sellerBuy } from '../../packages/workers/src/quest/sweep-travel';
 import { openQuest } from '../generated/quest-lib';
@@ -46,8 +47,11 @@ export async function runRiverTrout(account: string, want = 10, meals = 0): Prom
     try {
         const h = prepHandle(q);
         const bank = await openBankChecked(h, 'river trout kit');
-        const short = () => Math.max(0, want - (bank[TROUT] ?? 0) - q.cnt(TROUT) - q.cnt(RAW_TROUT));
-        const more = () => fishShort((id) => q.cnt(id) + (id === RAW_TROUT || id === RAW_SALMON ? 0 : bank[id] ?? 0), want, meals);
+        // A fire burns trout below Cooking 49 (cooking_generic.dbrow successchance 88,432): 2 of 10 on seed 8 of hosted run 52919535799.
+        const spare = (q.s.sdk.getSkill('Cooking')?.baseLevel ?? 1) < 49 ? 6 : 0;
+        const owned = () => (bank[TROUT] ?? 0) + q.cnt(TROUT);
+        const short = () => (owned() >= want ? 0 : Math.max(0, want + spare - owned() - q.cnt(RAW_TROUT)));
+        const more = () => Math.max(short(), fishShort((id) => q.cnt(id) + (id === RAW_TROUT || id === RAW_SALMON ? 0 : bank[id] ?? 0), want, meals));
         const tools = [ROD, TINDERBOX, LOGS].every((id) => q.has(id) || (bank[id] ?? 0) > 0);
         if (!short() && more() && !tools) console.log('RIVER_TROUT no tools for the meals');
         if (short() || (more() && tools)) {
@@ -77,16 +81,25 @@ export async function runRiverTrout(account: string, want = 10, meals = 0): Prom
             console.log(`RIVER_TROUT ${JSON.stringify({ trout: q.cnt(RAW_TROUT), salmon: q.cnt(RAW_SALMON), ticks: q.s.tick() - started })}`);
         } else await closeBankChecked(h);
         const raw = () => q.cnt(RAW_TROUT) + q.cnt(RAW_SALMON);
+        const locs = () => q.s.sdk.getState()?.nearbyLocs ?? [], refused = new Set<string>();
+        const fireAt = (x: number, z: number) => litFires(locs()).find((l) => l.x === x && l.z === z);
+        let lit: { x: number; z: number } | undefined;
         for (let tries = 0; raw() && tries < 4; tries++) {
-            if (!(await lightFire(q.s, () => false))) {
-                // A river tile or a spot's tile can refuse a fire. One step away is another tile.
-                const p = q.pos()!;
-                await q.walk('off the refused tile', [{ x: p.worldX + (tries % 2 ? -2 : 2), z: p.worldZ - 1, tol: 1 }]);
-                continue;
-            }
-            for (const [food, id] of [['trout', RAW_TROUT], ['salmon', RAW_SALMON]] as const) {
-                const n = q.cnt(id);
-                if (n) await runSessionCookingBatch(q.s, foodRecipe(food)!, 'fire', n, 8 * n + 20);
+            // The box of a Fishing level holds the light until it is closed, and lightRiverFire closes it.
+            if (!lit || !fireAt(lit.x, lit.z)) lit = await lightRiverFire(q.s, {
+                log: LOGS, over: () => false, fireAt, refused,
+                tile: (me, level) => planFireTile({ me, spot: undefined, blocked: (x, z) => refused.has(`${x},${z}`) || tileKnownBlocked(level, x, z) || locs().some((l) => l.x === x && l.z === z) }),
+            });
+            if (!lit) break;
+            try {
+                for (const [food, id] of [['trout', RAW_TROUT], ['salmon', RAW_SALMON]] as const) {
+                    const n = q.cnt(id);
+                    if (n) await runSessionCookingBatch(q.s, foodRecipe(food)!, 'fire', n, 8 * n + 20);
+                }
+            } catch (e) {
+                // A meal that the guard eats from the pack ends the count of the batch. The next try cooks the rest.
+                if (!/does not reconcile/.test(String(e))) throw e;
+                console.log(`RIVER_TROUT batch again: ${e}`);
             }
         }
         const have = countById(q.inv(), TROUT) + (bank[TROUT] ?? 0);

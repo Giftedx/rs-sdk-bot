@@ -6,7 +6,9 @@ import { liveStatusDir } from '../packages/core/src/practice-paths';
 import { LIVE_SERVER } from '../packages/core/src/websocket-proxy';
 import { OAK_BEAT_ENV } from '../packages/planner/src/specialists';
 import { assertThrower, companionJobs } from './specialist-companions';
-import { companionName } from './gathering-specialist-lib';
+import type { Session } from '../packages/core/src/inprocess';
+import { companionName, openCompanion } from './gathering-specialist-lib';
+import { throwerFaultOf } from './woodcutting-oak-beat';
 
 test('a launch at the oaks names one helper that waits ready beside them, and starts no job for it', () => {
     const root = mkdtempSync(join(tmpdir(), 'thrower-'));
@@ -40,4 +42,25 @@ test('the run takes its helper from THROWER or from the last companion', () => {
     expect(companionName('THROWER', { TANKS: 'Two' })).toBe('Two');
     expect(companionName('THROWER', { PRACTICE_TANKS: 'Holder, Two' })).toBe('Two');
     expect(companionName('THROWER', {})).toBeUndefined();
+});
+
+/** A session of the game with this state, for a check that reads it. */
+const inGame = (o: { x: number; z: number; pack: { id: number; name: string; count: number }[]; levels?: Record<string, number> }) => ({
+    name: 'Helper', tick: () => 0, onTick: () => () => {},
+    sdk: {
+        getState: () => ({ player: { worldX: o.x, worldZ: o.z }, equipment: [], inventory: o.pack }),
+        getInventory: () => o.pack, getSkill: (k: string) => ({ baseLevel: o.levels?.[k] ?? 1 }),
+    },
+}) as unknown as Session;
+
+test('a helper that another job moved away from the oaks ends the run before the woodcutter logs in', async () => {
+    const knives = [{ id: 864, name: 'Bronze knife', count: 1_400 }], levels = { Prayer: 40 }, ends: unknown[] = [];
+    const open = (s: Session) => openCompanion('ThrowOne', () => {}, throwerFaultOf, {
+        open: async () => s, end: async (_all, ok, detail) => { ends.push([ok, detail]); throw Error('ended'); },
+    });
+    const ready = inGame({ x: 3010, z: 3533, pack: knives, levels });
+    expect(await open(ready)).toBe(ready);
+    expect(ends).toEqual([]);
+    await expect(open(inGame({ x: 3185, z: 3436, pack: knives, levels }))).rejects.toThrow('ended');
+    expect(ends).toEqual([[false, expect.stringContaining('stands at 3185,3436, not beside the oaks')]]);
 });

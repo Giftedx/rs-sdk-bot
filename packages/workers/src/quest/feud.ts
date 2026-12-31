@@ -112,6 +112,16 @@ export function quietVillagers<T extends Seen>(villagers: readonly T[], all: rea
         .sort((a, b) => a.crowd - b.crowd || far(a.npc, me) - far(b.npc, me));
 }
 
+/** A closed house in the north of the town, where two bandits stand. A click on one of them finds no route. */
+const SHUT_HOUSE = { x: 3357, z: 2984, reach: 7 };
+/** The street of the bandits, for an account that sees none of them yet. */
+export const BANDIT_STREET = { x: 3357, z: 2996, tol: 2 };
+/** Where to talk with a bandit: beside the first one of `bandits` (nearest first) with a route to him who is not near the shut house, else in their street. */
+export function openBandit(bandits: readonly { x: number; z: number; tileX?: number; tileZ?: number; reachable?: boolean }[]): { x: number; z: number; tol: number } {
+    const n = bandits.find(b => b.reachable !== false && Math.max(Math.abs((b.tileX ?? b.x) - SHUT_HOUSE.x), Math.abs((b.tileZ ?? b.z) - SHUT_HOUSE.z)) > SHUT_HOUSE.reach);
+    return n ? { x: n.tileX ?? n.x, z: n.tileZ ?? n.z, tol: 1 } : BANDIT_STREET;
+}
+
 /** The nearest urchin with a villager in his sight (10 tiles, street_urchin.rs2) and a way to him. `refused` names those who saw none. */
 export function urchinToHire<T extends Seen & { distance: number; reachable?: boolean }>(urchins: readonly T[], villagers: readonly Seen[], refused: ReadonlySet<number>): T | undefined {
     // One tile less than his sight, because both walk about.

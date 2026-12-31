@@ -36,12 +36,17 @@ export function openBoardFocus(
 // skill with the lowest level wins, and of those the style that trains the fewest skills, so all its XP goes to that
 // board. A bow's tab therefore takes Rapid while Ranged is open, and Longrange when only Defence is. Rapid wins over
 // Accurate for the same skills: the same XP per damage, one tick less a shot (player_ranged.rs2).
-type StylePolicy = 'keep-open' | 'focus-last-melee';
+// `defence` trains Defence alone while its board is open: a weak account that fights for a drop takes fewer hits soon.
+export type StylePolicy = 'keep-open' | 'focus-last-melee' | 'defence';
 export function openBoardStyle(tab: StyleTab | null | undefined, level: (skill: string) => number, policy: StylePolicy = 'keep-open'): number | undefined {
     if (!tab?.known) return undefined;
     const open = (skill: string) => STYLE_SKILLS.includes(skill) && level(skill) < BOARD_DONE;
     const trainsOpen = (s: StyleTab['styles'][number]) => s.trainsSkills.some(open);
     const current = tab.styles.find((s) => s.index === tab.currentStyle);
+    if (policy === 'defence' && open('Defence')) {
+        const block = tab.styles.find((s) => s.trainsSkills.length === 1 && s.trainsSkills[0] === 'Defence');
+        if (block) return block === current ? undefined : block.index;
+    }
     const sameSkills = (a: StyleTab['styles'][number], b: StyleTab['styles'][number]) =>
         a.trainsSkills.length === b.trainsSkills.length && a.trainsSkills.every((skill) => b.trainsSkills.includes(skill));
     if (current && trainsOpen(current)) {

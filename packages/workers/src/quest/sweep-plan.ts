@@ -967,6 +967,9 @@ function mealHealTotal(items: readonly Item[], need: ReadonlyMap<number, number>
 /** The meals beside the heal of the plan, when the account owns them. A fall from the ledge took 32 Hitpoints after 86 of the
  *  undead, and the account left at 25 with no meal (hosted run 52670562783 seed 8). */
 const SHILO_SPARE_MEALS = 2;
+/** Two more below this Hitpoints level: a bridge fall costs 30% of the level, and accounts of level 49 to 53 lost the quest with
+ *  10 meals on seeds 7 and 9 to 12 of hosted runs 52922215460 and 52922223240. */
+const SHILO_LOW_HITPOINTS = 70;
 export function zombiequeenMealCap(
     hitpoints: number,
     pack: readonly Item[] = [],
@@ -985,7 +988,7 @@ export function zombiequeenMealCap(
         const probe = new Map<number, number>(mealEntries.map(([id, count]) => [id, Math.min(count, cap)]));
         const withdrawn = mealPlan(probe, pack, bank, questWithdraw, need);
         const carried = fullFightWithdrawal(minMeals, probe, withdrawn, need) ? withdrawn : [...pack, ...withdrawn];
-        if (mealHealTotal(carried, need) >= heal) return Math.max(cap, Math.min(breadCap, owned(cap + SHILO_SPARE_MEALS)));
+        if (mealHealTotal(carried, need) >= heal) return Math.max(cap, Math.min(breadCap, owned(cap + SHILO_SPARE_MEALS + (hitpoints < SHILO_LOW_HITPOINTS ? 2 : 0))));
     }
     return breadCap;
 }
@@ -2926,6 +2929,14 @@ export const CARRY_REACH = 120;
 // CARRY_DETOUR straight-line tiles to the way to the quest start. From the Ardougne north bank to the Wizards' Tower the
 // knives at 2700,3407 and 2903,3148 (Musa Point) tie at 488 tiles, and only the second is on the boat route.
 export const CARRY_DETOUR = 16;
+/** QUEST_SPARE_COINS=<coins>: coins beside those of the plan, for a trip of the quest after this one. Jungle Potion ends on
+ *  Karamja, and Shilo Village then took both boats to an altar in Ardougne with no coins for the second one. */
+export function spareCoins(env: Record<string, string | undefined> = process.env): number {
+    const text = env.QUEST_SPARE_COINS?.trim();
+    if (!text) return 0;
+    if (!/^\d{1,4}$/.test(text)) throw Error(`QUEST_SPARE_COINS needs 0 to 9999 coins, not ${text}`);
+    return Number(text);
+}
 export type Carry = Item & { at?: Tile };
 export function sweepCarry(env: Record<string, string | undefined> = process.env): Carry[] {
     const text = env.QUEST_SWEEP_CARRY?.trim();

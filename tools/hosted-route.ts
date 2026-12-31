@@ -231,8 +231,7 @@ export function probeFailure(log: string): string {
 }
 
 // A dispatch with a route name or a --from/--to segment that route-chain.ts refuses costs a runner and a red check. The
-// route must be a ROUTES key, and --from/--to take a bare segment id of that route, or a plan row inside a segment: the
-// chain starts or ends the login at that row (ROUTE_CHAIN_FROM, ROUTE_CHAIN_TO).
+// route must be a ROUTES key, and --from/--to take a bare segment id of that route (route-chain matches `s.id`).
 export function routeArgsError(route: string, args: string, routes: Readonly<Record<string, { segments: readonly { id: string }[] }>>): string | null {
   const names = Object.keys(routes);
   const r = routes[route];
@@ -241,11 +240,11 @@ export function routeArgsError(route: string, args: string, routes: Readonly<Rec
     return `unknown route ${route}${near.length ? ` (did you mean ${near.join(' or ')}?)` : ''}; routes: ${names.join(', ')}`;
   }
   const ids = r.segments.map(s => s.id);
-  const rows = r.segments.flatMap(s => (s as { rows?: string[] }).rows ?? [s.id]);
   const tokens = args.trim().split(/\s+/).filter(Boolean);
   if (args.includes('--probe')) {
     const { id } = parseHostedProbe(args);
     const [first, last] = id.split('..');
+    const rows = r.segments.flatMap(s => (s as { rows?: string[] }).rows ?? [s.id]);
     if (route !== 'ironman-plan-stages' || !rows.includes(first!) ||
         (last && rows.indexOf(last) <= rows.indexOf(first!))) return 'unknown or reversed Ironman stage ' + id;
   }
@@ -255,7 +254,8 @@ export function routeArgsError(route: string, args: string, routes: Readonly<Rec
     if (i < 0) continue;
     const v = tokens[i + 1];
     if (!v || v.startsWith('--')) return `${flag} needs a segment id; segments of ${route}: ${ids.join(', ')}`;
-    if (ids.includes(v) || rows.includes(v)) continue;
+    // A login of the Ironman plan route holds many rows, and route-chain.ts bounds the span by a row (ironman-plan-route.ts).
+    if (ids.includes(v) || r.segments.some(seg => (seg as { rows?: string[] }).rows?.includes(v))) continue;
     const bare = /^\d+-(.+)$/.exec(v)?.[1];
     if (bare && ids.includes(bare)) return `${flag} ${v}: give the bare segment id ${bare}, with no NN- prefix`;
     return `route ${route} has no segment ${v}; segments: ${ids.join(', ')}`;

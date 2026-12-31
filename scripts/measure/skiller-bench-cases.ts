@@ -3743,6 +3743,16 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { position: { x: 3092, z: 3245, level: 0 },
         skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 43, Magic: 91, Thieving: 99, Agility: 82 },
         bank: [{ id: 995, count: 4484 }, { id: 1329, count: 1 }, { id: 333, count: 20 }, { id: 554, count: 170 }, { id: 555, count: 116 }, { id: 556, count: 300 }, { id: 557, count: 115 }, { id: 558, count: 200 }, { id: 560, count: 60 }, { id: 561, count: 60 }, { id: 562, count: 200 }, { id: 563, count: 120 }, { id: 564, count: 60 }] } },
+    // Live HaggisLuck stopped at the gap between the webs of the hut, because a hunter came at each login. LAPS_OFF=1 takes it back
+    // to Ardougne with no lap and no second trip.
+    { key: 'extra:lundail-laps-off', solo: true, script: 'scripts/chain.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['scripts/route/lundail-laws.ts 143 NATURES_TO_LEVEL=99 MAGIC_PENDING_XP=quests RUNES_HELD=554:70,555:16,556:100,557:15,560:24,564:14 RUNES_IF_FUNDED=555:100,556:200 LAPS_TO_AGILITY=99 LAPS_OFF=1 NATURE_WAIT=108000 LAWS_MIN=119'], timeoutMs: 600_000,
+      pass: s => ok(s) && /\bLUNDAIL_LAWS \{"want":143,"bought":0,"laws":143,/.test(s) && !/\bLUNDAIL_LAPS |lever in\b/.test(s),
+      output: /RESULT ok lundail-laws .* ticks=(\d+)/,
+      presetConfig: { position: { x: 3094, z: 3957, level: 0 },
+        skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 81, Magic: 91, Thieving: 99, Agility: 76 },
+        equipment: [{ id: 1329, count: 1, slot: 3 }], inventory: Array.from({ length: 20 }, () => ({ id: 329, count: 1 })),
+        bank: [{ id: 995, count: 34_271 }, { id: 1387, count: 1 }, { id: 554, count: 70 }, { id: 555, count: 100 }, { id: 556, count: 200 }, { id: 557, count: 15 }, { id: 560, count: 24 }, { id: 561, count: 13 }, { id: 563, count: 143 }, { id: 564, count: 14 }] } },
     // Live HaggisBTW before the Morytania chain (plan-stages.ts MORYTANIA_LAW_STEP): 5 laws, 16,038 coins, from Draynor.
     { key: 'extra:lundail-laws-morytania', script: 'scripts/chain.ts', preset: 'fresh_lumbridge',
       scriptArgs: ['scripts/route/lundail-laws.ts 32 RUNES_HELD=554:9,555:7,556:107,557:3'], timeoutMs: 600_000,
