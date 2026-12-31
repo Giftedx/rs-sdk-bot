@@ -2,7 +2,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join, relative, resolve } from 'node:path';
-import { CRAFTING_EDGE_KITS, craftingStones, SPECIALIST_BOARDS } from '../../packages/core/src/specialist-boards';
+import { CRAFTING_EDGE_KITS, craftingStones, SPECIALIST_BOARDS, withSecondNames } from '../../packages/core/src/specialist-boards';
 import { ATTACK_QUESTS_ENV, DUEL_DEFENCE_ENV, DUEL_MELEE_ENV, DUEL_MELEE_WHIP_ENV, DUEL_RANGED_ENV, MAGIC_ARENA_ENV, MAGIC_BANK_ENV, MINING_BEAT_ENV, OAK_BEAT_ENV } from '../../packages/planner/src/specialists';
 import { checkSpecialistSegment, type RehearsalReport, type Segment, type SupplierSpec } from '../../packages/practice/src/rehearse';
 import type { SaveConfig } from '../../packages/practice/src/presets';
@@ -55,6 +55,10 @@ export const READY_SPECIALIST_ACCOUNTS = [
     'HaggisSmith',
     'HaggisWood',
     'HaggisAgile',
+    'HaggisTimber',
+    'HaggisPick',
+    'HaggisRunner',
+    'HaggisGems',
 ] as const;
 
 export type ReadySpecialistAccount = (typeof READY_SPECIALIST_ACCOUNTS)[number];
@@ -265,7 +269,7 @@ const herbloreSuppliers = (): readonly SpecialistSupplierDef[] => [{
     }),
 }];
 
-const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
+const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = withSecondNames<SpecialistSpecDefinition>([
     {
         account: 'StickyFinger',
         id: 'stickyfinger-thieving',
@@ -817,7 +821,11 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
         planSource: 'hosted rehearse-specialist-cli HaggisSmith board 1005/1005/1019t, logout 1010/1010/1024t (<=1056t vs #1 1078t)',
         targetCap: 1056,
     },
-];
+], (row, second) => {
+    const account = READY_SPECIALIST_ACCOUNTS.find(n => n.toLowerCase() === second);
+    if (!account) throw Error(`${second} is missing in READY_SPECIALIST_ACCOUNTS`);
+    return { ...row, account, id: row.id.replace(row.account.toLowerCase(), second) };
+});
 
 const BY_ACCOUNT = new Map<string, SpecialistSpecDefinition>(
     SPECIALIST_DEFINITIONS.map(def => [def.account.toLowerCase(), def]),

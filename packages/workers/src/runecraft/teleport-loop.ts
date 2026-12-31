@@ -78,6 +78,12 @@ export function laterBatchEssence(xp: number, keep: number, goal = xpForLevel(99
     return (xp < xpForLevel(20) ? lowBatchEssence(xpForLevel(20)) : 0) + lawBatchEssence(xpForLevel(LAW_LEVEL), 0, goal, keep);
 }
 
+/** With no Law altar: the essence for the Body altar from `xp` to the goal, and below Runecraft 20 also that of the Air altar. */
+export function bodyBatchEssence(xp: number, goal = xpForLevel(99)): number {
+    const from = Math.max(xp, xpForLevel(20));
+    return (xp < xpForLevel(20) ? lowBatchEssence(xp) : 0) + Math.max(0, Math.ceil((goal - from) / BODY_XP));
+}
+
 /** The essence for the Air altar that gives the air runes of every trip up to `goal`. */
 export function airBatchEssence(xp: number, level: number, held: number, goal = xpForLevel(99)): number {
     const trips = loopLaws(xp, goal) / LOOP_TRIP_RUNES[LAW_RUNE]!;
