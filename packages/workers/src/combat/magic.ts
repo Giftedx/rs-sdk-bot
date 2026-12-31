@@ -657,17 +657,26 @@ export const COWS = [81, 397] as const;
 export const COW_SIZE = 2;
 export const CAST_RANGE = 9;
 
+/** The caged animals of the Ardougne zoo with an attack option: monkey, snake, scorpion, pit scorpion and wolf (all.npc). */
+const ZOO_CAGED: readonly number[] = [132, 128, 107, 109, 95];
+
 export interface SplashSite {
     tile: { x: number; z: number };
     target: (n: { id: number; name: string }) => boolean;
     size: number;
     bank: boolean;
     hpFloor?: number;
+    /** Takes the second-best debuff on a target that the best one still holds. A site with a bank always does. */
+    debuffs?: boolean;
 }
 
 export const SPLASH_SITES: Readonly<Record<string, SplashSite>> = {
     ardougne: { tile: SPLASH_TILE, target: n => (COWS as readonly number[]).includes(n.id), size: COW_SIZE, bank: true },
     coop: { tile: { x: 3229, z: 3292 }, target: n => /^chicken$/i.test(n.name), size: 1, bank: false, hpFloor: 5 },
+    // The corridor of the Port Sarim jail: the prisoners and the rats stand behind bars, 70 tiles from the rune shop.
+    jail: { tile: { x: 3012, z: 3188 }, target: n => /^(rat|thief|mugger|black knight|pirate|wormbrain)$/i.test(n.name), size: 1, bank: false, hpFloor: 5, debuffs: true },
+    // Between the cages of the Ardougne zoo. Most of its monkeys only talk.
+    zoo: { tile: { x: 2608, z: 3276 }, target: n => ZOO_CAGED.includes(n.id), size: 1, bank: false, hpFloor: 5, debuffs: true },
 };
 
 export function splashSite(name = 'ardougne'): SplashSite {
@@ -704,7 +713,7 @@ export const bankedSplashSpells = (level: number, pack: readonly ItemCount[], fr
 
 /** The spells of the next cast at a site, best first. None when the pack pays for no spell. */
 export const siteSpells = (site: SplashSite, level: number, pack: readonly ItemCount[], freeRunes?: ReadonlySet<number>): readonly (typeof SPLASH_SPELLS)[number][] => {
-    if (site.bank) return bankedSplashSpells(level, pack, freeRunes);
+    if (site.bank || site.debuffs) return bankedSplashSpells(level, pack, freeRunes);
     const spell = packSpell(level, pack, freeRunes);
     return hasSpellRunes(spell, pack, freeRunes) ? [spell] : [];
 };
