@@ -88,12 +88,12 @@ const campHelper = (suffix: string, x: number, z: number, stage: number, spare: 
 /** The helpers of the camp route in the order of AGI_CREW: supplier A, supplier B, the captain helper and the guard helper. */
 export const CREW_SAVES: readonly [SaveConfig, SaveConfig, SaveConfig, SaveConfig] = [
     // The bank of supplier A holds the first and the third trade and the glory for its own way.
-    { position: { ...SUPPLIER_A_BANK, level: 0 }, bank: [...CAMP_TRADE_1, ...CAMP_TRADE_3].reduce<{ id: number; count: number }[]>((rows, e) => {
+    { position: { ...SUPPLIER_A_BANK, level: 0 }, inventory: [], bank: [...CAMP_TRADE_1, ...CAMP_TRADE_3].reduce<{ id: number; count: number }[]>((rows, e) => {
         const row = rows.find(r => r.id === e.id);
         if (row) row.count += e.count; else rows.push({ id: e.id, count: e.count + (e.id === ITEMS.glory4 ? 1 : 0) });
         return rows;
     }, []) },
-    { position: { ...SUPPLIER_B_BANK, level: 0 }, bank: CAMP_TRADE_2.map(e => ({ id: e.id, count: e.count })) },
+    { position: { ...SUPPLIER_B_BANK, level: 0 }, inventory: [], bank: CAMP_TRADE_2.map(e => ({ id: e.id, count: e.count })) },
     campHelper('c', 3268, 3034, 4, SPARE_BARS).presetConfig,
     campHelper('g', 3295, 3024, 5).presetConfig,
 ];

@@ -10,6 +10,7 @@
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { openBot, finish, relogSession, settle } from '../packages/core/src/bot';
+import { openBankFast } from '../packages/core/src/bank-fast';
 import { depositBatchFast, withdrawBatchFast } from '../packages/core/src/bank-trip';
 import { disembark, sail } from '../packages/core/src/boat';
 import { gameTextWatch } from '../packages/core/src/game-messages';
@@ -595,15 +596,8 @@ async function waitNearbyLoc(s: Session, re: RegExp, near?: { x: number; z: numb
 
 async function restockAtBank(s: Session, bankSpot: { x: number; z: number }, withdraw: readonly SupplyEntry[]): Promise<void> {
     await walkNear(s, bankSpot, 2, 340);
-    const booth = await waitNearbyLoc(s, /^bank booth$|^banker$/i, bankSpot, 8, 20);
-    if (!booth) throw Error(`supplier bank booth missing near ${bankSpot.x},${bankSpot.z}`);
-    for (let t = 0; t < 25 && !s.sdk.getState()?.bank?.isOpen; t++) {
-        await clearDialogTick(s);
-        const op = booth.optionsWithIndex?.find((o: any) => /use-quickly|bank/i.test(o.text))?.opIndex ?? 2;
-        await s.direct({ type: 'interactLoc', x: booth.x, z: booth.z, locId: booth.id, optionIndex: op, reason: 'SDK' });
-        if (await waitUntil(s, () => !!s.sdk.getState()?.bank?.isOpen, { timeoutTicks: 2 })) break;
-    }
-    if (!s.sdk.getState()?.bank?.isOpen) throw Error('supplier failed to open bank');
+    const opened = await openBankFast(s, { timeoutTicks: 25 });
+    if (!opened.ok) throw Error(`supplier failed to open the bank near ${bankSpot.x},${bankSpot.z}: ${opened.message ?? ''}`);
     const waitBank = (pred: () => boolean, timeoutTicks: number) => waitUntil(s, pred, { timeoutTicks });
     const invIds = [...new Set(invOf(s).map(i => i.id))];
     if (invIds.length) {

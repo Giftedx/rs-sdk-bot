@@ -1,6 +1,7 @@
 // AGI_ROUTE=camp: the fast setup and The Tourist Trap with helpers, for scripts/agility-specialist.ts.
 // Helpers: supplier A (Lumbridge, then Edgeville), supplier B (the anvil of Burthorpe), and the two of
 // scripts/agility-camp-helpers.ts at the desert mining camp.
+import { countById } from '../packages/core/src/inventory-count';
 import { openBot, settle } from '../packages/core/src/bot';
 import type { Session } from '../packages/core/src/inprocess';
 import { mealIds } from '../packages/core/src/meals';
@@ -87,14 +88,13 @@ export class CampCrew {
         [this.a, this.b] = await Promise.all([openHelper(this.names.supplierA), openHelper(this.names.supplierB), this.captain.start(), this.guards.start()]) as [Session, Session, void, void];
         await Promise.all([this.outfit(this.a, SUPPLIER_A_PACK, SUPPLIER_A_BANK, LUMBRIDGE_POST), this.outfit(this.b, CAMP_TRADE_2, SUPPLIER_B_BANK, ANVIL_POST)]);
         if (!await waitUntil(this.a, () => this.captain.holds() && this.guards.wounded(), { timeoutTicks })) {
-            throw Error(`camp helpers not ready: captain hp=${this.captain.hp} guards ${this.guards.state()} ${this.captain.lastError()?.message ?? ''} ${this.guards.lastError()?.message ?? ''}`);
+            throw Error(`camp helpers not ready (scripts/agility-camp-stage.ts prepares them): captain hp=${this.captain.hp} guards ${this.guards.state()} ${this.captain.lastError()?.message ?? ''} ${this.guards.lastError()?.message ?? ''}`);
         }
     }
 
     /** A launch proves the kit in the bank of the supplier. A supplier that already holds its kit only walks to its post. */
     private async outfit(s: Session, kit: readonly SupplyEntry[], bank: Tile, post: Tile): Promise<void> {
-        const held = (id: number) => (s.sdk.getState()?.inventory ?? []).filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
-        if (!kit.every(k => held(k.id) >= k.count)) await this.tools.restockAtBank(s, bank, kit);
+        if (!kit.every(k => countById(s.sdk.getState()?.inventory ?? [], k.id) >= k.count)) await this.tools.restockAtBank(s, bank, kit);
         await this.tools.walkNear(s, post, 0, 500);
     }
 
