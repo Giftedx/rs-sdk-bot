@@ -89,7 +89,12 @@ export async function relogWait(old: Session, label: string, ticks: number): Pro
     let ended = false;
     void old.ended.then(() => { ended = true; }, () => { ended = true; });
     try {
-        const next = await relogSession(old, { beforeLogin: () => clock.wait(Math.max(0, ticks - clock.elapsed() - clock.dialTicks)) });
+        const port = Number(process.env.PRACTICE_TICK_PORT);
+        const next = await relogSession(old, { beforeLogin: async () => {
+            await clock.wait(Math.max(0, ticks - clock.elapsed() - clock.dialTicks));
+            // A practice world that others run must show that the wait was logged out, because a board counts each tick online.
+            if (port > 0 && (await (await fetch(`http://127.0.0.1:${port}/online/${encodeURIComponent(old.name)}`)).json() as { online?: boolean }).online) throw Error('the wait was not logged out');
+        } });
         (next as { questReserved?: unknown }).questReserved = (old as { questReserved?: unknown }).questReserved;
         console.log(`QUEST_RELOG_WAIT ${JSON.stringify({ label, asked: ticks, elapsed: Math.round(clock.elapsed()) })}`);
         return next;

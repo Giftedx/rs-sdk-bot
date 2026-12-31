@@ -1894,7 +1894,9 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             }
         }
         // A Prayer level that covers the fights needs no potion: prayBefore restores drained points at the altar.
-        if (prayerCovers(quest, baseLevel('Prayer'), fireQuestMelee(quest, baseLevel), process.env.PRAYER_GUARD !== '0')) for (const id of PRAYER_POTIONS) base.delete(id);
+        // The cave monk of Lost City drains 95% of the points after the altar. A run that must not lose the tree spirit fight sets
+        // QUEST_PRAYER_POTION=1 and keeps the potion of the kit.
+        if (process.env.QUEST_PRAYER_POTION !== '1' && prayerCovers(quest, baseLevel('Prayer'), fireQuestMelee(quest, baseLevel), process.env.PRAYER_GUARD !== '0')) for (const id of PRAYER_POTIONS) base.delete(id);
         optionalFinds(base, food, [...ANTIPOISONS, ...(QUEST_FINDS[quest] ?? [])], extra);
         // A prior visit can consume the one-use table. Take both herbs when available.
         if (quest === 'mortton') food.set(253, 2);
@@ -1905,7 +1907,9 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         // Temple of Ikov accepts any owned yew or magic bow when Magic shortbow (861) is not owned yet.
         const melee = fireQuestMelee(quest, baseLevel);
         const fireKit = (bank: readonly { id: number; count: number }[]) => {
-            const owned = [...(st()?.inventory ?? []), ...bank, ...s.sdk.getEquipment()];
+            // A whip has no Strength style: at Strength 1 the captain took 220 ticks and won (hosted run 52912177102).
+            const strength = quest === 'desertrescue' && process.env.TOURIST_TRAP_STRENGTH === '1';
+            const owned = [...(st()?.inventory ?? []), ...bank, ...s.sdk.getEquipment()].filter(i => !strength || i.id !== 4151);
             if (TOOL_HANDED_QUESTS.has(quest)) return toolHandedKit(quest, fireMeleeWeapon(owned, baseLevel, { oneHanded: true }));
             if (quest === 'ikov') return ikovWornKit(owned, baseLevel('Ranged'));
             const armed = armedStage(quest, resumed?.stage);

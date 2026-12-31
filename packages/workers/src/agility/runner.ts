@@ -393,7 +393,9 @@ export async function runAgility(s: Session, o: AgilityOptions): Promise<Agility
     };
 
     let lastEat = -Infinity;
-    const health = async (): Promise<void> => {
+    /** The server drops an item click in the last tick of an obstacle, so a meal that is still held is clicked again. */
+    const FOOD_CLICKS = 3;
+    const health = async (clicks = FOOD_CLICKS): Promise<void> => {
         live();
         if (!low()) return;
         await settleObstacle(eats + 1, inActivePit());
@@ -465,6 +467,10 @@ export async function runAgility(s: Session, o: AgilityOptions): Promise<Agility
             const st = s.sdk.getState();
             const count = countById(s.sdk.getInventory(), f.id);
             const messages = (st?.gameMessages ?? []).filter(m => !seenMsgs.has(`${m.observationId}:${m.tick}:${m.text}`)).map(m => m.text);
+            if (clicks > 1 && count === held && hp() <= oldHp && s.tick() < end) {
+                trace('again');
+                return health(clicks - 1);
+            }
             throw Error(`food effect unobserved: ${JSON.stringify({
                 sentAt,
                 tick: s.tick(),

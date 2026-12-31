@@ -122,10 +122,16 @@ export function openBandit(bandits: readonly { x: number; z: number; tileX?: num
     return n ? { x: n.tileX ?? n.x, z: n.tileZ ?? n.z, tol: 1 } : BANDIT_STREET;
 }
 
+/** Where to talk with a Menaphite Thug: beside the nearest one with a route to him, else in the house of `street`. */
+export function openThug(thugs: readonly { x: number; z: number; tileX?: number; tileZ?: number; reachable?: boolean }[], street: { x: number; z: number }): { x: number; z: number; tol?: number } {
+    const n = thugs.find(b => b.reachable !== false);
+    return n ? { x: n.tileX ?? n.x, z: n.tileZ ?? n.z, tol: 1 } : street;
+}
+
 /** The nearest urchin with a villager in his sight (10 tiles, street_urchin.rs2) and a way to him. `refused` names those who saw none. */
-export function urchinToHire<T extends Seen & { distance: number; reachable?: boolean }>(urchins: readonly T[], villagers: readonly Seen[], refused: ReadonlySet<number>): T | undefined {
+export function urchinToHire<T extends Seen & { distance: number; reachable?: boolean }>(urchins: readonly T[], villagers: readonly Seen[], refused: ReadonlySet<number>, inSight: (from: Seen, to: Seen) => boolean = () => true): T | undefined {
     // One tile less than his sight, because both walk about.
-    const sees = (u: T) => villagers.some(v => Math.max(Math.abs(v.x - u.x), Math.abs(v.z - u.z)) <= 9);
+    const sees = (u: T) => villagers.some(v => Math.max(Math.abs(v.x - u.x), Math.abs(v.z - u.z)) <= 9 && inSight(u, v));
     return urchins.filter(u => u.reachable !== false && !refused.has(u.index) && sees(u)).sort((a, b) => a.distance - b.distance)[0];
 }
 

@@ -21,7 +21,7 @@ import { BENCH_JOB_FILES, buildSkillerAndWorkerCases, combatEndLeft } from './sk
 import { AGILITY_PART_CASES, SPECIALIST_AGILITY_CASES } from './specialist-agility-cases';
 import { SPECIALIST_COMBAT_QUESTS_CASES } from './specialist-combat-quests-cases';
 import { SPECIALIST_FAST_SKILLS_CASES, SPECIALIST_FAST_SKILLS_EXTERNAL_CASES, STAGE_HOLDER_CASES } from './specialist-fast-skills-cases';
-import { FIREMAKING_JOGRE_CASES, IRON_FIRE_CASES, IRON_CRAB_CASES, IRON_THIEF_CASES, IRON_WOOD_CASES, SPECIALIST_GATHERING_CASES, SPECIALIST_GATHERING_EXTERNAL_CASES } from './specialist-gathering-cases';
+import { FIREMAKING_JOGRE_CASES, IRON_FIRE_CASES, IRON_CRAB_CASES, IRON_THIEF_CASES, IRON_WOOD_CASES, KNOCKOUT_CASES, SPECIALIST_GATHERING_CASES, SPECIALIST_GATHERING_EXTERNAL_CASES } from './specialist-gathering-cases';
 import { SPECIALIST_RANGED_CASES } from './specialist-ranged-cases';
 import { SUPPLY_BENCH_CASES } from './supply-bench-cases';
 
@@ -73,6 +73,7 @@ export const BLOCKED_ROUTES: Readonly<Record<string, string>> = {
   'logistics:gathering-supplier': 'serves trades from a specialist runner that another process drives; covered as companion in extra:specialist-<skill> gathering cases',
   'logistics:specialist-supplier': 'serves trades from a specialist runner that another process drives; covered as companion in extra:specialist-attack',
   'fighter:attack-specialist': 'needs scripts/aio-logistics.ts specialist-supplier running as a companion process; covered end-to-end in extra:specialist-attack',
+  'fighter:specialist-maxed': 'needs a holder, five runners and two duel tanks; covered end to end by scripts/measure/rehearse-specialist-cli.ts HaggisMaxed',
   'quester:mode:hero-owned': 'needs an order file that names two owned accounts',
   'quester:mode:legends-owned': 'needs an order file that names the owned account',
   'logistics:loadout-import': 'offline setup conversion; the CLI and chain adapter are covered by unit tests without a game engine',
@@ -111,6 +112,7 @@ export function benchCases(): BenchCase[] {
       ...FIREMAKING_JOGRE_CASES,
       ...SPECIALIST_GATHERING_EXTERNAL_CASES,
       ...IRON_CRAB_CASES, ...IRON_THIEF_CASES,
+      ...KNOCKOUT_CASES,
       ...SPECIALIST_FAST_SKILLS_CASES,
       ...SPECIALIST_FAST_SKILLS_EXTERNAL_CASES,
       ...STAGE_HOLDER_CASES,

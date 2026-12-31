@@ -12,6 +12,7 @@ import { finish, logoutSession, OBJ_COINS, openBot, skipTutorialFast } from './g
 import { BREAD, buyKebabs, buyScimitar, buyTownKebabs, KEBAB, knockOutAlone, mealsLeft, passTollGate, pickAwake, SHRIMPS, Table, thiefStats, walkCorners, type ThiefOwner } from './iron-thief-lib';
 import { RELOG_GATE_WAIT, RELOG_REOPEN, relogSession } from '../packages/core/src/bot';
 import { setLoginWait } from '../packages/core/src/relog-chain';
+import { gateSoloWorker } from '../packages/core/src/ironman-ground';
 import { holdSessionEater } from '../packages/core/src/sustain';
 import { hpFloorOf } from '../packages/core/src/hp-floor';
 import { LIVE_TICK_MS } from '../packages/core/src/websocket-proxy';
@@ -27,6 +28,8 @@ export const FEUD_COINS = 560;
 export const GATE_COINS = 10;
 const LEVEL_WARRIORS = 25, LEVEL_BANDITS = 45, LEVEL_THUGS = 65;
 const RELOG_TICKS = 6;
+/** A bandit whom he leads out goes with him to this tile. The helpers of scripts/thieving-knockout-lib.ts take a longer way. */
+const HIS_BANDIT_DEN = { ...BANDIT_DEN, away: { x: 3359, z: 2995 } };
 /** A man hits 1 at most, and a logout ends his attack, so a thief without meals still works among them down to this. */
 const MEN_LINE = 2;
 /** The logout after a failed blow, or the stun of a failed pick. */
@@ -56,8 +59,7 @@ export function parseIronThiefArgs(argv: readonly string[]): IronThiefArgs {
 }
 
 if (import.meta.main) {
-    // The gate of the client that refuses each packet that ends Iron Man status (ironman-loss-gate.ts), on practice as well.
-    process.env.IRONMAN_ELIGIBLE ??= '1';
+    gateSoloWorker();
     const { account, cap, from, goal, ticks, clock: clockName, buy } = parseIronThiefArgs(process.argv.slice(2));
     let stopFlag = false, over = false, relogging = false, relogs = 0, past = 0, sessStart = 0, lowest = 99, planned = false, leaving = false, paused = 0, failedAt = -Infinity, offlineTicks = 0, enough = Infinity;
     let main!: Session, clock: Session | undefined;
@@ -254,7 +256,7 @@ if (import.meta.main) {
             await walkDirectNoDetour(main, [[3357, 2997, 2]], stopped);
             phase('bandits');
             planned = true;
-            await knockOutAlone(owner, BANDIT_DEN, () => level() >= Math.min(goal, LEVEL_THUGS) || limit(), stats.bandits);
+            await knockOutAlone(owner, HIS_BANDIT_DEN, () => level() >= Math.min(goal, LEVEL_THUGS) || limit(), stats.bandits);
             planned = false;
             phase('bandits done');
         }
@@ -270,6 +272,8 @@ if (import.meta.main) {
         ok = buy || level() >= goal || limit();
         phase('end');
     } catch (error) {
+        // Without a login the lines below have no session to read, and their own error would hide this one.
+        if (!main) throw error;
         detail = `${String((error as Error)?.stack ?? error).slice(0, 600)} `;
     }
     over = true;

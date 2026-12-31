@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { failedRunEnd } from '../../packages/practice/src/supervise';
-import { loadIronmanNextOrder } from '../../packages/planner/src/ironman-schedule';
+import { isProtectedIronmanName } from '../../packages/core/src/ironman-accounts';
+import { IRONMAN_ORDER_OF, loadIronmanNextOrder } from '../../packages/planner/src/ironman-schedule';
 import { readyOrderKey, readyRowCheck, readyStopOf } from '../../packages/core/src/ironman-ready-rows';
 import { cutOrder, orderRefusal, PLAN_ACCOUNT_ENV, planCuts, planStages, usePlanAccount } from './plan-stages';
 import { READY_ROWS_FILE, loadReadyRows, parseReadyRows, readyCut, readyStopLines, stageRowId } from './ready-gate';
@@ -15,6 +16,16 @@ describe('ready gate', () => {
         const known = new Set(['start', ...(loadIronmanNextOrder() ?? [])]);
         expect(rows.filter(r => !known.has(r))).toEqual([]);
         expect(Object.keys(JSON.parse(readFileSync(READY_ROWS_FILE, 'utf8')).rows)).toEqual(rows);
+    });
+
+    // The packet gate of the client goes by this list, so an account that is not on it could end its Iron Man status.
+    test('each account of an order in ready-rows.json is on the list of protected names', () => {
+        const orders = Object.keys((JSON.parse(readFileSync(READY_ROWS_FILE, 'utf8')) as { orders: object }).orders);
+        const accountsOf = (order: string) => Object.keys(IRONMAN_ORDER_OF).filter(name => IRONMAN_ORDER_OF[name] === order);
+        // An order without an account in the table carries the name of its account.
+        const names = orders.flatMap(order => accountsOf(order).length ? accountsOf(order) : [order]);
+        expect(orders.length).toBeGreaterThan(10);
+        expect(names.filter(name => !isProtectedIronmanName(name))).toEqual([]);
     });
 
     test('MoreHaggis production 79-stage 22-board order has contiguous 79/79 ready-rows.json coverage', () => {

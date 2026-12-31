@@ -17,6 +17,7 @@ import {
     isActiveSpecialist,
     MAX_SPECIALIST_RUN_MS,
     SPECIALIST_BOARDS,
+    topLevel,
     specialistContext,
     specialistTokenPath,
 } from '../packages/core/src/specialist-launch';
@@ -220,7 +221,7 @@ export function validateHiscoreSnapshot(
         Number(leader.ticks) <= 0 ||
         !Number.isSafeInteger(leader.level) ||
         Number(leader.level) <= 0 ||
-        Number(leader.level) > 99 ||
+        Number(leader.level) > topLevel(board.name) ||
         typeof leader.name !== 'string' ||
         !leader.name
     ) {
@@ -425,7 +426,7 @@ export function validateHostedRehearsalReceipt(
         ? receipt.planTicks
         : (spec.planTicks ?? boardTicks);
 
-    const marginRequired = leader.level === 99 ? Math.ceil(leader.ticks * 0.02) : 1;
+    const marginRequired = leader.level === topLevel(board.name) ? Math.ceil(leader.ticks * 0.02) : 1;
     const marginObserved = leader.ticks - Math.max(planTicks, boardTicks);
     if (marginObserved < marginRequired) {
         throw Error(

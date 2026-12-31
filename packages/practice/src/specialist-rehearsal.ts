@@ -4,6 +4,7 @@ import {createReadStream} from 'node:fs';
 import {createInterface} from 'node:readline';
 import {createGunzip} from 'node:zlib';
 import {parsePracticeSave, relogsOfSave, saveClock, saveMetaOf} from '../../core/src/player-save';
+import {BOARD_SKILLS} from '../../core/src/specialist-boards';
 import {RELOG_PENALTY_TICKS} from '../../core/src/relog-cost';
 import {resolveBaseId} from '../../workers/src/logistics';
 import type {SupplyRequirement} from '../../core/src/launch-evidence';
@@ -13,10 +14,17 @@ import {SKILLS} from './save-library';
 // Scored rehearsals run at the live tick.
 export const SPECIALIST_TICK_MS = LIVE_TICK_MS;
 
+function lastSkill(skills: readonly {xp: number}[], ticks: readonly number[] | undefined): number {
+    const trained = SKILLS.map((name, i) => ({name, i})).filter(({name}) => BOARD_SKILLS.includes(name));
+    if (trained.length !== BOARD_SKILLS.length || trained.some(({i}) => skills[i]!.xp < xpForLevel(99))) throw Error('saved board must reach level 99 in all skills');
+    return trained.reduce((last, {i}) => (ticks?.[i] ?? 0) > (ticks?.[last] ?? 0) ? i : last, trained[0]!.i);
+}
+
 /** Validate raw v10 times before optional IRON and RLOG blocks, then price each clock at its own relog stamp. */
 export function scoredClock(raw: Uint8Array, board: string) {
     const save = parsePracticeSave(raw), meta = saveMetaOf(save);
-    const index = SKILLS.indexOf(board);
+    // The board Overall has the time of the last level: the skill that reached 99 last.
+    const index = board === 'Overall' ? lastSkill(save.skills, meta?.levelPlaytime) : SKILLS.indexOf(board);
     const boardTick = meta?.levelPlaytime?.[index], boardMs = meta?.levelPlaytimeMs?.[index];
     if (save.version !== 10 || boardTick === undefined || boardMs === undefined || meta?.playtimeMs === undefined)
         throw Error('need a current engine save with the board clock footer');

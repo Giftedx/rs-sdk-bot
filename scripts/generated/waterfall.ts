@@ -1182,6 +1182,12 @@ try {
         await climb('tomb ladder', 2556, 9844, /climb-up/i, () => (pos()?.worldZ ?? 0) < 4000);
         tombCover?.release();
         console.log(`WATERFALL_TOMB ${JSON.stringify({ ticks: T() - tombFrom, points: prayerPoints(), hp: hp(), waited: shield.waited() })}`);
+        // The urn and the amulets can fill the pack. Then food makes room for the runes, because the pillars need each stack.
+        const crowded = inv().length + tombHoldIds.filter(id => !has(id)).length - 28;
+        if (crowded > 0) {
+            for (const f of inv().filter(x => x.id === FOOD.id).slice(0, Math.min(5, crowded))) void s.direct({ type: 'dropItem', slot: f.slot, reason: 'SDK' });
+            await waitUntil(s, () => inv().length + tombHoldIds.filter(id => !has(id)).length <= 28 || died, { timeoutTicks: 4 });
+        }
         // One pickup per tick, the next one sent as soon as the last stack lands, or the last one of several logs.
         for (let i = 0; i < Math.max(25, tombHoldIds.length * 4) && tombHoldIds.some(id => cnt(id) < (tombTargetCount.get(id) ?? 1)); i++) {
             await guard('pick runes');
@@ -1246,6 +1252,11 @@ try {
         await ratShield();
         await dash('falls crate', [[2574, 9873], [2584, 9876]]);
         await dash('falls crate', [[2589, 9887]]);
+        const spare = inv().length >= 28 ? inv().find(x => x.id === FOOD.id) : undefined;
+        if (spare) { // The crate puts the key on the ground when the pack is full.
+            void s.direct({ type: 'dropItem', slot: spare.slot, reason: 'SDK' });
+            await waitUntil(s, () => inv().length < 28 || died, { timeoutTicks: 3 });
+        }
         await step('falls crate', () => opLoc(LOC.baxCrate), () => has(ITEM.baxKey), 12, 3);
     }
     // Cause of the 8 failed runs (MEASURED practice, quest_waterfall_falls preset): the fire giant room is

@@ -432,7 +432,7 @@ export async function rsPathLength(opts: { legs?: LegCache; lazyLabels?: boolean
         const seen = recentDanger.find(r => sameTiles(r.lists, lists));
         if (seen) return seen.table;
         const table = tileTable(lists, 2);
-        if (recentDanger.length >= 4) recentDanger.shift();
+        if (recentDanger.length >= SCOPE_LABEL_KEEP) recentDanger.shift();
         recentDanger.push({ lists, table });
         return table;
     };
