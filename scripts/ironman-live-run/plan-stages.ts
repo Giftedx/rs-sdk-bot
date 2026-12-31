@@ -2445,14 +2445,15 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
         ] }),
     },
     // An account for the Herblore board alone (ORDER_CUTS herb-board). It ends at the wall on the tick of Herblore 99.
+    // The quest stops at the purse stage, where the wall opens, so the row does not promise the quest.
     'herb-board': {
         'druidic-ritual': spec => ({ ...spec, steps: [
             { text: 'scripts/route/herb-board.ts meats', quest: 'Druidic Ritual' },
             { text: 'scripts/generated/quest-druid.ts DRUID_CABBAGES=6', quest: 'Druidic Ritual' },
         ] }),
         'herb-druids': spec => ({ ...spec, steps: [
-            { text: 'scripts/route/herb-board.ts coast', quest: 'Jungle Potion' },
-            { text: 'scripts/generated/quest-junglepotion.ts JP_LOW_COMBAT=1 JP_STOP=purse', quest: 'Jungle Potion' },
+            { text: 'scripts/route/herb-board.ts coast', skipIfQuest: 'Jungle Potion' },
+            { text: 'scripts/generated/quest-junglepotion.ts JP_LOW_COMBAT=1 JP_STOP=purse', skipIfQuest: 'Jungle Potion' },
             { text: `${HERB_PURSE_STEP} EXIT=stay`, trains: { skill: 'Herblore', level: 99 } },
         ] }),
     },
