@@ -30,7 +30,7 @@ const GUARD_KEYS = ['PRAYER_GUARD', 'EAT_GUARD', 'RANDOM_EVENTS'] as const;
 const CUT_GRACE_MS = 45_000;
 
 /** The time offline after a flight, and the most flights of one leg. The board clock does not run offline. */
-const FLIGHT_MS = 90_000, FLIGHTS = 20;
+const FLIGHT_MS = 3_000, FLIGHTS = 1;
 
 /**
  * `danger` gives the reason to leave the world now, or null. Then the account logs out, waits and plays the same leg again.
