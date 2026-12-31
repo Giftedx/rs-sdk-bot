@@ -296,6 +296,7 @@ test('the players in view count like the players of the feed', () => {
 test('a player too strong for the Wilderness level, or a known neighbour, counts only inside the yard', () => {
     const at = (name: string, z: number, combat: number): RosterRow => [1, name, 3226, z, 0, combat], box = () => siteBox('bone-yard', 93);
     expect(playersIn([at('Strong', 3680, 126), at('Even', 3680, 121), at('Trainer', 3680, 91)], box())).toEqual(['Even', 'Trainer']);
+    expect([93, 95].map(level => playersIn([at('Rival', 3680, 125)], siteBox('bone-yard', level)))).toEqual([[], ['Rival']]);
     process.env[SITE_NEIGHBOURS_ENV] = 'trainer, Other';
     try {
         expect(playersIn([at('Even', 3680, 121), at('Trainer', 3680, 91)], box())).toEqual(['Even']);
