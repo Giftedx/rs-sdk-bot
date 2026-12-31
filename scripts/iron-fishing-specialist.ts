@@ -6,12 +6,16 @@
 // 4. The harpoon of Port Sarim, or the one that lies in the guild, catches tuna and swordfish.
 //    They pay for the feathers in the guild shop.
 // 5. Fly fishing with the knife reset at the river beside the guild, one roll each 3 ticks, to 99.
-// Usage: bun scripts/iron-fishing-specialist.ts <account>   Env: CAP (default 4600 ticks)
-import { existsSync } from 'node:fs';
+// Each part starts from what the account holds, so a new login after a lost connection goes on where the last one ended.
+// Usage: bun scripts/iron-fishing-specialist.ts <account>
+// Env: CAP (default 4067): the board ticks over all logins, 6 for each one after the first, at which the run stops. The live
+// rank 1 has 4,067, so more ticks win nothing.
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { finish, getWorld, openBot, accountOf } from '../packages/core/src/bot';
 import { disembark, sail } from '../packages/core/src/boat';
 import { countById } from '../packages/core/src/inventory-count';
 import type { Session } from '../packages/core/src/inprocess';
+import { hasIronmanLossGate } from '../packages/core/src/ironman-loss-gate';
 import { attachOwnKillLootGuard } from '../packages/core/src/loot';
 import { waitTicks, waitUntil } from '../packages/core/src/ticks';
 import { goTo } from '../packages/core/src/walk';
@@ -26,10 +30,11 @@ import { attachIronmanShopGuard } from '../packages/workers/src/market/ironman-s
 import { runSeaSlugQuest } from './generated/quest-seaslug';
 import { SKILL_MULTI3_MAKE1_A, skipTutorialFast, walkWaypointsSafe } from './gathering-specialist-lib';
 import { chop, LUMBRIDGE_WEST_TREES } from './route/fm-unlock';
+import { onStarterIsland } from './rune-starter';
 
 const ID = {
     coins: 995, axe: 1351, tinderbox: 590, logs: 1511, knife: 946, tar: 1939, flour: 1933, rawPaste: 1940, paste: 1941,
-    rod: 309, feather: 314, harpoon: 311, bread: 2309, net: 303, rawTuna: 359, rawSwordfish: 371, pot: 1931,
+    rod: 309, feather: 314, harpoon: 311, bread: 2309, net: 303, rawTuna: 359, rawSwordfish: 371,
 } as const;
 const RUNES = [556, 558, 555, 557, 559] as const;
 /** The tar piles nearest to the way from the trees to the road; the next one serves when another player took one. */
@@ -69,15 +74,37 @@ export function feathersFor(coins: number, stock: number): number {
 /** The feathers still to buy for 99 from `xp` with `held` in the pack. */
 export const feathersShort = (xp: number, held: number): number => Math.max(0, Math.ceil((xpForLevel(99) - xp) / XP_PER_FEATHER) + 6 - held);
 
-export async function runIronFishing(s: Session, stop: () => boolean, cap: number): Promise<string> {
-    const t0 = s.tick();
+/** Sea Slug pays this much Fishing XP (caroline.rs2). An account that has it is past the quest. */
+export const SEA_SLUG_XP = 179_375;
+/** The logs still to burn for Firemaking 30 from `xp`, at 1,000 XP each. */
+export const burnsLeft = (xp: number): number => Math.max(0, Math.ceil((xpForLevel(30) - xp) / 1_000));
+/** The part of the route that a tile belongs to: the start and Port Sarim, Karamja, or the west with the guild and the sea. */
+export const regionOf = (x: number, z: number): 'start' | 'karamja' | 'west' => (x >= 2975 ? 'start' : x >= 2740 && z < 3240 ? 'karamja' : 'west');
+/** What a relog adds to the score of a board, and the login of the start stage before this script (route/strict-start.ts). */
+export const RELOG_TICKS = 6, START_STAGE_TICKS = 20;
+/** The board ticks before this login: none on the tutorial island, the start stage for a new account, or those of the last login. */
+export const clockBase = (o: { island: boolean; fresh: boolean; saved?: number }): number =>
+    (o.island ? 0 : o.fresh ? START_STAGE_TICKS : (o.saved ?? 0) + RELOG_TICKS);
+
+/** Turns the run back on when it is off. Returns the function that ends the watch. */
+export function keepRunOn(s: Session): () => void {
+    const runOn = () => ((s.client as { var?: number[] } | undefined)?.var?.[173] ?? 0) === 1;
+    let runClick = -10;
+    return s.onTick(() => {
+        if (runOn() || s.tick() - runClick < 3 || (s.sdk.getState()?.player?.runEnergy ?? 0) < 5) return;
+        runClick = s.tick();
+        void s.direct({ type: 'clickComponent', componentId: 153, reason: 'SDK' });
+    });
+}
+
+export async function runIronFishing(s: Session, stop: () => boolean, elapsed: () => number, cap: number): Promise<string> {
     const inv = () => s.sdk.getInventory();
     const held = (id: number) => countById(inv(), id);
     const slot = (id: number) => inv().find(i => i.id === id)?.slot;
     const xp = () => s.sdk.getSkillXp('Fishing') ?? 0;
     const level = (name: string) => s.sdk.getSkill(name)?.baseLevel ?? 1;
     const pos = () => s.sdk.getState()!.player!;
-    const mark = (step: string) => console.log(`IRON_FISH ${JSON.stringify({ step, tick: s.tick() - t0, at: `${pos().worldX},${pos().worldZ}`, energy: pos().runEnergy, coins: held(ID.coins), fishing: level('Fishing'), xp: xp() })}`);
+    const mark = (step: string) => console.log(`IRON_FISH ${JSON.stringify({ step, tick: elapsed(), hp: pos().hp, at: `${pos().worldX},${pos().worldZ}`, energy: pos().runEnergy, coins: held(ID.coins), fishing: level('Fishing'), xp: xp() })}`);
     const live = () => { if (stop()) throw Error('stopped'); };
     const go = async (to: { x: number; z: number }, what: string) => {
         live();
@@ -124,21 +151,14 @@ export async function runIronFishing(s: Session, stop: () => boolean, cap: numbe
         if (held(id) < goal) throw Error(`${what}: not bought, coins ${held(ID.coins)}`);
     };
 
-    const runOn = () => ((s.client as { var?: number[] } | undefined)?.var?.[173] ?? 0) === 1;
-    let runClick = -10;
-    s.onTick(() => {
-        if (runOn() || s.tick() - runClick < 3 || (s.sdk.getState()?.player?.runEnergy ?? 0) < 5) return;
-        runClick = s.tick();
-        void s.direct({ type: 'clickComponent', componentId: 153, reason: 'SDK' });
-    });
+    const region = () => regionOf(pos().worldX, pos().worldZ);
+    const fmXp = () => s.sdk.getSkillXp('Firemaking') ?? 0;
+    const questDone = () => xp() >= SEA_SLUG_XP;
+    const pasteMade = () => held(ID.paste) > 0 || held(ID.rawPaste) > 0;
 
-    // 1. Firemaking 30 and the tar.
     await skipTutorialFast(s, stop);
-    await dropAll(new Set([ID.axe, ID.tinderbox, ID.bread, ID.net, ...RUNES]));
+    await dropAll(new Set([...Object.values(ID), ...RUNES]));
     mark('start');
-    await go(LUMBRIDGE_WEST_TREES, 'trees');
-    await chop(s, BURN_LOGS);
-    mark('chopped');
     const refused = new Set<string>();
     const fireAt = (x: number, z: number) => (s.sdk.getState()?.nearbyLocs ?? []).find(l => /^fire$/i.test(l.name) && l.x === x && l.z === z);
     /** Lights one log on the nearest free tile. The fire moves the player one tile west, which is the next tile. */
@@ -155,59 +175,80 @@ export async function runIronFishing(s: Session, stop: () => boolean, cap: numbe
             return free.sort((q, r) => q.d - r.d)[0];
         },
     });
-    for (let n = 1; n < BURN_LOGS; n++) if (!await light()) throw Error(`log ${n} did not burn`);
-    mark('burned');
-    // The last log to burn lights the fire of the paste in Port Sarim.
-    for (const at of [...TARS, ...TARS]) {
-        if (held(ID.tar)) break;
-        await go(at, 'swamp tar');
-        await take(ID.tar, at, false);
-    }
-    if (!held(ID.tar)) throw Error('no swamp tar');
-    mark('tar');
+    /** Firemaking 30, the swamp paste, the rod and the harpoon, from Lumbridge to the dock of Port Sarim. */
+    const prepare = async () => {
+        // 1. Firemaking 30 and the tar.
+        if (!held(ID.tar) && !pasteMade()) {
+            if (held(ID.logs) < burnsLeft(fmXp())) {
+                await go(LUMBRIDGE_WEST_TREES, 'trees');
+                await chop(s, burnsLeft(fmXp()));
+                mark('chopped');
+            }
+            // The last log to burn lights the fire of the paste in Port Sarim.
+            while (burnsLeft(fmXp()) > 1) if (!await light()) throw Error('a log did not burn');
+            mark('burned');
+            for (const at of [...TARS, ...TARS]) {
+                if (held(ID.tar)) break;
+                await go(at, 'swamp tar');
+                await take(ID.tar, at, false);
+            }
+            if (!held(ID.tar)) throw Error('no swamp tar');
+            mark('tar');
+        }
 
-    // 2. Port Sarim.
-    await via(NORTH_ROAD);
-    for (let n = 0; n < KNIFE_LOGS; n++) await take(ID.logs, ROAD_LOGS, false);
-    // Another player can hold the two logs: one tree of Draynor then gives the log of the knife.
-    if (held(ID.logs) < 2) await chop(s, 2);
-    mark('road logs');
-    await via([{ x: 3060, z: 3265, tol: 3 }]);
-    await go(BETTY, 'Betty');
-    await openShopNpc(s, /^betty$/i, 'Betty');
-    await sell(RUNES);
-    await s.direct({ type: 'closeShop', reason: 'SDK' });
-    mark('runes sold');
-    await go(GERRANT, 'Gerrant');
-    await openShopNpc(s, /^gerrant$/i, 'Gerrant');
-    await sell([ID.net]);
-    await buy(ID.rod, 1, 'fly rod');
-    // A harpoon of 5 coins saves the walk to the one that lies in the guild. The two ships take 60, and the flour 12 less what the bread brings.
-    if (held(ID.coins) >= 2 * DRAYNOR_ENTRY.fare + 5 + (held(ID.bread) > 0 ? 3 : 12) && (shelf(ID.harpoon)?.count ?? 0) > 0) await buy(ID.harpoon, 1, 'harpoon');
-    await s.direct({ type: 'closeShop', reason: 'SDK' });
-    await go(WYDIN, 'Wydin');
-    await openShopNpc(s, /^wydin$/i, 'Wydin');
-    await sell([ID.bread]);
-    await buy(ID.flour, 1, 'flour');
-    await s.direct({ type: 'closeShop', reason: 'SDK' });
-    mark('flour');
-    for (let tries = 0; tries < 4 && !held(ID.rawPaste); tries++) {
-        await s.direct({ type: 'useItemOnItem', sourceSlot: slot(ID.tar)!, targetSlot: slot(ID.flour)!, reason: 'SDK' });
-        await waitUntil(s, () => held(ID.rawPaste) > 0, { timeoutTicks: 2 });
-    }
-    if (!held(ID.rawPaste)) throw Error('no raw paste');
-    await via([{ x: 3027, z: 3217, tol: 0 }]);
-    const fire = () => (s.sdk.getState()?.nearbyLocs ?? []).filter(l => /^fire$/i.test(l.name) && l.distance <= 6)[0];
-    if (!fire() && !await light()) throw Error('no fire for the paste');
-    for (let tries = 0; tries < 4 && !held(ID.paste); tries++) {
-        const f = fire();
-        if (!f) throw Error('no fire for the paste');
-        await s.direct({ type: 'useItemOnLoc', itemSlot: slot(ID.rawPaste)!, x: f.x, z: f.z, locId: f.id, reason: 'SDK' });
-        await waitUntil(s, () => held(ID.paste) > 0, { timeoutTicks: 8 });
-    }
-    if (!held(ID.paste)) throw Error('no swamp paste');
-    if (level('Firemaking') < 30) throw Error(`Firemaking ${level('Firemaking')}`);
-    mark('paste');
+        // 2. Port Sarim.
+        const logs = () => Math.max(1, burnsLeft(fmXp())) + 1;
+        if (pos().worldX > ROAD_LOGS.x + 3) {
+            await via(NORTH_ROAD);
+            for (let n = 0; n < KNIFE_LOGS; n++) await take(ID.logs, ROAD_LOGS, false);
+            mark('road logs');
+        }
+        // Another player can hold the two logs: one tree of Draynor then gives the log of the knife.
+        if (held(ID.logs) < logs()) await chop(s, logs());
+        while (burnsLeft(fmXp()) > 1) if (!await light()) throw Error('a log did not burn');
+        if (pos().worldX > 3063) await via([{ x: 3060, z: 3265, tol: 3 }]);
+        if (RUNES.some(id => held(id) > 0)) {
+            await go(BETTY, 'Betty');
+            await openShopNpc(s, /^betty$/i, 'Betty');
+            await sell(RUNES);
+            await s.direct({ type: 'closeShop', reason: 'SDK' });
+            mark('runes sold');
+        }
+        if (!held(ID.rod)) {
+            await go(GERRANT, 'Gerrant');
+            await openShopNpc(s, /^gerrant$/i, 'Gerrant');
+            await sell([ID.net]);
+            await buy(ID.rod, 1, 'fly rod');
+            // A harpoon of 5 coins saves the walk to the one that lies in the guild. The two ships take 60, and the flour 12 less what the bread brings.
+            if (held(ID.coins) >= 2 * DRAYNOR_ENTRY.fare + 5 + (held(ID.bread) > 0 ? 3 : 12) && (shelf(ID.harpoon)?.count ?? 0) > 0) await buy(ID.harpoon, 1, 'harpoon');
+            await s.direct({ type: 'closeShop', reason: 'SDK' });
+        }
+        if (!held(ID.flour) && !pasteMade()) {
+            await go(WYDIN, 'Wydin');
+            await openShopNpc(s, /^wydin$/i, 'Wydin');
+            await sell([ID.bread]);
+            await buy(ID.flour, 1, 'flour');
+            await s.direct({ type: 'closeShop', reason: 'SDK' });
+            mark('flour');
+        }
+        for (let tries = 0; tries < 4 && !pasteMade(); tries++) {
+            await s.direct({ type: 'useItemOnItem', sourceSlot: slot(ID.tar)!, targetSlot: slot(ID.flour)!, reason: 'SDK' });
+            await waitUntil(s, pasteMade, { timeoutTicks: 2 });
+        }
+        if (!pasteMade()) throw Error('no raw paste');
+        await via([{ x: 3027, z: 3217, tol: 0 }]);
+        const fire = () => (s.sdk.getState()?.nearbyLocs ?? []).filter(l => /^fire$/i.test(l.name) && l.distance <= 6)[0];
+        if (!fire() && !await light()) throw Error('no fire for the paste');
+        for (let tries = 0; tries < 4 && !held(ID.paste); tries++) {
+            const f = fire();
+            if (!f) throw Error('no fire for the paste');
+            await s.direct({ type: 'useItemOnLoc', itemSlot: slot(ID.rawPaste)!, x: f.x, z: f.z, locId: f.id, reason: 'SDK' });
+            await waitUntil(s, () => held(ID.paste) > 0, { timeoutTicks: 8 });
+        }
+        if (!held(ID.paste)) throw Error('no swamp paste');
+        if (level('Firemaking') < 30) throw Error(`Firemaking ${level('Firemaking')}`);
+        mark('paste');
+    };
 
     // 3. The ships, the knife and Sea Slug.
     const ship = async (npc: RegExp, choices: RegExp[], deck: { x: number; z: number }, what: string) => {
@@ -217,42 +258,56 @@ export async function runIronFishing(s: Session, stop: () => boolean, cap: numbe
         if (!g.ok) throw Error(`${what} gangplank: ${g.detail}`);
         mark(what);
     };
-    await via([DRAYNOR_ENTRY.dock]);
-    await ship(/^(seaman|captain tobias)/i, [/^yes please/i], DRAYNOR_ENTRY.musaDeck, 'Karamja');
-    await go(KNIFE_SPAWN, 'knife');
-    // Another player can hold the knife: it comes back, and no other knife is nearer.
-    await take(ID.knife, KNIFE_SPAWN, true, 200);
-    mark('knife');
-    if (held(ID.coins) < DRAYNOR_ENTRY.fare) {
-        for (const at of BRIMHAVEN_COINS) {
-            if (held(ID.coins) >= DRAYNOR_ENTRY.fare) break;
-            await go(at, 'coin spawns');
-            await take(ID.coins, at, false);
+    const karamja = async () => {
+        if (!held(ID.knife)) {
+            await go(KNIFE_SPAWN, 'knife');
+            // Another player can hold the knife: it comes back, and no other knife is nearer.
+            await take(ID.knife, KNIFE_SPAWN, true, 200);
+            mark('knife');
         }
-        mark('coin spawns');
+        if (held(ID.coins) < DRAYNOR_ENTRY.fare) {
+            for (const at of BRIMHAVEN_COINS) {
+                if (held(ID.coins) >= DRAYNOR_ENTRY.fare) break;
+                await go(at, 'coin spawns');
+                await take(ID.coins, at, false);
+            }
+            mark('coin spawns');
+        }
+        await go({ x: 2774, z: 3228 }, 'Brimhaven dock');
+        await ship(/^customs officer$/i, [/journey on this ship/i, /search away/i, /^ok\.?$/i], DRAYNOR_ENTRY.ardougneDeck, 'Ardougne');
+    };
+    if (!questDone()) {
+        // A login on the deck of a ship: the sail was over, the gangplank was not.
+        if (pos().level === 1 && !(pos().worldX >= 2740 && pos().worldZ >= 3240)) await disembark(s, { stop, attempts: 6, missTicks: 1 });
+        if (region() === 'start') {
+            if (!held(ID.paste)) await prepare();
+            await via([DRAYNOR_ENTRY.dock]);
+            await ship(/^(seaman|captain tobias)/i, [/^yes please/i], DRAYNOR_ENTRY.musaDeck, 'Karamja');
+        }
+        if (region() === 'karamja') await karamja();
+        // The quest finds its own way from the platform and the island.
+        if (pos().worldX < 2740) await via([{ x: 2716, z: 3302, tol: 2 }]);
+        mark('Caroline');
+        if (!await runSeaSlugQuest(s, { keepAlive: true, eatAt: 0, stop, cap: 900 })) throw Error('Sea Slug did not finish');
+        mark('Sea Slug');
     }
-    await go({ x: 2774, z: 3228 }, 'Brimhaven dock');
-    await ship(/^customs officer$/i, [/journey on this ship/i, /search away/i, /^ok\.?$/i], DRAYNOR_ENTRY.ardougneDeck, 'Ardougne');
-    await via([{ x: 2716, z: 3302, tol: 2 }]);
-    mark('Caroline');
-    if (!await runSeaSlugQuest(s, { keepAlive: true, eatAt: 0, stop, cap: 900 })) throw Error('Sea Slug did not finish');
-    mark('Sea Slug');
 
     // 4. Feathers from the harpoon catch.
-    const keep = new Set<number>([ID.coins, ID.knife, ID.logs, ID.rod, ID.feather, ID.harpoon]);
-    await dropAll(keep);
-    if (!held(ID.harpoon)) {
+    await dropAll(new Set([ID.coins, ID.knife, ID.logs, ID.rod, ID.feather, ID.harpoon, ID.rawTuna, ID.rawSwordfish]));
+    // A login beside the river goes on with the feathers that are left.
+    const atRiver = () => held(ID.feather) > 0 && Math.abs(pos().worldX - RIVER.x) <= 20 && Math.abs(pos().worldZ - RIVER.z) <= 12;
+    if (!held(ID.harpoon) && !atRiver()) {
         await go(HARPOON_SPAWN, 'guild harpoon');
         await take(ID.harpoon, HARPOON_SPAWN, true, 200);
         mark('harpoon');
     }
     const driver = createFishingDriver(s, stop);
     const fish = [ID.rawSwordfish, ID.rawTuna];
-    const left = () => cap - (s.tick() - t0);
+    const left = () => cap - elapsed();
     const shelves = { feathers: 1_500, swordfish: 0, tuna: 0, tick: s.tick() };
     // The shop puts one feather back each tick (fishing_guild.inv); the raw fish leave the shelf much slower. 30 ticks of margin.
     const feathersNow = () => Math.min(1_500, shelves.feathers + Math.max(0, s.tick() - shelves.tick - 30));
-    for (let trip = 1; feathersShort(xp(), held(ID.feather)) > 0; trip++) {
+    for (let trip = 1; !atRiver() && feathersShort(xp(), held(ID.feather)) > 0; trip++) {
         if (trip > 8) throw Error('eight loads of fish did not pay the feathers');
         await go(DOCK, 'guild dock');
         // A load ends when it pays the feathers that are short, or when the pack is full. The fish shelves count as the last visit left them.
@@ -304,29 +359,53 @@ export async function runIronFishing(s: Session, stop: () => boolean, cap: numbe
     }
     mark('99');
     console.log(`IRON_FISH_LOGS ${held(ID.logs)}`);
-    return `level=${level('Fishing')} xp=${xp()} ticks=${s.tick() - t0} feathersLeft=${held(ID.feather)}`;
+    return `level=${level('Fishing')} xp=${xp()} ticks=${elapsed()} feathersLeft=${held(ID.feather)}`;
+}
+
+/** Opens the account, plays the route to 99 or to the board cap, and ends the login. */
+export async function playIronFishing(account: string, opened: (s: Session) => void = () => {}): Promise<void> {
+    const cap = Number(process.env.CAP ?? 4067), clockFile = `.practice/iron-fishing-${account.toLowerCase()}.json`;
+    let stopFlag = false, over = false;
+    const s = await openBot(account, {
+        onStop: async () => { stopFlag = true; },
+        onSessionEnd: async (sess, why) => { if (!over) await finish([sess], false, `the login ended: ${why}`); },
+    });
+    // The two guards of a solo run: only spawns and own piles from the ground, and no shop buy that ends the status.
+    attachOwnKillLootGuard(s);
+    if (hasIronmanLossGate(s.client)) attachIronmanShopGuard(s, { account: s.name });
+    await waitUntil(s, () => !!s.sdk.getState()?.player, { timeoutTicks: 20 });
+    opened(s);
+    let saved: number | undefined;
+    try { saved = JSON.parse(readFileSync(clockFile, 'utf8')).ticks; } catch { /* the first login has no file */ }
+    const xpOf = (skill: string) => s.sdk.getSkillXp(skill) ?? 0, start = s.tick();
+    const base = clockBase({ island: onStarterIsland(s.sdk.getState()!.player!), fresh: ['Fishing', 'Firemaking', 'Woodcutting'].every(skill => xpOf(skill) === 0), saved });
+    const elapsed = () => base + s.tick() - start;
+    const keepClock = () => { try { mkdirSync('.practice', { recursive: true }); writeFileSync(clockFile, JSON.stringify({ ticks: elapsed() })); } catch (error) { console.log(`WARN clock not saved: ${String(error)}`); } };
+    console.log(`IRON_FISH_CLOCK ${JSON.stringify({ base, cap })}`);
+    keepRunOn(s);
+    const offClock = s.onTick(() => { if ((s.tick() - start) % 25 === 0) keepClock(); });
+    const stop = () => stopFlag || over || existsSync(`.practice/stop-${account}`) || existsSync('.practice/stop-all') || elapsed() >= cap;
+    let ok = false, detail = '';
+    // Each part starts from what the account holds, so a click that failed costs a few ticks and not the run.
+    for (let tries = 1; !ok && tries <= 4 && !stop(); tries++) {
+        try {
+            detail = await runIronFishing(s, stop, elapsed, cap);
+            ok = /^level=99\b/.test(detail);
+        } catch (error) {
+            const p = s.sdk.getState()?.player;
+            detail = `${String(error)} at=${p?.worldX},${p?.worldZ},${p?.level} hp=${p?.hp} ticks=${elapsed()}`;
+            console.log(`WARN IRON_FISH_TRY ${tries}: ${detail}`);
+            await waitTicks(s, 2);
+        }
+    }
+    over = true;
+    offClock();
+    keepClock();
+    await finish([s], ok, detail);
 }
 
 if (import.meta.main) {
     const account = process.argv[2];
     if (!account) throw Error('usage: bun scripts/iron-fishing-specialist.ts <account>');
-    const cap = Number(process.env.CAP ?? 4600);
-    let stopFlag = false;
-    const s = await openBot(account, { onStop: async () => { stopFlag = true; } });
-    // The two guards of a solo run: only spawns and own piles from the ground, and no shop buy that ends the status.
-    attachOwnKillLootGuard(s);
-    const offShop = attachIronmanShopGuard(s, { account: s.name });
-    const start = s.tick();
-    const stop = () => stopFlag || existsSync(`.practice/stop-${account}`) || existsSync('.practice/stop-all') || s.tick() - start >= cap;
-    let ok = false, detail = '';
-    try {
-        detail = await runIronFishing(s, stop, cap);
-        ok = /^level=99\b/.test(detail);
-    } catch (error) {
-        const p = s.sdk.getState()?.player;
-        detail = `${String(error)} at=${p?.worldX},${p?.worldZ},${p?.level} ticks=${s.tick() - start}`;
-    } finally {
-        offShop();
-    }
-    await finish([s], ok, detail);
+    await playIronFishing(account);
 }

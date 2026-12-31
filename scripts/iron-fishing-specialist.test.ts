@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { featherCost, feathersFor, feathersShort, saleValue, XP_PER_FEATHER } from './iron-fishing-specialist';
+import { burnsLeft, clockBase, featherCost, feathersFor, feathersShort, regionOf, RELOG_TICKS, saleValue, START_STAGE_TICKS, XP_PER_FEATHER } from './iron-fishing-specialist';
 import { xpForLevel } from '../packages/core/src/xp-curve';
 
 test('a feather gets dearer as the shelf empties, and coins buy what they pay for', () => {
@@ -26,4 +26,22 @@ test('the feathers short cover the way to 99 and never fall below zero', () => {
     expect(feathersShort(goal - 100 * XP_PER_FEATHER, 0)).toBe(106);
     expect(feathersShort(goal - 100 * XP_PER_FEATHER, 106)).toBe(0);
     expect(feathersShort(goal, 50)).toBe(0);
+});
+
+test('each login starts in the part that its tile belongs to', () => {
+    expect([regionOf(3222, 3222), regionOf(3032, 3217)]).toEqual(['start', 'start']);
+    expect([regionOf(2956, 3143), regionOf(2903, 3148), regionOf(2774, 3228)]).toEqual(['karamja', 'karamja', 'karamja']);
+    // The deck in Ardougne, Caroline, the platform of Sea Slug, the guild and the river.
+    for (const [x, z] of [[2683, 3268], [2716, 3302], [2782, 3273], [2604, 3416], [2566, 3370]] as const) expect(regionOf(x, z)).toBe('west');
+});
+
+test('the logs still to burn end at Firemaking 30', () => {
+    expect([burnsLeft(0), burnsLeft(7_000), burnsLeft(xpForLevel(30))]).toEqual([8, 1, 0]);
+});
+
+test('the board clock goes on over logins', () => {
+    expect(clockBase({ island: true, fresh: true, saved: 900 })).toBe(0);
+    expect(clockBase({ island: false, fresh: true, saved: 900 })).toBe(START_STAGE_TICKS);
+    expect(clockBase({ island: false, fresh: false, saved: 900 })).toBe(900 + RELOG_TICKS);
+    expect(clockBase({ island: false, fresh: false })).toBe(RELOG_TICKS);
 });

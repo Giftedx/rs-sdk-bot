@@ -804,7 +804,7 @@ export function loadIronmanSeeds(mode: Mode, path = IRONMAN_SEEDS_FILE): string[
 }
 
 /** New runs that play the stored order of an older run. An entry of the account's own wins. */
-export const IRONMAN_ORDER_OF: Readonly<Record<string, string>> = { HaggisBTW: 'HaggisAgain', HaggisNew: 'HaggisAgain', WeeHaggis: 'HardRockCafe', HaggisLuck: 'NextSafe', HaggisUnluck: 'NextSafe', HaggisIronSm: 'SmithOnly', HaggisIronPr: 'PrayOnly', HaggisIronSl: 'SlayOnly', HaggisIronRc: 'RuneOnly' };
+export const IRONMAN_ORDER_OF: Readonly<Record<string, string>> = { HaggisBTW: 'HaggisAgain', HaggisNew: 'HaggisAgain', WeeHaggis: 'HardRockCafe', HaggisLuck: 'NextSafe', HaggisUnluck: 'NextSafe', HaggisIronSm: 'SmithOnly', HaggisIronPr: 'PrayOnly', HaggisIronSl: 'SlayOnly', HaggisIronRc: 'RuneOnly', HaggisIronFi: 'FishOnly' };
 
 /** The name in the seeds file whose order and cuts `account` plays. Its practice proof in ready-rows.json has this name too. */
 export function ironmanOrderName(account: string, path = IRONMAN_SEEDS_FILE): string {
@@ -1807,6 +1807,12 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
         'merlins-crystal': ({ coins: _, minLevel: _levels, ...row }) => row,
         'holy-grail': ({ coins: _, minLevel: _levels, ...row }) => row,
         'pray-finish': row => ({ ...row, requires: ['holy-grail'], train: { ...row.train!, xpPerTick: { ...row.train!.xpPerTick, floor: 31, realistic: 31 } } }),
+    } },
+    // An account for the Fishing board alone: one script from the tutorial to Fishing 99 (extra:specialist-iron-fishing).
+    'fishing-board': { rows: {
+        'fish-3t-shilo': ({ minLevel: _levels, coins: _coins, calibration: _calibration, strict: _strict, setupTicks: _setup, train, ...row }) => ({
+            ...row, requires: [], train: { skill: 'fishing', toLevel: 99, xpPerTick: { ...train!.xpPerTick, floor: 303, realistic: 293 } },
+        }),
     } },
     // An account for the Smithing board alone: the two lamps of One Small Favour and its weather vane in place of the iron
     // (plan-stages.ts smith-lamps). The rate is the XP that is left after the two desert picks over the ticks of the row.
