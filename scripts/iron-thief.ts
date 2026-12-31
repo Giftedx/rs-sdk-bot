@@ -9,6 +9,7 @@ import { finish, logoutSession, OBJ_COINS, openBot, skipTutorialFast } from './g
 import { BREAD, buyKebabs, buyTownKebabs, KEBAB, knockOutAlone, mealsLeft, passTollGate, pickAwake, SHRIMPS, Table, thiefStats, walkCorners, type ThiefOwner } from './iron-thief-lib';
 import { RELOG_GATE_WAIT, RELOG_REOPEN, relogSession } from '../packages/core/src/bot/relog';
 import { setLoginWait } from '../packages/core/src/relog-chain';
+import { holdSessionEater } from '../packages/core/src/sustain';
 import { hpFloorOf } from '../packages/core/src/hp-floor';
 import { LIVE_TICK_MS } from '../packages/core/src/websocket-proxy';
 import { waitUntil } from '../packages/core/src/ticks';
@@ -44,9 +45,6 @@ export function parseIronThiefArgs(argv: readonly string[]): IronThiefArgs {
 if (import.meta.main) {
     // The gate of the client that refuses each packet that ends Iron Man status (ironman-loss-gate.ts), on practice as well.
     process.env.IRONMAN_ELIGIBLE ??= '1';
-    process.env.EAT_GUARD ??= '0';
-    process.env.FLEE_GUARD ??= '0';
-    process.env.PRAYER_GUARD ??= '0';
     const { account, cap, from, goal, ticks, clock: clockName } = parseIronThiefArgs(process.argv.slice(2));
     let stopFlag = false, over = false, relogging = false, relogs = 0, past = 0, sessStart = 0, lowest = 99, planned = false, leaving = false, paused = 0;
     let main!: Session, clock: Session | undefined;
@@ -59,13 +57,16 @@ if (import.meta.main) {
     const xp = () => main.sdk.getSkillXp('Thieving') ?? 0;
     const coins = () => main.sdk.getInventory().find(i => i.id === OBJ_COINS)?.count ?? 0;
     const phase = (name: string) => console.log(`PHASE ${name} tick=${elapsed()} level=${level()} xp=${xp()} hp=${hp()} coins=${coins()} relogs=${relogs}`);
-    const guardFloor = (s: Session) => hpFloorOf(s)?.configure({ plannedLowHp: () => leaving || (planned && mealsLeft(s) > 0) });
+    /** The loops eat before the next failure could take the last hitpoint. Without a meal the guards of the session act as usual. */
+    const guardFloor = (s: Session) => {
+        holdSessionEater(s.sdk);
+        hpFloorOf(s)?.configure({ plannedLowHp: () => leaving || (planned && mealsLeft(s) > 0) });
+    };
     const openMain = async () => {
         const s = await openBot(account, {
             onStop: async () => { stopFlag = true; },
             onSessionEnd: async (_s, detail) => { if (!relogging && !over) { stopFlag = true; console.log(`WARN thief session ended: ${detail}`); } },
         });
-        // The loops eat before the next failure could end the hitpoints. Without a meal the floor of the session guards them as usual.
         guardFloor(s);
         return s;
     };
@@ -191,11 +192,12 @@ if (import.meta.main) {
         check();
         if (from === 'start' || from === 'quest') {
             if (level() < FEUD_THIEVING) throw Error(`The Feud needs Thieving ${FEUD_THIEVING}`);
-            const handoff = globalThis as { QUEST_SESSION?: Session };
+            const handoff = globalThis as { QUEST_SESSION?: Session; QUEST_FLAGS?: string[] };
             handoff.QUEST_SESSION = main;
-            process.argv.push('UNTIL=pockets', 'ARMED=1');
+            handoff.QUEST_FLAGS = ['UNTIL=pockets', 'ARMED=1'];
             await import('./generated/quest-feud');
             handoff.QUEST_SESSION = undefined;
+            handoff.QUEST_FLAGS = undefined;
             guardFloor(main);
             check(); phase('quest');
         }

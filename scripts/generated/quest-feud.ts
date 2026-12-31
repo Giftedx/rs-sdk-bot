@@ -48,7 +48,9 @@ const HANDS = 9;
 const PASS_GATE = { id: 4031, x: 3302, z: 3116, name: '' };
 /** The corners of the shortest way from the gate of Shantay to the north of Pollnivneach: 158 tiles. */
 const DESERT_WAY = [[3302, 3109], [3299, 3106], [3299, 3071], [3298, 3070], [3298, 3060], [3316, 3042], [3317, 3040], [3321, 3035], [3321, 3033], [3349, 3005], [3353, 3000], [3353, 2998], [3356, 2995], [3356, 2987], [3354, 2985], [3354, 2979], [3356, 2977], [3356, 2972], [3361, 2967], [3360, 2962], [3359, 2959]] as const;
-const UNTIL_BLACKJACK = process.argv.includes('UNTIL=blackjack'), UNTIL_POCKETS = process.argv.includes('UNTIL=pockets'), ARMED = process.argv.includes('ARMED=1');
+/** A script that hands its session over gives its flags in QUEST_FLAGS: in a hosted row this file cannot see its arguments. */
+const FLAGS = [...process.argv, ...((globalThis as { QUEST_FLAGS?: string[] }).QUEST_FLAGS ?? [])];
+const UNTIL_BLACKJACK = FLAGS.includes('UNTIL=blackjack'), UNTIL_POCKETS = FLAGS.includes('UNTIL=pockets'), ARMED = FLAGS.includes('ARMED=1');
 /** The meals of the thief for the failed blows after the quest: 11 hitpoints for a coin, and the bar holds 13. */
 const WINE = 1993, WINES = 13;
 const NPC = {
