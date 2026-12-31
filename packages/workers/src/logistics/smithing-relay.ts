@@ -161,11 +161,14 @@ const PACKETS_PER_TICK = 5;
 // A new account holds 18 starter items, and the server closes a trade whose items do not fit. A drop does not stop a walk.
 const dropSome = (s: Session, count: number) => { for (const i of s.sdk.getInventory().slice(0, count)) send(s, { type: 'dropItem', slot: i.slot }); };
 
+// The walk needs the other packets: a walk click that waits a tick stops the runner.
+const DROPS_WHILE_WALKING = 2;
+
 /** Smith side: run from the teleport to the anvil and drop the last starter items on the way. */
 export async function walkCamelotToAnvil(s: Session, stop: () => boolean): Promise<void> {
     let walking = true;
     const walk = runWay(s, [...CAMELOT_TO_SEERS, ...SMITHY_DOOR_WAY], SEERS_SMITH_STAND, stop).finally(() => { walking = false; });
-    while ((walking || s.sdk.getInventory().length > 0) && !stop()) { dropSome(s, PACKETS_PER_TICK - 1); await waitTicks(s, 1); }
+    while ((walking || s.sdk.getInventory().length > 0) && !stop()) { dropSome(s, DROPS_WHILE_WALKING); await waitTicks(s, 1); }
     await walk;
 }
 
@@ -212,6 +215,10 @@ const offerAll = (s: Session, ids: Iterable<number>) => {
     }
 };
 const click = (s: Session, name: string) => send(s, { type: 'clickComponent', componentId: componentId(name) });
+// The server reads the players in a random order, and draws a new order every 100 to 150 ticks (PlayerLoop.ts). With T0
+// the tick of both requests, and T1 the tick of both offers, each side sends the same packets in both orders:
+//   helper first: T2 the helper accepts both screens, and the smith's accept ends the trade. Its bar opens the anvil in T2.
+//   smith first:  T2 the smith accepts both screens, and the helper's accept ends the trade. The bar opens the anvil in T3.
 // A request while a trade is open closes it. Between its two screens the client shows no trade for a moment.
 const TRADE_GONE_TICKS = 4;
 
@@ -236,8 +243,8 @@ export async function giveLoad(
         } else {
             opened = true; closedTicks = 0;
             if (t.screen === 'confirm') { if (!t.myAccepted) click(s, CONFIRM); }
-            else if (!t.myOffer.length) offerAll(s, load.map(l => l.id));
-            else if (!t.myAccepted) { click(s, ACCEPT); click(s, CONFIRM); }
+            else if (!t.myOffer.length) { offerAll(s, load.map(l => l.id)); click(s, ACCEPT); }
+            else { if (!t.myAccepted) click(s, ACCEPT); click(s, CONFIRM); }
         }
         await waitTicks(s, 1);
     }
@@ -282,18 +289,20 @@ export async function takeLoad(s: Session, giver: string, loads: readonly SmithL
             }
         } else {
             opened = true; closedTicks = 0;
-            if (t.screen === 'confirm') { if (!t.myAccepted) click(s, CONFIRM); }
-            else if (!offered) {
+            const openAnvil = () => {
+                const slot = slotOf(s, loads[li]![0]!.bar);
+                if (li > 0 && tries === 0 && slot !== undefined) useBar(s, slot, anvil);
+            };
+            if (t.screen === 'confirm') {
+                if (!t.myAccepted) { click(s, CONFIRM); if (t.partnerAccepted) openAnvil(); }
+            } else if (!offered) {
                 offered = true;
                 offerAll(s, productsToHandOver(s.sdk.getInventory(), keep, total));
                 click(s, ACCEPT);
             } else if (sumCounts(t.theirOffer) >= total) {
                 if (!t.myAccepted) click(s, ACCEPT);
-                else {
-                    click(s, CONFIRM);
-                    const slot = slotOf(s, loads[li]![0]!.bar);
-                    if (li > 0 && tries === 0 && slot !== undefined) useBar(s, slot, anvil);
-                }
+                click(s, CONFIRM);
+                if (t.myAccepted) openAnvil();
             }
         }
         await waitTicks(s, 1);
@@ -311,7 +320,7 @@ export interface RelayHelperOptions {
 }
 
 /** One helper for the whole run. Helper 0 starts at the Seers' Village bank with load 1. Helper 1 starts in Lumbridge
- *  with the runes. Both must log in before the smith: the server reads the packets of one address in login order. */
+ *  with the runes. Both must be ready before the smith logs in. */
 export async function runRelayHelper(s: Session, o: RelayHelperOptions): Promise<'done' | 'aborted'> {
     const stand = SEERS_GIVER_STANDS[o.index]!;
     if (o.index === CASTER_INDEX) {
