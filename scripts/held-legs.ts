@@ -2,7 +2,7 @@
 // that is online already, so a run of many legs has one login, one logout and one RESULT line. The loan and the step host are
 // those of the plan rows (ironman-live-run/plan-row-live.ts).
 import { resolve } from 'node:path';
-import { logoutSession, openBot, settle, type OpenBotOptions } from '../packages/core/src/bot';
+import { logoutSession, openBot, openHooks, settle, type OpenBotOptions } from '../packages/core/src/bot';
 import type { Step } from '../packages/core/src/chain-step';
 import { hasStopFile } from '../packages/core/src/practice-paths';
 import { holdSessionPrayer } from '../packages/core/src/prayer-guard';
@@ -59,8 +59,15 @@ export function holdAccount(account: string, o: { danger?: (s: Session) => strin
         const put = (switches: readonly (readonly [string, string | undefined])[]) => {
             for (const [k, v] of switches) if (v === undefined) delete process.env[k]; else process.env[k] = v;
         };
+        // A relog of a leg comes here past the hook of that leg. With the hook in place the login would be lent twice, and the
+        // next logout would end only the outer loan, with the account still online.
+        const hook = openHooks.get(key);
+        openHooks.delete(key);
         put(runSwitches);
-        try { return await executionContext.exit(() => openBot(name, { ...routed, record, log, stopLimit: true })); } finally { put(ofLeg); }
+        try { return await executionContext.exit(() => openBot(name, { ...routed, record, log, stopLimit: true })); } finally {
+            put(ofLeg);
+            if (hook && !openHooks.has(key)) openHooks.set(key, hook);
+        }
     };
     const play = async (step: Step): Promise<string> => {
         let loan: BorrowedSessionHandle | null = null;
