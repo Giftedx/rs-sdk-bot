@@ -871,7 +871,36 @@ describe('the cuts of an account order', () => {
         expect(texts('wc-3t-draynor', cuts)[0]).toContain('gnome-mine.ts smith');
         expect(texts('wc-3t-draynor', cuts).slice(1)).toEqual(texts('wc-3t-draynor', ['early-lundail']));
         expect(() => texts('knights-sword', ['gnome-mine'])).toThrow('needs the kit of early-lundail');
-        expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('gnome-mine')).map(([name]) => name)).toEqual(['NextSafe', 'SmithOnly', 'PrayOnly']);
+        expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('gnome-mine')).map(([name]) => name)).toEqual(['NextSafe', 'SmithOnly', 'SmithLamps', 'SlayOnly', 'RuneOnly', 'PrayOnly']);
+    });
+    test('slay-board steals the food of Lost City, and leaves out the river trip and the nail kit', () => {
+        const cuts = loadIronmanAccountCuts('SlayOnly'), steps = texts('slayer-99', cuts), at = (part: string) => steps.findIndex(t => t.includes(part));
+        expect(texts('slayer-99', cuts.filter(cut => cut !== 'slay-board')).some(t => t.includes('morytania-prep.ts meals'))).toBe(true);
+        expect(at('morytania-prep.ts meals')).toBe(-1);
+        expect([at('stall-cakes.ts 20'), at('sweep zanaris')]).toEqual([0, 1]);
+        // The lamps come at Slayer 30 and in front of the long training.
+        expect(at('slayer-training.ts 30')).toBeLessThan(at('LAMP_SKILL=slayer'));
+        expect(at('LAMP_SKILL=slayer')).toBeLessThan(at('slayer-training.ts 99'));
+        expect(['knights-sword', 'grand-tree'].flatMap(row => texts(row, cuts)).filter(t => t.includes('gnome-mine.ts'))).toEqual([]);
+        expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('slay-board')).map(([name]) => name)).toEqual(['SlayOnly']);
+    });
+    test('rune-board repeats the guard fight with fresh cakes until it owns the talisman, and the last fight must pass', () => {
+        const cuts = loadIronmanAccountCuts('RuneOnly'), steps = (planRowSpec('body-talisman', loadIronmanAccountOrder('RuneOnly')!, cuts) as { steps: RowStep[] }).steps;
+        const fights = steps.filter(s => s.text.includes('ardougne_guard'));
+        expect(steps.every(s => s.skipIfOwnedIds?.includes(1446))).toBe(true);
+        expect(fights.map(s => s.tries)).toEqual([1, 1, 1, 1, undefined]);
+        fights.forEach(fight => expect(steps[steps.indexOf(fight) - 2]!.text).toContain('stall-cakes.ts'));
+        const loop = texts('rc-fire-yanille', cuts);
+        expect(loop.findIndex(t => t.includes('sweep death'))).toBeLessThan(loop.findIndex(t => t.includes('sweep troll')));
+        expect(loop.some(t => t.includes('LAMP_SKILL=runecraft'))).toBe(true);
+        expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('rune-board')).map(([name]) => name)).toEqual(['RuneOnly']);
+    });
+    test('smith-lamps puts both lamps in front of the furnace, and the order of the live account keeps the furnace alone', () => {
+        const lamps = texts('smith-iron-furnace', loadIronmanAccountCuts('SmithLamps'));
+        expect(lamps.findIndex(t => t.includes('LAMP_SKILL=smithing'))).toBeGreaterThan(0);
+        expect(texts('smith-iron-furnace', loadIronmanAccountCuts('SmithOnly')).some(t => t.includes('LAMP_SKILL'))).toBe(false);
+        expect(loadIronmanAccountOrder('SmithLamps')).toEqual(loadIronmanAccountOrder('SmithOnly')!);
+        expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('smith-lamps')).map(([name]) => name)).toEqual(['SmithLamps']);
     });
     test('prayer-board plays four quests that pay for their own kit, then the bone yard to 99, for PrayOnly alone', () => {
         const rows = loadIronmanAccountOrder('PrayOnly')!.slice(0, 5), cuts = loadIronmanAccountCuts('PrayOnly'), steps = rows.flatMap(row => texts(row, cuts));
