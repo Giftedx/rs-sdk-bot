@@ -34,6 +34,7 @@ export const EDGE_GIVE: readonly { id: number; count: number }[] = [
 ];
 const NOTES = new Set<number>([OPAL_CERT, ...EDGE_GEMS.flatMap(g => g.certId ?? [])]);
 
+const GLORIES = new Set<number>(GLORY_IDS);
 const LEVEL_20_XP = 3105;
 const PACK_GEMS = 27;
 const USER_EVENTS = 5;
@@ -169,7 +170,7 @@ class LevelMessages {
  * One gem stays for the tick of the withdrawal. The amulet has value, so it goes to the bank with the notes.
  */
 async function walkCutAndOpenBank(spec: Session, messages: LevelMessages, deadline: number): Promise<void> {
- const keep = new Set<number>([ITEM_IDS.chisel, ITEM_IDS.uncut_opal, ...GLORY_IDS, ...EDGE_GEMS.map(g => g.id), ...NOTES]);
+ const keep = new Set<number>([ITEM_IDS.chisel, ITEM_IDS.uncut_opal, ...GLORIES, ...EDGE_GEMS.map(g => g.id), ...NOTES]);
  const from = playerPos(spec);
  let lastAt = from ? `${from.worldX},${from.worldZ}` : '';
  while (spec.tick() < deadline) {
@@ -216,7 +217,7 @@ async function bankFirstLoad(spec: Session, messages: LevelMessages, deadline: n
   messages.seen(skillXp(spec, 'Crafting'));
   messages.cut(0);
   if (inv.some(i => NOTES.has(i.id))) {
-   const deposits = [...inv.filter(i => NOTES.has(i.id)), ...inv.filter(i => GLORY_IDS.includes(i.id))].slice(0, USER_EVENTS);
+   const deposits = [...inv.filter(i => NOTES.has(i.id)), ...inv.filter(i => GLORIES.has(i.id))].slice(0, USER_EVENTS);
    await Promise.all(deposits.map(i => spec.direct({ type: 'bankDeposit', slot: i.slot, amount: -1, reason: 'SDK' })));
    await waitTicks(spec, 1);
    continue;

@@ -577,7 +577,7 @@ const CRAFTING_EDGE_KIT = [
 export const CRAFTING_EDGE_SPECIALIST_KIT: readonly KitSpecItem[] = [...new Set(CRAFTING_EDGE_KIT.map(k => k.id))].map(id => ({
     id,
     name: CRAFTING_EDGE_KIT.find(k => k.id === id)!.name,
-    count: CRAFTING_EDGE_KIT.filter(k => k.id === id).reduce((n, k) => n + k.count, 0),
+    count: countRows(CRAFTING_EDGE_KIT, id),
     stackable: false,
 }));
 
