@@ -51,10 +51,19 @@ const SLAVE = { x: 3302, z: 3016 };
 /** The third fail and every later one ends in the cell when a mercenary is this near (mining_slave.rs2:116). */
 const GUARD_RANGE = 10;
 
+/** The place of a page in a round at the lock: 0 the try, 1 its result, 2 the choice of one more try, -1 another page. */
+const roundAt = (page: string) => /nearby bits of wood/i.test(page) ? 0 : /didn't manage to pick/i.test(page) ? 1 : /give it another go|let's give it a go/i.test(page) ? 2 : -1;
+
+/** The tries in `clicks`, sent on this page. Exported for the test. */
+export function lockTries(page: string, clicks: readonly PlanToken[]): number {
+    const at = roundAt(page);
+    return at < 0 ? 0 : clicks.filter((_, k) => (at + k) % 3 === 0).length;
+}
+
 /** The next five clicks at the lock: page and choice in turn, with no more than `rolls` tries. Exported for the test. */
 export function lockClicks(page: string, rolls: number): PlanToken[] {
     const PICK: PlanToken[] = ['R', 'R', 2461];
-    const at = /nearby bits of wood/i.test(page) ? 0 : /didn't manage to pick/i.test(page) ? 1 : /give it another go|let's give it a go/i.test(page) ? 2 : -1;
+    const at = roundAt(page);
     if (at < 0) return /trade clothes now|do you have the desert clothes/i.test(page) ? ['R', 2461, 'R', 'R', 'R'] : /yes, i'll trade/i.test(page) ? [2461, 'R', 'R', 'R', 'R'] : ['R', 'R', 'R', 'R', 'R'];
     const out: PlanToken[] = [];
     // The first click of each round is the try. The page of a try that opened the lock takes the same three clicks.
@@ -78,7 +87,7 @@ export async function freeSlave(s: Session, q: Quest): Promise<number> {
     const fails0 = q.msgCount(/^you fail!/i);
     const fails = () => q.msgCount(/^you fail!/i) - fails0;
     const page = () => JSON.stringify(s.sdk.getDialog() ?? '');
-    let start = -1, waits = 0;
+    let start = -1, waits = 0, sent = -99, tries = 0;
     for (let turn = 0; turn < 8 && !wearsSlaveClothes(s); turn++) {
         for (let t = 0; t < 40 && !q.dialogOpen(); t++) {
             await q.guard('slave');
@@ -97,8 +106,10 @@ export async function freeSlave(s: Session, q: Quest): Promise<number> {
             await q.guard('slave lock');
             shut = q.dialogOpen() ? 0 : shut + 1;
             if (q.dialogOpen()) {
-                const clicks = lockClicks(page(), guardNear() ? 2 - fails() : 9);
-                if (clicks.length) q.sendPlan(clicks); else waits++;
+                // A late batch reaches the server with the next one, so the tries of the last tick can still be open.
+                const near = guardNear(), now = page(), open = s.tick() - sent < 2 ? tries : 0;
+                const clicks = near && open > 0 && fails() + open >= 2 ? [] : lockClicks(now, near ? 2 - fails() - open : 9);
+                if (clicks.length) { q.sendPlan(clicks); sent = s.tick(); tries = lockTries(now, clicks); } else waits++;
                 if (process.env.AGI_TRACE) console.log(`SLAVE t=${s.tick()} me=${me().worldX},${me().worldZ} fails=${fails()} near=${guardNear()} clicks=${clicks.join()} guards=${s.sdk.getNearbyNpcs().filter(n => /^mercenary$/i.test(n.name)).map(n => `${n.tileX}:${n.tileZ}`).join()} ${s.sdk.getDialog()?.text?.slice(0, 60) ?? ''}`);
             }
             await waitTicks(s, 1);

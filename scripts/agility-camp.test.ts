@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { RosterRow } from '../packages/core/src/site-census';
 import { TargetHp, woundSpell } from './agility-camp-helpers';
-import { lockClicks } from './agility-camp-player';
+import { lockClicks, lockTries } from './agility-camp-player';
 import { CAMP_TRADE_1, CAMP_TRADE_2, CAMP_TRADE_3 } from './agility-camp-route';
 import { crewNames } from './agility-specialist';
 import { WildWatch } from './agility-wild-watch';
@@ -30,6 +30,10 @@ describe('camp helpers', () => {
         expect(lockClicks('You see some nearby bits of wood', 1)).toEqual(['R', 'R', 2461]);
         expect(lockClicks('You see some nearby bits of wood', 9)).toEqual(['R', 'R', 2461, 'R', 'R']);
         expect(lockClicks("You didn't manage to pick the lock", 0)).toEqual(['R', 2461]);
+        for (const page of ['You see some nearby bits of wood', "You didn't manage to pick the lock", "Yeah I'll give it another go."]) {
+            for (const rolls of [0, 1]) expect(lockTries(page, lockClicks(page, rolls))).toBe(rolls);
+        }
+        expect(lockTries("Yeah I'll give it another go.", lockClicks("Yeah I'll give it another go.", 9))).toBe(2);
     });
     test('the names of the helpers come from the bench, a rehearsal or a launch', () => {
         expect(crewNames(['AGI_CREW=a,b,c,g'], { PRACTICE_SUPPLIER: 'x' })).toEqual(['a', 'b', 'c', 'g']);

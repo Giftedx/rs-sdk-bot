@@ -166,6 +166,8 @@ interface Act {
     wait?: number;
     /** The act ends without `ok` after this many talks that a hit closed. */
     hits?: number;
+    /** The act ends without `ok` after this many talks that ended on a page of choices outside `pats`. */
+    lost?: number;
 }
 
 export async function runCampRoute(s: Session, crew: CampCrew, tools: Tools, cap: number, stop: () => boolean): Promise<void> {
@@ -217,10 +219,10 @@ export async function runCampRoute(s: Session, crew: CampCrew, tools: Tools, cap
         }
     };
     let lastTile: Tile = me();
-    /** False only after `hits` closed talks. */
+    /** False only after `hits` closed talks or `lost` strange pages. */
     const act = async (label: string, o: Act): Promise<boolean> => {
         const wait = o.wait ?? 3, max = o.max ?? 60;
-        let sent = -1, planned = false, before = '', shut = false, still = 0, last = '', opened = false, near = false, retried = false, closed = 0, strange = 0;
+        let sent = -1, planned = false, before = '', shut = false, still = 0, last = '', opened = false, near = false, retried = false, closed = 0, strange = 0, strays = 0;
         for (let t = 0; t < max; t++) {
             await q.guard(label);
             if (o.ok()) { step(label); return true; }
@@ -253,6 +255,7 @@ export async function runCampRoute(s: Session, crew: CampCrew, tools: Tools, cap
                     console.log(`TALK_AGAIN ${label} t=${s.tick()} ${now}`);
                     closePage();
                     await waitTicks(s, 1);
+                    if (++strays === o.lost) { step(`${label} not known`); return false; }
                     click();
                 } else { await q.converse(o.pats ?? [], () => o.ok() || !q.dialogOpen() || lost(), 30); continue; }
             } else if (o.at && sent >= 0 && !near && !q.dialogOpen() && cheb(p, o.at) <= 3) {
@@ -376,30 +379,34 @@ export async function runCampRoute(s: Session, crew: CampCrew, tools: Tools, cap
         step('slave clothes');
         q.milestone(8);
 
-        await mineIn();
-        await toCaveGuard();
-        step('run to the cave guard');
-        let lastPage: number | null = null;
-        await act('cave guard', { talk: true,
-            send: () => { const n = caveGuard(); if (n) void q.talkTo(n); }, plan: PLAN.caveGuard,
-            pats: [/mine in a different area/i, /you're quite right sir/i, /understand each other perfectly/i],
-            ok: () => {
-                // The continue on the last page sets the stage and opens a choice. A hit in that tick closes it unseen.
-                if (/i'm sure you get my meaning/i.test(page())) lastPage ??= s.tick();
-                return lastPage !== null && s.tick() > lastPage;
-            },
-        });
-        await mineOut();
-        await gateOut();
-
         const SHABIM = /^al shabim$/i;
         const toShabim = async () => { await run(3173, 3026, 2, 90, () => { const n = q.npc(SHABIM); return !!n && n.distance <= 12; }); step('run to shabim'); };
-        await toShabim();
-        await act('shabim key', { talk: true, send: talk(SHABIM), plan: PLAN.shabimKey, pats: [/looking for a pineapple/i, /yes, i'm interested/i, /lost the key/i], ok: () => q.has(ID.bedKey) });
+        const toGate = async () => { await run(3270, 3030, 4, 100, () => cheb(me(), { x: 3273, z: 3029 }) <= 10); step('run to the camp'); };
+        for (let trip = 1; ; trip++) {
+            await mineIn();
+            await toCaveGuard();
+            step('run to the cave guard');
+            let lastPage: number | null = null;
+            await act('cave guard', { talk: true,
+                send: () => { const n = caveGuard(); if (n) void q.talkTo(n); }, plan: PLAN.caveGuard,
+                pats: [/mine in a different area/i, /you're quite right sir/i, /understand each other perfectly/i],
+                ok: () => {
+                    // The continue on the last page sets the stage and opens a choice. A hit in that tick closes it unseen.
+                    if (/i'm sure you get my meaning/i.test(page())) lastPage ??= s.tick();
+                    return lastPage !== null && s.tick() > lastPage;
+                },
+            });
+            await mineOut();
+            await gateOut();
+            await toShabim();
+            // Al Shabim does not know the pineapple when that continue came one tick late and a hit had closed its page.
+            if (await act('shabim key', { talk: true, send: talk(SHABIM), plan: PLAN.shabimKey, pats: [/looking for a pineapple/i, /yes, i'm interested/i, /lost the key/i], ok: () => q.has(ID.bedKey), lost: trip < 3 ? 1 : undefined })) break;
+            await toGate();
+            await gateIn();
+        }
         q.milestone(11);
         crew.atHalfway();
 
-        const toGate = async () => { await run(3270, 3030, 4, 100, () => cheb(me(), { x: 3273, z: 3029 }) <= 10); step('run to the camp'); };
         const CURTAIN = { id: 1528, x: 3291, z: 3031 };
         const curtainShut = () => !!q.findLoc((l: any) => l.id === CURTAIN.id && l.x === CURTAIN.x && l.z === CURTAIN.z);
         await toGate();
