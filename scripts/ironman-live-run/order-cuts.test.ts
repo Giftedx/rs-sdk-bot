@@ -904,6 +904,9 @@ describe('the cuts of an account order', () => {
         const order = loadIronmanAccountOrder('RuneOnly')!;
         expect(order.indexOf('rune-pickaxe')).toBeLessThan(order.indexOf('body-talisman'));
         expect(order.indexOf('body-talisman')).toBeLessThan(order.indexOf('shilo-village'));
+        // Player killers stand on the way to Lundail, so the account ends before that row.
+        expect(order.indexOf('lundail-runes')).toBeGreaterThan(order.indexOf('rc-fire-yanille'));
+        expect(texts('rc-fire-yanille', cuts).some(t => t.includes('magic teleport'))).toBe(false);
         expect(texts('shilo-village', cuts).some(t => t.includes('agility order gnome 60'))).toBe(true);
         const shilo = texts('shilo-village', cuts);
         // It eats from the bank before the course. The baker's stall belongs to other accounts at that time.

@@ -2043,8 +2043,6 @@ const AGILITY_60_STEP: RowStep = {
 };
 /** The coins of One Small Favour at Crafting 25 to 40: the fares, and the landing lights whose gems break at 500 coins each. */
 const LAMP_COINS = 3_000;
-/** The laws of the Runecraft board: about 60 casts to Magic 51, the trips below Runecraft 54 and the teleports of the quests. */
-const RUNE_BOARD_LAWS = 130;
 /** The quests that `first-quests-carry` and its like put beside Rune Mysteries. A one-board account plays them after its board. */
 const LATE_FREE_QUESTS: readonly RowStep[] = [sweep('hunt', "Pirate's Treasure"), sweep('gobdip', 'Goblin Diplomacy'), sweep('haunted', 'Ernest the Chicken'), sweep('blackknight', "Black Knight's Fortress")];
 const BODY_TALISMAN = 1446;
@@ -2433,9 +2431,8 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
             checkSaves: stringCheck(ALL_BOW_STRINGS),
         }),
     },
-    // An account for the Runecraft board alone (ORDER_CUTS rune-board). Plague City, 51 Magic and the body talisman open the
-    // teleport loop, and both lamps of One Small Favour replace half of the trips. When the laws of one Lundail trip end, bank
-    // batches at the Body altar give the rest. The law talisman of the troll quests would save some ticks, but the Troll General killed
+    // An account for the Runecraft board alone (ORDER_CUTS rune-board). The body talisman opens the
+    // batches at the Body altar, and both lamps of One Small Favour give half of the XP. The law talisman of the troll quests would save some ticks, but the Troll General killed
     // seed 9 of hosted run 52920206479 there.
     'rune-board': {
         // Plague City ends beside the knights. One farm pays the rune pickaxe, the rod, the staff and the lamp quest.
@@ -2454,12 +2451,10 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
             { text: 'scripts/aio-logistics.ts walk-to 2461 3382 0', skipAtLevel: AGILITY_60_STEP.trains }, AGILITY_60_STEP,
             // Shilo Village fills the prayer points in Ardougne first: two boats.
             ...stepSetting(spec, ' sweep junglepotion ', 'QUEST_SPARE_COINS=60').steps] }),
-        'lundail-runes': spec => ({ ...spec, steps: spec.steps.map(s => ({ ...s, text: s.text.replace(/lundail-laws\.ts \d+/, `lundail-laws.ts ${RUNE_BOARD_LAWS}`), skipIfOwnedMin: RUNE_BOARD_LAWS })) }),
         'rc-fire-yanille': spec => ({ ...spec, fundingBank: 'nearest', steps: [
-            { text: 'scripts/aio-skiller.ts magic teleport varrock 40 900 MEMBERS=1 TELEPORT_TO_LEVEL=37', skipAtLevel: { skill: 'Magic', level: 37 } },
-            { text: 'scripts/aio-skiller.ts magic teleport falador 80 900 MEMBERS=1 TELEPORT_TO_LEVEL=51', skipAtLevel: { skill: 'Magic', level: 51 } },
             { text: 'scripts/aio-market.ts ITEMS=^Staff.of.water$ STOCK_TARGET=1 STOP_AT_TARGET=1 MAX_ITEMS=1 MAX_SPEND=2000 FLOAT=2100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy zaff 1500', skipIfOwnedIds: [1383, 1395, 1403] },
-            // No later row of this account needs laws: the bank keeps those of the lamp quest alone.
+            // This order has no visit to Lundail before the row: player killers stand on that way, and other accounts empty his law shelf.
+            // Without laws the loop makes batches from the bank, which cost about 5,000 ticks more in all (hosted run 52932027346).
             ...spec.steps.filter(s => !s.text.includes('guild-runes.ts')).map(s => ({ ...s, text: s.text.replace(/KEEP_LAWS=\d+/, `KEEP_LAWS=${FAVOUR_LAWS} BODY_BATCH=1`) })),
         ] }),
     },
