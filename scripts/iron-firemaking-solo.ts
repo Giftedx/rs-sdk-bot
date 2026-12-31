@@ -25,7 +25,8 @@ const account = process.argv[2];
 if (!account) throw Error('usage: bun scripts/iron-firemaking-solo.ts <account>');
 process.env.IRONMAN_ELIGIBLE ??= '1';
 const args = Object.fromEntries(process.argv.slice(3).filter(a => a.includes('=')).map(a => a.split('=') as [string, string]));
-/** The scored ticks of all logins of the account together, at which the run stops. Rank 1 of the board is 6,205. */
+/** The scored ticks of all logins of the account together, at which the run stops. Rank 1 of the board is 6,205.
+ * The script's count lacks the logout tick of each login, so the board of a run is about 250 higher than its count. */
 const CAP = Number(args.CAP ?? 6200), WAIT = Number(args.WAIT ?? CASTLE_WAIT_TICKS), TRACE = Number(args.TRACE ?? 3);
 const ROUNDS = Number(args.ROUNDS ?? Infinity);
 const spots = CASTLE_ROUND;
@@ -103,7 +104,8 @@ try {
         if (empty >= EMPTY_LIMIT) throw Error(`no fire in ${EMPTY_LIMIT} rounds in a row`);
         if (level() >= GOAL || rounds >= ROUNDS || stop()) break;
         // Logged out from here. Practice runs its world through the save port, the live server runs by itself.
-        const until = Date.now() + WAIT * LIVE_TICK_MS;
+        // A live tick can run late, and a fire burns for ticks, so the live wait has 5% on top. Time logged out costs nothing.
+        const until = Date.now() + WAIT * LIVE_TICK_MS * 1.05;
         let waited = false;
         const old = s;
         // One step back onto the log that was lit last, where the next round starts: its first light then needs no step. The step
