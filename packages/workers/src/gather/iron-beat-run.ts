@@ -117,6 +117,8 @@ async function eat(s: Session): Promise<void> {
     if (hp && food && hp.level <= Math.min(6, hp.baseLevel - 1)) await s.direct({ type: 'useInventoryItem', slot: food.slot, optionIndex: 1, reason: 'SDK' });
 }
 
+/** Practice only (scripts/measure/rehearse-realtime.ts): the miner and the helper see each tick this many ms late, as on a slow line. */
+const STATE_LATE_MS = Number(process.env.STATE_LATE_MS ?? 0);
 /** How long the helper waits for the signal of a tick. A live tick lasts 400 ms, so its cast still reaches the server in time. */
 const SIGNAL_MS = 150;
 
@@ -199,6 +201,7 @@ export class IronBeatCaster {
 
     /** One tick of the helper. */
     async step(): Promise<void> {
+        if (STATE_LATE_MS && this.inside) await Bun.sleep(STATE_LATE_MS);
         const t = this.target(), at = pos(this.s), n = this.s.tick(), xp = this.s.sdk.getSkillXp('Magic') ?? 0;
         if (!at) return;
         if (xp > this.xp) { this.xp = xp; this.landed = true; }
@@ -332,6 +335,7 @@ export async function runIronBeat(s: Session, o: IronBeatOptions): Promise<IronB
         if (ago > 0 && tick === wanted && waitTo > tick) { waitTo = -99; silent = Math.max(0, silent - 1); }
     });
     while (!o.stop() && !o.done(made)) {
+        if (STATE_LATE_MS) await Bun.sleep(STATE_LATE_MS);
         const n = s.tick(), woke = performance.now(), st = s.sdk.getState(), at = pos(s);
         if (!st || !at) { await waitTicks(s, 1); continue; }
         const locs = ROCKS.map(r => st.nearbyLocs.find(l => l.x === r.x && l.z === r.z && IRON_ROCKS.includes(l.id)));

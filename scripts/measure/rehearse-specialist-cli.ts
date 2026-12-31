@@ -47,7 +47,7 @@ export const READY_SPECIALIST_ACCOUNTS = [
     'HaggisMagic',
     'HaggisAttack',
     'HaggisMage',
-    'HaggisMining',
+    'HaggisMiner',
     'HaggisHerb',
     'HaggisSmith',
 ] as const;
@@ -664,8 +664,8 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
         targetCap: 862,
     },
     {
-        account: 'HaggisMining',
-        id: 'haggismining-mining',
+        account: 'HaggisMiner',
+        id: 'haggisminer-mining',
         script: 'scripts/mining-specialist.ts',
         env: MINING_BEAT_ENV,
         suppliers: () => [
@@ -686,7 +686,7 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
         ],
         crowd: true,
         planTicks: 3500,
-        planSource: 'hosted rehearse-specialist-cli HaggisMining 3497/3516t, extra:specialist-mining-beat 3489-3518t at six seeds with 1,163 players online (<=3557t vs #1 3630t)',
+        planSource: 'hosted rehearse-specialist-cli HaggisMiner 3497/3516t, extra:specialist-mining-beat 3489-3518t at six seeds with 1,163 players online (<=3557t vs #1 3630t)',
         targetCap: 3557,
     },
     {

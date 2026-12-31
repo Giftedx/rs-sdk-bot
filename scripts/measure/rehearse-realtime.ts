@@ -1,5 +1,9 @@
-// A rehearsal of a specialist in real time: the practice server plays a tick each 400 ms and does not wait for a program.
-// Usage: bun scripts/measure/rehearse-realtime.ts <LOAD=n> [NAME=value ...] <account> --seeds <n>. LOAD busy threads take CPU time beside it.
+// A rehearsal of a specialist in real time: the practice server plays a tick each 400 ms and does not wait for a program. A lockstep
+// rehearsal waits, so it cannot show clicks that go out too late in the tick.
+// Usage: bun scripts/measure/rehearse-realtime.ts [NAME=value ...] <account> --seeds <n>
+//   LOAD=<n>           n busy threads take CPU time beside the run
+//   BEAT_ORES=<n>      a Mining run stops after n ores of the beat: 250 ores take 13 minutes, and the job has a limit of 20
+//   STATE_LATE_MS=<n>  the iron beat sees each tick n ms late, so 400 - n ms are left for its clicks
 import { Worker } from 'node:worker_threads';
 import { runHostedRehearsal } from './rehearse-specialist-cli';
 

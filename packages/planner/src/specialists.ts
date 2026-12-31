@@ -480,9 +480,9 @@ export const SPECIALIST_SPECS: readonly SpecialistSpec[] = [
         ],
     },
     {
-        account: 'haggismining',
-        board: SPECIALIST_BOARDS.haggismining!.name,
-        category: SPECIALIST_BOARDS.haggismining!.category,
+        account: 'haggisminer',
+        board: SPECIALIST_BOARDS.haggisminer!.name,
+        category: SPECIALIST_BOARDS.haggisminer!.category,
         skill: 'mining',
         protectedClock: true,
         status: 'reserved',

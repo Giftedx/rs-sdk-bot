@@ -46,6 +46,17 @@ test('a step around a rock corner counts as two steps', () => {
     expect(new IronBeatPlan(ROCKS, 13).stepsFrom({ x: 3100, z: 3767 }).get('3101,3766')).toBe(2);
 });
 
+test('a search one tick early answers for the state that the next tick shows', () => {
+    const plan = new IronBeatPlan(ROCKS, 13), at = { x: 3100, z: 3767 }, clock = { last: 98, lead: 1 } as const;
+    // Rock 0 comes back on tick 101. The next tick shows it, so its time is gone from the list.
+    const early = plan.next(101, at, ROCKS.map((_, i) => (i === 0 ? 101 : i === 2 ? 114 : -Infinity)), clock);
+    expect(plan.ready).toBe(0);
+    expect(plan.next(101, at, ROCKS.map((_, i) => (i === 2 ? 114 : -Infinity)), clock)).toEqual(early!);
+    expect(plan.ready).toBe(1);
+    expect(plan.next(101, at, ROCKS.map((_, i) => (i === 3 ? 114 : -Infinity)), clock)).toEqual(new IronBeatPlan(ROCKS, 13).next(101, at, ROCKS.map((_, i) => (i === 3 ? 114 : -Infinity)), clock)!);
+    expect(plan.ready).toBe(1);
+});
+
 /** A helper that stands at its tile, 5 tiles from the miner. */
 function fakeHelper() {
     const sent: number[] = [];
