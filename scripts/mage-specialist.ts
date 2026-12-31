@@ -43,8 +43,8 @@ import {
 
 const NATURE_RUNE = 561;
 const SAPPHIRE_NOTE = 1638;
-/** Staff of fire, Amulet of glory(4), a wizard hat and a robe top: Kolodion refuses armour, and these are not armour (can_enter_mage_arena). */
-const ARENA_WEAR: readonly number[] = [ITEM_IDS.staff_of_fire, 1712, 579, 577];
+/** Staff of fire and Amulet of glory(4). Kolodion refuses armour, and an amulet is not armour (can_enter_mage_arena). */
+const ARENA_WEAR: readonly number[] = [ITEM_IDS.staff_of_fire, 1712];
 const DUELING_RING_IDS: readonly number[] = [2552, 2554];
 const PRAYER_POTION_IDS: readonly number[] = [2434, 139, 141, 143];
 /** The ticks from a spell to the next packet that the server takes: enchant.rs2 and low alchemy delay by 1, high alchemy by 3 (alchemy.rs2). */
@@ -197,22 +197,18 @@ async function castWalk(spec: Session, caster: Caster, points: readonly PathTile
 }
 
 /**
- * A Wizard's mind bomb opens Confuse at Magic 1, and two of them give Magic 7. A creature takes it once, so the second one goes to
+ * A Wizard's mind bomb opens Confuse at Magic 1, and two casts of it give Magic 7. A creature takes it once, so the second one goes to
  * another. The targets stand some tiles off, because a hit from them closes the menu of the ring of dueling.
  */
 async function confuseToLevel7(spec: Session, deadline: number): Promise<void> {
  const confuse = componentId('magic:confuse');
  const strike = componentId('magic:wind_strike');
- const used = new Set<number>();
- let xp = 0;
+ const first = { index: -1 };
  let target = -1;
  let since = 0;
  while (spec.tick() < deadline) {
   if (skillLevel(spec, 'Magic') >= 7) return;
-  const now = skillXp(spec, 'Magic');
-  // One target at a time, so the XP belongs to it. A creature that is weak already gives none, and its turn ends after 8 ticks.
-  if (target >= 0 && (now > xp || spec.tick() - since > 8)) { used.add(target); target = -1; }
-  xp = now;
+  if (first.index < 0 && skillXp(spec, 'Magic') > 0) { first.index = target; target = -1; since = spec.tick(); }
   const drink = boosted(spec) < 3 ? magicDrink(pack(spec), skillLevel(spec, 'Magic')) : undefined;
   if (drink) {
    await spec.direct({ type: 'useInventoryItem', slot: drink.item.slot, optionIndex: 1, reason: 'SDK' });
@@ -220,11 +216,16 @@ async function confuseToLevel7(spec: Session, deadline: number): Promise<void> {
    const near = spec.sdk.getNearbyNpcs()
     .filter(n => n.distance <= 9 && n.reachable !== false && n.optionsWithIndex.some(o => /^attack$/i.test(o.text)) && /^(chicken|rat|giant rat|spider|giant spider|goblin|imp|man|woman)$/i.test(n.name))
     .sort((a, b) => b.distance - a.distance);
-   const fresh = boosted(spec) >= 3 ? near.find(n => n.index === target) ?? near.find(n => !used.has(n.index)) : undefined;
-   if (fresh && fresh.index !== target) { target = fresh.index; since = spec.tick(); }
-   // With no fresh creature, Wind Strike works on each one.
-   const npc = fresh ?? near[0];
-   if (npc) await spec.direct({ type: 'spellOnNpc', npcIndex: npc.index, spellComponent: fresh ? confuse : strike, reason: 'SDK' });
+   // When the first creature hits back, the server refuses a spell on another one ("I'm already under attack"), so Wind Strike goes to
+   // the first one. A spell holds the next one for 5 ticks.
+   const second = first.index >= 0 && spec.tick() - since > 7;
+   const npc = second || boosted(spec) < 3
+    ? near.find(n => n.index === first.index) ?? near.at(-1)
+    : near.find(n => n.index === target) ?? near.find(n => n.index !== first.index);
+   if (npc) {
+    if (!second) target = npc.index;
+    await spec.direct({ type: 'spellOnNpc', npcIndex: npc.index, spellComponent: second || boosted(spec) < 3 ? strike : confuse, reason: 'SDK' });
+   }
   }
   await waitTicks(spec, 1);
  }
