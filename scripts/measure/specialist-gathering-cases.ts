@@ -246,7 +246,7 @@ export const SPECIALIST_GATHERING_EXTERNAL_CASES: BenchCase[] = [
 const FEUD_POCKETS = { 435: 9 + (2 << 11) };
 const blackjackHelper = (x: number, z: number, feud: Record<number, number>, blackjack: number): SaveConfig => ({
     position: { x, z, level: 0 }, skills: { Thieving: 99, Hitpoints: 99 }, varps: { ...feud, 172: 1, 173: 1 },
-    equipment: [{ id: blackjack, count: 1, slot: 3 }], inventory: Array.from({ length: 5 }, () => ({ id: 385, count: 1 })),
+    equipment: [{ id: blackjack, count: 1, slot: 3 }], inventory: Array.from({ length: 15 }, () => ({ id: 385, count: 1 })),
 });
 const KNOCKOUT_HELPERS: [number, number][] = [[3350, 2961], [3351, 2960], [3350, 2955], [3350, 2954], [3351, 2955]];
 const BANDIT_HELPERS: [number, number][] = [[3358, 2997], [3359, 2997], [3358, 3000], [3359, 3001]];

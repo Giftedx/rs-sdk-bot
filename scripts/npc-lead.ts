@@ -69,6 +69,23 @@ export function leadStep(npc: Tile, leader: Tile, goal: (npc: Tile, leader: Tile
     return undefined;
 }
 
+/** Where a player stands after a click on the npc at `target`, and the steps to there: the first tile beside it that the search of the client finds. */
+export function clickTile(from: Tile, target: Tile, can: CanStep, limit = 4): { to: Tile; steps: number } | undefined {
+    const seen = new Set([key(from)]), queue = [{ to: from, steps: 0 }];
+    for (let i = 0; i < queue.length; i++) {
+        const c = queue[i]!;
+        if (Math.abs(c.to.x - target.x) + Math.abs(c.to.z - target.z) === 1) return c;
+        if (c.steps >= limit) continue;
+        for (const [dx, dz] of [[-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [1, -1], [-1, 1], [1, 1]] as const) {
+            const to = { x: c.to.x + dx, z: c.to.z + dz };
+            if (seen.has(key(to)) || !can(c.to, dx, dz)) continue;
+            seen.add(key(to));
+            queue.push({ to, steps: c.steps + 1 });
+        }
+    }
+    return undefined;
+}
+
 /** The steps of a walker from each tile within `radius` to `goal`. */
 export function stepsFrom(goal: Tile, can: CanStep, radius: number): (t: Tile) => number {
     const steps = new Map([[key(goal), 0]]), queue = [goal];

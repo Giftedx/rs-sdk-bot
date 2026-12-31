@@ -20,7 +20,6 @@ import { inKharidDesert } from '../../packages/workers/src/quest/sweep-plan';
 import { buyFromNpcShop, coinsMissing } from '../../packages/workers/src/quest/prep-utils';
 import { componentId } from '../../packages/core/src/logout';
 import { sessionWalker, walkPath } from '../../packages/core/src/walk';
-import { rubTeleport } from '../../packages/workers/src/shared/specialist-common';
 
 const LUMBRIDGE = { x: 3222, z: 3218 };
 /** The pack slots for meals. The goods of the quest need the others. */
@@ -45,7 +44,6 @@ const TABLE = { id: 6246, x: 3356, z: 2957 };
 const FRESH_HEAP = 6257;
 const SAFE = 'the_feud_safe', CODE = ['over_model1', 'over_model1', 'overstate_model2', 'overstate_model3', 'overstate_model5', 'overstate_model8'];
 const HANDS = 9;
-const GLORIES = [1712, 1710, 1708, 1706];
 const PASS_GATE = { id: 4031, x: 3302, z: 3116, name: '' };
 /** The corners of the shortest way from the gate of Shantay to the north of Pollnivneach: 158 tiles. */
 const DESERT_WAY = [[3302, 3109], [3299, 3106], [3299, 3071], [3298, 3070], [3298, 3060], [3316, 3042], [3317, 3040], [3321, 3035], [3321, 3033], [3349, 3005], [3353, 3000], [3353, 2998], [3356, 2995], [3356, 2987], [3354, 2985], [3354, 2979], [3356, 2977], [3356, 2972], [3361, 2967], [3360, 2962], [3359, 2959]] as const;
@@ -103,11 +101,6 @@ try {
 
     /** The gate of Shantay and the way to the town. The route planner knows no way through the desert for an account of combat level 3. */
     const toTown = async () => {
-        // From Ali Morrisane to Shantay an amulet of glory saves half of the way.
-        if (UNTIL_POCKETS && !q.near(SHANTAY.x, SHANTAY.z, 60) && GLORIES.some(id => held(id))) {
-            await rubTeleport(q.s, GLORIES, /al kharid/i, p => p.level === 0 && p.worldX >= 3280 && p.worldX <= 3305 && p.worldZ >= 3150 && p.worldZ <= 3175, () => false);
-        }
-        q.milestone('al kharid');
         await go('Shantay pass', { x: 3303, z: 3119, tol: 1 });
         for (let i = 0; i < 4 && !inDesert(); i++) {
             await shut();

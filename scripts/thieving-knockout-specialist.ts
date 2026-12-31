@@ -17,10 +17,10 @@ import { openQuest } from './generated/quest-lib';
 import { MarketWatch, stealMarket } from './thieving-market-lib';
 import { runArdougneStunRelogThieving, walkDirectNoDetour } from './thieving-specialist';
 
-const GLORY_4 = 1712, GLORY_IDS = [1712, 1710, 1708, 1706], EMPTY_VIAL = 229, SUPER_ENERGY_4 = 3016, RUN_ON = 153, RUN_VARP = 173, BEER = 1917, SHANTAY_PASS = 1854, WATERSKIN_4 = 1823;
+const GLORY_4 = 1712, GLORY_IDS = [1712, 1710, 1708, 1706], EMPTY_VIAL = 229, SUPER_ENERGY_4 = 3016, RUN_ON = 153, RUN_VARP = 173, BEER = 1917, SHANTAY_PASS = 1854, SHANTAY_DISCLAIMER = 1848, WATERSKIN_4 = 1823;
 /** The kit of the thief: 20 of the 28 places, because Tribal Totem needs five. The route runs for about 700 ticks, and one tick of it takes about 0.8% of the energy. A drink from a waterskin is the only thing that stops the thirst (up to 10 hitpoints a time). The camels cost 500, the rest of the quest under 60. */
 export const KNOCKOUT_THIEF_KIT: Readonly<Record<number, number>> = {
-    [OBJ_DUELING_8]: 1, [OBJ_COINS]: 1000, [SHANTAY_PASS]: 1, [BEER]: 3, [WATERSKIN_4]: 3, [OBJ_SHARK]: 3, [SUPER_ENERGY_4]: 6, [GLORY_4]: 1,
+    [OBJ_DUELING_8]: 1, [OBJ_COINS]: 1000, [SHANTAY_PASS]: 1, [SHANTAY_DISCLAIMER]: 1, [BEER]: 3, [WATERSKIN_4]: 3, [OBJ_SHARK]: 3, [SUPER_ENERGY_4]: 6, [GLORY_4]: 1,
 };
 const DEPOT_TO_MARKET: [number, number, number][] = [[2648, 3274, 2], [2656, 3274, 2], [2660, 3278, 2], [2660, 3288, 2], [2663, 3293, 2], [2662, 3306, 2], [2666, 3310, 1]];
 /** KNOCKOUT_TRACE=1 prints the tile of the thief in each tick. */

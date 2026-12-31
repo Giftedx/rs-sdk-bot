@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
-import { followStep, leadStep, stepMap, stepsFrom, type CanStep } from './npc-lead';
-import { BANDIT_DEN, inDen, MENAPHITE_DEN, SLEEP_TICKS, Sleepers, townBase } from './thieving-knockout-lib';
+import { clickTile, followStep, leadStep, stepMap, stepsFrom, type CanStep } from './npc-lead';
+import { BANDIT_DEN, inDen, MENAPHITE_DEN, SLEEP_TICKS, planPocket, Sleepers, townBase } from './thieving-knockout-lib';
 import { KNOCKOUT_THIEF_KIT, parseKnockoutArgs } from './thieving-knockout-specialist';
 import { nextStop, stepsTo, type Stop } from './thieving-market-lib';
 import { initPathfinding } from '../vendor/rs-sdk/sdk/pathfinding';
@@ -73,6 +73,29 @@ test('A leader brings a thug on who is caught on a fence of the street', () => {
         }
         expect(left(npc)).toBeLessThanOrEqual(2);
     }
+});
+
+test('The thief plans his pockets and needs two ticks for each, wherever the two sleep', () => {
+    const can = (from: { x: number; z: number }, dx: number, dz: number) => from.x + dx >= 3348 && from.x + dx <= 3351 && from.z + dz >= 2953 && from.z + dz <= 2956;
+    const run = (tiles: [{ x: number; z: number }, { x: number; z: number }], ends: [number, number], ticks: number) => {
+        let me = { x: 3349, z: 2955 }, picks = 0;
+        for (let t = 0; t < ticks;) {
+            const move = planPocket(me, t, tiles.map((tile, i) => ({ index: i, tile, worth: 1, safe: (k: number) => (k - ends[i]! + 50) % 5 !== 0 })), can);
+            if (!move) { t++; continue; }
+            if ('step' in move) { me = move.step; t++; continue; }
+            const tile = tiles[move.pick]!;
+            me = clickTile(me, tile, can)!.to; picks++; t += 2;
+        }
+        return ticks / picks;
+    };
+    for (const ends of [[0, 2], [0, 3], [1, 3]] as [number, number][]) {
+        expect(run([{ x: 3348, z: 2955 }, { x: 3348, z: 2956 }], ends, 200)).toBe(2);
+        expect(run([{ x: 3349, z: 2956 }, { x: 3350, z: 2956 }], ends, 200)).toBe(2);
+        expect(run([{ x: 3348, z: 2956 }, { x: 3351, z: 2956 }], ends, 200)).toBe(2);
+    }
+    expect(planPocket({ x: 3348, z: 2956 }, 0, [{ index: 1, tile: { x: 3348, z: 2956 }, worth: 1, safe: () => true }], can)).toEqual({ pick: 1 });
+    expect(planPocket({ x: 3348, z: 2956 }, 0, [{ index: 1, tile: { x: 3348, z: 2956 }, worth: 1, safe: () => true }], can, false)).toEqual({ step: { x: 3349, z: 2956 } });
+    expect(planPocket({ x: 3348, z: 2956 }, 0, [], can)).toBeUndefined();
 });
 
 test('The people with a name give the place of each thug in the list of the town', () => {
