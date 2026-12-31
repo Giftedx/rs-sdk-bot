@@ -213,7 +213,14 @@ try {
     };
     const pocket = async (label: string, look: number, ok: () => boolean) => {
         await findVillager(look);
-        await k.npcOp(label, n => NPC.villager.test(n.name ?? '') && !inThugHouse(n) && (!look || villagerLook(n.id) === look), /^pickpocket$/i, ok, 24, 6);
+        // The map knows no curtain, so a villager behind one looks near. The next click then goes to another villager.
+        const clicks = new Map<number, number>(), tries = (n: any) => clicks.get(n.index) ?? 0;
+        await q.step(label, () => {
+            const n = villagers(look).sort((a, b) => tries(a) - tries(b) || a.distance - b.distance)[0], op = n?.optionsWithIndex?.find((o: any) => /^pickpocket$/i.test(o.text));
+            if (!op) return { success: false, message: 'no villager in reach' };
+            clicks.set(n.index, tries(n) + 1);
+            return q.s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: op.opIndex, reason: 'SDK' });
+        }, ok, 14, 10);
     };
 
     let blade: number | undefined;
@@ -364,7 +371,8 @@ try {
         urchin: async () => {
             // An urchin looks 10 tiles around for a villager in his sight, and refuses the job without one.
             const refused = new Set<number>();
-            const hire = () => urchinToHire(npcs(NPC.urchin), npcs(NPC.villager), refused);
+            initPathfinding();
+            const hire = () => urchinToHire(npcs(NPC.urchin), npcs(NPC.villager), refused, inSight);
             for (let i = 0; i < 3 * URCHINS.length && stage() === 7; i++) {
                 if (!hire()) {
                     refused.clear();

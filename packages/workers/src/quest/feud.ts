@@ -129,9 +129,9 @@ export function openThug(thugs: readonly { x: number; z: number; tileX?: number;
 }
 
 /** The nearest urchin with a villager in his sight (10 tiles, street_urchin.rs2) and a way to him. `refused` names those who saw none. */
-export function urchinToHire<T extends Seen & { distance: number; reachable?: boolean }>(urchins: readonly T[], villagers: readonly Seen[], refused: ReadonlySet<number>): T | undefined {
+export function urchinToHire<T extends Seen & { distance: number; reachable?: boolean }>(urchins: readonly T[], villagers: readonly Seen[], refused: ReadonlySet<number>, inSight: (from: Seen, to: Seen) => boolean = () => true): T | undefined {
     // One tile less than his sight, because both walk about.
-    const sees = (u: T) => villagers.some(v => Math.max(Math.abs(v.x - u.x), Math.abs(v.z - u.z)) <= 9);
+    const sees = (u: T) => villagers.some(v => Math.max(Math.abs(v.x - u.x), Math.abs(v.z - u.z)) <= 9 && inSight(u, v));
     return urchins.filter(u => u.reachable !== false && !refused.has(u.index) && sees(u)).sort((a, b) => a.distance - b.distance)[0];
 }
 

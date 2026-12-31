@@ -37,6 +37,8 @@ export interface Den {
     approach: readonly Tile[];
     /** A free tile down the street, for a thug that has to go. */
     away: Tile;
+    /** Where the helpers go when their work here is done. */
+    gone: Tile;
     /** A thug who follows catches on the walls of this door, so npc-lead.ts finds each tile of his leader. */
     narrow?: boolean;
     /** The shut curtain opens by itself after 200 ticks. */
@@ -72,7 +74,7 @@ export const MENAPHITE_DEN: Den = {
     min: at(3348, 2953), max: at(3351, 2956),
     curtain: at(3350, 2957), inner: at(3350, 2952), back: { min: at(3349, 2947), max: at(3351, 2952) }, within: at(3350, 2956),
     approach: [at(3351, 2958), at(3350, 2958), at(3350, 2957)],
-    away: at(3351, 2961),
+    away: at(3351, 2961), gone: at(3351, 2975),
     deep: [at(3348, 2956), at(3350, 2953)], straight: at(3350, 2955),
     hidden: [at(3348, 2955), at(3348, 2956), at(3349, 2956)],
     furniture: [at(3348, 2953), at(3348, 2954), at(3349, 2953), at(3351, 2954), at(3351, 2955)],
@@ -87,7 +89,7 @@ export const BANDIT_DEN: Den = {
     min: at(3356, 3000), max: at(3359, 3004),
     curtain: at(3358, 2999), within: at(3358, 3000),
     approach: [at(3357, 2997), at(3358, 2998), at(3358, 2999)],
-    away: at(3361, 2997), narrow: true, reopens: true,
+    away: at(3361, 2997), gone: at(3357, 2987), narrow: true, reopens: true,
     deep: [at(3356, 3004), at(3359, 3002)], straight: at(3357, 3001),
     hidden: [at(3356, 3003), at(3356, 3004), at(3357, 3004), at(3358, 3004)],
     furniture: [at(3356, 3000), at(3358, 3001), at(3357, 3002), at(3358, 3002), at(3357, 3003), at(3358, 3003)],
@@ -214,12 +216,14 @@ class Lure {
     }
 }
 
-/** The street of the bandits from north to south, and the place in the npc list of the one who can come along it. He follows no leader who is more than 10 tiles from his spawn. */
-const BANDIT_WAY: readonly Tile[] = [at(3356, 2995), at(3356, 2991), at(3356, 2987), at(3355, 2985)];
-const SOUTH_BANDIT = 33;
+/** The street of the bandits from north to south. */
+const BANDIT_WAY: readonly Tile[] = [at(3356, 2995), at(3356, 2991), at(3356, 2988), at(3354, 2985), at(3354, 2982), at(3354, 2979), at(3355, 2978)];
+/** The bandits who can come far along it: the place in the npc list and the z of the spawn. A bandit goes no more than 10 tiles from there (pollnivneach.npc maxrange). */
+const SOUTH_BANDITS: readonly (readonly [number, number])[] = [[32, 2987], [47, 2988], [33, 2994], [34, 3001], [28, 3000]];
+const BANDIT_RANGE = 9;
 /** Leads a bandit south, so that the thief has a shorter way to his two talks with one. `at` gives the tile of that bandit. */
 export function leadBanditSouth(s: Session): { at: () => Tile | undefined; stop: () => void } {
-    let base: number | undefined, mine: number | undefined, tile: Tile | undefined, moved = -99;
+    let base: number | undefined, mine: readonly [number, number] | undefined, tile: Tile | undefined, moved = -99, since = 0;
     const lure = new Lure(s, () => s.tick(), text => { if (TRACE) console.log(`GUIDE t=${s.tick()} ${text}`); });
     const off = s.onTick(() => {
         const state = s.sdk.getState() as any;
@@ -227,12 +231,18 @@ export function leadBanditSouth(s: Session): { at: () => Tile | undefined; stop:
         const me = at(state.player.worldX, state.player.worldZ), seen = (state.nearbyNpcs as Npc[]).filter(n => BANDIT_DEN.npc.test(n.name));
         const walk = (t: Tile) => { if (far(me, t) > 0 && s.tick() - moved >= 2) { moved = s.tick(); void s.direct({ type: 'walkTo', x: t.x, z: t.z, running: true, reason: 'SDK' }); } };
         base ??= townBase(state.nearbyNpcs);
-        mine ??= base === undefined ? undefined : base + SOUTH_BANDIT;
-        const n = seen.find(x => x.index === mine);
+        const found = (b: readonly [number, number]) => seen.find(x => x.index === base! + b[0] && x.reachable !== false);
+        // One who does not follow for 40 ticks stands behind a door or in a fight.
+        if (!mine || (lure.following !== base! + mine[0] && s.tick() - since > 40)) {
+            const late = mine;
+            mine = base === undefined ? undefined : SOUTH_BANDITS.find(b => b !== late && found(b));
+            since = s.tick();
+        }
+        const n = mine && seen.find(x => x.index === base! + mine![0]);
         tile = n && lure.following === n.index ? npcTile(n) : undefined;
-        if (!n) { walk(BANDIT_WAY[0]!); return; }
+        if (!n) { walk(BANDIT_WAY[2]!); return; }
         if (!lure.lead(n) || far(npcTile(n), me) > 2) return;
-        const next = BANDIT_WAY.find(w => w.z < npcTile(n).z - 1);
+        const next = BANDIT_WAY.find(w => w.z < npcTile(n).z - 1 && w.z >= mine![1] - BANDIT_RANGE);
         if (next) walk(next);
     });
     return { at: () => tile, stop: off };
@@ -367,7 +377,8 @@ export class KnockoutCrew {
 
     private helper(s: Session, i: number): () => void {
         const { den, sleep } = this;
-        let lastMessage = -1, struck: number | undefined, moved = -99;
+        // The lines of the house before are old news.
+        let lastMessage = Math.max(-1, ...((s.sdk.getState() as any)?.gameMessages ?? []).map((m: any) => m.observationId ?? -1)), struck: number | undefined, moved = -99;
         let stuck = 0, stop = 0, waited = 0, ledAt = -99, ate = -99, stunned = -99, outAt = -99, shown = '';
         const st = () => s.sdk.getState() as any;
         const thugsSeen = (): Npc[] => (st()?.nearbyNpcs ?? []).filter((n: Npc) => den.npc.test(n.name));
@@ -572,7 +583,7 @@ export class KnockoutCrew {
                 const state = s.sdk.getState() as any, meal = (state?.inventory ?? []).find((x: any) => x?.id === SHARK);
                 if ((state?.player?.hp ?? 99) < EAT_UNDER && meal) void s.direct({ type: 'useInventoryItem', slot: meal.slot, optionIndex: 1, reason: 'SDK' });
             });
-            const { den } = this, gone = { x: den.away.x, z: den.away.z + (den.away.z > den.curtain.z ? 14 : -14) };
+            const { den } = this, { gone } = den;
             const tile = (x: Session) => { const p = x.sdk.getState()?.player; return p && at(p.worldX, p.worldZ); };
             // A bandit or a Menaphite strikes whoever stays, and nobody logs out in a fight.
             for (let i = 0; i < 200; i++) {

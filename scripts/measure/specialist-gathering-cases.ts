@@ -303,6 +303,14 @@ export const KNOCKOUT_CASES: BenchCase[] = [
         companions: ['b', 'c'].map((suffix, i) => ({ suffix, preset: 'fresh_lumbridge', presetConfig: marketFighter(i) })),
         pass: stdout => /^RESULT ok /m.test(stdout), timeoutMs: 600_000, output: /\bticks=(\d+)/,
     },
+    // The same with four fighters.
+    {
+        key: 'extra:thieving-market-four', script: 'scripts/measure/market-steals.ts', preset: 'fresh_lumbridge',
+        presetConfig: { position: { x: 2662, z: 3306, level: 0 }, skills: { Thieving: 5, Hitpoints: 10 }, varps: { 173: 1 }, inventory: expandSupplyInventory(KNOCKOUT_THIEF_KIT) },
+        scriptArgs: ['{bot:b}', '{bot:c}', '{bot:d}', '{bot:e}', 'GOAL=21', 'TRACE=1'],
+        companions: ['b', 'c', 'd', 'e'].map((suffix, i) => ({ suffix, preset: 'fresh_lumbridge', presetConfig: marketFighter(i) })),
+        pass: stdout => /^RESULT ok /m.test(stdout), timeoutMs: 600_000, output: /\bticks=(\d+)/,
+    },
     routeCase('extra:thieving-knockout-route', FRESH_TUTORIAL_START),
     // Only to the reward of Tribal Totem.
     { ...routeCase('extra:thieving-knockout-start', FRESH_TUTORIAL_START, ['UNTIL=totem']), pass: (s: string) => /^RESULT ok /m.test(s) },

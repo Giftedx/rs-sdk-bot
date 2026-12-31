@@ -154,7 +154,7 @@ if (import.meta.main) {
     let ok = false, detail = '', marketDone = () => {}, stopRunning = () => {}, closeThugs = async () => {};
     const inProcess = fromQuest ? undefined : await openHelper(supplierName);
     let supplierDone: Promise<void> | undefined;
-    const settleSupplier = () => supplierDone ??= settleHelper(inProcess).catch(err => { console.log(`WARN supplier settle: ${String(err)}`); });
+    const settleSupplier = () => supplierDone ??= settleHelper(inProcess).then(() => { online--; }).catch(err => { console.log(`WARN supplier settle: ${String(err)}`); });
     try {
         const fighters: Session[] = [];
         if (!fromQuest) for (const name of guards) fighters.push(await openHelper(name));
