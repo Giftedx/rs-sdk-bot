@@ -1,0 +1,213 @@
+// Plays the oaks south of Falador with one rat (rat-oaks.ts): take the rat from the pen, bring it to the oaks, and chop to the target.
+import { initPathfinding } from '../../../../vendor/rs-sdk/sdk/pathfinding';
+import type { Session } from '../../../core/src/inprocess';
+import { componentId } from '../../../core/src/logout';
+import { RETALIATE_ON } from '../../../core/src/retaliate';
+import { waitTicks, waitUntil } from '../../../core/src/ticks';
+import { KNIFE, NORMAL_LOGS, OAK_LOGS } from './knife-reset';
+import {
+    FARM_TREES, FIELD_DOOR, FIELD_GATE, idOf, inMap, NO_RAT, PEN_DOORS, planLure, planRatBeat, RAT_DOOR, RAT_SPAWN, RAT_SWING, ratTick,
+    SHOT_STAND, steelChance, steelWorth, stepToTree, tileOf, type RatBeat, type RatInput, type Tile,
+} from './rat-oaks';
+
+const SHORTBOW = 841, ARROWS = 882;
+type Stop = () => boolean;
+const here = (s: Session): Tile | undefined => { const p = s.sdk.getState()?.player; return p ? [p.worldX, p.worldZ] : undefined; };
+const far = (a: Tile, b: Tile) => Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1]));
+const send = (s: Session, a: Record<string, unknown>) => s.direct({ ...a, reason: 'SDK' } as never);
+const walk = (s: Session, to: Tile, running = true) => send(s, { type: 'walkTo', x: to[0], z: to[1], running });
+const wornArrows = (s: Session) => s.sdk.getState()?.equipment.find(i => i?.id === ARROWS);
+
+/** The closed door on `at`, or undefined when it is open or out of view. */
+function closedDoor(s: Session, at: Tile) {
+    for (const l of s.sdk.getState()?.nearbyLocs ?? []) {
+        if (l.x !== at[0] || l.z !== at[1] || !/door|gate/i.test(l.name)) continue;
+        const op = l.optionsWithIndex.find(o => /^open$/i.test(o.text));
+        if (op) return { type: 'interactLoc', x: l.x, z: l.z, locId: l.id, optionIndex: op.opIndex };
+    }
+    return undefined;
+}
+async function openDoor(s: Session, at: Tile, stop: Stop): Promise<void> {
+    for (let i = 0; i < 6 && !stop(); i++) {
+        const door = closedDoor(s, at);
+        if (!door) return;
+        await send(s, door);
+        await waitUntil(s, () => stop() || !closedDoor(s, at), { timeoutTicks: 12 });
+    }
+    if (!stop()) throw Error(`the door at ${at.join(',')} did not open`);
+}
+async function goTo(s: Session, to: Tile, stop: Stop, within = 0): Promise<void> {
+    for (let i = 0; i < 5 && !stop(); i++) {
+        const at = here(s);
+        if (at && far(at, to) <= within) return;
+        await walk(s, to);
+        await waitUntil(s, () => stop() || (here(s) !== undefined && far(here(s)!, to) <= within), { timeoutTicks: 30 });
+    }
+    if (!stop()) throw Error(`no way to ${to.join(',')} from ${here(s)?.join(',')}`);
+}
+
+/** Wields the bow and the arrows, and sets the rapid style and auto-retaliate. */
+export async function readyBow(s: Session): Promise<void> {
+    await Promise.all([SHORTBOW, ARROWS].map(id => {
+        const item = s.sdk.getInventory().find(i => i.id === id), op = item?.optionsWithIndex?.find(o => /^wield$/i.test(o.text))?.opIndex;
+        return item && op !== undefined ? send(s, { type: 'useInventoryItem', slot: item.slot, optionIndex: op }) : undefined;
+    }));
+    await waitTicks(s, 1);
+    for (let i = 0; i < 5; i++) {
+        await send(s, { type: 'setCombatStyle', style: 1 });
+        if (await waitUntil(s, () => s.sdk.getState()?.combatStyle?.currentStyle === 1, { timeoutTicks: 2 })) break;
+    }
+    await send(s, { type: 'clickComponent', componentId: RETALIATE_ON });
+}
+
+const rats = (s: Session) => (s.sdk.getState()?.nearbyNpcs ?? []).filter(n => /^rat$/i.test(n.name) && n.hp !== 0)
+    .map(n => ({ npc: n, at: [n.tileX ?? n.x, n.tileZ ?? n.z] as Tile })).filter(r => inMap(...r.at));
+
+/** From the road at 3030,3288 to the pen. Opens each door that the way out needs, too. */
+async function enterFarm(s: Session, stop: Stop): Promise<void> {
+    await openDoor(s, PEN_DOORS[0]!, stop);
+    await openDoor(s, PEN_DOORS[1]!, stop);
+    await openDoor(s, FIELD_DOOR, stop);
+    await openDoor(s, RAT_DOOR, stop);
+    await goTo(s, SHOT_STAND, stop);
+}
+
+/** One shot at the rat of RAT_SPAWN. The two rats of the pen have the server's spawn order, so the higher index is the right one. */
+async function wakeRat(s: Session, stop: Stop, log: (l: string) => void): Promise<number> {
+    for (let i = 0; i < 6 && !stop(); i++) {
+        const pen = rats(s).filter(r => far(r.at, RAT_SPAWN) <= 16).sort((a, b) => b.npc.index - a.npc.index);
+        const rat = pen[0];
+        log(`rats ${pen.map(r => `${r.npc.index}@${r.at.join(',')}`).join(' ')}`);
+        if (!rat) { await waitTicks(s, 2); continue; }
+        const before = wornArrows(s)?.count ?? 0, index = rat.npc.index;
+        const op = rat.npc.optionsWithIndex.find(o => /^attack$/i.test(o.text))?.opIndex ?? 2;
+        await send(s, { type: 'interactNpc', npcIndex: index, optionIndex: op });
+        const shot = await waitUntil(s, () => stop() || (wornArrows(s)?.count ?? 0) < before, { timeoutTicks: 12 });
+        // More shots kill the rat, so the player steps at once and puts the arrows away.
+        const at = here(s);
+        if (at) void walk(s, at);
+        const worn = wornArrows(s);
+        if (worn) void send(s, { type: 'useEquipmentItem', slot: worn.slot, optionIndex: 1 });
+        if (shot && await waitUntil(s, () => stop() || rats(s).some(r => r.npc.index === index && r.npc.targetIndex >= 32768), { timeoutTicks: 4 })) return index;
+        log(`no answer from rat ${index}, arrows ${before} -> ${wornArrows(s)?.count ?? 0}`);
+    }
+    throw Error('the rat did not come');
+}
+
+async function lure(s: Session, index: number, stop: Stop, trace: (l: string) => void): Promise<number> {
+    const begin = s.tick();
+    let gate = false;
+    for (let blind = 0; !stop();) {
+        const at = here(s), rat = rats(s).find(r => r.npc.index === index);
+        if (!at || !rat || s.tick() - begin > 200) {
+            if (++blind > 6 || s.tick() - begin > 200) throw Error(`lost the rat on the way at ${at?.join(',')} after ${s.tick() - begin} ticks`);
+            await waitTicks(s, 1);
+            continue;
+        }
+        blind = 0;
+        const path = planLure(at, rat.at, false);
+        trace(`LURE t=${s.tick() - begin} me=${at.join(',')} rat=${rat.at.join(',')} left=${path?.length ?? '-'} to=${path?.[1]?.join(',') ?? '-'}`);
+        if (!path) throw Error(`no way for the rat from ${rat.at.join(',')} with the player at ${at.join(',')}`);
+        if (path.length <= 1) return s.tick() - begin;
+        const shut = gate ? undefined : FIELD_GATE.map(g => closedDoor(s, g)).find(Boolean);
+        if (!shut && FIELD_GATE.some(g => far(at, g) <= 8)) gate = true;
+        if (shut && FIELD_GATE.some(g => far(at, g) <= 1)) await send(s, shut);
+        else if (far(path[1]!, at) > 0) await walk(s, path[1]!, false);
+        await waitTicks(s, 1);
+    }
+    return s.tick() - begin;
+}
+
+export interface RatOaksResult {
+    lure: number; rolls: number; hits: number; damage: number; logs: number; expected: number; oaks: number; moves: number; ticks: number; noTree: number; lost: boolean; gaps: Record<number, number>;
+}
+
+export async function takeRat(s: Session, stop: Stop, trace: (l: string) => void = () => {}): Promise<{ index: number; lure: number }> {
+    initPathfinding();
+    await enterFarm(s, stop);
+    const index = await wakeRat(s, stop, trace);
+    return { index, lure: await lure(s, index, stop, trace) };
+}
+
+export async function runRatOaks(s: Session, ratIndex: number, o: { readonly stop: Stop; readonly done: (rolls: number, xp: number) => boolean; readonly trace?: number }): Promise<Omit<RatOaksResult, 'lure'>> {
+    initPathfinding();
+    const begin = s.tick(), makeOne = componentId('skill_multi3:make1_a'), xpNow = () => s.sdk.getSkillXp('Woodcutting') ?? 0;
+    const res = { rolls: 0, hits: 0, damage: 0, logs: 0, expected: 0, oaks: 0, moves: 0, noTree: 0, lost: false, gaps: {} as Record<number, number> };
+    const seen = new Set<number>(), refused: string[] = [];
+    for (const e of (s.sdk.getState()?.combatEvents ?? [])) if (e.observationId !== undefined) seen.add(e.observationId);
+    let beat: RatBeat | undefined, sent: { t: number; input: RatInput } | undefined, swing: number | undefined, ratSeen = begin, lastRoll = begin, xp = xpNow(), level = 0, levelAt = -99, off = 0;
+    while (!o.stop()) {
+        const now = s.tick(), st = s.sdk.getState(), at = here(s);
+        if (!st || !at || !inMap(...at)) { await waitTicks(s, 1); continue; }
+        let hit = false;
+        for (const e of st.combatEvents ?? []) {
+            if (e.type !== 'damage_taken' || e.targetType !== 'player' || e.observationId === undefined || seen.has(e.observationId)) continue;
+            seen.add(e.observationId);
+            res.hits++;
+            res.damage += e.damage;
+            swing = e.tick;
+            if (e.tick === now) hit = true;
+        }
+        const rat = rats(s).find(r => r.npc.index === ratIndex);
+        if (rat) ratSeen = now;
+        const lvl = s.sdk.getSkill('Woodcutting')?.baseLevel ?? 1;
+        if (lvl !== level) { level = lvl; levelAt = now; }
+        // Play the last tick again with what the server showed: the tile, the rat and the hit.
+        let delay = beat?.delay ?? -1, chop = beat?.chop ?? -1;
+        if (beat && sent && sent.t === now) {
+            const plan = ratTick(beat, sent.input);
+            if (plan.hit !== hit) {
+                off++;
+                // Without the hit that the plan held, the timer of the rolls did not move, and the other way round.
+                const real = ratTick({ ...beat, due: hit ? 0 : NO_RAT }, sent.input);
+                delay = hit && !real.hit && real.chop < 0 && sent.input.move === undefined && beat.delay < 0 && !sent.input.knife ? 0 : real.delay;
+                chop = real.chop;
+                if (real.roll) note(now, real.chop);
+            } else { delay = plan.delay; chop = plan.chop; if (plan.roll) note(now, plan.chop); }
+        } else if (beat) delay = Math.max(-1, delay - 1);
+        const up = FARM_TREES.map(t => st.nearbyLocs.find(l => l.x === t.x && l.z === t.z && l.optionsWithIndex.some(q => /chop/i.test(q.text))));
+        if (chop >= 0 && !up[chop]) chop = -1;
+        const gain = xpNow() - xp;
+        if (gain > 0) { xp += gain; res.logs++; if (gain > 900) res.oaks++; }
+        if (o.done(res.rolls, xp)) break;
+        if (now - ratSeen > 12) { res.lost = true; }
+        const due = !rat || (swing !== undefined && now - swing > 25) ? NO_RAT : swing === undefined ? 0 : Math.max(0, swing + RAT_SWING - (now + 1));
+        beat = { me: idOf(...at), rat: rat ? idOf(...rat.at) : idOf(...at), due, delay, chop };
+        const worth = FARM_TREES.map((t, i) => (up[i] ? steelWorth(t.oak, lvl) : 0)), runs = st.player!.runEnergy >= 4;
+        let input = planRatBeat(beat, worth, runs);
+        if (chop < 0 && input.click === undefined && input.move === undefined) {
+            const step = stepToTree(beat.me, worth, runs);
+            if (step !== undefined && step !== beat.me) input = { move: step, ...(delay < 0 ? { knife: true } : {}) };
+            else if (!worth.some(w => w > 0)) res.noTree++;
+        }
+        const inv = s.sdk.getInventory(), acts: Record<string, unknown>[] = [], slot = (id: number) => inv.find(i => i.id === id)?.slot;
+        const knife = slot(KNIFE), log = slot(NORMAL_LOGS);
+        if (input.knife && (knife === undefined || log === undefined)) input = input.move === undefined ? { click: input.click } : { move: input.move };
+        const junk = inv.filter(i => i.id === OAK_LOGS || (i.id === NORMAL_LOGS && inv.filter(q => q.id === NORMAL_LOGS && q.slot < i.slot).length >= 2)).map(i => i.slot);
+        const drop = (n: number) => { for (const j of junk.splice(0, n)) acts.push({ type: 'dropItem', slot: j }); };
+        if (input.clear || inv.length >= 20) drop(input.knife ? 1 : 2);
+        if (input.clear && !acts.length && knife !== undefined) acts.push({ type: 'useItemOnItem', sourceSlot: knife, targetSlot: inv.find(i => / axe$/i.test(i.name))?.slot ?? knife });
+        if (input.knife) acts.push({ type: 'useItemOnItem', sourceSlot: knife, targetSlot: log }, { type: 'clickComponent', componentId: makeOne });
+        if (input.click !== undefined) {
+            const l = up[input.click]!;
+            acts.push({ type: 'interactLoc', x: l.x, z: l.z, locId: l.id, optionIndex: l.optionsWithIndex.find(q => /chop/i.test(q.text))!.opIndex });
+            // The server refuses the click on a tree that fell in this tick. The close then ends the queued cut, which takes the log.
+            if (input.knife) acts.push({ type: 'closeModal' });
+        }
+        if (input.move !== undefined) { const to = tileOf(input.move); res.moves++; acts.push({ type: 'walkTo', x: to[0], z: to[1], running: runs && far(at, to) > 1 }); }
+        if (!acts.length && (st.dialog?.isOpen || st.modalOpen || now - levelAt <= 1)) acts.push({ type: 'closeModal' });
+        if (now - begin < (o.trace ?? 0)) console.log(`RAT t=${now - begin} at=${at.join(',')} rat=${rat ? `${rat.at.join(',')}/hp${rat.npc.hp}/${rat.npc.targetIndex}` : '-'} lvl=${lvl} due=${due} delay=${delay} chop=${chop}${hit ? ' HIT' : ''} rolls=${res.rolls} in=${JSON.stringify(input.move === undefined ? input : { ...input, move: tileOf(input.move).join(',') })} up=${up.map(u => (u ? 1 : 0)).join('')} e=${st.player!.runEnergy} inv=${inv.length} off=${off} ${(st.gameMessages ?? []).filter(m => m.tick === now && !/You swing/i.test(m.text)).map(m => m.text).join('|')}`);
+        sent = { t: now + 1, input };
+        for (const a of acts) void send(s, a).then(r => { const q = r as { success?: boolean; message?: string } | undefined; if (q?.success === false) refused.push(`${now - begin} ${String(a.type)}: ${q.message ?? ''}`); }, e => { refused.push(`${now - begin} ${String(a.type)}: ${String(e)}`); });
+        await waitTicks(s, 1);
+    }
+    if (o.trace && refused.length) console.log(`REFUSED ${refused.length} ${refused.slice(0, 20).join(' | ')}`);
+    return { ...res, ticks: s.tick() - begin };
+
+    function note(tick: number, tree: number): void {
+        res.rolls++;
+        res.expected += steelChance(FARM_TREES[tree]!.oak, level);
+        res.gaps[tick - lastRoll] = (res.gaps[tick - lastRoll] ?? 0) + 1;
+        lastRoll = tick;
+    }
+}
