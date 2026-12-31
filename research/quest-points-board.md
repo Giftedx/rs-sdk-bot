@@ -2310,6 +2310,7 @@ Prince Brand composes the anthem again when the pack holds neither one, Advisor 
 - The late quests end the last row of an order that closes a board (`lateQuestRow` in `ironman-schedule.ts`), because the board score counts Quest Points at 147. For Haggisnt it is `qp-fenkenstrain`, and for HardRockCafe `slayer-99`.
 - The quest comes before Roving Elves in one row. Roving Elves leaves about 50 hitpoints and no prayer point. With the reverse order one of three runs failed in the first fight (52647030908, seed 7).
 - One trip for The Feud and The Golem does not pay: the row took 2,424, 2,481 and 2,504 ticks with it (52645048366) and 2,519, 2,502 and 2,403 ticks with two trips (52645045218).
+- `UNTIL=blackjack` ends The Feud at stage 9 with the blackjack of Ali the Operator in hand, for an account that knocks out bandits and Menaphites for a thief. `extra:feud-until-blackjack` (Thieving and Hitpoints 99, other levels of a new account, 2,000 coins and 5 sharks, from Lumbridge) took 475, 501 and 504 ticks at seeds 7, 8 and 9, and `extra:feud-until-blackjack-resume` 1 tick (52909892374).
 
 **Gap:** no live account played it. A closed curtain stops the short walk of the SDK (`PASSAGE_LOC_RE` in `sdk/actions-helpers.ts`), so the script plans around the one at 3345,2955.
 

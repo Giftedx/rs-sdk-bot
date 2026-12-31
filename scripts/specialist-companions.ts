@@ -9,6 +9,8 @@ import { resolveSupplierKitPlan, SPECIALIST_KITS } from '../packages/workers/src
 import { fresh, localFile, type SupplyRequirement } from '../packages/core/src/launch-evidence';
 import { ironmanPartners } from '../packages/core/src/ironman-accounts';
 import { statusReadDirs } from '../packages/core/src/practice-paths';
+import { throwerFault } from '../packages/workers/src/gather/oak-plan';
+import { CASTER_KIT } from '../packages/workers/src/gather/iron-beat-run';
 import { DEFENCE_DUEL_TANK_HITPOINTS, POTION_TANK, WHIP_MELEE_WEAPON_ID, potionKitOf, resolveBoardOrder, resolveMeleeWeaponId, resolveSwingMode, resolveSwingPlace, resolveSwingPotions, swingKitsNeeded, SWING_TANKS, type MeleeBoard, type SwingPlace } from './combat-quest-specialists';
 
 const HOUR_MS = 3_600_000;
@@ -192,6 +194,44 @@ export function swingPlaceOf(board: string, env: Readonly<Record<string, string>
     return resolveSwingPlace(env.SWING_PLACE ?? '');
 }
 
+/** The Woodcutting run at the oaks names one helper with --tanks. It must wait ready beside the oaks (companion-thrower.ts --prepare). */
+export const needsThrower = (board: string, env: Readonly<Record<string, string>>): boolean => board.toLowerCase() === 'woodcutting' && env.OAK_BEAT === '1';
+
+export function assertThrower(root: string, board: string, tanks: string | undefined, env: Readonly<Record<string, string>>): void {
+    if (!needsThrower(board, env)) return;
+    const names = tanks ? tanks.split(',') : [];
+    if (names.length !== 1) throw Error(`the oaks need one helper that throws, got ${names.length}: name it with --tanks`);
+    const file = findHolderStatusFile(root, names[0]!);
+    if (!file) throw Error(`helper ${names[0]} has no status file`);
+    const raw = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown> & { skills?: Array<{ name: string; level: number }> };
+    if (raw.server !== LIVE_SERVER) throw Error(`helper ${names[0]} has no status of the live server`);
+    const fault = throwerFault({
+        skills: Object.fromEntries((raw.skills ?? []).map(k => [k.name, k.level])),
+        knives: sumItemId(normalizeItemRows(raw.inventory), 864),
+        at: raw.pos as { x: number; z: number } | undefined,
+    });
+    if (fault) throw Error(`helper ${names[0]}: ${fault}. Run bun scripts/companion-thrower.ts ${names[0]} --prepare`);
+}
+
+/** The Mining run with a helper names one caster with --tanks. It must stand ready at the mine with its runes (companion-caster.ts --prepare). */
+export const needsCaster = (board: string, env: Readonly<Record<string, string>>): boolean => board.toLowerCase() === 'mining' && env.IRON_BEAT === '1';
+
+export function assertCaster(root: string, board: string, tanks: string | undefined, env: Readonly<Record<string, string>>): void {
+    if (!needsCaster(board, env)) return;
+    const names = tanks ? tanks.split(',') : [];
+    if (names.length !== 1) throw Error(`the iron mine needs one caster, got ${names.length}: name it with --tanks`);
+    const file = findHolderStatusFile(root, names[0]!);
+    if (!file) throw Error(`caster ${names[0]} has no status file`);
+    const raw = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>;
+    if (raw.server !== LIVE_SERVER) throw Error(`caster ${names[0]} has no status of the live server`);
+    const pack = normalizeItemRows(raw.inventory);
+    for (const id of [556, 558]) if (sumItemId(pack, id) < CASTER_KIT[id]! * 0.8) throw Error(`caster ${names[0]} carries ${sumItemId(pack, id)} of ${CASTER_KIT[id]} runes (${id})`);
+    const at = raw.pos as { x: number; z: number } | undefined;
+    if (!at || at.x < 3126 || at.x > 3136 || at.z < 3760 || at.z > 3776) {
+        throw Error(`caster ${names[0]} does not stand at the mine: run bun scripts/companion-caster.ts ${names[0]} --prepare`);
+    }
+}
+
 /** Refuses normal swings without enough qualified tanks, potions and food, and names the first missing thing. */
 export function assertSwingTanks(root: string, board: string, tanks: string | undefined, env: Readonly<Record<string, string>>, now: number): void {
     const place = swingPlaceOf(board, env);
@@ -263,6 +303,21 @@ export function companionJobs(o: {
             env: { FLEET_RUN_ID: o.runId, STALL_TICKS: COMPANION_STALL_TICKS },
         });
     }
+    // The Woodcutting run logs its helper in itself.
+    if (needsThrower(o.board, o.swingEnv ?? {})) return jobs;
+    if (needsCaster(o.board, o.swingEnv ?? {})) {
+        for (const caster of tanks) jobs.push({
+            account: caster,
+            script: 'scripts/companion-caster.ts',
+            args: [o.account, '0', '8000'],
+            role: 'specialist-caster',
+            goal: `Mining specialist ${o.account}: cast on the miner at the hobgoblin mine`,
+            enabled: true,
+            repeat: false,
+            env: { FLEET_RUN_ID: o.runId, STALL_TICKS: COMPANION_STALL_TICKS },
+        });
+        return jobs;
+    }
     tanks.forEach((tank, post) => {
         jobs.push({
             account: tank,
@@ -319,6 +374,8 @@ export function planLaunchCompanions(o: {
         swingEnv: o.env,
     });
     assertSwingTanks(root, board, tanks, o.env, o.now);
+    assertCaster(root, board, tanks, o.env);
+    assertThrower(root, board, tanks, o.env);
     const swarmPath = join(root, 'swarm.json');
     const swarm = existsSync(swarmPath)
         ? (JSON.parse(readFileSync(swarmPath, 'utf8')) as { maxBots?: number; minFreeGB?: number; jobs?: Array<Record<string, unknown>> })

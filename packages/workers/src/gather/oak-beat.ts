@@ -12,14 +12,12 @@ import type { Session } from '../../../core/src/inprocess';
 import { componentId } from '../../../core/src/logout';
 import { RETALIATE_OFF, RETALIATE_ON } from '../../../core/src/retaliate';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
-import { besideTree, chooseTree, logChance, OAK_TREES, facesTile, stepsTo, THROW_RANGE, throwTile, type Tile } from './oak-plan';
+import { besideTree, chooseTree, logChance, OAK_TREES, facesTile, MISSILES_LEVEL, stepsTo, THROW_RANGE, throwTile, type Tile } from './oak-plan';
 
-const BONES = 536, KNIFE = 946, LOG = 1511, OAK_LOG = 1521, HANDS = [1059, 1063], THROWN = [864, 863], POTIONS = [2434, 139, 141, 143];
-/** Monk's robes and a holy symbol: +19 Prayer, so a dose lasts 1.6 times as long. */
-export const PRAYER_GEAR: readonly number[] = [544, 542, 1718];
+const BONES = 536, KNIFE = 946, LOG = 1511, OAK_LOG = 1521, HANDS = [1059], THROWN = [864, 863], POTIONS = [2434, 139, 141, 143];
+/** Monk's robes and the glory: +14 Prayer, so a dose lasts 1.5 times as long. */
+export const PRAYER_GEAR: readonly number[] = [544, 542, 1712, 1710, 1708, 1706];
 const MISSILES = 13;
-/** Protect from Missiles needs this Prayer level (prayers.dbrow). */
-export const MISSILES_LEVEL = 40;
 const pos = (s: Session): Tile | undefined => {
     const p = s.sdk.getState()?.player;
     return p ? { x: p.worldX, z: p.worldZ } : undefined;
@@ -62,7 +60,7 @@ export async function readyThrower(s: Session): Promise<void> {
     await retaliate(s, false);
 }
 
-/** A swap of the worn gloves: it ends the interaction and costs nothing. */
+/** A swap of the worn gloves for the second pair: it ends the interaction and costs nothing (OpHeldHandler.ts). */
 function swapHands(s: Session): Record<string, unknown> | undefined {
     const hands = s.sdk.getInventory().find(i => HANDS.includes(i.id));
     return hands && { type: 'useInventoryItem', slot: hands.slot, optionIndex: hands.optionsWithIndex?.find(q => /^wear$/i.test(q.text))?.opIndex ?? 2, reason: 'SDK' };

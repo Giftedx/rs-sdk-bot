@@ -108,9 +108,11 @@ export function engineCommand(
         env[ENGINE_CROWD_ENV] = '1';
     }
     // SIM_LATE_CLICKS=1: some ticks of clicks reach the server one tick late, as on the live line (late-clicks.ts).
-    if (opts.lockstep && lateShare(late)) {
+    // A bench case names it in its engineEnv.
+    const lateOdds = lateShare(opts.engineEnv?.[LATE_ENV] ?? late);
+    if (opts.lockstep && lateOdds) {
         timers.push('--preload', LATE_CLICKS);
-        env[ENGINE_LATE_ENV] = String(lateShare(late));
+        env[ENGINE_LATE_ENV] = String(lateOdds);
     }
     // SIM_LIVE_DOORS=1: other players open and close the doors in view, as on the live server (live-doors.ts).
     if (opts.lockstep && doors && doorOdds(doors)) {

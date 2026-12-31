@@ -5,10 +5,13 @@ import { COOKING_SPECIALIST_SUPPLIES } from '../cooking-specialist';
 import { buildFiremakingSupplierConfigs } from '../firemaking-specialist';
 import { FLETCHING_SPECIALIST_SUPPLIES } from '../fletching-specialist';
 import { FISHING_SPECIALIST_SUPPLIES } from '../fishing-specialist';
-import { MINING_SPECIALIST_SUPPLIES, MINING_SPECIALIST_LIVE_SUPPLIES } from '../mining-specialist';
+import { MINING_BEAT_SUPPLIES, MINING_SPECIALIST_SUPPLIES, MINING_SPECIALIST_LIVE_SUPPLIES } from '../mining-specialist';
 import { THIEVING_SPECIALIST_SUPPLIES, THIEVING_SPECIALIST_LIVE_SUPPLIES } from '../thieving-specialist';
 import { WOODCUTTING_SPECIALIST_SUPPLIES } from '../woodcutting-specialist';
 import { OAK_BEAT_SUPPLIES } from '../woodcutting-oak-beat';
+import { OAK_THROWER_POST } from '../../packages/workers/src/gather/oak-plan';
+import { OAK_THROWER_KIT } from '../../packages/workers/src/logistics/specialist-supply';
+import { CASTER_KIT } from '../../packages/workers/src/gather/iron-beat-run';
 
 const STACKABLE_SUPPLY_IDS = new Set([53, 39, 40, 41, 42, 43, 44, 313, 314, 556, 558, 995, 1996]);
 
@@ -126,8 +129,8 @@ export const SPECIALIST_GATHERING_CASES: BenchCase[] = [
 
 /** The helper of the oaks as `companion-thrower.ts --prepare` leaves it. */
 export const OAK_THROWER: SaveConfig = {
-    position: { x: 3010, z: 3533, level: 0 }, skills: { Prayer: 40 },
-    inventory: [{ id: 864, count: 1_400 }, { id: 1059, count: 1 }, { id: 1063, count: 1 }],
+    position: { ...OAK_THROWER_POST, level: 0 }, skills: { Prayer: 40 },
+    inventory: [{ id: 864, count: 1_400 }, { id: 1059, count: 1 }, { id: 1059, count: 1 }],
 };
 
 // The same routes (plus live-stockable variants) with the kit held by a separate supplier process (scripts/aio-logistics.ts gathering-supplier).
@@ -142,6 +145,13 @@ const externalCase = (skill: string, supplies: Readonly<Record<number, number>>,
     timeoutMs: 600_000,
     output,
 });
+
+/** The helper of the iron mine as `companion-caster.ts --prepare` leaves it: no monster hunts it (iron-beat-run.ts settleCaster). */
+export const QUIET_CASTER: SaveConfig = {
+    position: { x: 3130, z: 3771, level: 0 },
+    inventory: expandSupplyInventory(CASTER_KIT),
+    quiet: [{ x: 3112, z: 3767 }, { x: 3123, z: 3771 }],
+};
 
 export const SPECIALIST_GATHERING_EXTERNAL_CASES: BenchCase[] = [
     externalCase('fletching', FLETCHING_SPECIALIST_SUPPLIES, /\bticks=(\d+)/),
@@ -188,6 +198,18 @@ export const SPECIALIST_GATHERING_EXTERNAL_CASES: BenchCase[] = [
         timeoutMs: 900_000,
         output: /\bticks=(\d+)/,
     },
+    {
+        key: 'extra:oak-thrower-prepare',
+        script: 'scripts/measure/specialist-bench.ts',
+        preset: 'fresh_lumbridge',
+        presetConfig: FRESH_TUTORIAL_START,
+        companions: [{ suffix: 's', preset: 'fresh_lumbridge', presetConfig: helperBesideLumbridge(Object.fromEntries(OAK_THROWER_KIT.map(i => [i.id, i.count]))) }],
+        scriptArgs: ['{bot:s}', 'scripts/companion-thrower.ts', '--prepare', 'SUPPLIER_KIT=oak-thrower'],
+        engineEnv: { SIM_LIVE_CROWD: '1' },
+        pass: stdout => /^RESULT ok helper ready/m.test(stdout),
+        timeoutMs: 600_000,
+        output: /\bticks=(\d+)/,
+    },
     // Oaks in the low Wilderness with a helper that throws knives (oak-beat.ts). "short" proves the timer, "full" goes from 1 to 99 there.
     ...(['short', 'full'] as const).map((mode): BenchCase => ({
         key: `extra:wood-knife-beat-${mode}`,
@@ -196,17 +218,82 @@ export const SPECIALIST_GATHERING_EXTERNAL_CASES: BenchCase[] = [
         presetConfig: {
             position: { x: 3010, z: 3537, level: 0 },
             skills: { Prayer: 40, ...(mode === 'short' ? { Woodcutting: 62 } : {}) },
-            inventory: expandSupplyInventory({ 1359: 1, 946: 1, 1511: 1, 841: 1, 1059: 1, 1063: 1, 544: 1, 542: 1, 1718: 1, 2434: 5 }),
+            inventory: expandSupplyInventory({ 1359: 1, 946: 1, 1511: 1, 841: 1, 1059: 2, 544: 1, 542: 1, 1712: 1, 2434: 7 }),
         },
         scriptArgs: ['{bot:b}', ...(mode === 'short' ? ['ROLLS=120', 'CAP=400', 'BEAT_TRACE=400'] : ['BEAT_TRACE=3200'])],
         companions: [{
             suffix: 'b',
             preset: 'fresh_lumbridge',
-            presetConfig: { position: { x: 3008, z: 3537, level: 0 }, skills: { Prayer: 40 }, inventory: [{ id: 864, count: 2_000 }, { id: 1059, count: 1 }, { id: 1063, count: 1 }] },
+            presetConfig: { position: { x: 3008, z: 3537, level: 0 }, skills: { Prayer: 40 }, inventory: OAK_THROWER.inventory },
         }],
         engineEnv: { SIM_LIVE_CROWD: '1' },
         pass: stdout => /^RESULT ok /m.test(stdout),
         timeoutMs: 600_000,
         output: /\bbeatTicks=(\d+)/,
     })),
+    ...(['hits', 'knife'] as const).map((mode): BenchCase => ({
+        // Iron at the hobgoblin mine from Mining 64 with the player count of the live server. "hits": a fresh helper in full bronze splashes one spell for each second rock.
+        key: `extra:mining-iron-beat-${mode}`,
+        script: 'scripts/measure/iron-player-beat.ts',
+        preset: 'fresh_lumbridge',
+        presetConfig: {
+            position: { x: 3087, z: 3496, level: 0 },
+            skills: { Mining: 64 },
+            inventory: expandSupplyInventory({ 1275: 1, 946: 1, 1511: 1, 841: 1 }),
+        },
+        scriptArgs: ['{bot:b}', 'BEAT_TRACE=700', ...(mode === 'knife' ? ['HITS=0'] : [])],
+        companions: [{
+            suffix: 'b',
+            preset: 'fresh_lumbridge',
+            presetConfig: QUIET_CASTER,
+        }],
+        engineEnv: { SIM_LIVE_CROWD: '1' },
+        pass: stdout => /^RESULT ok /m.test(stdout),
+        timeoutMs: 600_000,
+        output: /\brate=([\d.]+)/,
+    })),
+    {
+        // The whole Mining run of a new account with the helper of the hobgoblin mine in the same process.
+        key: 'extra:specialist-mining-beat',
+        script: 'scripts/mining-specialist.ts',
+        preset: 'fresh_lumbridge',
+        presetConfig: FRESH_TUTORIAL_START,
+        scriptArgs: ['{bot:b}', 'IRON_BEAT=1', 'LIVE=1', 'CASTER={bot:c}', 'BEAT_TRACE=4000'],
+        companions: [
+            { suffix: 'b', preset: 'fresh_lumbridge', presetConfig: helperBesideLumbridge(MINING_BEAT_SUPPLIES) },
+            { suffix: 'c', preset: 'fresh_lumbridge', presetConfig: QUIET_CASTER },
+        ],
+        engineEnv: { SIM_LIVE_CROWD: '1' },
+        pass: specialistPass,
+        timeoutMs: 600_000,
+        output: /\bticks=(\d+)/,
+    },
+    {
+        // The same run with the late clicks of the live line.
+        key: 'extra:specialist-mining-beat-late',
+        script: 'scripts/mining-specialist.ts',
+        preset: 'fresh_lumbridge',
+        presetConfig: FRESH_TUTORIAL_START,
+        scriptArgs: ['{bot:b}', 'IRON_BEAT=1', 'LIVE=1', 'CASTER={bot:c}', 'BEAT_TRACE=4000'],
+        companions: [
+            { suffix: 'b', preset: 'fresh_lumbridge', presetConfig: helperBesideLumbridge(MINING_BEAT_SUPPLIES) },
+            { suffix: 'c', preset: 'fresh_lumbridge', presetConfig: QUIET_CASTER },
+        ],
+        engineEnv: { SIM_LIVE_CROWD: '1', SIM_LATE_CLICKS: '1' },
+        pass: specialistPass,
+        timeoutMs: 600_000,
+        output: /\bticks=(\d+)/,
+    },
+    {
+        key: 'extra:iron-caster-prepare',
+        script: 'scripts/measure/specialist-bench.ts',
+        preset: 'fresh_lumbridge',
+        presetConfig: FRESH_TUTORIAL_START,
+        companions: [{ suffix: 's', preset: 'fresh_lumbridge', presetConfig: helperBesideLumbridge({ ...CASTER_KIT, 1712: 1 }) }],
+        scriptArgs: ['{bot:s}', 'scripts/companion-caster.ts', '--prepare', 'SUPPLIER_KIT=iron-caster'],
+        engineEnv: { SIM_LIVE_CROWD: '1' },
+        pass: stdout => /^RESULT ok helper ready/m.test(stdout),
+        timeoutMs: 600_000,
+        output: /\bticks=(\d+)/,
+    },
 ];

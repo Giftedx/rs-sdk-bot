@@ -11,17 +11,16 @@ import { expandPath, type PathTile } from '../packages/core/src/walk';
 import { xpForLevel } from '../packages/planner/src/curve';
 import { KnifeThrower, PRAYER_GEAR, readyChopper, readyThrower, runOakBeat, stopThrower } from '../packages/workers/src/gather/oak-beat';
 import { OAK_START, onOakGround } from '../packages/workers/src/gather/oak-plan';
+import { WOODCUTTING_OAK_KIT } from '../packages/workers/src/logistics/specialist-supply';
 import { findLongPath, initPathfinding } from '../vendor/rs-sdk/sdk/pathfinding';
 import { externalSupplierName, openHelperAndMain, receiveTradeFast, rubTeleport, settleHelper, skipTutorialFast, startHelperTradeArm } from './gathering-specialist-lib';
 
-const GLORY_IDS = [1712, 1710, 1708, 1706] as const;
+export const GLORY_IDS = [1712, 1710, 1708, 1706] as const;
 const EDGEVILLE: PathTile = { x: 3087, z: 3496 };
 const SHORTBOW = 841, GLOVES = 1059;
 
-/** 24 slots in 11 kinds. The shortbow comes from the tutorial. 9 dragon bones give Prayer 40. */
-export const OAK_BEAT_SUPPLIES: Readonly<Record<number, number>> = {
-    1359: 1, 946: 1, 1511: 1, [GLORY_IDS[0]]: 1, 536: 9, 2434: 6, 544: 1, 542: 1, 1718: 1, [GLOVES]: 1, 1063: 1,
-};
+export const OAK_BEAT_SUPPLIES: Readonly<Record<number, number>> = Object.fromEntries(WOODCUTTING_OAK_KIT.map(i => [i.id, i.count]));
+export const inEdgeville = (p: { worldX: number; worldZ: number }): boolean => p.worldX >= 3070 && p.worldX <= 3110 && p.worldZ >= 3480 && p.worldZ <= 3515;
 
 /** The helper account of a run: THROWER, or the last name of the companions. */
 export function throwerName(env: Readonly<Record<string, string | undefined>> = process.env): string | undefined {
@@ -42,7 +41,9 @@ export function oakPath(): PathTile[] {
 /** The next click that dresses the woodcutter. An item click or a button does not stop the steps that the server has. */
 function dress(s: Session, sentAt: Map<string, number>): Record<string, unknown>[] {
     const n = s.tick(), due = (key: string) => { if (n - (sentAt.get(key) ?? -9) < 3) return false; sentAt.set(key, n); return true; };
-    const gear = s.sdk.getInventory().filter(i => [SHORTBOW, GLOVES, ...PRAYER_GEAR].includes(i.id) && due(String(i.id))).slice(0, 3);
+    // The second pair of gloves stays in the pack.
+    const gloved = s.sdk.getState()?.equipment.some(i => i?.id === GLOVES);
+    const gear = s.sdk.getInventory().filter(i => !(gloved && i.id === GLOVES) && [SHORTBOW, GLOVES, ...PRAYER_GEAR].includes(i.id) && due(String(i.id))).slice(0, 3);
     const acts: Record<string, unknown>[] = gear.map(i => ({
         type: 'useInventoryItem', slot: i.slot, optionIndex: i.optionsWithIndex?.find(q => /^(wear|wield)$/i.test(q.text))?.opIndex ?? 2,
     }));
@@ -52,7 +53,7 @@ function dress(s: Session, sentAt: Map<string, number>): Record<string, unknown>
 }
 
 /** Runs along `path` until the planner of the oaks knows the way. A click is one tick ahead of the end of the last one, so no step is lost. */
-async function runToOaks(s: Session, path: readonly PathTile[], stop: () => boolean): Promise<void> {
+export async function runToOaks(s: Session, path: readonly PathTile[], stop: () => boolean): Promise<void> {
     const sentAt = new Map<string, number>(), end = path.length - 1;
     let at = 0, sent = 0, still = 0, last: PathTile | undefined;
     for (let i = 0; i < 200 && !stop(); i++) {
@@ -78,6 +79,17 @@ async function runToOaks(s: Session, path: readonly PathTile[], stop: () => bool
     throw Error(`the way to the oaks ended at ${last?.x},${last?.z}`);
 }
 
+/** In a rehearsal the helper shows itself first (companion-thrower.ts --check), so its last logout can still run. */
+async function openThrower(name: string, halt: () => void): Promise<Session> {
+    for (let tries = 0; ; tries++) {
+        try { return await openBot(name, { onStop: async () => halt() }); } catch (e) {
+            if (tries >= 5) throw e;
+            console.log(`WARN helper login ${tries + 1}: ${String(e)}`);
+            await Bun.sleep(3_000);
+        }
+    }
+}
+
 export async function runOakRoute(account: string, helperName: string, cap: number): Promise<void> {
     // The prayer guard flicks prayers and sends the attack again, which takes the 5 inputs of a tick. This route holds one prayer
     // itself, and the helper throws only while that prayer is on. The eat guard and the floor of Hitpoints stay on.
@@ -88,7 +100,7 @@ export async function runOakRoute(account: string, helperName: string, cap: numb
     if (!helperAccount) throw Error('the oak route needs a helper that throws: name it in THROWER or TANKS');
     const path = oakPath();
     let halted = false;
-    const second = await openBot(helperAccount, { onStop: async () => { halted = true; } });
+    const second = await openThrower(helperAccount, () => { halted = true; });
     await readyThrower(second);
     const { main, helper, stopped } = await openHelperAndMain(account, helperName);
     const t0 = main.tick();
@@ -107,7 +119,7 @@ export async function runOakRoute(account: string, helperName: string, cap: numb
         canTrade = true;
         const trade = await receiveTradeFast(main, helper, OAK_BEAT_SUPPLIES, isStopped, arm, { [GLORY_IDS[0]]: GLORY_IDS }, helper?.name ?? externalSupplierName()?.split(',')[0]);
         helperDone = settleHelper(helper).catch(e => { console.log(`WARN helper settle: ${String(e)}`); });
-        await rubTeleport(main, GLORY_IDS, 1, p => p.worldX >= 3070 && p.worldX <= 3110 && p.worldZ >= 3480 && p.worldZ <= 3515, isStopped);
+        await rubTeleport(main, GLORY_IDS, 1, inEdgeville, isStopped);
         const teleport = main.tick() - t0;
         await runToOaks(main, path, isStopped);
         await readyChopper(main);

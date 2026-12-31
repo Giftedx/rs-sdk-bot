@@ -38,6 +38,21 @@ export const OAK_TREES: readonly OakTree[] = [
         .map(([x, z]) => ({ x, z, size: 2, oak: false })),
 ];
 export const OAK_START: Tile = { x: 3010, z: 3537 };
+/** The place where the helper logs out before the run, beside the first oak. */
+export const OAK_THROWER_POST = { x: 3010, z: 3533 } as const;
+/** The Prayer level of Protect from Missiles. */
+export const MISSILES_LEVEL = 40;
+const KNIVES_NEEDED = 1_200;
+
+/** The first thing that the helper that throws lacks, or undefined. */
+export function throwerFault(s: { skills: Readonly<Record<string, number>>; knives: number; at?: Tile }): string | undefined {
+    for (const skill of ['Ranged', 'Attack', 'Strength', 'Defence', 'Magic']) if ((s.skills[skill] ?? 1) !== 1) return `${skill} is ${s.skills[skill]}, not 1`;
+    // At Wilderness level 1 the combat levels of the two accounts can differ by 1 only.
+    if (s.skills.Prayer !== MISSILES_LEVEL) return `Prayer is ${s.skills.Prayer ?? 1}, not ${MISSILES_LEVEL}`;
+    if (s.knives < KNIVES_NEEDED) return `${s.knives} of ${KNIVES_NEEDED} bronze knives`;
+    if (!s.at || Math.max(Math.abs(s.at.x - OAK_THROWER_POST.x), Math.abs(s.at.z - OAK_THROWER_POST.z)) > 4) return `stands at ${s.at?.x},${s.at?.z}, not beside the oaks`;
+    return undefined;
+}
 /** The range of a thrown knife (bronze_knife attackrange). */
 export const THROW_RANGE = 4;
 const MAX_RESPAWN = 60;
