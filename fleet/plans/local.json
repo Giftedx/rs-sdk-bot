@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1798717189193,
+ "at": 1798717808231,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -334,7 +334,7 @@
     "SWING_PLACE": "duel",
     "STALL_TICKS": "3000"
    },
-   "enabled": true,
+   "enabled": false,
    "repeat": false,
    "goal": "Hitpoints specialist haggisstr: duel tank 0",
    "role": "specialist-tank"
