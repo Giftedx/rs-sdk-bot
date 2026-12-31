@@ -1,7 +1,7 @@
 // Iron Man, new account to 99 Cooking with no supply from another player.
 // 1. Pickpocket men in Lumbridge for 60 coins. They pay the two boat fares.
 // 2. Sail Port Sarim, Musa Point, Brimhaven, Ardougne. Pickpocket warriors, guards and knights for the fish money.
-//    The food comes from the Baker's stall, 8 cakes at first and one at a time between the pockets (baker-tuck.ts).
+//    The food comes from the Baker's stall, 8 cakes at first and 4 at a time later (baker-tuck.ts).
 // 3. Sail back to Port Sarim with the coins.
 // 4. Chop normal logs beside Gerrant's shop, and cook his raw sardines on a fire inside the shop. Each sardine is 40 XP before the 25x rate at level 1 (cooking_generic.dbrow raw_sardine).
 // Usage: bun scripts/ironman-cooking-specialist.ts <account> [FROM=full|ardougne|cook] [CAP=7000]
@@ -12,10 +12,7 @@ import type { Session } from '../packages/core/src/inprocess';
 import { waitUntil } from '../packages/core/src/ticks';
 import { attachIronmanShopGuard } from '../packages/workers/src/market/ironman-shop-guard';
 import { restockAtBank } from '../packages/workers/src/shared/specialist-common';
-import {
-    BAKER_TUCK_TILE, bakerEastSight, bakerSeesTile, guardSeesTuck, stealAtBakerTuck, tuckStall, type TuckLoc,
-} from '../packages/workers/src/gather/baker-tuck';
-import type { BakerNpc } from '../packages/workers/src/gather/stall-sight';
+import { stealAtBakerTuck } from '../packages/workers/src/gather/baker-tuck';
 import {
     chebDist, closeWithin, finish, foodBitesCount, itemQty, logoutSession, openBot,
     skipTutorialFast, waitTicks, walkWaypointsSafe,
@@ -37,6 +34,8 @@ const FIRE_TILES = [[3015, 3223], [3016, 3223], [3015, 3224], [3016, 3224], [301
 const KEEP = new Set([COINS, AXE, TINDERBOX, LOGS, BREAD, SHRIMPS]);
 const SAILOR = [/^yes please/i], CUSTOMS = [/journey on this ship/i, /search away/i, /^ok\.?$/i];
 const USER_EVENTS = 5;
+/** Six tries to light one log. A window can end them, so a new click follows. */
+const LIGHT_TICKS = 27;
 
 /** Coins for the fish that the remaining XP needs: about 306 coins for 28 fish at a full shelf of 200, and `spare` fish that burn. */
 export const sardineCoins = (xp: number, spare = 25): number => Math.ceil((Math.max(0, XP_99 - xp) / 1000 + spare) * 11.2);
@@ -131,22 +130,14 @@ export async function cookSardines(s: Session, o: CookOptions): Promise<Record<s
             burntSeen = burnt;
             const { raw, drops } = cookTick(inv, t - lastCook <= 3 ? lastSlot : -1);
             const f = fire(), logs = itemQty(s, LOGS);
-            // The log leaves the pack at the first try to light it and lies under the player until it burns.
-            const p0 = pos(s);
-            const lying = lastLight > 0 && !f ? st?.groundItems.find(g => g.id === LOGS && g.x === p0?.worldX && g.z === p0?.worldZ) : undefined;
-            if (lying) {
-                if (t - lastLight >= 14) {
-                    const op = lying.optionsWithIndex?.find((o: { text: string }) => /^light$/i.test(o.text))?.opIndex ?? 4;
-                    lastLight = t;
-                    await s.direct({ type: 'closeModal', reason: 'SDK' });
-                    await s.direct({ type: 'interactGroundItem', x: lying.x, z: lying.z, itemId: LOGS, optionIndex: op, reason: 'SDK' });
-                }
+            // The log leaves the pack at the first try to light it and lies under the player until it burns. The server repeats
+            // the try each 4 ticks (firemaking.rs2 p_opobj), so a second click would only drop a second log.
+            if (!f && lastLight > 0 && t - lastLight < LIGHT_TICKS && !(t - lastLight === 4 && logs === lightLogs)) {
                 await waitTicks(s, 1);
                 use.light++;
                 if (fire()) lastLight = -99;
                 continue;
             }
-            if (!f && lastLight > 0 && t - lastLight <= 3) { await waitTicks(s, 1); use.light++; if (fire()) lastLight = -99; continue; }
             if (!f && !logs) {
                 lastLight = -99;
                 use.chop += await chopLogs(s, round, o.stop);
@@ -213,7 +204,7 @@ export async function cookSardines(s: Session, o: CookOptions): Promise<Record<s
                     if (pos(s)?.worldX !== x || pos(s)?.worldZ !== z) await s.bot.walkTo(x, z, 0);
                     continue;
                 }
-                if (lastLight > 0 && logs === lightLogs) {
+                if (lastLight > 0 && t - lastLight === 4 && logs === lightLogs) {
                     // The server took no log: this tile holds something that refuses a fire (area_allow_loc_add).
                     bad.add(`${p.worldX},${p.worldZ}`);
                     console.log(`WARN fire refused at ${p.worldX},${p.worldZ}: ${(st?.gameMessages ?? []).slice(-3).map((m: { text: string }) => m.text).join(' / ')}`);
@@ -262,7 +253,7 @@ async function stealCakes(s: Session, count: number, stop: () => boolean, ticks 
         await stealAtBakerTuck(s, {
             done: () => stop() || stolen >= count,
             deadline: s.tick() + ticks,
-            maxWatched: count > 1 ? 30 : 3,
+            maxWatched: 30,
             onSteal: () => { stolen++; },
             walkTo: t => walkWaypointsSafe(s, [[2662, 3305, 2], [t.x, t.z, 1]], stop),
         });
@@ -309,24 +300,18 @@ if (import.meta.main) {
     };
     let loads = 0, nextCake = 0;
     const firstLoad = Number(setting('CAKES', '8'));
-    // The stall is bare for 8 ticks after a theft. The thief takes one cake when it shows near him and no guard or baker
-    // sees the tucked tile, and picks pockets in the time between.
+    const nextLoad = Number(setting('MORE_CAKES', '4'));
+    // The thief goes back while he still holds food: at the end of it the Hitpoints floor takes over the clicks.
     const stealFood = async (s: Session, halt: () => boolean) => {
-        const st = s.sdk.getState(), p = st?.player;
-        if (!p || !st) return false;
+        const bites = foodBitesCount(s);
         if (!loads++) return stealCakes(s, firstLoad, halt);
-        const bites = foodBitesCount(s), d = chebDist(BAKER_TUCK_TILE, { x: p.worldX, z: p.worldZ });
-        if (s.sdk.getInventory().length >= 27) return false;
-        if (bites === 0 && p.hp <= 6) return stealCakes(s, 2, halt);
-        const npcs = st.nearbyNpcs as unknown as BakerNpc[];
-        if (elapsed() < nextCake || d > (bites <= 2 ? 14 : 5) || !tuckStall(st.nearbyLocs as unknown as TuckLoc[])
-            || guardSeesTuck(npcs, bakerEastSight) || bakerSeesTile(BAKER_TUCK_TILE, npcs, bakerEastSight)) return false;
-        const got = await stealCakes(s, 1, halt, 16);
-        nextCake = elapsed() + 8;
+        if (s.sdk.getInventory().length >= 27 || (bites && elapsed() < nextCake)) return false;
+        const got = await stealCakes(s, nextLoad, halt);
+        nextCake = elapsed() + 15;
         return got;
     };
     const thieve = async (enough: (s: Session) => boolean, food: boolean) => {
-        const r = await runArdougneStunRelogThieving({ main, cap, initialTicks: elapsed(), isStopped: () => stopFlag, relogSession, enough, refill: food ? stealFood : undefined, noStallFood: true, refillBites: 8 });
+        const r = await runArdougneStunRelogThieving({ main, cap, initialTicks: elapsed(), isStopped: () => stopFlag, relogSession, enough, refill: food ? stealFood : undefined, noStallFood: true });
         main = r.session; done = r.totalTicks; start = main.tick();
         console.log(`THIEVE coins=${itemQty(main, COINS)} level=${r.finalLevel} relogs=${r.relogs} stuns=${r.stuns} attempts=${r.attempts}`);
     };
