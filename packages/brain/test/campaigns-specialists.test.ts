@@ -73,9 +73,9 @@ describe('Declarative specialist Campaign specs & manifest loading', () => {
         const boardKeys = Object.keys(SPECIALIST_BOARDS).sort();
         const specKeys = SPECIALIST_CAMPAIGN_SPECS.map((s) => s.account).sort();
         expect(specKeys).toEqual(boardKeys);
-        expect(SPECIALIST_CAMPAIGN_SPECS).toHaveLength(33);
+        expect(SPECIALIST_CAMPAIGN_SPECS).toHaveLength(34);
         expect(RETIRED_SPECIALIST_CAMPAIGN_SPECS).toHaveLength(4);
-        expect(ALL_SPECIALIST_CAMPAIGN_SPECS).toHaveLength(37);
+        expect(ALL_SPECIALIST_CAMPAIGN_SPECS).toHaveLength(38);
 
         for (const name of RESERVED_ACCOUNTS) {
             expect(isReservedSpecialistAccount(name)).toBe(true);
@@ -147,9 +147,11 @@ describe('Declarative specialist Campaign specs & manifest loading', () => {
         expect(tipmyshaft.planTicks).toBe(54);
         expect(tipmyshaft.requiredSupplies.find((s) => s.itemId === 53)?.count).toBe(3600);
 
-        const polevaulter = SPECIALIST_CAMPAIGN_BY_ACCOUNT.get('polevaulter')!;
-        expect(polevaulter.planTicks).toBe(5000);
-        expect(polevaulter.requiredSupplies.find((s) => s.itemId === 3032)?.count).toBe(6);
+        for (const account of ['polevaulter', 'haggisagile']) {
+            const agility = SPECIALIST_CAMPAIGN_BY_ACCOUNT.get(account)!;
+            expect(agility.planTicks).toBe(5034);
+            expect(agility.requiredSupplies.find((s) => s.itemId === 3032)?.count).toBe(6);
+        }
 
         const lochnessrod = SPECIALIST_CAMPAIGN_BY_ACCOUNT.get('lochnessrod')!;
         expect(lochnessrod.planTicks).toBe(2778);
@@ -221,7 +223,7 @@ describe('Declarative specialist Campaign specs & manifest loading', () => {
         const manifests = loadCampaignManifests({ root: tempRoot, now: NOW });
         // Haggis plus the active specialists: a recycled specialist (it has logged in) gets no specialist campaign.
         expect(manifests).toHaveLength(1 + Object.keys(SPECIALIST_BOARDS).length - RECYCLED_SPECIALISTS.length);
-        expect(manifests).toHaveLength(23);
+        expect(manifests).toHaveLength(24);
         for (const name of RECYCLED_SPECIALISTS) expect(manifests.some((c) => c.account === name)).toBe(false);
 
         const blood = manifests.find((c) => c.account === 'fullblooded')!;
@@ -232,7 +234,7 @@ describe('Declarative specialist Campaign specs & manifest loading', () => {
         expect(blood.state).toBe('staging');
 
         const withRetired = loadCampaignManifests({ root: tempRoot, now: NOW, includeRetiredSpecialists: true });
-        expect(withRetired).toHaveLength(27);
+        expect(withRetired).toHaveLength(28);
         expect(withRetired.some((c) => c.account === 'justthetip' && c.protectedClock)).toBe(true);
         expect(withRetired.some((c) => c.account === 'nockandload' && c.stagingHolder === 'NabTheKnob')).toBe(true);
     });

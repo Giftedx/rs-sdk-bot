@@ -41,6 +41,8 @@ export const SPECIALIST_BOARDS: Readonly<Record<string, {name:string; category:n
     haggiswood: {name:'Woodcutting', category:9},
     haggisherb: {name:'Herblore', category:16},
     haggissmith: {name:'Smithing', category:14},
+    // The board and the route of polevaulter, with Haggis in the name.
+    haggisagile: {name:'Agility', category:17},
 };
 
 /**

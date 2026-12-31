@@ -89,6 +89,7 @@ test('all ready specialists construct valid --specialist segments matching board
         'HaggisHerb',
         'HaggisSmith',
         'HaggisWood',
+        'HaggisAgile',
     ]);
 
     const expectedBills: Record<string, readonly { id: number; count: number }[]> = {
@@ -107,6 +108,7 @@ test('all ready specialists construct valid --specialist segments matching board
         SteelRod: SMITHING_SPECIALIST_KIT.map(k => ({ id: k.id, count: k.count })),
         Mineshafted: MINING_SPECIALIST_LIVE_KIT.map(k => ({ id: k.id, count: k.count })),
         Polevaulter: [...CAMP_TRADE_1, ...CAMP_TRADE_2, ...CAMP_TRADE_3, ...SPARE_BARS].map(k => ({ id: k.id, count: k.count })),
+        HaggisAgile: [...CAMP_TRADE_1, ...CAMP_TRADE_2, ...CAMP_TRADE_3, ...SPARE_BARS].map(k => ({ id: k.id, count: k.count })),
         HiltsDeep: MELEE_PVP_CORE_KIT.map(k => ({ id: k.id, count: k.count })),
         RockSolid: MELEE_PVP_CORE_KIT.map(k => ({ id: k.id, count: k.count })),
         BigSwinger: MELEE_PVP_CORE_KIT.map(k => ({ id: k.id, count: k.count })),
@@ -143,6 +145,7 @@ test('all ready specialists construct valid --specialist segments matching board
         SteelRod: 1056,
         Mineshafted: 3557,
         Polevaulter: 5321,
+        HaggisAgile: 5321,
         HiltsDeep: 2554,
         RockSolid: 3937,
         BigSwinger: 3222,
@@ -198,7 +201,7 @@ test('all ready specialists construct valid --specialist segments matching board
                 expect(sup.args).toEqual(['{ACTOR}', '--supplier', `--load=${sups.indexOf(sup)}`]);
             } else if (['HaggisMining', 'HaggisMiner'].includes(account) && sup === sups[1]) {
                 expect([sup.script, sup.args]).toEqual(['scripts/companion-caster.ts', ['--check']]);
-            } else if (account === 'Polevaulter') {
+            } else if (['Polevaulter', 'HaggisAgile'].includes(account)) {
                 expect(sup).toEqual({ script: 'scripts/agility-camp-route.ts', args: [], openedBy: 'worker', save: sup.save });
             } else {
                 expect(sup.script).toBe('scripts/aio-logistics.ts');

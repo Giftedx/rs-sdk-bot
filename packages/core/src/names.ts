@@ -20,7 +20,7 @@ export const NAMES = {
     ranged: ['Shaftshooter', 'Earlyshooter', 'Pullmybow', 'Quiverfull'],
     magic: ['Abracadickra', 'Hocuspokeus', 'Wandwanker', 'CastMyLoad', 'HaggisMagic', 'HaggisMage'],
     prayer: ['Bigboner', 'BoneToPick', 'Bonezone'],
-    agility: ['Polevaulter', 'PoleDancer', 'Tightsqueeze'],
+    agility: ['Polevaulter', 'PoleDancer', 'Tightsqueeze', 'HaggisAgile'],
     firemaking: ['Firecrotch', 'Lightmylog', 'Tinderballs', 'HaggisFire'],
     fletching: ['Shaftmaker', 'Nockitoff', 'JustTheTip', 'NockAndLoad', 'TipMyShaft'],
     smithing: ['Hammeredhard', 'Ironrod', 'Steelrod', 'HaggisSmith'],
