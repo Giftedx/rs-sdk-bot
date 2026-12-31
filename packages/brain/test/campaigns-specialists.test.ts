@@ -75,7 +75,7 @@ describe('Declarative specialist Campaign specs & manifest loading', () => {
         expect(specKeys).toEqual(boardKeys);
         expect(SPECIALIST_CAMPAIGN_SPECS).toHaveLength(28);
         expect(RETIRED_SPECIALIST_CAMPAIGN_SPECS).toHaveLength(4);
-        expect(ALL_SPECIALIST_CAMPAIGN_SPECS).toHaveLength(31);
+        expect(ALL_SPECIALIST_CAMPAIGN_SPECS).toHaveLength(32);
 
         for (const name of RESERVED_ACCOUNTS) {
             expect(isReservedSpecialistAccount(name)).toBe(true);
