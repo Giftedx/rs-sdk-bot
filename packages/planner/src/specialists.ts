@@ -130,8 +130,8 @@ export const DUEL_DEFENCE_ENV = { ...DUEL_ENV, WEAPON_ID: '4151', CAP: '7500' } 
 export const SLAYER_MELEE_ENV = { ...DUEL_DEFENCE_ENV, SWING_TARGET: '60', MELEE_KIT: 'slayer' } as const;
 /** The settings of the whole Slayer run. The melee leg gets its own CAP back (scripts/slayer-specialist.ts childOf). */
 export const SLAYER_RUN_ENV = { ...SLAYER_MELEE_ENV, CAP: '150000' } as const;
-/** The clock of seed 8 in hosted run 52915529870: Slayer 99 on seeds 7, 8 and 9 in 69,955, 66,701 and 65,471 ticks. */
-export const SLAYER_PLAN_TICKS = 66_701;
+/** The clock of seed 9 in hosted run 52921322488: Slayer 99 on seeds 7, 8 and 9 in 58,951, 63,436 and 59,377 ticks. */
+export const SLAYER_PLAN_TICKS = 59_377;
 /** The kit slayer-run of packages/workers/src/logistics/specialist-supply.ts. */
 const SLAYER_SPECIALIST_SUPPLIES: readonly SpecialistSupplyItem[] = ([
     [385, 'Shark', 123], [536, 'Dragon bones', 301], [554, 'Fire rune', 250], [555, 'Water rune', 256], [556, 'Air rune', 1_340], [557, 'Earth rune', 256],

@@ -312,7 +312,8 @@ const slayerCase = (key: string, until: 'key' | 'slayer', cuts = false): BenchCa
     return {
         ...base,
         scriptArgs: [...base.scriptArgs!, `--courier={bot:c}`, `--until=${until}`, ...(cuts ? ['--cuts=1'] : [])],
-        ...(cuts ? { pass: (s: string) => base.pass!(s) && /^SLAYER_CUTS done=5\/5$/m.test(s) } : {}),
+        // The launch tool takes a run with exactly one RESULT line.
+        pass: s => base.pass!(s) && s.match(/^RESULT /gm)?.length === 1 && (!cuts || /^SLAYER_CUTS done=5\/5$/m.test(s)),
         companions: [...base.companions!, { suffix: 'c', preset: 'fresh_lumbridge', presetConfig: {
             position: { x: 3379, z: 3269, level: 0 }, skills: { ...MAXED_TANK },
             inventory: SLAYER_KIT_GIVE.map(k => ({ id: k.certId ?? k.id, count: k.count })), equipment: [], bank: [],

@@ -100,8 +100,10 @@ export function holdAccount(account: string): HeldAccount {
     };
     const end = async (ok: boolean, detail: string): Promise<never> => {
         // finish() would leave the process running, because the steps made it a bot host.
-        const final = live && !ended ? await settle([live], ok, detail) : ok;
-        if (!live || ended) console.log(`RESULT ${ok ? 'ok' : 'fail'} ${detail}`);
+        // settle() prints the RESULT line and ends the session, so what is online must be read before it.
+        const online = live && !ended ? live : null;
+        const final = online ? await settle([online], ok, detail) : ok;
+        if (!online) console.log(`RESULT ${ok ? 'ok' : 'fail'} ${detail}`);
         process.exit(final ? 0 : 1);
     };
     return { run, end, tick: () => live?.tick() ?? 0 };
