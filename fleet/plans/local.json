@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1798684262743,
+ "at": 1798684879633,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -443,7 +443,7 @@
     "FLEET_RUN_ID": "specialist-haggisattack-1798683686",
     "STALL_TICKS": "3000"
    },
-   "enabled": true,
+   "enabled": false,
    "repeat": false,
    "goal": "Attack specialist haggisattack: hand over the attack-quests kit",
    "role": "specialist-supplier"
