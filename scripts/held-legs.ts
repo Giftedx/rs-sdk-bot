@@ -5,7 +5,7 @@ import { finish, openBot, type OpenBotOptions } from '../packages/core/src/bot';
 import type { Step } from '../packages/core/src/chain-step';
 import type { Session } from '../packages/core/src/inprocess';
 import { indentWriter } from '../packages/core/src/run-child';
-import { executionContext } from '../packages/core/src/worker-execution';
+import { executionContext } from '../vendor/rs-sdk/sdk/execution-context';
 import { adoptStopRoute, borrowSession, closeLentDialog, lendRelog, openRoutedSession, runStepInProcess, type BorrowedSessionHandle } from './ironman-live-run/plan-row-live';
 
 export interface HeldAccount {
@@ -18,6 +18,9 @@ export interface HeldAccount {
 export function holdAccount(account: string): HeldAccount {
     const key = account.toLowerCase();
     const write = indentWriter(text => process.stdout.write(text));
+    // The START, LOGOUT and RESULT lines of the run and its tick record are those of the script that holds the login.
+    const record = { script: process.argv[1]!, argv: process.argv.slice(2), env: { ...process.env } };
+    const log = (line: string) => { process.stdout.write(line + '\n'); };
     let live: Session | null = null, ended = false;
     const run = async (step: Step): Promise<string> => {
         let loan: BorrowedSessionHandle | null = null;
@@ -26,7 +29,7 @@ export function holdAccount(account: string): HeldAccount {
             if (name.toLowerCase() !== key) throw Error(`a leg of ${account} opened ${name}`);
             // The session outlives the step that opens it, so it stays outside the abort scope of that step.
             const real = live && !ended ? live : await openRoutedSession(
-                routed => executionContext.exit(() => openBot(name, { ...routed, stopLimit: true })), o as OpenBotOptions);
+                routed => executionContext.exit(() => openBot(name, { ...routed, record, log, stopLimit: true })), o as OpenBotOptions);
             live = real;
             ended = false;
             release();

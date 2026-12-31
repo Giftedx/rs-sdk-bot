@@ -836,6 +836,12 @@ export const SLAYER_SPECIALIST_KIT: readonly KitSpecItem[] = SLAYER_KIT_GIVE.map
     id, name: STATIC_KIT_ITEM_NAMES[id] ?? catalogItemsById().get(id)?.name ?? `Item ${id}`, count, stackable: STACKABLE_IDS.has(id),
 }));
 
+/** Both kits of a Slayer run: one holder gives the opening kit at Lumbridge, then the kit `slayer` beside the Duel Arena chest. */
+export const SLAYER_RUN_KIT: readonly KitSpecItem[] = [
+    ...SLAYER_MELEE_KIT.filter(a => !SLAYER_SPECIALIST_KIT.some(b => b.id === a.id)),
+    ...SLAYER_SPECIALIST_KIT.map(b => ({ ...b, count: b.count + (SLAYER_MELEE_KIT.find(a => a.id === b.id)?.count ?? 0) })),
+];
+
 export const SPECIALIST_KITS = {
     attack: ATTACK_SPECIALIST_KIT,
     'attack-pvp': ATTACK_PVP_SPECIALIST_KIT,
@@ -853,6 +859,7 @@ export const SPECIALIST_KITS = {
     'defence-whip': MELEE_PVP_WHIP_KIT,
     'slayer-melee': SLAYER_MELEE_KIT,
     slayer: SLAYER_SPECIALIST_KIT,
+    'slayer-run': SLAYER_RUN_KIT,
     ranged: RANGED_SPECIALIST_KIT,
     'ranged-msb': RANGED_SPECIALIST_MSB_KIT,
     'ranged-live': RANGED_SPECIALIST_LIVE_KIT,
@@ -999,6 +1006,16 @@ export function resolveSupplierKitPlan(kitName: string | undefined = process.env
             name: 'slayer',
             legs: [{ kit: SLAYER_KIT_GIVE.map(g => invSpec(g.certId ?? g.id, g.count)), handoff: SLAYER_HANDOFF, bank: DEFAULT_STAGE_BANK, noted: false }],
             combined: SPECIALIST_KITS.slayer,
+        };
+    }
+    if (raw === 'slayer-run') {
+        return {
+            name: 'slayer-run',
+            legs: [
+                { kit: SLAYER_MELEE_KIT, handoff: LUMBRIDGE_HANDOFF, bank: DEFAULT_STAGE_BANK },
+                { kit: SLAYER_KIT_GIVE.map(g => invSpec(g.certId ?? g.id, g.count)), handoff: SLAYER_HANDOFF, bank: DEFAULT_STAGE_BANK, noted: false },
+            ],
+            combined: SPECIALIST_KITS['slayer-run'],
         };
     }
     if (raw === 'herblore') {
@@ -1498,7 +1515,7 @@ export async function runSpecialistServe(args: readonly string[], env: Record<st
             }
         }
         const kitName = activePlan.name;
-        if (kitName !== 'prayer' && kitName !== 'smithing' && kitName !== 'runecraft' && kitName !== 'crafting' && kitName !== 'crafting-cw' && kitName !== 'magic-bank' && kitName !== 'magic-arena' && kitName !== 'slayer' && kitName !== 'herblore' && kitName !== 'magic' && kitName !== 'firemaking' && kitName !== 'agility') {
+        if (kitName !== 'prayer' && kitName !== 'smithing' && kitName !== 'runecraft' && kitName !== 'crafting' && kitName !== 'crafting-cw' && kitName !== 'magic-bank' && kitName !== 'magic-arena' && kitName !== 'slayer' && kitName !== 'slayer-run' && kitName !== 'herblore' && kitName !== 'magic' && kitName !== 'firemaking' && kitName !== 'agility') {
             const peerRe = exactNameRe(specialist);
             for (let legIdx = 0; legIdx < activePlan.legs.length; legIdx++) {
                 const leg = activePlan.legs[legIdx]!;
@@ -1748,12 +1765,14 @@ export async function runSpecialistServe(args: readonly string[], env: Record<st
             await moveGroundTo(s, LUMBRIDGE_HANDOFF, 2, stop);
             emitReady();
             allDone = (await serveFastBatch(s, specialist, batch, t0, CAP, stop)) === 'ok';
-        } else if (kitName === 'slayer') {
-            const batch = SLAYER_KIT_GIVE.map(g => invSpec(g.certId ?? g.id, g.count));
-            if (!hasExactKit(s.sdk.getInventory(), batch)) await withdrawExactKit(s, batch, bankTile, stop);
-            await moveGroundTo(s, SLAYER_HANDOFF, 2, stop);
-            emitReady();
-            allDone = (await serveFastBatch(s, specialist, batch, t0, CAP, stop)) === 'ok';
+        } else if (kitName === 'slayer' || kitName === 'slayer-run') {
+            allDone = true;
+            for (const leg of activePlan.legs) {
+                if (!hasExactKit(s.sdk.getInventory(), leg.kit)) await withdrawExactKit(s, leg.kit, bankTile, stop);
+                await moveGroundTo(s, leg.handoff, 2, stop);
+                emitReady();
+                if ((await serveFastBatch(s, specialist, leg.kit, t0, CAP, stop)) !== 'ok') { allDone = false; break; }
+            }
         } else {
             throw Error(`unhandled serve kit: ${kitName}`);
         }

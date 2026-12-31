@@ -169,6 +169,8 @@ export function childOf(leg: SlayerLeg, account: string): { args: string[]; env:
 
 /** Plays the legs that the account still lacks on one login. */
 async function runLegs(account: string): Promise<void> {
+    // The melee leg gets its own settings back in childOf; the other legs keep their defaults.
+    for (const key of [...Object.keys(SLAYER_MELEE_ENV), 'CAP']) delete process.env[key];
     const done = readDone(account).slice(), until = process.env.SLAYER_UNTIL ?? 'slayer', held = holdAccount(account);
     for (const leg of nextLegs(done)) {
         if (hasStopFile(account, ROOT)) return held.end(false, 'stop file');
@@ -188,8 +190,9 @@ if (import.meta.main) {
     const [account, leg] = process.argv.slice(2);
     if (!account || (leg && !(SLAYER_LEGS as readonly string[]).includes(leg))) throw Error(`usage: slayer-specialist.ts <account> [${SLAYER_LEGS.join('|')}]`);
     if (leg === 'kit') {
-        const courier = process.env.COURIER?.trim();
-        if (!courier) throw Error('missing COURIER');
+        // One holder can bring both kits (kit slayer-run).
+        const courier = (process.env.COURIER ?? process.env.PRACTICE_SUPPLIER ?? process.env.SUPPLIER ?? '').split(',')[0]!.trim();
+        if (!courier) throw Error('missing COURIER or SUPPLIER');
         await sessionLeg(account, leg, 2_000, (s, stop) => kitLeg(s, courier, stop));
     } else if (leg === 'key-pack') await sessionLeg(account, leg, 400, keyPackLeg);
     else if (leg) {
