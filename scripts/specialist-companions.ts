@@ -182,6 +182,12 @@ export function supplierKitFor(board: string, requirements: readonly SupplyRequi
     return matches.find((name) => name === board.toLowerCase()) ?? matches[0]!;
 }
 
+/** Refuses a holder whose bank lacks coins that its job takes. A holder that pays a toll takes more than the player gets. */
+export function assertKitCoins(holder: string, kitName: string, bank: readonly ItemEntry[]): void {
+    const kit = resolveSupplierKitPlan(kitName).legs.flatMap((leg) => leg.kit), need = sumItemId(kit, 995), has = sumItemId(bank, 995);
+    if (has < need) throw Error(`holder ${holder} has ${has} of the ${need} coins that the kit ${kitName} takes from its bank`);
+}
+
 const MELEE_BOARD_NAMES: readonly string[] = ['attack', 'strength', 'defence', 'hitpoints'];
 /** A tank waits at its place for about 1,100 ticks until the specialist comes, and the holder waits for its first login.
  *  The default stall limit is 900. */
@@ -379,6 +385,7 @@ export function planLaunchCompanions(o: {
         cap: o.env.CAP ?? '1600',
         swingEnv: o.env,
     })];
+    if (o.holder && board.toLowerCase() === 'slayer') assertKitCoins(o.holder, supplierKitFor(board, o.requirements), loadHolderBankSnapshot(root, account, o.holder, o.now).bank);
     assertSwingTanks(root, board, tanks, o.env, o.now);
     assertCaster(root, board, tanks, o.env);
     assertThrower(root, board, tanks, o.env);
