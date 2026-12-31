@@ -17,6 +17,8 @@ export const YARD_ROUNDS: Readonly<Record<6 | 7 | 8, readonly Tile[]>> = {
     7: [A, B, D, E, F, G, H],
     8: [A, B, C, D, E, F, G, H],
 };
+/** The four logs on the top floor of Lumbridge castle (level 2), all within 3 tiles of each other. */
+export const CASTLE_ROUND: readonly Tile[] = [[3205, 3224], [3205, 3226], [3208, 3225], [3209, 3224]];
 /** Ticks logged out after the last fire of a round: every fire is out after 199 ticks. */
 export const YARD_WAIT_TICKS = 200;
 /** A click that gave no fire after this many ticks is sent again. A second click on the same log costs nothing. */

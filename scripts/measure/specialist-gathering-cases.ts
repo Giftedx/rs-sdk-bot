@@ -75,6 +75,19 @@ export const FIREMAKING_JOGRE_CASES: BenchCase[] = [
 
 // One Iron Man account alone on the logs of the lumber yard north-east of Varrock.
 export const IRON_FIRE_CASES: BenchCase[] = [
+    {
+        // Twelve rounds on the four logs of the top floor of Lumbridge castle, from Firemaking 50.
+        key: 'extra:castle-fire-short',
+        script: 'scripts/iron-firemaking-solo.ts',
+        preset: 'fresh_lumbridge',
+        presetConfig: { position: { x: 3206, z: 3224, level: 2 }, skills: { Firemaking: 50 }, inventory: [{ id: 590, count: 1 }] },
+        scriptArgs: ['LOGS=4', 'ROUNDS=12', 'CAP=600', 'TRACE=12'],
+        offlineWait: true,
+        solo: true,
+        pass: stdout => /^RESULT ok /m.test(stdout),
+        timeoutMs: 600_000,
+        output: /\bscored=(\d+)/,
+    },
     ...([6, 7, 8] as const).map((logs): BenchCase => ({
         // Five rounds from Firemaking 50 with a logout between two rounds (yard-fire.ts).
         key: `extra:yard-fire-short-${logs}`,

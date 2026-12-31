@@ -9,7 +9,7 @@ import { relogSession } from '../packages/core/src/bot';
 import { attachOwnKillLootGuard } from '../packages/core/src/loot';
 import { offlineClock } from '../packages/core/src/wait-offline';
 import { LIVE_TICK_MS } from '../packages/core/src/websocket-proxy';
-import { roundOrder, runYardRound, YARD_ROUNDS, YARD_WAIT_TICKS, type Tile } from '../packages/workers/src/gather/yard-fire';
+import { CASTLE_ROUND, roundOrder, runYardRound, YARD_ROUNDS, YARD_WAIT_TICKS, type Tile } from '../packages/workers/src/gather/yard-fire';
 import { skipTutorialFast, walkWaypointsSafe } from './gathering-specialist-lib';
 
 const TINDERBOX = 590, RELOG_TICKS = 6, GOAL = 99;
@@ -25,8 +25,8 @@ const args = Object.fromEntries(process.argv.slice(3).filter(a => a.includes('='
 /** The scored ticks of all logins of the account together, at which the run stops. Rank 1 of the board is 6,205. */
 const CAP = Number(args.CAP ?? 6200), WAIT = Number(args.WAIT ?? YARD_WAIT_TICKS), TRACE = Number(args.TRACE ?? 3);
 const ROUNDS = Number(args.ROUNDS ?? Infinity);
-const spots = YARD_ROUNDS[Number(args.LOGS ?? 7) as 6 | 7 | 8];
-if (!spots) throw Error('LOGS must be 6, 7 or 8');
+const spots = args.LOGS === '4' ? CASTLE_ROUND : YARD_ROUNDS[Number(args.LOGS ?? 7) as 6 | 7 | 8];
+if (!spots) throw Error('LOGS must be 4 (the castle), 6, 7 or 8');
 
 const practice = process.env.SIM_LOCKSTEP === '1';
 let stopFlag = false, relogging = false, past = 0, relogs = 0, lowest = 99;
