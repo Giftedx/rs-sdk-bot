@@ -220,7 +220,7 @@ export async function runCampRoute(s: Session, crew: CampCrew, tools: Tools, cap
     /** False only after `hits` closed talks. */
     const act = async (label: string, o: Act): Promise<boolean> => {
         const wait = o.wait ?? 3, max = o.max ?? 60;
-        let sent = -1, planned = false, before = '', shut = false, still = 0, last = '', opened = false, near = false, retried = false, closed = 0;
+        let sent = -1, planned = false, before = '', shut = false, still = 0, last = '', opened = false, near = false, retried = false, closed = 0, strange = 0;
         for (let t = 0; t < max; t++) {
             await q.guard(label);
             if (o.ok()) { step(label); return true; }
@@ -230,6 +230,11 @@ export async function runCampRoute(s: Session, crew: CampCrew, tools: Tools, cap
             last = key;
             const click = () => { before = now; shut = !now; sent = s.tick(); planned = false; still = 0; opened = false; o.send(); };
             const scripted = !!(o.mash || o.plan || o.pats);
+            // A page of choices that this talk does not know. A click of the plan can still be on its way for two ticks.
+            const lost = () => {
+                const c: string[] = ((s.sdk.getDialog() as any)?.options ?? []).map((v: any) => String(v.text));
+                return c.length > 1 && !c.some(v => (o.pats ?? []).some(re => re.test(v)));
+            };
             if (!q.dialogOpen()) shut = true;
             if (q.dialogOpen() && sent >= 0 && s.tick() > sent && (!scripted || shut || now !== before)) {
                 still = 0;
@@ -241,7 +246,15 @@ export async function runCampRoute(s: Session, crew: CampCrew, tools: Tools, cap
                     planned = true;
                     await q.waitUntil(() => o.ok() || !!o.talk && !q.dialogOpen(), q.sendPlan(o.plan));
                     continue;
-                } else { await q.converse(o.pats ?? [], () => o.ok() || !q.dialogOpen(), 30); continue; }
+                } else if (lost()) {
+                    if (++strange < 3) { await waitTicks(s, 1); continue; }
+                    strange = 0;
+                    // A late click sent the talk down another branch: close it and talk again from the start.
+                    console.log(`TALK_AGAIN ${label} t=${s.tick()} ${now}`);
+                    closePage();
+                    await waitTicks(s, 1);
+                    click();
+                } else { await q.converse(o.pats ?? [], () => o.ok() || !q.dialogOpen() || lost(), 30); continue; }
             } else if (o.at && sent >= 0 && !near && !q.dialogOpen() && cheb(p, o.at) <= 3) {
                 near = true;
                 click();
