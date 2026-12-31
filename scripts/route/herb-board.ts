@@ -6,6 +6,7 @@
 // Usage: bun scripts/route/herb-board.ts <account> <meats|coast>
 import { countById } from '../../packages/core/src/inventory-count';
 import { componentId } from '../../packages/core/src/logout';
+import { isOwnKillLootBlockedResult } from '../../packages/core/src/loot/own-kill';
 import { targetsMe } from '../../packages/core/src/randomevents';
 import { canStepLocal } from '../../packages/core/src/reach';
 import { KARAMJA_SHIP_FARE } from '../../packages/core/src/walk';
@@ -41,6 +42,17 @@ const SPARE_RUNES = [AIR, WATER, EARTH, MIND, BODY];
 /** The minds that stay for Betty: with all 15 cast, the runes that were left gave 22 to 28 coins, and the boat costs 30. */
 const MINDS_FOR_BETTY = 4;
 const HUNT_TICKS = 500;
+/** The ticks for which a pile that the loot guard refused is left alone. An own kill can fall on the same tile later. */
+export const REFUSED_REST = 30;
+interface Pile { id: number; x: number; z: number }
+/** The piles of other players: the hunt walks past them and shoots its own animal. */
+export function refusedPiles() {
+    const at = new Map<string, number>(), key = (g: Pile) => `${g.id},${g.x},${g.z}`;
+    return {
+        note: (g: Pile, tick: number) => { at.set(key(g), tick); },
+        free: (g: Pile, tick: number) => tick - (at.get(key(g)) ?? -Infinity) >= REFUSED_REST,
+    };
+}
 
 type Quest = Awaited<ReturnType<typeof openQuest>>;
 
@@ -56,7 +68,12 @@ async function hunt(q: Quest, prey: Prey): Promise<void> {
     const npcs = () => (s.sdk.getState()?.nearbyNpcs ?? []).filter(n => prey.npcs.includes(n.id) && n.healthPercent !== 0);
     const tile = (n: { x: number; z: number; tileX?: number; tileZ?: number }) => ({ x: n.tileX ?? n.x, z: n.tileZ ?? n.z });
     const me = () => { const p = q.pos()!; return { x: p.worldX, z: p.worldZ }; };
-    const arrowsNear = () => (s.sdk.getState()?.groundItems ?? []).filter(g => g.id === ARROWS && g.distance <= 9).sort((g, h) => g.distance - h.distance)[0];
+    const refused = refusedPiles();
+    const take = async (g: Pile) => {
+        const r = await s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: g.id, reason: 'SDK' });
+        if (isOwnKillLootBlockedResult(r)) refused.note(g, s.tick());
+    };
+    const arrowsNear = () => (s.sdk.getState()?.groundItems ?? []).filter(g => g.id === ARROWS && g.distance <= 9 && refused.free(g, s.tick())).sort((g, h) => g.distance - h.distance)[0];
     const quiver = async () => { const a = s.sdk.getInventory().find(i => i.id === ARROWS); if (a) await s.bot.equipItem(a); };
     await quiver();
     const ammo = () => (s.sdk.getEquipment?.() ?? []).filter(Boolean).find(i => i.id === ARROWS)?.count ?? 0;
@@ -72,9 +89,9 @@ async function hunt(q: Quest, prey: Prey): Promise<void> {
         const a = ammo(), m = held(MIND);
         if (a < arrows || m < minds) { lastShot = now; speed = m < minds ? SPELL_TICKS : BOW_TICKS; shots++; }
         arrows = a; minds = m;
-        const meat = (s.sdk.getState()?.groundItems ?? []).filter(g => g.id === prey.drop).sort((g, h) => g.distance - h.distance)[0];
+        const meat = (s.sdk.getState()?.groundItems ?? []).filter(g => g.id === prey.drop && refused.free(g, now)).sort((g, h) => g.distance - h.distance)[0];
         if (meat) {
-            if (now - clicked >= 3) { clicked = now; await s.direct({ type: 'pickupItem', x: meat.x, z: meat.z, itemId: meat.id, reason: 'SDK' }); }
+            if (now - clicked >= 3) { clicked = now; await take(meat); }
             await q.waitTicks(1);
             continue;
         }
@@ -89,7 +106,7 @@ async function hunt(q: Quest, prey: Prey): Promise<void> {
         }
         if (foe.index !== target) { target = foe.index; chosen = now; clicked = -99; }
         const at = tile(foe), size = foe.size ?? 1, ready = Math.max(0, lastShot + speed - 1 - now);
-        const pile = (s.sdk.getState()?.groundItems ?? []).filter(g => g.id === ARROWS && g.distance <= 10).sort((g, h) => g.distance - h.distance)[0];
+        const pile = (s.sdk.getState()?.groundItems ?? []).filter(g => g.id === ARROWS && g.distance <= 10 && refused.free(g, now)).sort((g, h) => g.distance - h.distance)[0];
         const strike = prey.cast && (held(MIND) > MINDS_FOR_BETTY || (a === 0 && !held(ARROWS) && !pile)) ? strikeFor(level('Magic'), held) : undefined;
         // An empty quiver turns the next click into a punch beside the animal. The arrows of the pack go on first, then
         // those on the ground: the bear stands on most of them.
@@ -101,7 +118,7 @@ async function hunt(q: Quest, prey: Prey): Promise<void> {
                 continue;
             }
             if (pile) {
-                if (now - clicked >= 3) { clicked = now; await s.direct({ type: 'pickupItem', x: pile.x, z: pile.z, itemId: ARROWS, reason: 'SDK' }); }
+                if (now - clicked >= 3) { clicked = now; await take(pile); }
                 await q.waitTicks(1);
                 continue;
             }
@@ -128,7 +145,7 @@ async function hunt(q: Quest, prey: Prey): Promise<void> {
     for (let t = 0; t < (ammo() + held(ARROWS) < 16 ? 30 : 12); t++) {
         const pile = arrowsNear();
         if (!pile || prey === MEATS.at(-1)) break;
-        if (t % 3 === 0) await s.direct({ type: 'pickupItem', x: pile.x, z: pile.z, itemId: ARROWS, reason: 'SDK' });
+        if (t % 3 === 0) await take(pile);
         await q.waitTicks(1);
     }
     console.log(`HUNT ${JSON.stringify({ drop: prey.drop, ticks: s.tick() - start, shots, moves, arrows: ammo() + held(ARROWS), hpMin, ranged: level('Ranged'), magic: level('Magic'), hitpoints: level('Hitpoints') })}`);
