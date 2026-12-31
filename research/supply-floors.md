@@ -261,6 +261,10 @@ The `every` and `two` patterns lose because the bone under the delay is still in
 
 `FLOOR Prayer level=99 xp=999000 ticks=1260 actions=555 ... levelTicks=9 levelClears=3 bankTicks=121 bankCycles=20 mode=burst buryTicks=1130`.
 
+Floor from the source: 555 bones at 2 ticks are 1,109 ticks from the first click to the last. The pack holds 28, so the
+route needs 19 more loads, and a load costs at least 1 tick, because the server refuses clicks during the bury. That is
+1,128 ticks before the start is counted. The helpers cannot give bonemeal for the Ectofuntus: it is not tradeable.
+
 Supplies: 555 dragon bones (0 GE sellers live, `research/board-ranking.md`).
 
 ## Magic
@@ -458,6 +462,24 @@ tick, T0 = C+26):
   (`map_locaddunsafe`, active locs). The even rows (3290, 3292, 3294; 84 tiles) are free.
 - Open: a 157-tile snake of lightable tiles with walls at both row ends, or two shorter snakes joined by a short
   walk. Without it, the best measured route stays at about 780 ticks.
+
+### Firemaking with Jogre bones between the logs
+
+A log fire and a Jogre bone fire have separate clocks, so the 4 ticks of a log do not limit the bone. CODE-READ
+(`quest_tbwt/scripts/tbwt_jogre_bones.rs2:25-73`): the tinderbox on a Jogre bone in the pack drops that bone and starts a
+3-tick timer (Firemaking 30, no quest check). The timer lights a Jogre bone on the tile where the player then stands, for
+2,250 XP. A walk or a click on a ground item clears the timer. So the log after the start of the timer comes from the pack, and
+its fire pushes the player to the next tile, where a second bone lies. Each bone fire uses 2 bones and no ticks.
+
+Route (`scripts/firemaking-jogre.ts`): 139 logs and 48 bone fires in place of 157 logs. 8 helpers lay 191 items: logs 2,
+oak 4, willow 6, maple 10, yew 21, magic 100 (4 spare), Jogre bones 96. Jogres drop the bones.
+
+| Check (MEASURED, practice) | Result |
+|---|---|
+| `extra:fm-jogre-cadence`, 12 magic logs and 7 bone fires | 44 ticks, no log later than 4 ticks |
+| `extra:fm-jogre-specialist`, 16 seeds, fresh start to logout | 570-630, median 592; 15 of 16 at most 618 |
+
+The spread is the failed rolls below level 43. All of them come in the first 12 logs.
 
 ### Firemaking on a line: line search and helper drops
 
