@@ -2204,8 +2204,11 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
         'dragon-slayer': spec => stepSetting(spec, 'steel-nails.ts', NAIL_CASTS),
     },
     // A new account that plays for Attack 99 alone: four quests, and the fights of the last one bring Attack to the XP that its reward lacks.
+    // Tree Gnome Village needs six logs, and no fire moves the Attack board, so the Firemaking row cuts the logs alone. The knife
+    // (42 ticks) and the gloves of the ghost row are for later quests.
     'attack-board': {
-        ...PAID_START,
+        'restless-ghost': spec => stepReplace(spec, ' GHOST_ROUTE_KNIFE=1', '', ' GHOST_ROUTE_GLOVES=1', ''),
+        'fm-30-unlock': spec => ({ ...spec, checkSaves: undefined, steps: stepReplace(spec, 'fm-unlock.ts 30', 'fm-unlock.ts 1').steps.map(({ trains: _fires, ...step }) => step) }),
         'fight-arena': spec => stepSetting(spec, ' sweep arena', `ARENA_ATTACK_XP=${ARENA_LAST_XP}`),
     },
     // A new account that plays for Prayer 99 alone: four quests, then the bone yard (extra:solo-prayer-yard). The men give
