@@ -198,15 +198,20 @@ if (import.meta.main) {
             planned = true;
             const toKarim = () => walkCorners(main, [...[...TO_PALACE].reverse(), [3274, 3183]], 2, stopped);
             while (!await pickAwake(owner, /^al-kharid warrior$/i, WARRIOR_DAMAGE, () => level() >= LEVEL_BANDITS && coins() >= FEUD_COINS, stats.warriors)) {
+                // Nobody attacks him on the way to the kebabs, and without them he cannot go on.
+                leaving = true;
                 await toKarim();
                 await buyKebabs(main, Math.min(TOWN_MEALS, coins()), check);
+                leaving = false;
                 if (!mealsLeft(main)) throw Error('no coins for a meal');
                 await walkCorners(main, TO_PALACE, 2, stopped);
             }
             planned = false;
             if (mealsLeft(main) < DESERT_MEALS) {
+                leaving = true;
                 await toKarim();
                 await buyKebabs(main, TOWN_MEALS, check);
+                leaving = false;
             }
             phase('warriors');
         }
