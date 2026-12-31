@@ -304,7 +304,7 @@ export interface IronBeatOptions {
     readonly trace?: number;
     readonly respawn?: number;
 }
-export interface IronBeatResult { made: number; ticks: number; rate: number; misses: number; pairs: number; flips: number; damage: number; minHp: number; gaps: Record<number, number>; backs: Record<number, number> }
+export interface IronBeatResult { made: number; ticks: number; rate: number; misses: number; pairs: number; flips: number; damage: number; minHp: number; gaps: Record<number, number>; backs: Record<number, number>; thinkMs: [number, number, number] }
 
 export async function runIronBeat(s: Session, o: IronBeatOptions): Promise<IronBeatResult> {
     const ROCKS = IRON_BEAT_ROCKS, begin = s.tick(), makeOne = componentId('skill_multi3:make1_a');
@@ -320,6 +320,8 @@ export async function runIronBeat(s: Session, o: IronBeatOptions): Promise<IronB
     let castAt: number | undefined;
     let lead: 1 | 2 = 1, facing = s.sdk.getState()?.player?.combat?.targetType === 'player', waitTo = -99, castTick = begin - 1;
     let lastXp = s.sdk.getSkillXp('Mining') ?? 0;
+    /** The time from the state of a tick to the clicks of the miner, in ms. The live server does not wait for it. */
+    const think: number[] = [];
 
     let wanted = -1;
     o.link?.listen((tick, ago) => {
@@ -328,7 +330,7 @@ export async function runIronBeat(s: Session, o: IronBeatOptions): Promise<IronB
         if (ago > 0 && tick === wanted && waitTo > tick) { waitTo = -99; silent = Math.max(0, silent - 1); }
     });
     while (!o.stop() && !o.done(made)) {
-        const n = s.tick(), st = s.sdk.getState(), at = pos(s);
+        const n = s.tick(), woke = performance.now(), st = s.sdk.getState(), at = pos(s);
         if (!st || !at) { await waitTicks(s, 1); continue; }
         const locs = ROCKS.map(r => st.nearbyLocs.find(l => l.x === r.x && l.z === r.z && IRON_ROCKS.includes(l.id)));
         ROCKS.forEach((_, i) => {
@@ -443,11 +445,18 @@ export async function runIronBeat(s: Session, o: IronBeatOptions): Promise<IronB
         const gap = n + 1 - castTick;
         if (o.link && wanted !== n && gap >= CAST_TICKS && (gap >= LOCK_TICKS || castAt === n + 1 || (gap >= GUARD_TICKS && (castAt ?? 0) <= n))) { cast(); note += ' guard'; }
         o.link?.signal(n, wanted === n);
+        think.push(performance.now() - woke);
         if (n - begin < (o.trace ?? 0)) console.log(`BEAT ${n - begin} p=${at.x},${at.z} ${ore ? 'ORE' : failed ? 'FAIL' : '-'}${hit ? ' HIT' : ''} L${lead} d=${delay - n} up=${locs.map(u => (u ? 1 : 0)).join('')} made=${made}${note} ${(st.gameMessages ?? []).filter(m => m.tick === n).map(m => m.text).join('|')}`);
         await Promise.all(acts);
         await waitTicks(s, 1);
     }
-    return { made, ticks: s.tick() - begin, rate: (last - first) / Math.max(1, made - 1), misses, pairs, flips, damage, minHp, gaps, backs };
+    return { made, ticks: s.tick() - begin, rate: (last - first) / Math.max(1, made - 1), misses, pairs, flips, damage, minHp, gaps, backs, thinkMs: spread(think) };
+}
+
+/** The middle, the 99th percentile and the highest of some times. */
+export function spread(ms: readonly number[]): [number, number, number] {
+    const s = [...ms].sort((a, b) => a - b), at = (p: number) => Math.round(s[Math.floor(p * (s.length - 1))] ?? 0);
+    return [at(0.5), at(0.99), at(1)];
 }
 
 /** The pack of the helper: runes for one run, bronze armour (magic attack -65) and food for the wait. */

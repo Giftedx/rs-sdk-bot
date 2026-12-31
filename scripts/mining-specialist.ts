@@ -103,7 +103,7 @@ async function mineWithCaster(main: Session, link: CasterLink, isStopped: () => 
     if (!hit) throw Error('the helper did not cast at the meeting tile');
     const res = await runIronBeat(main, {
         stop: isStopped,
-        done: () => (main.sdk.getSkill('Mining')?.baseLevel ?? 0) >= 99,
+        done: made => (main.sdk.getSkill('Mining')?.baseLevel ?? 0) >= 99 || made >= Number(process.env.BEAT_ORES ?? Infinity),
         link,
         trace: Number(process.env.BEAT_TRACE ?? 0),
     });
