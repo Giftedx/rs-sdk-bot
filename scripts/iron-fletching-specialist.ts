@@ -1266,7 +1266,7 @@ export function planChopTick(input: {
     readonly logsStillNeeded: number;
     readonly make1ComponentId: number;
     readonly make5ComponentId: number;
-}): { packets: PlannedPacket[]; mode: 'reset_chop' | 'plain_chop' | 'cut_logs' | 'walk_tree' | 'wait' } {
+}): { packets: PlannedPacket[]; mode: 'reset_chop' | 'plain_chop' | 'cut_logs' | 'wait' } {
     const knife = input.inv.find(i => i.id === OBJ.KNIFE);
     const log = input.inv.find(i => i.id === OBJ.LOGS);
     const logCount = input.inv.filter(i => i.id === OBJ.LOGS).length;
@@ -1297,13 +1297,8 @@ export function planChopTick(input: {
         return { mode: 'wait', packets: [] };
     }
 
-    if (input.tree.dist > 4) {
-        assertNotWilderness(input.tree.x, input.tree.z, 'chop tree');
-        return {
-            mode: 'walk_tree',
-            packets: [{ type: 'walkTo', x: input.tree.x, z: input.tree.z, running: true }],
-        };
-    }
+    // The op on the tree itself walks there: a walk to the tile of the tree has no route and leaves the account still.
+    assertNotWilderness(input.tree.x, input.tree.z, 'chop tree');
 
     if (knife && log && logCount >= 1) {
         return {
@@ -1878,8 +1873,11 @@ export async function runIronFletchingSpecialist(
                 }
                 if (act.kind === 'steal_bakery') {
                     if (rt.stealAtBakerTuck) {
+                        // Below 25 the visit is for the level, so food does not end it. From 25 it is for the food.
+                        const forLevel = readSnapshot(s).thievingLevel < 25;
                         await rt.stealAtBakerTuck(s, {
-                            done: () => isStopped() || countFoodBites(readSnapshot(s).inv) >= act.targetBites || readSnapshot(s).thievingLevel >= 25,
+                            done: () => isStopped() || (forLevel ? readSnapshot(s).thievingLevel >= 25 : countFoodBites(readSnapshot(s).inv) >= act.targetBites),
+                            keep: () => countFoodBites(readSnapshot(s).inv) < act.targetBites,
                             deadline: s.tick() + 120,
                             hpLow: () => needsEat(readSnapshot(s).hp, readSnapshot(s).maxHp, 3),
                             walkTo: (t: Tile) => walkSafe(t, "baker's stall tuck", 0),
@@ -2033,6 +2031,10 @@ export async function runIronFletchingSpecialist(
                     make1ComponentId: make1,
                     make5ComponentId: make5,
                 });
+                if (beat.mode === 'wait' && !picked && cheb(snap, SPOTS.CATHERBY_TREE_HUB) > 4) {
+                    await walkSafe(SPOTS.CATHERBY_TREE_HUB, 'Catherby normal trees', 4, true);
+                    continue;
+                }
                 if (beat.packets.length > 0) dispatcher.stage(beat.packets);
                 await rt.waitTicks(s, beat.mode === 'reset_chop' ? 3 : 1);
                 continue;
