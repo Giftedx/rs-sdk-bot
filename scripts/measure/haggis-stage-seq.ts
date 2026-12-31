@@ -790,7 +790,7 @@ async function chargeFromKnights(name: string) {
         console.log(`CHARGE bank=${bank - start} arena=${arena - bank} charge=${main.tick() - arena}`);
         if (!await castTeleport(main, { spell: 'magic:lumbridge_teleport', x: 3222, z: 3218 }, stop)) throw Error('Mage Arena exit');
         // Kolodion leaves about 22 points. The guard spares them, and the captain of The Tourist Trap wins (hosted run 52912840985).
-        const prayed = main.tick(), altar = await rechargePrayerNearest(main, await getWorld(), { stop });
+        const prayed = main.tick(), altar = await rechargePrayerNearest(main, await getWorld());
         console.log(`CHURCH ok=${altar.ok} ticks=${main.tick() - prayed} ${altar.detail}`);
         if (!altar.ok) throw Error('Lumbridge altar ' + altar.detail);
         pass = true;

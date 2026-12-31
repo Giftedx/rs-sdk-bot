@@ -2250,54 +2250,6 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         inventory: [{ id: 4155, count: 1 }, { id: 772, count: 1 }, { id: 1590, count: 1 }, { id: 995, count: 15_000 }, { id: 329, count: 6 }, { id: 556, count: 146 }, { id: 555, count: 42 }],
         bank: [{ id: 175, count: 6 }, { id: 329, count: 60 }] },
     })),
-    // One camp from the stand, without and with the account's own cannon (slayer-cannon.ts). FIGHT_TICKS gives the ticks a kill.
-    ...([['trolls', 18, 57, 2848, 3678, 0, 900], ['fire giants', 16, 60, 2575, 9863, 0, 1110], ['lesser demons', 28, 60, 2837, 9556, 0, 790],
-      ['ice giants', 15, 60, 3056, 9573, 0, 700], ['black demons', 30, 60, 2862, 9776, 0, 1570], ['hellhounds', 31, 60, 2860, 9845, 0, 1160],
-      ['blue dragons', 25, 60, 2896, 9766, 0, 500], ['shadow warriors', 32, 60, 2701, 9775, 0, 670]] as const).flatMap(([name, task, left, x, z, level, xp]) => [false, true].map((cannon): BenchCase => ({
-      key: 'extra:slayer-camp-' + name.replace(' ', '-') + (cannon ? '-cannon' : '-plain'), script: 'scripts/measure/slayer-wound-bench.ts', preset: 'fresh_lumbridge',
-      scriptArgs: ['none', String(xp >= 900 ? 50 : 46), 'CAP=4000'], timeoutMs: 240_000,
-      pass: (s: string) => /^RESULT ok Slayer wound/m.test(s),
-      output: /SLAYER_TASK_TICKS \{"task":"[a-z ]+","ticks":(\d+)/,
-      presetConfig: { position: { x, z, level }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Agility: 99, Ranged: 1, Slayer: 1 },
-        varps: { 0: 11, 4: -1, 43: 1, 65: 10, 116: 15, 139: 75, 147: 6, 175: 12, 219: 80, 302: 61, 314: 80, 315: 8, 317: 50, 335: 110, 394: left, 395: task },
-        equipment: [{ id: 4151, count: 1, slot: 3 }, { id: 1731, count: 1, slot: 2 }, { id: 1540, count: 1, slot: 5 }, { id: 1133, count: 1, slot: 4 }, { id: 3105, count: 1, slot: 10 }],
-        inventory: [{ id: 4155, count: 1 }, { id: 1590, count: 1 }, { id: 295, count: 1 }, { id: 954, count: 1 }, { id: 995, count: 15_000 }, { id: 385, count: 4 }, { id: 563, count: 60 }, { id: 554, count: 60 }, { id: 556, count: 400 }, { id: 555, count: 60 }, { id: 557, count: 60 },
-          ...(cannon ? [6, 8, 10, 12].map(id => ({ id, count: 1 })).concat([{ id: 2, count: 1500 }]) : [])],
-        bank: [{ id: 175, count: 6 }, { id: 385, count: 60 }] },
-    }))),
-    // Fire giants with helpers who wound them first, without and with the cannon.
-    ...([[1, false], [2, false], [3, false], [2, true]] as const).map(([n, cannon]): BenchCase => ({
-      key: 'extra:slayer-wound-giants-' + n + (cannon ? '-cannon' : ''), script: 'scripts/measure/slayer-wound-bench.ts', preset: 'fresh_lumbridge',
-      scriptArgs: ['bcd'.slice(0, n).split('').map(x => `{bot:${x}}`).join(','), '50', 'CAP=4000'], timeoutMs: 240_000,
-      pass: (s: string) => /^RESULT ok Slayer wound/m.test(s),
-      output: /SLAYER_TASK_TICKS \{"task":"fire giants","ticks":(\d+)/,
-      presetConfig: { position: { x: 2575, z: 9890, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Agility: 99, Slayer: 1 },
-        varps: { 0: 11, 4: -1, 43: 1, 65: 10, 394: 60, 395: 16 },
-        equipment: [{ id: 4151, count: 1, slot: 3 }, { id: 1731, count: 1, slot: 2 }, { id: 1540, count: 1, slot: 5 }, { id: 1133, count: 1, slot: 4 }, { id: 3105, count: 1, slot: 10 }],
-        inventory: [{ id: 4155, count: 1 }, { id: 295, count: 1 }, { id: 954, count: 1 }, { id: 995, count: 15_000 }, { id: 385, count: 6 }, { id: 563, count: 60 }, { id: 554, count: 60 }, { id: 556, count: 400 }, { id: 555, count: 60 }, { id: 557, count: 60 },
-          ...(cannon ? [6, 8, 10, 12].map(id => ({ id, count: 1 })).concat([{ id: 2, count: 1500 }]) : [])],
-        bank: [{ id: 175, count: 6 }, { id: 385, count: 60 }] },
-      companions: 'bcd'.slice(0, n).split('').map((suffix, i) => ({ suffix, preset: 'fresh_lumbridge', presetConfig: {
-        position: { x: 2574 + i * 2, z: 9888, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Agility: 99 }, varps: { 65: 10 },
-        equipment: [{ id: 1333, count: 1, slot: 3 }, { id: 1731, count: 1, slot: 2 }, { id: 1540, count: 1, slot: 5 }, { id: 1133, count: 1, slot: 4 }],
-        inventory: [{ id: 385, count: 27 }] } })),
-    })),
-    // 37 trolls with 0 to 6 helpers who wound them first (slayer-escort.ts). The result is the ticks of the task.
-    ...([0, 1, 2, 3, 4, 6] as const).map((n): BenchCase => ({
-      key: 'extra:slayer-wound-trolls-' + n, script: 'scripts/measure/slayer-wound-bench.ts', preset: 'fresh_lumbridge',
-      scriptArgs: [n ? 'bcdefg'.slice(0, n).split('').map(x => `{bot:${x}}`).join(',') : 'none', '50', 'CAP=4000'], timeoutMs: 240_000,
-      pass: (s: string) => /^RESULT ok Slayer wound/m.test(s),
-      output: /SLAYER_TASK_TICKS \{"task":"trolls","ticks":(\d+)/,
-      presetConfig: { position: { x: 2848, z: 3678, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Agility: 99, Slayer: 1 },
-        varps: { 43: 1, 65: 10, 116: 15, 139: 75, 147: 6, 175: 12, 219: 80, 302: 61, 314: 80, 315: 8, 317: 50, 335: 110, 394: 57, 395: 18 },
-        equipment: [{ id: 4151, count: 1, slot: 3 }, { id: 1731, count: 1, slot: 2 }, { id: 1540, count: 1, slot: 5 }, { id: 1133, count: 1, slot: 4 }, { id: 3105, count: 1, slot: 10 }],
-        inventory: [{ id: 4155, count: 1 }, { id: 995, count: 15_000 }, { id: 385, count: 12 }, { id: 563, count: 60 }, { id: 554, count: 60 }, { id: 556, count: 400 }, { id: 555, count: 60 }, { id: 557, count: 60 }],
-        bank: [{ id: 175, count: 6 }, { id: 385, count: 60 }] },
-      companions: 'bcdefg'.slice(0, n).split('').map((suffix, i) => ({ suffix, preset: 'fresh_lumbridge', presetConfig: {
-        position: { x: 2846 + i % 3 * 2, z: 3676 + (i >> 1), level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Agility: 99 },
-        equipment: [{ id: 1333, count: 1, slot: 3 }, { id: 1731, count: 1, slot: 2 }, { id: 1540, count: 1, slot: 5 }, { id: 1133, count: 1, slot: 4 }, { id: 3105, count: 1, slot: 10 }],
-        inventory: [{ id: 385, count: 26 }] } })),
-    })),
     // The task ends with 64 Hitpoints and no food, and the laws are in the bank: the way out passes the Thrower Trolls on foot.
     {
       key: 'extra:slayer-trolls-hungry-exit', script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',

@@ -86,6 +86,11 @@ async function depositEverything(s: Session): Promise<void> {
     if (s.sdk.getInventory().length) throw Error('deposit left ' + s.sdk.getInventory().length + ' items');
 }
 
+/** Coins that the holder may spend on its walk to the arena: the gate of Al Kharid takes 10. */
+const WALK_COINS = 100;
+export const missingFromOffer = (offer: readonly { id: number; count: number }[]) =>
+    SLAYER_KIT_GIVE.filter(k => countById(offer, k.certId ?? k.id) < k.count - (k.id === 995 ? WALK_COINS : 0));
+
 /** One trade beside the chest of the Duel Arena, then Crafting 31 and Magic 45 from the bank. */
 async function kitLeg(s: Session, courier: string, stop: () => boolean): Promise<string> {
     // A duel ends beside the arenas, 20 tiles west of the chest.
@@ -96,9 +101,15 @@ async function kitLeg(s: Session, courier: string, stop: () => boolean): Promise
     if (bankCount(s, CHISEL) === 0) {
         await s.bot.closeBank();
         const at = s.tick();
+        let short = '';
         await fastTradeExternalReceive(s, [courier], {
             deadlineTick: at + 1_500, offerTimeoutTicks: 20,
-            acceptOffer: offer => SLAYER_KIT_GIVE.every(k => countById(offer, k.certId ?? k.id) >= k.count),
+            acceptOffer: offer => {
+                const missing = missingFromOffer(offer).map(k => `${k.id}:${countById(offer, k.certId ?? k.id)}/${k.count}`).join(' ');
+                if (missing !== short && offer.length) console.log(`SLAYER_KIT_SHORT ${missing || 'none'}`);
+                short = missing;
+                return !missing;
+            },
         });
         console.log(`SLAYER_KIT traded in ${s.tick() - at} ticks`);
         await depositEverything(s);

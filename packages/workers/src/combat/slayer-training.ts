@@ -48,8 +48,6 @@ import { nearestBanks } from '../quest/sweep-plan';
 import { TAVERLEY_ROUTE } from './melee-gather';
 import { reclaimAntiDragonShieldFromDuke } from './ranged-dragons';
 import { slayerBones } from './slayer-bones';
-import { slayerCannon, type SlayerCannon, CANNON_KIT, cannonSlots, cannonWithdrawals } from './slayer-cannon';
-import { woundBoardOf } from './slayer-escort';
 import { crowdLeaves, isCrowdStall, meanOthers, pickSlayerSite, slayerKillTicks, waitCrowdGone, type CrowdWait } from './slayer-crowd';
 import { watchFightTicks } from './swing-gaps';
 import { killWalk, watchNpcRespawns } from './npc-spot';
@@ -928,8 +926,6 @@ export function shouldLootSlayerLawRunes(ownedLaws: number, remainingXp: number,
     return remainingXp >= 30_000 && ownedLaws < 90 && hasSpaceOrStack;
 }
 
-/** Ticks that the slayer waits for a wounded monster before it starts a whole one. */
-const WOUND_WAIT_TICKS = 5;
 export function slayerTarget(
     s: Session,
     site: Camp,
@@ -944,12 +940,10 @@ export function slayerTarget(
     const radius = 15;
     const excluded = opts?.excluded;
     const now = opts?.now ?? (typeof s.tick === 'function' ? s.tick() : 0);
-    const board = woundBoardOf(s);
     const candidates = st.nearbyNpcs.flatMap(n => {
-        const defending = isNpcTargetingMe(st, n, self), wounded = !!board?.ready(n.index);
-        if (board?.busy(n.index) && !defending) return [];
+        const defending = isNpcTargetingMe(st, n, self);
         if (n.reachable === false || !site.ids.includes(n.id) || n.hp === 0 || findAttackOp(n) === undefined ||
-            (!wounded && (isNpcTargetingOtherPlayer(st, n, self) || (n.inCombat && !defending))) ||
+            isNpcTargetingOtherPlayer(st, n, self) || (n.inCombat && !defending) ||
             (!defending && excluded && (excluded.get(n.index) ?? -Infinity) > now)) return [];
         const to = { x: n.tileX ?? n.x, z: n.tileZ ?? n.z };
         // A worker can step beyond the camp boundary while the player closes. Finish a short pursuit
@@ -957,13 +951,11 @@ export function slayerTarget(
         const pursuing = n.index === victim;
         const limit = plan && (pursuing || defending) ? 2 * radius : radius;
         if (Math.max(Math.abs(to.x - site.x), Math.abs(to.z - site.z)) > limit) return [];
-        return [{ n, defending, pursuing, wounded, to }];
-    }).sort((a,b) => Number(b.defending && b.wounded) - Number(a.defending && a.wounded) || Number(b.defending) - Number(a.defending) || Number(b.wounded) - Number(a.wounded) ||
+        return [{ n, defending, pursuing, to }];
+    }).sort((a,b) => Number(b.defending) - Number(a.defending) ||
         Number(b.pursuing) - Number(a.pursuing) ||
         Number(!a.defending && !!site.spare?.includes(a.n.id)) - Number(!b.defending && !!site.spare?.includes(b.n.id)) ||
         Number(site.first?.includes(b.n.id) ?? false) - Number(site.first?.includes(a.n.id) ?? false) || a.n.distance - b.n.distance);
-    // A wounded monster that is nearly free is worth the wait.
-    if (board && candidates.length && !candidates.some(c => c.defending || c.pursuing || c.wounded) && board.soon(WOUND_WAIT_TICKS)) return;
     if (!plan) return candidates[0]?.n;
     // The client's reachable flag includes long paths across walls/tunnels (e.g. 153-tile Kalphite tunnels
     // or 24-38 tile routes around Taverley Hellhounds' central rock wall, exceeding server findPathToEntity's 25-step cap).
@@ -2821,21 +2813,7 @@ export function slayerPulseView(state: ReturnType<Session['sdk']['getState']>, c
     };
 }
 
-const cannons = new WeakMap<Session, SlayerCannon>();
-const cannonOf = (s: Session): SlayerCannon => {
-    const c = cannons.get(s) ?? slayerCannon(s);
-    cannons.set(s, c);
-    return c;
-};
-async function hunt(...args: Parameters<typeof huntCamp>): Promise<number> {
-    try {
-        return await huntCamp(...args);
-    } finally {
-        const [s, , , stop] = args;
-        if (!stop() && cannonOf(s).near()) await cannonOf(s).pickUp();
-    }
-}
-async function huntCamp(s: Session, task: { name: SlayerTaskName; left: number }, done: () => boolean, stop: () => boolean, walk: Walk, poison: PoisonState, remainingXp = 0, crowd: { site: Camp; leave: boolean; food?: boolean } = { site: slayerCamp(task.name, k => s.sdk.getSkill(k)?.baseLevel ?? 1), leave: false }): Promise<number> {
+async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, done: () => boolean, stop: () => boolean, walk: Walk, poison: PoisonState, remainingXp = 0, crowd: { site: Camp; leave: boolean; food?: boolean } = { site: slayerCamp(task.name, k => s.sdk.getSkill(k)?.baseLevel ?? 1), leave: false }): Promise<number> {
     const bones = slayerBones(s);
     const eater = s as { eatAtHp?: number };
     let site: Camp = task.name === 'blue dragons' && bones.pay() ? GROWN_DRAGON_CAMP : crowd.site;
@@ -2952,8 +2930,6 @@ async function huntCamp(s: Session, task: { name: SlayerTaskName; left: number }
     try {
         await enterSite();
         if (stop()) return 0;
-        const cannon = cannonOf(s);
-        await cannon.place(site, task.name);
         // The fight ticks by cause for each task (swing-gaps.ts). A bank, altar or food trip is `away`.
         fightTicks = watchFightTicks(s, { ids: new Set(site.ids), speed: () => inferWeaponSpeedTicks(weaponNow()?.id, weaponNow()?.name),
             away: () => !near(s, site, 45) });
@@ -3005,11 +2981,10 @@ async function huntCamp(s: Session, task: { name: SlayerTaskName; left: number }
         let victimSince = -1, victimLastProgress = -1, victimLastHp: number | undefined, lastRefusalTick = -1;
         let lastPosX: number | undefined, lastPosZ: number | undefined;
         let lastRepositionAt = -99, lastPatrolAt = -99, emptySince: number | undefined;
-        let lastLevelClick = -99, leastGain = Infinity;
+        let lastLevelClick = -99;
         let crowdBox = slayerSiteBox(site);
         let campFrom = s.tick(), ownDamage = 0, damageAt = s.tick(), victimHit = false, victimBeside = false;
         const skipNpcUntil = new Map<number, number>();
-        const board = woundBoardOf(s);
         while (!stop()) {
             observeSpecialAttackInputDelay(s);
             const state = s.sdk.getState();
@@ -3027,11 +3002,6 @@ async function huntCamp(s: Session, task: { name: SlayerTaskName; left: number }
                 return true;
             };
             if (xp() > last) {
-                if (board) { board.stats[board.wounds.has(victim ?? -1) ? 'taken' : 'fresh']++; console.log('WOUND_KILL ' + JSON.stringify({ xp: xp() - last, ticks: s.tick() - victimSince, at: s.tick(), dealt: board.wounds.get(victim ?? -1)?.dealt ?? 0 })); board.drop(victim); }
-                // The cannon can end a second monster in the tick of the victim's death.
-                const gain = xp() - last;
-                leastGain = Math.min(leastGain, gain);
-                if (cannon.placed() && gain > leastGain && gain % leastGain === 0) credited += gain / leastGain - 1;
                 last = xp();
                 since = s.tick();
                 lastRepositionAt = -99;
@@ -3068,7 +3038,7 @@ async function huntCamp(s: Session, task: { name: SlayerTaskName; left: number }
                         countById(invNow, 995) + countById(s.bankView?.() ?? [], 995));
                     if (coins && (invNow.length < 28 || countById(invNow, 995) > 0)) await s.bot.pickupItem(coins);
                 }
-                if (credited >= task.left || done()) {
+                if (credited === task.left || done()) {
                     await bones.last();
                     return credited;
                 }
@@ -3136,8 +3106,7 @@ async function huntCamp(s: Session, task: { name: SlayerTaskName; left: number }
                 victimHit = true;
             }
             damageAt = Math.max(damageAt, ...(state.combatEvents ?? []).map(e => e.tick));
-            if (board) { board.camp = activeSite; board.victim = victim; }
-            const inBoxNow = (state.nearbyPlayers ?? []).filter(o => !board?.helpers.some(h => h.toLowerCase() === o.name.toLowerCase()) && o.x >= crowdBox.minX && o.x <= crowdBox.maxX && o.z >= crowdBox.minZ && o.z <= crowdBox.maxZ).length;
+            const inBoxNow = (state.nearbyPlayers ?? []).filter(o => o.x >= crowdBox.minX && o.x <= crowdBox.maxX && o.z >= crowdBox.minZ && o.z <= crowdBox.maxZ).length;
             others = meanOthers(others, inBoxNow);
             const { minTicks: minStall, maxTicks: maxStall } = slayerStallBudget(task.name, site === GROWN_DRAGON_CAMP, victim !== undefined && victimHit);
             const stalled = slayerCreditStalled(s.tick(), since, victim, state.combatEvents, maxStall, minStall);
@@ -3218,7 +3187,7 @@ async function huntCamp(s: Session, task: { name: SlayerTaskName; left: number }
                 }
                 const refusalAfter = Math.max(victimSince, lastRefusalTick);
                 const refusalTick = sawTargetRefusalMessage(state.gameMessages, refusalAfter);
-                const targetedByOther = !!active && !board && isNpcTargetingOtherPlayer(state, active, self);
+                const targetedByOther = !!active && isNpcTargetingOtherPlayer(state, active, self);
                 if (active && active.distance <= 1) victimBeside = true;
                 const chased = chaseEnded({ now, victimSince, hit: victimHit, beside: victimBeside });
                 if (chased) console.log('SLAYER_CHASE_ENDED ' + JSON.stringify({ task: task.name, npc: victim, at: [player.worldX, player.worldZ], ticks: now - victimSince }));
@@ -3237,10 +3206,6 @@ async function huntCamp(s: Session, task: { name: SlayerTaskName; left: number }
             const noFight = victim === undefined && !state.nearbyNpcs.some(n => site.ids.includes(n.id) && n.hp !== 0);
             if (await bones.take(noFight)) continue;
             if (bones.bury(noFight)) {
-                await waitTicks(s, 1);
-                continue;
-            }
-            if (!isInputDelayed(s, s.tick()) && await cannon.tick()) {
                 await waitTicks(s, 1);
                 continue;
             }
@@ -3394,7 +3359,7 @@ export function aggressiveFallbackStyle(
     return tab.styles.find(isAgg)?.index;
 }
 
-const SLAYER_STACKABLE_IDS: ReadonlySet<number> = new Set([2, 995, 554, 555, 556, 557, 563]);
+const SLAYER_STACKABLE_IDS: ReadonlySet<number> = new Set([995, 554, 555, 556, 557, 563]);
 const slayerPackLimit = (hasNecklace: boolean) => hasNecklace ? 23 : 22;
 
 export function slayerWithdrawals(pack: Stock, bank: Stock, magic = 1, maxCasts = 15, equipment: Stock = []) {
@@ -3419,8 +3384,6 @@ export function slayerWithdrawals(pack: Stock, bank: Stock, magic = 1, maxCasts 
     if (necklace) take(necklace, 1);
     const antiReqs = antidoteWithdrawals(pack, bank, 2 * bottle, Math.max(0, 2 - antidotes.reduce((n, d) => n + countById(pack, d.id), 0)));
     for (const r of antiReqs) { requests.push(r); usedSlots += r.amount; }
-    for (const r of cannonWithdrawals(pack, bank)) take(r.id, r.amount);
-    const cannon = cannonSlots(pack) || Math.min(5, requests.filter(r => CANNON_KIT.includes(r.id)).length);
     // Camelot and Falador share the same law and air stacks. Load up to maxCasts
     // in one visit (plus Air buffer for mid-grind looted Laws) so later tasks need no bank stop.
     const owned = (id: number) => have(id) + countById(bank, id);
@@ -3445,7 +3408,7 @@ export function slayerWithdrawals(pack: Stock, bank: Stock, magic = 1, maxCasts 
     // Withdraw already-banked Super Attack / Super Strength vials into spare slots (<= 20 total slots) for free combat DPS.
     const takeBoosts = (ids: readonly number[], maxVials: number) => {
         const heldVials = countById(pack, ids);
-        let want = Math.min(maxVials - heldVials, Math.max(0, 20 + Math.min(4, cannon) - usedSlots));
+        let want = Math.min(maxVials - heldVials, Math.max(0, 20 - usedSlots));
         for (const id of ids) {
             if (want <= 0) break;
             want -= take(id, want);
@@ -3453,7 +3416,7 @@ export function slayerWithdrawals(pack: Stock, bank: Stock, magic = 1, maxCasts 
     };
     // Attack alone can fill the remaining slots. Keep one of each when both fit, then favour max hit.
     const strength = countById(pack, SUPER_STRENGTH_IDS);
-    const room = 20 + Math.min(4, cannon) - usedSlots;
+    const room = 20 - usedSlots;
     const reserveAttack = (room >= 2 || strength > 0) && !countById(pack, SUPER_ATTACK_IDS) && countById(bank, SUPER_ATTACK_IDS) > 0;
     takeBoosts(SUPER_STRENGTH_IDS, Math.min(4, strength + room - Number(reserveAttack)));
     takeBoosts(SUPER_ATTACK_IDS, 4);
@@ -3464,7 +3427,7 @@ export function slayerWithdrawals(pack: Stock, bank: Stock, magic = 1, maxCasts 
     const needShield = !have(ANTI_DRAGON_SHIELD) && !countById(equipment, ANTI_DRAGON_SHIELD);
     const slots = Number(!have(DUSTY_KEY)) + Number(needShield) + Number(!owned(GEM));
     if (owned(DUSTY_KEY) && (!needShield || owned(ANTI_DRAGON_SHIELD)) &&
-        usedSlots + slots <= Math.min(27, cannon + slayerPackLimit(holdsGamesNecklace(pack) || necklace !== undefined))) {
+        usedSlots + slots <= slayerPackLimit(holdsGamesNecklace(pack) || necklace !== undefined)) {
         if (!have(DUSTY_KEY)) take(DUSTY_KEY, 1);
         if (needShield) take(ANTI_DRAGON_SHIELD, 1);
     }
@@ -3504,7 +3467,7 @@ async function provision(s: Session, walk: Walk, stop: () => boolean, forceBank 
     const packOutOfTele = magic >= 25 && countById(inv(), 563) === 0 && countById(bankSnap, 563) >= 4
         && countById(inv(), 556) + countById(bankSnap, 556) >= 12;
     const lowFoodOrPoisoned = !!poison?.poisoned || foodCount === 0 || (foodCount < 2 && hp < 60);
-    const packLimit = Math.min(27, cannonSlots(inv()) + slayerPackLimit(holdsGamesNecklace(inv())));
+    const packLimit = slayerPackLimit(holdsGamesNecklace(inv()));
     if (!forceBank && !lowFoodOrPoisoned && !packOutOfTele && armed(s) && inv().length <= packLimit && countById(inv(), 995) >= slayerMinCoinReserve(ownedIds())) return;
     const cavernTeleport = inLighthouseCavern(s.sdk.getState()?.player) && canCastCamelot(inv(), magic);
     if (!cavernTeleport) await leaveCamp(s, walk, stop);
@@ -3515,7 +3478,7 @@ async function provision(s: Session, walk: Walk, stop: () => boolean, forceBank 
     if (!(await ensureBankOpen(s, { requireObservation: true, stop })).ok || stop()) throw Error('Slayer bank unavailable');
     let observedBank: Stock = s.bankView?.() ?? [];
     try {
-        await depositPack(s, i => CANNON_KIT.includes(i.id) || [995, GEM, EARMUFFS, MIRROR_SHIELD, LEAF_BLADED_SPEAR, GLARIAL_AMULET, DRAMEN_STAFF, DUSTY_KEY, ROPE, PASS, 554, 555, 556, 557, 563].includes(i.id) || BOOST_POTION_IDS.has(i.id) || (GAMES_NECKLACE_IDS as readonly number[]).includes(i.id));
+        await depositPack(s, i => [995, GEM, EARMUFFS, MIRROR_SHIELD, LEAF_BLADED_SPEAR, GLARIAL_AMULET, DRAMEN_STAFF, DUSTY_KEY, ROPE, PASS, 554, 555, 556, 557, 563].includes(i.id) || BOOST_POTION_IDS.has(i.id) || (GAMES_NECKLACE_IDS as readonly number[]).includes(i.id));
         const trainSkill = slayerTrainSkill(skill => s.sdk.getSkill(skill)?.baseLevel ?? 1);
         await reconcileCombatLoadout(s, { style: 'melee', trainSkill, bankOpen: true,
             leaveBankOpen: true, strict: true, label: 'Slayer', stop, pin: slayerRobes(s), loadout: { requireWeapon: true, allowSharedXp: true } });

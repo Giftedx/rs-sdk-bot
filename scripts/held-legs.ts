@@ -5,7 +5,8 @@ import { resolve } from 'node:path';
 import { finish, openBot, type OpenBotOptions } from '../packages/core/src/bot';
 import type { Step } from '../packages/core/src/chain-step';
 import { hasStopFile } from '../packages/core/src/practice-paths';
-import { DROPPED_SESSION_REASON } from '../packages/core/src/session-admission';
+import { holdSessionPrayer } from '../packages/core/src/prayer-guard';
+import { holdSessionEater } from '../packages/core/src/sustain';
 import type { Session } from '../packages/core/src/inprocess';
 import { indentWriter } from '../packages/core/src/run-child';
 import { executionContext } from '../vendor/rs-sdk/sdk/execution-context';
@@ -19,6 +20,10 @@ export interface HeldAccount {
     end(ok: boolean, detail: string): Promise<never>;
 }
 
+// openBot reads these switches at the login, and the legs share one login. So the login takes the switches of the whole run,
+// and a leg that turns a guard off holds that guard while it plays.
+const GUARD_KEYS = ['PRAYER_GUARD', 'EAT_GUARD', 'RANDOM_EVENTS'] as const;
+
 export function holdAccount(account: string): HeldAccount {
     const key = account.toLowerCase();
     const write = indentWriter(text => process.stdout.write(text));
@@ -26,23 +31,36 @@ export function holdAccount(account: string): HeldAccount {
     const record = { script: process.argv[1]!, argv: process.argv.slice(2), env: { ...process.env } };
     const log = (line: string) => { process.stdout.write(line + '\n'); };
     let live: Session | null = null, ended = false, cut = false;
+    const runSwitches = GUARD_KEYS.map(k => [k, process.env[k]] as const);
+    const login = async (name: string, routed: OpenBotOptions): Promise<Session> => {
+        const ofLeg = GUARD_KEYS.map(k => [k, process.env[k]] as const);
+        const put = (switches: readonly (readonly [string, string | undefined])[]) => {
+            for (const [k, v] of switches) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+        };
+        put(runSwitches);
+        try { return await executionContext.exit(() => openBot(name, { ...routed, record, log, stopLimit: true })); } finally { put(ofLeg); }
+    };
     const play = async (step: Step): Promise<string> => {
         let loan: BorrowedSessionHandle | null = null;
-        let release = () => {};
+        let release = () => {}, releaseHolds = () => {};
         const open: typeof openBot = async (name, o) => {
             if (name.toLowerCase() !== key) throw Error(`a leg of ${account} opened ${name}`);
             // The session outlives the step that opens it, so it stays outside the abort scope of that step.
             const real = live && !ended ? live : await openRoutedSession(
-                routed => executionContext.exit(() => openBot(name, { ...routed, record, log, stopLimit: true })), o as OpenBotOptions);
+                routed => login(name, routed), o as OpenBotOptions);
             if (live !== real) {
                 live = real;
                 ended = cut = false;
-                void real.ended?.then(e => { if (live === real) { ended = true; cut = e?.reason === DROPPED_SESSION_REASON; } }, () => { if (live === real) ended = true; });
+                void real.ended?.then(e => { if (live === real) { ended = true; cut = e?.reason === 'disconnected'; } }, () => { if (live === real) ended = true; });
             }
             release();
             release = adoptStopRoute(real, o);
             const handle = loan = borrowSession(real, { restoreEater: true });
-            lendRelog(handle, real, { isActive: () => live === real && !ended, release, onLoggedOut: () => { ended = true; }, log: line => write(line + '\n') });
+            releaseHolds();
+            const holds = [process.env.PRAYER_GUARD === '0' ? holdSessionPrayer(real.sdk) : null, process.env.EAT_GUARD === '0' ? holdSessionEater(real.sdk) : null];
+            releaseHolds = () => { for (const h of holds.splice(0)) h?.release(); };
+            lendRelog(handle, real, { // A lost connection ends the session before the leg asks for its new login.
+                isActive: () => live === real, release, onLoggedOut: () => { ended = true; }, log: line => write(line + '\n') });
             await closeLentDialog(real);
             return handle.session;
         };
@@ -51,6 +69,7 @@ export function holdAccount(account: string): HeldAccount {
             if ((loan as BorrowedSessionHandle | null)?.realEnded()) ended = true;
             return res.result || 'RESULT fail no result';
         } finally {
+            releaseHolds();
             release();
             (loan as BorrowedSessionHandle | null)?.cleanup();
         }
