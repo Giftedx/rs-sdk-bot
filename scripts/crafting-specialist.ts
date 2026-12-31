@@ -401,6 +401,7 @@ async function cutUnlockedGems(
  let preRequested = false;
  let pendingDialogs = 0;
  let prevBaseLevel = skillLevel(spec, 'Crafting');
+ const lastTicks: string[] = [];
 
  while (spec.tick() < deadlineTick) {
   const curBase = skillLevel(spec, 'Crafting');
@@ -416,6 +417,8 @@ async function cutUnlockedGems(
 
   const stNow = spec.sdk.getState();
   const { gems, batch, willLevel } = selectCutGemBatch(inv, curBase, skillXp(spec, 'Crafting'), 5);
+  lastTicks.push(`${spec.tick()}:lvl${curBase}/xp${skillXp(spec, 'Crafting')}/gems${gems.length}/cut${batch.length}/bank${stNow?.bank?.isOpen ? 1 : 0}/dlg${stNow?.dialog?.isOpen ? 1 : 0}/leave${leaveGems}`);
+  if (lastTicks.length > 6) lastTicks.shift();
   if (!batch.length) return { preRequested, pendingDialogs };
   if (leaveGems > 0 && gems.length <= leaveGems) {
    if (stNow?.bank?.isOpen || !openBankOnFinal) return { preRequested, pendingDialogs };
@@ -495,7 +498,10 @@ async function cutUnlockedGems(
  console.log(
   `CUT_CAP_DIAG tick=${spec.tick()} lvl=${skillLevel(spec, 'Crafting')} xp=${skillXp(spec, 'Crafting')} bankOpen=${!!diagSt?.bank?.isOpen} modal=${diagSt?.modalOpen}/${diagSt?.modalInterface} dlg=${!!diagSt?.dialog?.isOpen} invGems=${JSON.stringify(spec.sdk.getInventory().filter(i => GEM_TIER_IDS.has(i.id)).map(i => i.id))}`,
  );
- throw Error('crafting gem cut exceeded cap');
+ const endInv = spec.sdk.getInventory();
+ throw Error(
+  `crafting gem cut exceeded cap: ${lastTicks.join(' ')} gems=${endInv.filter(i => i.id !== ITEM_IDS.chisel).slice(0, 6).map(i => `${i.id}@${i.slot}`).join(',')} chisel=${endInv.find(i => i.id === ITEM_IDS.chisel)?.slot}`,
+ );
 }
 
 /**
