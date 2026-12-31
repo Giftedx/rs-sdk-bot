@@ -60,8 +60,9 @@ test('the archer ends his crab before he leaves the idle zones, and leaves the a
 });
 
 test('the road to the crabs goes on from the part where the account stands', () => {
-    expect(roadAhead({ x: 2816, z: 3440 }).map(p => p.z)).toEqual([3568, 3606, 3642, 3720]);
-    expect(roadAhead({ x: 2658, z: 3584 }).map(p => p.z)).toEqual([3606, 3642, 3720]);
-    expect(roadAhead({ x: 2670, z: 3625 }).map(p => p.z)).toEqual([3642, 3720]);
+    expect(roadAhead({ x: 2816, z: 3440 }).map(p => p.z)).toEqual([3588, 3626, 3652, 3720]);
+    expect(roadAhead({ x: 2662, z: 3598 }).map(p => p.z)).toEqual([3588, 3626, 3652, 3720]);
+    expect(roadAhead({ x: 2656, z: 3588 }).map(p => p.z)).toEqual([3626, 3652, 3720]);
+    expect(roadAhead({ x: 2670, z: 3625 }).map(p => p.z)).toEqual([3652, 3720]);
     expect(roadAhead({ x: 2694, z: 3660 }).map(p => p.z)).toEqual([3720]);
 });
