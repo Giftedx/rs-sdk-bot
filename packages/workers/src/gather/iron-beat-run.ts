@@ -14,8 +14,8 @@ export const IRON_BEAT_ROCKS: readonly Spot[] = [[3099, 3765], [3099, 3766], [30
     .map(([x, z]) => ({ x: x!, z: z! }));
 /** The miner takes its first cast at MEET, where no monster comes. Row 3767 is clear from there to START, so the helper sees the miner all the way. */
 export const MEET: Spot = { x: 3126, z: 3767 }, START: Spot = { x: 3100, z: 3767 };
-/** CAST_FROM is 7 tiles from the last rock, the reach of a shortbow: the miner turns to the helper after a hit and does not walk. */
-export const MEET_FROM: Spot = { x: 3117, z: 3767 }, CAST_FROM: Spot = { x: 3107, z: 3767 };
+/** CAST_FROM is at most 7 tiles from each tile beside the rocks, the reach of a shortbow: the miner turns to the helper after a hit and does not walk. */
+export const MEET_FROM: Spot = { x: 3117, z: 3767 }, CAST_FROM: Spot = { x: 3105, z: 3767 };
 const KNIFE = 946, LOG = 1511, IRON_ORE = 440, IRON_ROCKS = [2092, 2093], AIR_RUNE = 556, MIND_RUNE = 558, FOOD = [385, 379, 361];
 const AFK_COUNT = 1_000;
 
@@ -48,7 +48,7 @@ export class AfkSquares {
 }
 
 /** The middle of the helper's tiles CAST_FROM and MEET_FROM. A square with its centre within 4 tiles of it holds both. */
-const HOME: Spot = { x: 3112, z: 3767 };
+const HOME: Spot = { x: 3111, z: 3767 };
 /** Tiles 11 steps apart in x: each one starts a new square. `last` is the centre of the newest square, east of the mine. */
 export function squareSteps(last: Spot): { mid: Spot; home: Spot; wait: Spot } | undefined {
     const mid = { x: last.x - 11, z: Math.max(last.z - 11, Math.min(last.z + 11, 3771)) }, home = { x: mid.x - 11, z: HOME.z };
