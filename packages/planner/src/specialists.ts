@@ -137,7 +137,7 @@ export const MAXED_SPECIALIST_SUPPLIES: readonly SpecialistSupplyItem[] = ([
 ] as const).map(([id, name, count]) => supply(id, name, count, 'Maxed'));
 /** Sweeps take quest items only from their strict sources. */
 export const MAXED_RUN_ENV = { QUEST_SWEEP_STRICT_SOURCES: '1', CAP: '150000' } as const;
-export const MAXED_PLAN_TICKS = 88_000;
+export const MAXED_PLAN_TICKS = 86_900;
 /** One supplier with notes and the Castle Wars chest (scripts/magic-specialist.ts). */
 export const MAGIC_BANK_ENV = { MAGIC_KIT: 'bank', CAP: '1600' } as const;
 /** One supplier, casts on the walk to the Mage Arena, and Gundai's bank (scripts/mage-specialist.ts). */
