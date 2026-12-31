@@ -1054,6 +1054,41 @@ test('a walk that stands still beside a monster that blocks its tile plans round
     expect(avoided[0]).toBe(0);
 });
 
+// Trees of Draynor (npc 152, blockwalk=all): the walk stood still at its start and planned its path before it saw the tree at
+// 3138,3352. Beside the tree it clicked one tile back and one tile on for 300 ticks.
+test('a walk that meets a monster on its planned path never clicks back along that path', async () => {
+    let at = { x: 3000, z: 3200 }, click = at, tick = 0, turns = 0, dir = 0;
+    const listeners = new Set<() => void>(), tree = { x: 3010, z: 3200 };
+    const seen = () => tree.x - at.x <= 6 ? [tree] : [];
+    const deps: PathDeps = {
+        pos: () => ({ ...at, level: 0 }),
+        onTick: cb => { listeners.add(cb); return () => listeners.delete(cb); },
+        walk: (x, z) => { click = { x, z }; },
+        interactLoc: () => {},
+        locs: () => [],
+        blockers: seen,
+        plan: (_l, from, to, avoid) => avoid?.length && from.x < tree.x
+            ? [{ x: from.x, z: 3201 }, { x: tree.x + 1, z: 3201 }, { x: tree.x + 2, z: 3200 }, to] : [{ x: to.x, z: to.z }],
+    };
+    const walk = walkPath(deps, [{ x: 3030, z: 3200, tol: 1 }]);
+    let r: Awaited<typeof walk> | null = null;
+    for (let i = 0; i < 80 && !r; i++) {
+        r = await Promise.race([walk, Promise.resolve(null)]);
+        const x0 = at.x;
+        if (++tick > 4) {
+            const dx = Math.sign(click.x - at.x), dz = Math.abs(click.x - at.x) > Math.abs(click.z - at.z) ? 0 : Math.sign(click.z - at.z);
+            const shut = (x: number, z: number) => x === tree.x && z === tree.z;
+            if (!shut(at.x + dx, at.z + dz) && !(dx && dz && (shut(at.x + dx, at.z) || shut(at.x, at.z + dz)))) at = { x: at.x + dx, z: at.z + dz };
+        }
+        const d = Math.sign(at.x - x0);
+        if (d && dir && d !== dir) turns++;
+        if (d) dir = d;
+        for (const l of [...listeners]) l();
+    }
+    expect(r?.ok).toBe(true);
+    expect(turns).toBe(0);
+});
+
 test('a monster that shuts the only way leaves the walk on its planned path', async () => {
     let at = { x: 3000, z: 3200 }, tick = 0;
     const listeners = new Set<() => void>(), tree = { x: 3010, z: 3200 }, clicks: { x: number; z: number }[] = [];

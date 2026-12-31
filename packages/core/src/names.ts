@@ -18,7 +18,7 @@ export const NAMES = {
     crafting: ['Ballspinner', 'Crownjewels', 'Familyjewel', 'Glassblower', 'CutMyJewels'],
     combat: ['Swordinhand', 'BraveHardon', 'TossTheCaber', 'Swordswallow', 'Unsheathed', 'Hiltsdeep', 'BigSwinger', 'RockSolid', 'FullBlooded', 'HaggisMelee', 'HaggisStr', 'HaggisAttack', 'HaggisDef', 'HaggisRange'],
     ranged: ['Shaftshooter', 'Earlyshooter', 'Pullmybow', 'Quiverfull'],
-    magic: ['Abracadickra', 'Hocuspokeus', 'Wandwanker', 'CastMyLoad', 'HaggisMagic'],
+    magic: ['Abracadickra', 'Hocuspokeus', 'Wandwanker', 'CastMyLoad', 'HaggisMagic', 'HaggisMage'],
     prayer: ['Bigboner', 'BoneToPick', 'Bonezone'],
     agility: ['Polevaulter', 'PoleDancer', 'Tightsqueeze'],
     firemaking: ['Firecrotch', 'Lightmylog', 'Tinderballs'],

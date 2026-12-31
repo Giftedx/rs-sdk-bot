@@ -9,12 +9,15 @@ function makePriestMock(opts: {
     groundSkullVisible?: boolean;
     nearShedAfterTeleport?: boolean;
     domain?: string;
+    /** Another player opened the coffin before: `gone` when his ghost left again, `here` while it stands there. */
+    openedByOther?: 'gone' | 'here';
 } = {}) {
     let colour = opts.startStage === 'started' ? 0xf8f800 : 0xf80000;
     let questComplete = false;
     let dialogOpen = false;
     let tick = 0;
-    let coffinOpen = false;
+    let coffinOpen = false, ghost = opts.openedByOther === 'here';
+    const coffinClicks: string[] = [];
     let inv = new Map<number, number>();
     let eq: { id: number; slot: number }[] = opts.wornAmulet ? [{ id: 552, slot: 2 }] : [];
     let groundSkull = opts.groundSkullVisible ?? true;
@@ -90,7 +93,9 @@ function makePriestMock(opts: {
         },
         locAt: () => ({ id: 2147, x: 3104, z: 3162 }),
         opIndex: () => 1,
-        opLoc: async () => { coffinOpen = true; },
+        npc: (re: RegExp) => (ghost && re.test('Restless ghost') ? { name: 'Restless ghost' } : undefined),
+        // Both clicks run check_restlessghost_spawn (quest_priest.rs2).
+        opLoc: async () => { coffinClicks.push(coffinOpen ? 'close' : 'open'); coffinOpen = !coffinOpen; ghost = true; },
         useOnLoc: async () => {
             // Simulates quest_priest.rs2:55 opening the mesbox BEFORE deleting item 553 or queueing completion.
             sawSkullMesbox = true;
@@ -109,7 +114,7 @@ function makePriestMock(opts: {
         },
         openDoor: async (label: string, x: number, z: number) => {
             doorCalls.push({ label, x, z });
-            if (label.includes('shed door')) coffinOpen = false;
+            if (label.includes('shed door')) coffinOpen = label.startsWith('ghost') && !!opts.openedByOther;
         },
         climb: async () => { pos = { worldX: 3104, worldZ: 9576, level: 0 }; },
         teleport: async () => {
@@ -131,6 +136,7 @@ function makePriestMock(opts: {
                 dialogOpen = true;
             }
             if (label === 'ghost') {
+                expect(ghost).toBe(true);
                 // Token 15 text arrives BEFORE %prieststart = 3 at line 138; ok() must stay false until line 139.
                 sawGhostLine136 = true;
                 expect(ok()).toBe(false);
@@ -169,6 +175,7 @@ function makePriestMock(opts: {
         dashCalls,
         doorCalls,
         directCalls,
+        coffinClicks,
         get skullDone() { return skullDone; },
         get skullStepWaitCount() { return skullStepWaitCount; },
     };
@@ -221,6 +228,18 @@ test('executePriest aereckOnly closes the post-stage-1 modal immediately without
     expect(m.talkCalls).toEqual([{ label: 'aereck', stopOpen: true, plan: AERECK_PLAN }]);
     expect(m.directCalls).toContainEqual({ type: 'closeModal', reason: 'SDK' });
     expect(m.converseCalls).toEqual([]);
+});
+
+test('an open coffin with no ghost is closed to call the ghost, and one with a ghost is left open', async () => {
+    const gone = makePriestMock({ openedByOther: 'gone' });
+    expect(await executePriest(gone.q)).toBe(true);
+    expect(gone.coffinClicks).toEqual(['close', 'open']);
+    const here = makePriestMock({ openedByOther: 'here' });
+    expect(await executePriest(here.q)).toBe(true);
+    expect(here.coffinClicks).toEqual(['open']);
+    const shut = makePriestMock();
+    expect(await executePriest(shut.q)).toBe(true);
+    expect(shut.coffinClicks).toEqual(['open', 'open']);
 });
 
 test('a ghost that told his problem before ends the talk with the pages that he has then', () => {
