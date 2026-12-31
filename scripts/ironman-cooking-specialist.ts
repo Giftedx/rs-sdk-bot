@@ -26,7 +26,7 @@ export const BREAD = 2309, SHRIMPS = 315;
 /** Two fares of 30 coins, there or back (sailors.rs2, customs_officer.rs2). */
 export const BOAT_COINS = 60;
 /** The bank of a new account holds 25 coins (tutorial.rs2 tutorial_complete): they buy the first bread in Ardougne. */
-const START_COINS = BOAT_COINS + 2, BANK_COINS = 25, FOOD_COINS = 25;
+const START_COINS = BOAT_COINS + 2, LOW_COINS = 47, BANK_COINS = 25, FOOD_COINS = 25;
 const DRAYNOR_BANK = { x: 3092, z: 3245, level: 0 };
 const SHOP = { x: 3014, z: 3223 };
 /** Tiles inside the shop with no table, shelf, barrel or wall decoration (m47_50.jm2): a fire can stand on each. */
@@ -38,10 +38,15 @@ const USER_EVENTS = 5;
 /** Coins for the fish that the remaining XP needs: about 306 coins for 28 fish at a full shelf of 200, and `spare` fish that burn. */
 export const sardineCoins = (xp: number, spare = 25): number => Math.ceil((Math.max(0, XP_99 - xp) / 1000 + spare) * 11.2);
 
-/** The buy clicks for `want` fish: chunks of 10, 5 and 1, at most `events` in one tick. */
+/** The buy clicks for `want` fish: chunks of 10, 5 and 1, at most `events` in one tick. The last click rounds up when single fish would need more clicks: the server stops at a full pack or the last coin (shop.rs2 buy_item). */
 export function buyChunks(want: number, events = USER_EVENTS): (10 | 5 | 1)[] {
     const out: (10 | 5 | 1)[] = [];
-    for (const c of [10, 5, 1] as const) while (want >= c && out.length < events) { out.push(c); want -= c; }
+    while (want > 0 && out.length < events) {
+        const last = out.length === events - 1;
+        const c = want >= 10 || (last && want > 5) ? 10 : want >= 5 || (last && want > 1) ? 5 : 1;
+        out.push(c);
+        want -= c;
+    }
     return out;
 }
 
@@ -129,27 +134,38 @@ export async function cookSardines(s: Session, o: CookOptions): Promise<Record<s
                 continue;
             }
             if (!near(s, SHOP, 6)) { await toShop(); continue; }
+            const raws = itemQty(s, RAW_SARDINE), coins = itemQty(s, COINS);
+            const cookNow = async () => {
+                lastCook = t;
+                lastSlot = raw!;
+                await s.direct({ type: 'useItemOnLoc', itemSlot: raw!, x: f!.x, z: f!.z, locId: f!.id, reason: 'SDK' });
+            };
             if (st?.shop?.isOpen) {
                 const row = st.shop.shopItems.find((i: { id: number; count: number }) => i.id === RAW_SARDINE);
-                const free = 28 - inv.length;
-                if (raw === undefined && row && free > 0) {
-                    const coins = itemQty(s, COINS);
+                // With no log left, `round` slots stay free: the next logs go there while the fish wait.
+                const free = 28 - inv.length - (logs ? 0 : round);
+                const wait = raws <= 1 && !!row && row.count === 0;
+                if (raws <= 1 && row && row.count > 0 && free > 0) {
                     if (coins < 13) throw Error(`out of coins at ${cookXp(s)} XP`);
-                    if (row.count > 0) {
-                        for (const amount of buyChunks(Math.min(free, row.count, Math.floor(coins / 13)))) {
-                            await s.direct({ type: 'shopBuy', slot: row.slot, amount, reason: 'SDK' });
-                        }
-                        await waitUntil(s, () => itemQty(s, COINS) < coins || o.stop(), { timeoutTicks: 4 });
-                    } else await waitTicks(s, 1);
-                    use.shop += s.tick() - t;
                     use.trips++;
-                    continue;
+                    // Three buys, the close and the cook of the fish that stayed are the five clicks of one tick.
+                    for (const amount of buyChunks(Math.min(free, row.count, Math.floor(coins / 13)), USER_EVENTS - 2)) {
+                        await s.direct({ type: 'shopBuy', slot: row.slot, amount, reason: 'SDK' });
+                    }
                 }
+                if (!wait) {
+                    // The server refuses an item on a fire or a log while the shop hides the inventory (OpLocUHandler isComponentVisible).
+                    await s.direct({ type: 'closeModal', reason: 'SDK' });
+                    if (raw !== undefined && f && s.tick() === t) await cookNow();
+                }
+                if (s.tick() === t) await waitTicks(s, 1);
+                use.shop += s.tick() - t;
+                continue;
             }
-            if (raw === undefined) {
+            // One fish stays: its slot is known before the bought fish show, so it cooks in the tick of the purchase.
+            if (raws <= 1 && t - lastCook >= gap && (f || logs) && coins >= 13) {
                 for (const slot of drops) await s.direct({ type: 'dropItem', slot, reason: 'SDK' });
-                const left = inv.filter(i => !COOK_KIT.has(i.id)).length - drops.length;
-                if (left <= 0 && t - lastTrade >= 4) {
+                if (t - lastTrade >= 4) {
                     const npc = st?.nearbyNpcs.find(n => /^gerrant$/i.test(n.name));
                     const op = npc?.optionsWithIndex.find((x: { text: string }) => /^trade$/i.test(x.text))?.opIndex;
                     if (npc && op !== undefined) {
@@ -161,6 +177,7 @@ export async function cookSardines(s: Session, o: CookOptions): Promise<Record<s
                 use.shop++;
                 continue;
             }
+            if (raw === undefined) { await waitTicks(s, 1); use.shop++; continue; }
             if (!f) {
                 const p = pos(s)!;
                 const fires = (st?.nearbyLocs ?? []).filter(l => /^fire$/i.test(l.name));
@@ -195,10 +212,8 @@ export async function cookSardines(s: Session, o: CookOptions): Promise<Record<s
                 continue;
             }
             if (t - lastCook >= gap) {
-                lastCook = t;
-                lastSlot = raw;
                 for (const slot of drops) await s.direct({ type: 'dropItem', slot, reason: 'SDK' });
-                await s.direct({ type: 'useItemOnLoc', itemSlot: raw, x: f.x, z: f.z, locId: f.id, reason: 'SDK' });
+                await cookNow();
             }
             await waitTicks(s, 1);
             use.cook++;
@@ -218,7 +233,7 @@ async function boat(s: Session, npc: RegExp, choices: RegExp[], deck: { x: numbe
 }
 
 /** Buys the Baker's bread, slices and cakes. It returns false when the coins do not reach for a useful amount. */
-async function buyBakerFood(s: Session, stop: () => boolean): Promise<boolean> {
+async function buyBakerFood(s: Session, stop: () => boolean, bites = 99): Promise<boolean> {
     if (itemQty(s, COINS) < FOOD_COINS) return false;
     const t0 = s.tick(), before = foodBitesCount(s);
     await walkWaypointsSafe(s, [[2667, 3307, 2]], stop);
@@ -228,7 +243,10 @@ async function buyBakerFood(s: Session, stop: () => boolean): Promise<boolean> {
         if (baker && op !== undefined && i % 4 === 0) await s.direct({ type: 'interactNpc', npcIndex: baker.index, optionIndex: op, reason: 'SDK' });
         await waitTicks(s, 1);
     }
-    for (const item of [/^bread$/i, /^cake$/i, /^chocolate slice$/i]) await burstShopBuy(s, item, 28, stop);
+    for (const [item, each] of [[/^bread$/i, 1], [/^cake$/i, 3], [/^chocolate slice$/i, 1]] as const) {
+        const more = Math.ceil((bites - foodBitesCount(s)) / each);
+        if (more > 0) await burstShopBuy(s, item, s.sdk.getInventory().filter(i => item.test(i.name)).length + more, stop);
+    }
     await s.direct({ type: 'closeModal', reason: 'SDK' });
     console.log(`BAKER bites=${before}->${foodBitesCount(s)} coins=${itemQty(s, COINS)} ticks=${s.tick() - t0}`);
     return foodBitesCount(s) > before;
@@ -271,9 +289,15 @@ if (import.meta.main) {
         } finally { relogging = false; }
     };
     const guarded = new WeakSet<Session>();
+    let lastBaker = -999, foodUntil = 0;
     const buyFood = async (s: Session, halt: () => boolean) => {
         if (hasIronmanLossGate(s.client) && !guarded.has(s)) { attachIronmanShopGuard(s, { account: s.name }); guarded.add(s); }
-        return buyBakerFood(s, halt);
+        // The shelf gains about 20 Hitpoints of food in 100 ticks. An early trip buys nothing and costs 6 ticks.
+        const held = foodBitesCount(s), since = elapsed() - lastBaker;
+        if (since < (held ? 150 : 60)) return false;
+        lastBaker = elapsed();
+        // Each 1,000 coins still to earn cost about 5 bites at the knights.
+        return buyBakerFood(s, halt, Math.max(6, Math.ceil((foodUntil - itemQty(s, COINS)) / 200)));
     };
     const thieve = async (enough: (s: Session) => boolean, food: boolean) => {
         const r = await runArdougneStunRelogThieving({ main, cap, initialTicks: elapsed(), isStopped: () => stopFlag, relogSession, enough, refill: food ? buyFood : undefined, noStallFood: true });
@@ -287,7 +311,8 @@ if (import.meta.main) {
             await skipTutorialFast(main, stop);
             for (const i of main.sdk.getInventory().filter(x => !KEEP.has(x.id))) await main.direct({ type: 'dropItem', slot: i.slot, reason: 'SDK' });
             phase('tutorial');
-            await thieve(s => itemQty(s, COINS) >= START_COINS, false);
+            // With no food left at 5 Hitpoints, the bank coins cover the fares and one loaf: a wait for health costs 100 ticks a point.
+            await thieve(s => itemQty(s, COINS) >= START_COINS || (itemQty(s, COINS) >= LOW_COINS && foodBitesCount(s) === 0 && (pos(s)?.hp ?? 10) <= 5), false);
             phase('fares');
             await walkWaypointsSafe(main, [[3225, 3240, 3], [3180, 3258, 3], [3108, 3288, 3], [3104, 3252, 3], [3093, 3245, 1]], stop);
             await restockAtBank(main, DRAYNOR_BANK, COINS, itemQty(main, COINS) + BANK_COINS, KEEP, stop, main.tick() + 30);
@@ -300,7 +325,7 @@ if (import.meta.main) {
             phase('ardougne');
         }
         if (from !== 'cook') {
-            const need = Number(setting('COINS', String(sardineCoins(cookXp(main)) + BOAT_COINS)));
+            const need = foodUntil = Number(setting('COINS', String(sardineCoins(cookXp(main)) + BOAT_COINS)));
             await thieve(s => itemQty(s, COINS) >= need, true);
             phase('coins');
             await walkWaypointsSafe(main, [[2679, 3275, 3]], stop);
