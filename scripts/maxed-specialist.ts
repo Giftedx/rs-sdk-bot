@@ -189,7 +189,7 @@ export const MAXED_LEGS: readonly Leg[] = [
     { name: 'slayer-pack', cap: 400, play: slayerPackLeg },
     worker('dusty-key', 'scripts/aio-quester.ts', ['dusty-key']),
     { name: 'pray', cap: 300, play: prayAtVarrock },
-    worker('slayer', 'scripts/route/slayer-training.ts', ['99', 'CAP=150000'], { SLAYER_VIALS_FIRST: '1' }),
+    worker('slayer', 'scripts/route/slayer-training.ts', ['99', 'CAP=150000'], { SLAYER_VIALS_FIRST: '1', SLAYER_GROWN_DRAGONS: '1' }),
 ];
 
 const progressFile = (account: string) => join(ROOT, '.practice', 'maxed-specialist', `${account.toLowerCase()}.json`);
