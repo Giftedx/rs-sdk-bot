@@ -85,7 +85,23 @@ async function hunt(q: Quest, prey: Prey): Promise<void> {
         }
         if (foe.index !== target) { target = foe.index; clicked = -99; }
         const at = tile(foe), size = foe.size ?? 1, ready = Math.max(0, lastShot + speed - 1 - now);
-        const strike = prey.cast && held(MIND) > MINDS_FOR_BETTY ? strikeFor(level('Magic'), held) : undefined;
+        const pile = (q.st()?.groundItems ?? []).filter(g => g.id === ARROWS && g.distance <= 10).sort((g, h) => g.distance - h.distance)[0];
+        const strike = prey.cast && (held(MIND) > MINDS_FOR_BETTY || (a === 0 && !held(ARROWS) && !pile)) ? strikeFor(level('Magic'), held) : undefined;
+        // An empty quiver turns the next click into a punch beside the animal. The arrows of the pack go on first, then
+        // those on the ground: the bear stands on most of them.
+        if (!strike && a === 0) {
+            const own = s.sdk.getInventory().find(i => i.id === ARROWS), wield = own?.optionsWithIndex.find(o => /wield|wear|equip/i.test(o.text));
+            if (own && wield) {
+                await s.direct({ type: 'useInventoryItem', slot: own.slot, optionIndex: wield.opIndex, reason: 'SDK' });
+                await q.waitTicks(1);
+                continue;
+            }
+            if (pile) {
+                if (now - clicked >= 3) { clicked = now; await s.direct({ type: 'pickupItem', x: pile.x, z: pile.z, itemId: ARROWS, reason: 'SDK' }); }
+                await q.waitTicks(1);
+                continue;
+            }
+        }
         const shoot = async () => {
             if (strike) await s.direct({ type: 'spellOnNpc', npcIndex: foe.index, spellComponent: componentId(strike.spell), reason: 'SDK' });
             else await s.direct({ type: 'interactNpc', npcIndex: foe.index, optionIndex: (foe.optionsWithIndex ?? []).find(o => /^attack$/i.test(o.text))?.opIndex ?? 2, reason: 'SDK' });
