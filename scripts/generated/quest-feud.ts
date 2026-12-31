@@ -48,6 +48,8 @@ const PASS_GATE = { id: 4031, x: 3302, z: 3116, name: '' };
 /** The corners of the shortest way from the gate of Shantay to the north of Pollnivneach: 158 tiles. */
 const DESERT_WAY = [[3302, 3109], [3299, 3106], [3299, 3071], [3298, 3070], [3298, 3060], [3316, 3042], [3317, 3040], [3321, 3035], [3321, 3033], [3349, 3005], [3353, 3000], [3353, 2998], [3356, 2995], [3356, 2987], [3354, 2985], [3354, 2979], [3356, 2977], [3356, 2972], [3361, 2967], [3360, 2962], [3359, 2959]] as const;
 const UNTIL_BLACKJACK = process.argv.includes('UNTIL=blackjack'), UNTIL_POCKETS = process.argv.includes('UNTIL=pockets'), ARMED = process.argv.includes('ARMED=1');
+/** The meals of the thief for the failed blows after the quest: 11 hitpoints for a coin, and the bar holds 13. */
+const WINE = 1993, WINES = 13;
 const NPC = {
     ali: /^Ali Morrisane$/i, shantay: /^Shantay$/i, drunk: /^Drunken Ali$/i, barman: /^Ali The barman$/i, thug: /^Menaphite Thug$/i, operator: /^Ali the Operator$/i, bandit: /^Bandit$/i,
     camel: /^Ali the Camel Man$/i, kebab: /^Ali the Kebab seller$/i, market: /^Market seller$/i, urchin: /^Street urchin$/i, villager: /^Villager$/i, hag: /^Ali the Hag$/i, snake: /^Desert snake$/i,
@@ -331,7 +333,8 @@ try {
             const left = BEERS - state().drinks;
             if (held(I.beer) < left) {
                 await talk('barman', NPC.barman, BARMAN, [/I'd like a drink please/i], shopOpen);
-                await buyFromNpcShop(k.p, NPC.barman, [{ id: I.beer, pattern: /^beer$/i, wantTotal: left }]);
+                await buyFromNpcShop(k.p, NPC.barman, [{ id: I.beer, pattern: /^beer$/i, wantTotal: left },
+                    ...(ARMED ? [{ id: WINE, pattern: /^jug of wine$/i, wantTotal: WINES }] : [])]);
             }
             await go('Drunken Ali', { ...DRUNK, tol: 4 });
             await shut();

@@ -1,40 +1,45 @@
 // Thieving 1 to 99 for a new Iron Man who works alone and gets nothing from anybody: the men of Lumbridge to level 25, the warriors
 // of Al Kharid to level 45 (their coins pay the camels), The Feud until the blackjack, the bandits of Pollnivneach to level 65 and
 // the Menaphite Thugs to level 99, one at a time in a closed house (scripts/iron-thief-lib.ts).
-// Usage: bun scripts/iron-thief.ts <account> [CAP=2700] [FROM=quest|bandits|thugs] [GOAL=99] [TICKS=<limit of a bench stage>] [THIEF_TRACE=1]
+// Usage: bun scripts/iron-thief.ts <account> [CAP=2700] [FROM=quest|bandits|thugs] [GOAL=99] [TICKS=<limit of a bench stage>] [CLOCK=<practice account>] [THIEF_TRACE=1]
+// CLOCK: an idle account of the practice server. Its world stands still while nobody is logged in, and the thief stays out after a failed blow.
 import { existsSync } from 'node:fs';
 import type { Session } from '../packages/core/src/inprocess';
-import { closeWithin, dropTutorialJunk, finish, logoutSession, OBJ_COINS, openBot, skipTutorialFast } from './gathering-specialist-lib';
-import { knockOutAlone, pickAwake, thiefStats, type ThiefOwner } from './iron-thief-lib';
+import { closeWithin, finish, logoutSession, OBJ_COINS, openBot, skipTutorialFast } from './gathering-specialist-lib';
+import { BREAD, buyKebabs, KEBAB, knockOutAlone, mealsLeft, passTollGate, pickAwake, SHRIMPS, thiefStats, walkCorners, type ThiefOwner } from './iron-thief-lib';
+import { hpFloorOf } from '../packages/core/src/hp-floor';
+import { LIVE_TICK_MS } from '../packages/core/src/websocket-proxy';
+import { waitUntil } from '../packages/core/src/ticks';
 import { BANDIT_DEN, BLACKJACK_OAK, MENAPHITE_DEN } from './thieving-knockout-lib';
 import { walkDirectNoDetour } from './thieving-specialist';
 import { FEUD_ITEM, FEUD_THIEVING } from '../packages/workers/src/quest/feud';
 import { waitTicks } from '../packages/core/src/ticks';
 
-/** The coins of the way: the camels 500, a pass 5, three beers, the charmer and the urchin. The gate of Al Kharid takes 10 before that. */
-export const FEUD_COINS = 535;
+/** The coins of the way: the camels 500, a pass 5, three beers, the urchin and the wine for the failed blows. The gate of Al Kharid takes 10 before that. */
+export const FEUD_COINS = 560;
 export const GATE_COINS = 10;
 const LEVEL_WARRIORS = 25, LEVEL_BANDITS = 45, LEVEL_THUGS = 65;
 const RELOG_TICKS = 6;
-type Way = [number, number, number][];
-const TO_PALACE: Way = [[3258, 3228, 3], [3267, 3228, 1], [3277, 3227, 3], [3292, 3190, 3], [3293, 3174, 2]];
+const TO_GATE = [[3222, 3219], [3235, 3225], [3254, 3226], [3267, 3227]] as const, TO_KARIM = [[3274, 3227], [3277, 3205], [3275, 3190], [3274, 3183]] as const, TO_PALACE = [[3276, 3181], [3291, 3180], [3293, 3174]] as const;
+/** About 20 picks of a warrior fail on the way to level 45, 2 hitpoints each, and a kebab gives 4 or 5. The desert takes some more. */
+const KEBABS = 12;
 
-export interface IronThiefArgs { account: string; cap: number; from: 'start' | 'quest' | 'bandits' | 'thugs'; goal: number; ticks: number }
+export interface IronThiefArgs { account: string; cap: number; from: 'start' | 'quest' | 'bandits' | 'thugs'; goal: number; ticks: number; clock: string }
 export function parseIronThiefArgs(argv: readonly string[]): IronThiefArgs {
     const opt = (key: string) => argv.find(a => a.startsWith(`${key}=`))?.slice(key.length + 1);
     const account = argv.find(a => !a.includes('=') && !a.startsWith('-')) ?? '';
     const from = (opt('FROM') ?? 'start') as IronThiefArgs['from'];
     if (!account || !['start', 'quest', 'bandits', 'thugs'].includes(from)) throw Error('usage: bun scripts/iron-thief.ts <account> [CAP=2700] [FROM=quest|bandits|thugs]');
-    return { account, cap: Number(opt('CAP') ?? 2700), from, goal: Number(opt('GOAL') ?? 99), ticks: Number(opt('TICKS') ?? Infinity) };
+    return { account, cap: Number(opt('CAP') ?? 2700), from, goal: Number(opt('GOAL') ?? 99), ticks: Number(opt('TICKS') ?? Infinity), clock: opt('CLOCK') ?? '' };
 }
 
 if (import.meta.main) {
     process.env.EAT_GUARD ??= '0';
     process.env.FLEE_GUARD ??= '0';
     process.env.PRAYER_GUARD ??= '0';
-    const { account, cap, from, goal, ticks } = parseIronThiefArgs(process.argv.slice(2));
-    let stopFlag = false, over = false, relogging = false, token = 0, relogs = 0, past = 0, sessStart = 0, lowest = 99;
-    let main!: Session;
+    const { account, cap, from, goal, ticks, clock: clockName } = parseIronThiefArgs(process.argv.slice(2));
+    let stopFlag = false, over = false, relogging = false, token = 0, relogs = 0, past = 0, sessStart = 0, lowest = 99, planned = false;
+    let main!: Session, clock: Session | undefined;
     const elapsed = () => past + Math.max(0, main.tick() - sessStart);
     const stopped = () => stopFlag || existsSync(`.practice/stop-${account}`) || existsSync('.practice/stop-all') || elapsed() >= cap;
     const hp = () => main.sdk.getState()?.player?.hp ?? 99;
@@ -45,14 +50,17 @@ if (import.meta.main) {
     const phase = (name: string) => console.log(`PHASE ${name} tick=${elapsed()} level=${level()} xp=${xp()} hp=${hp()} coins=${coins()} relogs=${relogs}`);
     const openMain = async () => {
         const mine = ++token;
-        return openBot(account, {
+        const s = await openBot(account, {
             onStop: async () => { if (mine === token) stopFlag = true; },
             onSessionEnd: async (_s, detail) => { if (!relogging && !over) { stopFlag = true; console.log(`WARN thief session ended: ${detail}`); } },
         });
+        // The loops eat before the next failure could end the hitpoints, and a failure costs a fixed number of them.
+        hpFloorOf(s)?.configure({ plannedLowHp: () => planned });
+        return s;
     };
     const owner: ThiefOwner = {
         session: () => main, check, level,
-        relog: async () => {
+        relog: async (away = 0) => {
             relogging = true;
             try {
                 const out = await logoutSession(main);
@@ -60,6 +68,7 @@ if (import.meta.main) {
                 past += Math.max(1, main.tick() - sessStart);
                 relogs++;
                 await closeWithin([main], 5000);
+                if (away > 0) { if (clock) await waitTicks(clock, away); else await Bun.sleep(away * LIVE_TICK_MS); }
                 for (let attempt = 0; ; attempt++) {
                     try { main = await openMain(); break; } catch (err) {
                         if (attempt >= 3 || !/already logged in|try again|econnreset|timeout/i.test(String(err))) throw err;
@@ -84,17 +93,31 @@ if (import.meta.main) {
     let ok = false, detail = '', stageTicks = 0, stageXp = 0;
     const stats = { men: thiefStats(), warriors: thiefStats(), bandits: thiefStats(), thugs: thiefStats() };
     try {
+        if (clockName) { clock = await openBot(clockName); void waitUntil(clock, () => over, { timeoutTicks: 4 * cap }).catch(() => {}); }
         main = await openMain();
         sessStart = main.tick();
         if (from === 'start') {
             await skipTutorialFast(main, stopped);
-            await dropTutorialJunk(main, stopped, 18);
             phase('tutorial');
-            await pickAwake(owner, /^(man|woman)$/i, () => level() >= LEVEL_WARRIORS && coins() >= GATE_COINS, stats.men);
+            planned = true;
+            await pickAwake(owner, /^(man|woman)$/i, 1, () => level() >= LEVEL_WARRIORS && coins() >= GATE_COINS + KEBABS, stats.men);
+            planned = false;
             phase('men');
-            await walkDirectNoDetour(main, TO_PALACE, stopped);
+            for (let i = 0; i < 6; i++) {
+                const junk = main.sdk.getInventory().filter(x => ![OBJ_COINS, BREAD, SHRIMPS, KEBAB].includes(x.id)).slice(0, 5);
+                if (!junk.length) break;
+                await Promise.all(junk.map(x => main.direct({ type: 'dropItem', slot: x.slot, reason: 'SDK' })));
+                await waitTicks(main, 1);
+            }
+            await walkCorners(main, TO_GATE, 2, stopped);
+            await passTollGate(main, check);
+            await walkCorners(main, TO_KARIM, 2, stopped);
+            await buyKebabs(main, KEBABS, check);
+            await walkCorners(main, TO_PALACE, 2, stopped);
             phase('palace');
-            await pickAwake(owner, /^al-kharid warrior$/i, () => level() >= LEVEL_BANDITS && coins() >= FEUD_COINS, stats.warriors);
+            planned = true;
+            await pickAwake(owner, /^al-kharid warrior$/i, 2, () => level() >= LEVEL_BANDITS && coins() >= FEUD_COINS, stats.warriors);
+            planned = false;
             phase('warriors');
         }
         check();
@@ -113,12 +136,15 @@ if (import.meta.main) {
         if (from !== 'thugs' && level() < LEVEL_THUGS) {
             await walkDirectNoDetour(main, [[3357, 2997, 2]], stopped);
             phase('bandits');
+            planned = true;
             await knockOutAlone(owner, BANDIT_DEN, () => level() >= Math.min(goal, LEVEL_THUGS) || limit(), stats.bandits);
+            planned = false;
             phase('bandits done');
         }
         if (from !== 'bandits') {
             await walkDirectNoDetour(main, [[3351, 2960, 2]], stopped);
             phase('thugs');
+            planned = true;
             await knockOutAlone(owner, MENAPHITE_DEN, () => level() >= goal || limit(), stats.thugs);
         }
         stageTicks = elapsed() - t0; stageXp = xp() - x0;
@@ -130,8 +156,8 @@ if (import.meta.main) {
     over = true;
     const totalTicks = elapsed(), scored = totalTicks + RELOG_TICKS * relogs;
     console.log(`THIEF_STATS ${JSON.stringify(stats)}`);
-    detail += `level=${level()} xp=${xp()} totalTicks=${totalTicks} relogs=${relogs} scored=${scored} lowestHp=${lowest} stageXp=${stageXp} stageTicks=${stageTicks} perTick=${(stageXp / Math.max(1, stageTicks + (from === 'start' || from === 'quest' ? 0 : RELOG_TICKS * relogs))).toFixed(1)}`;
+    detail += `level=${level()} xp=${xp()} totalTicks=${totalTicks} relogs=${relogs} scored=${scored} lowestHp=${lowest} meals=${mealsLeft(main)} stageXp=${stageXp} stageTicks=${stageTicks} perTick=${(stageXp / Math.max(1, stageTicks + (from === 'start' || from === 'quest' ? 0 : RELOG_TICKS * relogs))).toFixed(1)}`;
     const out = await logoutSession(main).catch(String);
     console.log(`THIEF_LOGOUT ${out}`);
-    await finish([main], ok, detail);
+    await finish(clock ? [main, clock] : [main], ok, detail);
 }

@@ -1,14 +1,21 @@
 // A thief who works alone: he picks the pockets of people who are awake, and later he leads one thug or bandit into a closed house of
 // Pollnivneach, knocks him out himself and empties his pockets (skill_thieving/scripts/pickpocketing/blackjack.rs2).
 // - A blow in tick k ends in the npc turn of tick k+5, before the player turn. Pockets run in k+1 and k+3, and the next blow in k+5.
-// - After a failed pick or a failed blow the account logs out and in again: the board adds 6 ticks, and the stun would take 8.
+// - After a failed pick or a failed blow the account logs out and in again: the board adds 6 ticks, and the stun would take 8. The
+//   damage still comes: 1 from a man, 2 from a warrior, 4 from a blow. Ten ticks after a failed blow the npc attacks the player if he
+//   is logged in (npc_retaliate(8)), so the account stays out until that tick has passed.
 // - An awake one of the same gang within five tiles with a line of sight stops the blow, so the house holds one and its curtain is shut.
 import type { Session } from '../packages/core/src/bot';
-import { waitTicks } from '../packages/core/src/ticks';
+import { waitTicks, waitUntil } from '../packages/core/src/ticks';
+import { sessionWalker, walkPath } from '../packages/core/src/walk';
+import { ClientProt } from '../vendor/rs-sdk/server/webclient/src/io/ClientProt';
 import { SLEEP_TICKS, inDen, npcTile, type Den, type Tile } from './thieving-knockout-lib';
 
 const CURTAIN_SHUT = 1528, CURTAIN_OPEN = 1529;
 const LURE_PAGES = 3;
+const BLOW_DAMAGE = 4;
+/** The npc attacks 10 ticks after a failed blow, and the logout takes 3 of them. */
+const ANGER_TICKS = 9;
 const TRACE = process.argv.includes('THIEF_TRACE=1');
 
 type Npc = { index: number; name: string; x: number; z: number; tileX?: number; tileZ?: number; distance: number; animId: number; combatLevel: number; reachable?: boolean; optionsWithIndex: { text: string; opIndex: number }[] };
@@ -16,8 +23,8 @@ const far = (a: Tile, b: Tile) => Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b
 
 export interface ThiefOwner {
     session(): Session;
-    /** Logs out and in again, and gives the new session. */
-    relog(): Promise<Session>;
+    /** Logs out, stays out for `away` ticks, logs in again, and gives the new session. */
+    relog(away?: number): Promise<Session>;
     /** Throws when the run has to stop. */
     check(): void;
     level(): number;
@@ -45,17 +52,92 @@ const click = (s: Session, n: Npc, op: RegExp): boolean => {
     return !!o;
 };
 
-/** Picks the pockets of people who are awake until `done`. A failed pick costs a relog, and no hitpoints. */
-export async function pickAwake(owner: ThiefOwner, name: RegExp, done: () => boolean, stats: ThiefStats): Promise<void> {
-    let s = owner.session(), log = new Messages(s), sent = -99, target = -1, wait = 0;
+export const BREAD = 2309, SHRIMPS = 315, KEBAB = 1971, WINE = 1993;
+/** The meals of the way, the smallest first. */
+const MEALS = [SHRIMPS, BREAD, KEBAB, WINE];
+export const mealsLeft = (s: Session): number => s.sdk.getInventory().filter(i => MEALS.includes(i.id)).length;
+/** Eats when the next failure could leave no hitpoints. The meal and a click fit in one tick. False: no meal is left. */
+export class Table {
+    private last = -99;
+    constructor(private readonly s: Session) {}
+    keep(over: number): boolean {
+        const hp = this.s.sdk.getState()?.player?.hp ?? 99;
+        if (hp > over) return true;
+        const pack = this.s.sdk.getInventory();
+        const meal = MEALS.map(id => pack.find(i => i.id === id)).find(i => !!i);
+        if (!meal) return false;
+        if (this.s.tick() - this.last >= 3) { this.last = this.s.tick(); void this.s.direct({ type: 'useInventoryItem', slot: meal.slot, optionIndex: 1, reason: 'SDK' }); }
+        return true;
+    }
+}
+
+/** Sends the answers of a talk whose pages are known in one tick: R goes on, a number is the component of a choice. */
+export function answer(s: Session, tokens: readonly ('R' | number)[]): boolean {
+    const c = s.client as { chatModalId?: number; resumedPauseButton?: boolean; writeOpcode?: (op: number) => void; out?: { p2(v: number): void }; flush?: () => void } | undefined;
+    if (!c?.writeOpcode || !c.out || typeof c.chatModalId !== 'number' || c.chatModalId === -1) return false;
+    for (const tok of tokens.slice(0, 5)) {
+        if (tok === 'R') { c.writeOpcode(ClientProt.RESUME_PAUSEBUTTON); c.out.p2(c.chatModalId); }
+        else { c.writeOpcode(ClientProt.IF_BUTTON); c.out.p2(tok); }
+    }
+    c.flush?.();
+    c.resumedPauseButton = tokens.at(-1) === 'R';
+    return true;
+}
+
+/** Walks corner by corner on a known way, straight on: the way round weak monsters costs more hitpoints than they do. */
+export async function walkCorners(s: Session, corners: readonly (readonly [number, number])[], tol = 2, stop: () => boolean = () => false): Promise<boolean> {
+    const deps = { ...await sessionWalker(s), hunters: () => [], danger: undefined, dangerAsync: undefined, prepare: undefined, planAsync: undefined, plan: (_level: number, _from: { x: number; z: number }, to: { x: number; z: number }) => [to] };
+    const r = await walkPath(deps as Parameters<typeof walkPath>[0], corners.map(([x, z]) => ({ x, z, tol })), { maxTicks: 60 + 25 * corners.length, reclickAt: 10, look: 22, stop });
+    if (!r.ok) console.log(`WARN walk ${JSON.stringify(r)}`);
+    return r.ok;
+}
+
+const talking = (s: Session) => { const d = s.sdk.getDialog(); return !!d?.isOpen && !d.isWaiting; };
+/** Pays 10 coins at the gate of Al Kharid. */
+export async function passTollGate(s: Session, check: () => void): Promise<void> {
+    const through = () => (s.sdk.getState()?.player?.worldX ?? 0) >= 3268;
+    for (let i = 0; i < 6 && !through(); i++) {
+        check();
+        const gate = s.sdk.getState()!.nearbyLocs.filter(l => (l.id === 2882 || l.id === 2883) && l.x === 3268).sort((a, b) => a.distance - b.distance)[0];
+        const op = gate?.optionsWithIndex.find(o => /^open$/i.test(o.text));
+        if (!gate || !op) { await waitTicks(s, 1); continue; }
+        await s.direct({ type: 'interactLoc', x: gate.x, z: gate.z, locId: gate.id, optionIndex: op.opIndex, reason: 'SDK' });
+        await waitUntil(s, () => talking(s) || through(), { timeoutTicks: 10 });
+        if (talking(s)) answer(s, ['R', 'R', TOLL_YES, 'R']);
+        await waitUntil(s, through, { timeoutTicks: 6 });
+    }
+    if (!through()) throw Error('the gate of Al Kharid stays shut');
+}
+const TOLL_YES = 2473, KEBAB_YES = 2462;
+/** Buys kebabs from Karim, one coin each. */
+export async function buyKebabs(s: Session, count: number, check: () => void): Promise<void> {
+    const have = () => s.sdk.getInventory().filter(i => i.id === KEBAB).length;
+    for (let i = 0; i < 4 * count + 10 && have() < count; i++) {
+        check();
+        if (talking(s)) {
+            const before = have();
+            answer(s, ['R', KEBAB_YES, 'R']);
+            await waitUntil(s, () => have() > before, { timeoutTicks: 3 });
+            continue;
+        }
+        const karim = people(s, /^kebab seller$|^karim$/i)[0];
+        if (karim) click(s, karim, /^talk-to$/i);
+        await waitUntil(s, () => talking(s), { timeoutTicks: karim && karim.distance > 2 ? 8 : 3 });
+    }
+}
+
+/** Picks the pockets of people who are awake until `done`. A failed pick costs `damage` hitpoints and a relog. */
+export async function pickAwake(owner: ThiefOwner, name: RegExp, damage: number, done: () => boolean, stats: ThiefStats): Promise<void> {
+    let s = owner.session(), log = new Messages(s), table = new Table(s), sent = -99, target = -1, wait = 0;
     while (!done()) {
         owner.check();
         const t = s.tick(), msgs = log.take();
         if (msgs.some(m => /you fail to pick|been stunned/i.test(m))) {
             stats.fails++;
-            s = await owner.relog(); log = new Messages(s); sent = -99;
+            s = await owner.relog(); log = new Messages(s); table = new Table(s); sent = -99;
             continue;
         }
+        if (!table.keep(damage)) throw Error('no meal left for the next failure');
         const picked = msgs.some(m => /^you pick the/i.test(m));
         if (picked) stats.picks++;
         const near = people(s, name).filter(n => n.reachable !== false);
@@ -70,10 +152,10 @@ export async function pickAwake(owner: ThiefOwner, name: RegExp, done: () => boo
 
 /** Knocks out one of the gang alone in a closed house and picks his pockets until `done`. */
 export async function knockOutAlone(owner: ThiefOwner, den: Den, done: () => boolean, stats: ThiefStats): Promise<void> {
-    let s = owner.session(), log = new Messages(s);
-    let blowAt = -99, struckAt = -99, moved = -99, pulled = -99, following: number | undefined, lureAt = -99, pages = 0, stop = 0, stopSince = 0, lines = 0;
+    let s = owner.session(), log = new Messages(s), table = new Table(s);
+    let blowAt = -99, struckAt = -99, moved = -99, pulled = -99, pulledTo: { t: Tile; open: boolean } | undefined, following: number | undefined, lureAt = -99, pages = 0, stop = 0, stopSince = 0, lines = 0;
     const note = (text: string) => { if (TRACE && lines++ < 3000) console.log(`THIEF t=${s.tick()} ${text}`); };
-    const reset = () => { log = new Messages(s); blowAt = struckAt = moved = pulled = lureAt = -99; following = undefined; pages = 0; stop = 0; };
+    const reset = () => { log = new Messages(s); table = new Table(s); blowAt = struckAt = moved = pulled = lureAt = -99; following = undefined; pages = 0; stop = 0; };
     const st = () => s.sdk.getState() as any;
     const me = (): Tile => ({ x: st().player.worldX, z: st().player.worldZ });
     const curtain = (t: Tile) => (st()?.nearbyLocs ?? []).find((l: any) => l.x === t.x && l.z === t.z && (l.id === CURTAIN_SHUT || l.id === CURTAIN_OPEN));
@@ -82,7 +164,7 @@ export async function knockOutAlone(owner: ThiefOwner, den: Den, done: () => boo
     const pull = (t: Tile, want: 'open' | 'shut'): boolean => {
         const c = curtain(t), op = c?.optionsWithIndex.find((o: any) => /open|close/i.test(o.text));
         if (!op || (c.id === CURTAIN_SHUT) === (want === 'shut')) return false;
-        if (s.tick() - pulled >= 3) { pulled = s.tick(); void s.direct({ type: 'interactLoc', x: c.x, z: c.z, locId: c.id, optionIndex: op.opIndex, reason: 'SDK' }); }
+        if (s.tick() - pulled >= 3) { pulled = s.tick(); pulledTo = { t, open: want === 'open' }; void s.direct({ type: 'interactLoc', x: c.x, z: c.z, locId: c.id, optionIndex: op.opIndex, reason: 'SDK' }); }
         return true;
     };
     const walk = (t: Tile): void => {
@@ -115,19 +197,23 @@ export async function knockOutAlone(owner: ThiefOwner, den: Den, done: () => boo
     while (!done()) {
         owner.check();
         const t = s.tick(), here = me(), gang = people(s, den.npc);
-        let relog = false;
+        let relog = false, away = 0;
         for (const m of log.take()) {
             if (/render them unconscious/i.test(m)) { stats.blows++; blowAt = t; following = undefined; }
-            else if (/only glances off/i.test(m)) { stats.glances++; relog = true; }
+            else if (/only glances off/i.test(m)) { stats.glances++; relog = true; away = ANGER_TICKS; }
             else if (/will see me/i.test(m)) { stats.seen++; struckAt = -99; note('seen'); }
             else if (/during combat/i.test(m)) { stats.combat++; relog = true; }
             else if (/^you pick the/i.test(m)) stats.picks++;
         }
-        if (relog) { note('relog'); s = await owner.relog(); reset(); continue; }
+        if (relog) { note('relog'); s = await owner.relog(away); reset(); continue; }
+        if (!table.keep(BLOW_DAMAGE)) throw Error('no meal left for the next failed blow');
         const inside = gang.filter(n => inDen(den, npcTile(n)));
+        // A click on the curtain is on its way: another walk would take it back.
+        const pulling = t - pulled < 3 && !!pulledTo && isOpen(pulledTo.t) !== pulledTo.open;
         const phase = t - blowAt;
         if (TRACE && phase > SLEEP_TICKS) note(`at ${here.x},${here.z} inside=${inside.map(n => `${n.index}@${npcTile(n).x},${npcTile(n).z}`)} follows=${following} open=${isOpen()} stop=${stop} gang=${gang.length}`);
         step: {
+            if (pulling) break step;
             const mine = inside.length === 1 ? inside[0]! : undefined;
             if (mine && inDen(den, here)) {
                 if (phase >= 0 && phase < SLEEP_TICKS - 1) {
