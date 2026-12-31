@@ -134,6 +134,8 @@ export function waterfallLedgeMissing(held: readonly { id: number; count?: numbe
 // falls three spider attacks halve the rest, and the crossing prays again with 47 points at the start as with 32.
 export const WATERFALL_TOMB_PRAYER = 43;
 export const WATERFALL_FALLS_PRAYER = 28;
+/** The reward is 343,750 Attack XP. A blow at a rat on the way in gives 100. */
+const WATERFALL_REWARD_MIN = 300_000;
 /** The points of about 75 ticks with Protect from Melee, a fifth of a point each, and a reserve. */
 const TOMB_STEADY_PRAYER = 20;
 // The prayer points that the crossing keeps in reserve: below this the fire giant room is not entered.
@@ -1207,14 +1209,16 @@ try {
     };
     // One spider attack on the way to the double door is paid for, two send the account back to the altar (about 255 ticks).
     // So the way in starts after a hit from the rat at the ledge door, which leaves the way back as the only open one.
+    // The run from the ledge door to the last spider is 10 ticks, two more than one hit covers. So the first hit covers the
+    // walk to the edge of the hall with the rat behind, and the run starts there on the second hit, 4 ticks later.
     const ratShield = async (): Promise<void> => {
-        if (prayerMax() < 43 || prayerPoints() >= WATERFALL_TOMB_PRAYER) return;
+        if (MIGHTY || prayerMax() < 43 || prayerPoints() >= WATERFALL_TOMB_PRAYER) return;
         const from = s.tick();
         let sent = -99, target = -1;
         const rats = new Set<number>();
-        const hit = (): boolean => (st()?.combatEvents ?? []).some((e: any) => e.type === 'damage_taken' && e.sourceType === 'npc'
-            && rats.has(e.sourceIndex) && e.tick >= from);
-        while (s.tick() - from < 14 && !hit() && !died) {
+        const lastHit = (): number => Math.max(-1, ...((st()?.combatEvents ?? []) as any[])
+            .filter(e => e.type === 'damage_taken' && e.sourceType === 'npc' && rats.has(e.sourceIndex) && e.tick >= from).map(e => e.tick));
+        while (s.tick() - from < 14 && lastHit() < 0 && !died) {
             await guard('rat shield');
             const rat: any = waterfallShieldRat(st()?.nearbyNpcs ?? [], { x: pos()!.worldX, z: pos()!.worldZ });
             if (!rat) break;
@@ -1226,7 +1230,12 @@ try {
             }
             await waitTicks(s, 1);
         }
-        console.log(`WATERFALL_RAT_SHIELD hit=${hit()} ticks=${s.tick() - from} points=${prayerPoints()} at=${pos()?.worldX},${pos()?.worldZ}`);
+        const first = lastHit();
+        if (first >= 0) {
+            await dash('hall edge', [[2574, 9869]]);
+            await waitUntil(s, () => lastHit() > first || died, { timeoutTicks: Math.max(1, first + 8 - s.tick()) });
+        }
+        console.log(`WATERFALL_RAT_SHIELD first=${first} last=${lastHit()} now=${s.tick()} ticks=${s.tick() - from} points=${prayerPoints()} at=${pos()?.worldX},${pos()?.worldZ}`);
     };
     if (!inRoom) coverHall();
     if (!inRoom && !has(ITEM.baxKey)) {
@@ -1428,7 +1437,7 @@ try {
         await waitUntil(s, () => inv().length <= 23 || died, { timeoutTicks: 3 });
     }
     if (inv().length > 23) await fail(`needs 5 free slots, has ${28 - inv().length}`);
-    await step('chalice', () => useOnLoc(ITEM.urn, LOC.chalice), () => atkXp() > atk0, 15, 3);
+    await step('chalice', () => useOnLoc(ITEM.urn, LOC.chalice), () => atkXp() - atk0 >= WATERFALL_REWARD_MIN, 15, 3);
     milestone(10);
 
     const shouldExit = opts.exitFalls ?? MIGHTY;
@@ -1451,7 +1460,7 @@ try {
         }
         off();
     }
-    const ok = (MIGHTY ? gained === 343750 && strGained === 343750 && preserved && rewardsBanked : gained >= 300_000) && !died;
+    const ok = (MIGHTY ? gained === 343750 && strGained === 343750 && preserved && rewardsBanked : gained >= WATERFALL_REWARD_MIN) && !died;
     if (opts.keepAlive) {
         if (!ok) throw new Error(`Waterfall incomplete: attackXp=${gained} strengthXp=${strGained} ${detail()}`);
         return { attackXp: gained, strengthXp: strGained, ticks: T() };
