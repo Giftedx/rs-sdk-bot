@@ -13,7 +13,9 @@ const TAR = { id: 1939, x: 3164, z: 3187 }, KNIFE = { id: 946, x: 2903, z: 3148 
 if (import.meta.main) {
     const [account, tarName, knifeName] = process.argv.slice(2);
     if (!account || !tarName || !knifeName) throw Error('usage: bun scripts/measure/iron-fishing-rival.ts <account> <rival at the tar> <rival at the knife>');
-    const tar = await openBot(tarName), knife = await openBot(knifeName);
+    // The end of a rival's login is no end of the route.
+    const quiet = { onSessionEnd: async () => {} };
+    const tar = await openBot(tarName, quiet), knife = await openBot(knifeName, quiet);
     const held = (s: Session, id: number) => s.sdk.getInventory().filter(i => i.id === id).length;
     const near = (s: Session, at: { x: number; z: number }, d: number) => {
         const p = s.sdk.getState()?.player;

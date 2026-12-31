@@ -70,7 +70,7 @@ const draynorTreeSafe = (t: { x: number; z: number }) => t.x <= 3095 || (t.x <= 
 const ROUNDS = 3;
 
 export interface ChopZone {
-    name: 'lumbridge-west' | 'lumbridge-south' | 'draynor';
+    name: 'lumbridge-west' | 'lumbridge-south' | 'draynor' | 'knife-log';
     stand: { x: number; z: number; level: number };
     allowsTree: (t: { x: number; z: number }) => boolean;
     primaryTree: (t: { x: number; z: number }) => boolean;
@@ -302,7 +302,7 @@ export async function chop(s: Session, want: number, zone = selectChopZone(s.sdk
     if (held(s, LOGS.normal.id) >= want) return;
     const p0 = s.sdk.getState()?.player;
     if (!p0 || p0.level !== zone.stand.level || cheb({ x: p0.worldX, z: p0.worldZ }, zone.stand) > 10) {
-        await walk(s, zone.stand, zone.name === 'lumbridge-west' ? 'Lumbridge west trees' : zone.name === 'lumbridge-south' ? 'Lumbridge south trees' : 'Draynor trees');
+        await walk(s, zone.stand, zone.name === 'lumbridge-west' ? 'Lumbridge west trees' : zone.name === 'lumbridge-south' ? 'Lumbridge south trees' : zone.name === 'knife-log' ? 'trees for a knife log' : 'Draynor trees');
     }
     const nextTree = () => pickChopTree(s.sdk.getState()?.nearbyLocs ?? [], zone, s.sdk.getState()?.player);
     let misses = 0;

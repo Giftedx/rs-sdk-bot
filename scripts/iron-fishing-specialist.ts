@@ -29,7 +29,7 @@ import { lightRiverFire } from '../packages/workers/src/gather/river-fire';
 import { attachIronmanShopGuard } from '../packages/workers/src/market/ironman-shop-guard';
 import { runSeaSlugQuest } from './generated/quest-seaslug';
 import { SKILL_MULTI3_MAKE1_A, skipTutorialFast, walkWaypointsSafe } from './gathering-specialist-lib';
-import { chop, LUMBRIDGE_SOUTH_TREES } from './route/fm-unlock';
+import { chop, type ChopZone, LUMBRIDGE_SOUTH_TREES } from './route/fm-unlock';
 import { onStarterIsland } from './rune-starter';
 
 const ID = {
@@ -48,6 +48,12 @@ const KNIFE_SPAWN = { x: 2903, z: 3148 };
 const BRIMHAVEN_COINS = [{ x: 2768, z: 3198 }, { x: 2767, z: 3199 }, { x: 2765, z: 3198 }, { x: 2767, z: 3197 }, { x: 2772, z: 3197 }];
 const HARPOON_SPAWN = { x: 2605, z: 3396 }, ROACHEY = { x: 2597, z: 3400 }, DOCK = { x: 2604, z: 3416 };
 const RIVER = { x: 2566, z: 3370 };
+const zoneOf = (stand: { x: number; z: number }, x0: number, x1: number, z0: number, z1: number): ChopZone => {
+    const inside = (t: { x: number; z: number }) => t.x >= x0 && t.x <= x1 && t.z >= z0 && t.z <= z1;
+    return { name: 'knife-log', stand: { ...stand, level: 0 }, primaryTree: inside, allowsTree: inside, scoreTree: t => t.distance };
+};
+/** Trees for a new knife log: two beside the Fishing Guild, 24 tiles from the dock, and three beside the river. */
+export const GUILD_TREES = zoneOf({ x: 2617, z: 3400 }, 2612, 2622, 3395, 3402), RIVER_TREES = zoneOf({ x: 2573, z: 3376 }, 2568, 2576, 3373, 3381);
 /** Logs that Firemaking 30 burns, and those that stay for the knife. */
 export const BURN_LOGS = 8, KNIFE_LOGS = 2;
 /** The fly fishing XP that one feather gives, a little below the mean of levels 75 to 99 (measured 1,479). */
@@ -134,8 +140,12 @@ export async function runIronFishing(s: Session, stop: () => boolean, elapsed: (
         return held(id) > before;
     };
     const dropAll = async (keep: ReadonlySet<number>) => {
-        const slots = inv().filter(i => !keep.has(i.id)).map(i => i.slot);
-        await dropSlotsBurst(a => s.direct(a), slots, { perTick: 5, step: () => waitTicks(s, 1).then(() => undefined) });
+        // A drop can reach the server one tick late, and the fishing worker stops when its kit changes: wait for the pack.
+        const extra = () => inv().filter(i => !keep.has(i.id));
+        for (let round = 0; round < 4 && extra().length > 0; round++) {
+            await dropSlotsBurst(a => s.direct(a), extra().map(i => i.slot), { perTick: 5, step: () => waitTicks(s, 1).then(() => undefined) });
+            await waitUntil(s, () => extra().length === 0, { timeoutTicks: 3 });
+        }
     };
     const shelf = (id: number) => (s.sdk.getState()?.shop?.shopItems ?? []).find((i: { id: number }) => i.id === id);
     const sell = async (ids: readonly number[]) => {
@@ -165,8 +175,40 @@ export async function runIronFishing(s: Session, stop: () => boolean, elapsed: (
     const questDone = () => xp() >= SEA_SLUG_XP;
     const pasteMade = () => held(ID.paste) > 0 || held(ID.rawPaste) > 0;
 
-    await skipTutorialFast(s, stop);
+    /** The axe stands in the hand, so it takes no slot of the pack and can cut a new knife log. */
+    const wieldAxe = async () => {
+        const axe = inv().find(i => i.id === ID.axe), wield = axe?.optionsWithIndex?.find(o => /^wield$/i.test(o.text));
+        if (!axe || !wield) return;
+        await s.direct({ type: 'useInventoryItem', slot: axe.slot, optionIndex: wield.opIndex, reason: 'SDK' });
+        await waitUntil(s, () => held(ID.axe) < 1, { timeoutTicks: 3 });
+    };
+    /**
+     * One batch of the fishing worker. A click that reaches the server late lets the knife finish its cut, which takes the log and
+     * stops the worker. The route then goes on with the next log, or with one from the trees near by.
+     */
+    const driver = createFishingDriver(s, stop);
+    let faults = 0;
+    const fish = async (options: Parameters<typeof runStagedFishing>[1], keep: ReadonlySet<number>, trees: ChopZone, spot: { x: number; z: number }) => {
+        if (held(ID.logs) < 1) {
+            if (inv().length >= 28) await dropAll(new Set([...keep].filter(id => id !== ID.rawTuna)));
+            await chop(s, 1, trees);
+            await go(spot, 'back to the fish');
+        }
+        try {
+            await runStagedFishing(driver, options);
+        } catch (error) {
+            // The menu of the knife is open: closing it at once keeps the next log.
+            await s.direct({ type: 'closeModal', reason: 'SDK' });
+            if (!/protected assets changed|needs a knife and logs/.test(String(error)) || held(ID.knife) < 1 || ++faults > 25) throw error;
+            await waitTicks(s, 1);
+            console.log(`IRON_FISH_KNIFE ${JSON.stringify({ tick: elapsed(), faults, logs: held(ID.logs) })}`);
+            await dropAll(keep);
+        }
+    };
+
+    if (onStarterIsland(pos())) await skipTutorialFast(s, stop);
     await dropAll(new Set([...Object.values(ID), ...RUNES]));
+    await wieldAxe();
     mark('start');
     const refused = new Set<string>();
     const fireAt = (x: number, z: number) => (s.sdk.getState()?.nearbyLocs ?? []).find(l => /^fire$/i.test(l.name) && l.x === x && l.z === z);
@@ -301,7 +343,9 @@ export async function runIronFishing(s: Session, stop: () => boolean, elapsed: (
     }
 
     // 4. Feathers from the harpoon catch.
-    await dropAll(new Set([ID.coins, ID.knife, ID.logs, ID.rod, ID.feather, ID.harpoon, ID.rawTuna, ID.rawSwordfish]));
+    const raw = [ID.rawSwordfish, ID.rawTuna];
+    const river = new Set<number>([ID.coins, ID.knife, ID.logs, ID.rod, ID.feather, ID.harpoon]), guild = new Set<number>([...river, ...raw]);
+    await dropAll(guild);
     // A login beside the river goes on with the feathers that are left.
     const atRiver = () => held(ID.feather) > 0 && Math.abs(pos().worldX - RIVER.x) <= 20 && Math.abs(pos().worldZ - RIVER.z) <= 12;
     if (!held(ID.harpoon) && !atRiver()) {
@@ -309,8 +353,6 @@ export async function runIronFishing(s: Session, stop: () => boolean, elapsed: (
         await take(ID.harpoon, HARPOON_SPAWN, true, 200);
         mark('harpoon');
     }
-    const driver = createFishingDriver(s, stop);
-    const fish = [ID.rawSwordfish, ID.rawTuna];
     const left = () => cap - elapsed();
     const shelves = { feathers: 1_500, swordfish: 0, tuna: 0, tick: s.tick() };
     // The shop puts one feather back each tick (fishing_guild.inv); the raw fish leave the shelf much slower. 30 ticks of margin.
@@ -322,15 +364,15 @@ export async function runIronFishing(s: Session, stop: () => boolean, elapsed: (
         const short = () => featherCost(feathersShort(xp(), held(ID.feather)), feathersNow()) - held(ID.coins)
             - saleValue(held(ID.rawSwordfish), 200, shelves.swordfish) - saleValue(held(ID.rawTuna), 100, shelves.tuna);
         while (inv().length < 28 && short() > 0) {
-            await runStagedFishing(driver, {
+            await fish({
                 method: 'harpoon', amount: Math.max(1, Math.min(Math.floor(short() / 140), 28 - inv().length)), cap: Math.max(50, left()),
                 maxAttempts: 1500, progressTicks: 200, xpRate: 25, knife: { make1: SKILL_MULTI3_MAKE1_A },
-            });
+            }, guild, GUILD_TREES, DOCK);
         }
         mark(`load ${trip}`);
         await go(ROACHEY, 'Roachey');
         await openShopNpc(s, /^roachey$/i, 'Roachey');
-        await sell(fish);
+        await sell(raw);
         for (let round = 0; round < 40; round++) {
             live();
             const row = shelf(ID.feather);
@@ -350,13 +392,13 @@ export async function runIronFishing(s: Session, stop: () => boolean, elapsed: (
     }
 
     // 5. The river. When the feathers end short of 99, the harpoon does the rest in the guild.
-    await dropAll(new Set([ID.coins, ID.knife, ID.logs, ID.rod, ID.feather, ID.harpoon]));
+    await dropAll(river);
     await go(RIVER, 'river');
     mark('river');
-    const last = (method: 'fly' | 'harpoon') => runStagedFishing(driver, {
+    const last = async (method: 'fly' | 'harpoon') => { while (level('Fishing') < 99) { live(); await fish({
         method, amount: 3000, untilLevel: 99, cap: Math.max(200, left()), maxAttempts: 2500, progressTicks: 420, xpRate: 25,
         knife: { make1: SKILL_MULTI3_MAKE1_A, drop: true },
-    });
+    }, river, method === 'fly' ? RIVER_TREES : GUILD_TREES, method === 'fly' ? RIVER : DOCK); } };
     try {
         await last('fly');
     } catch (error) {
