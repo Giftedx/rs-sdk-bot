@@ -887,16 +887,19 @@ describe('the cuts of an account order', () => {
     test('rune-board fishes for its fights, and repeats the guard fight with cakes until it owns the talisman', () => {
         const cuts = loadIronmanAccountCuts('RuneOnly'), steps = (planRowSpec('body-talisman', loadIronmanAccountOrder('RuneOnly')!, cuts) as { steps: RowStep[] }).steps;
         const fights = steps.filter(s => s.text.includes('ardougne_guard'));
-        expect(steps.every(s => s.skipIfOwnedIds?.includes(1446))).toBe(true);
-        expect(fights.map(s => s.tries)).toEqual([...Array(9).fill(1), undefined]);
-        fights.forEach(fight => expect(steps[steps.indexOf(fight) - 2]!.text).toContain('stall-cakes.ts 10 BANK_PACK=1'));
-        // The cakes stay in the pack. A trip that banks them leaves the fight with no food, and the next trip follows at once.
-        expect(fights.every(s => s.text.includes('BANK_PACK=0'))).toBe(true);
-        // The account fought Shilo Village with a bronze sword, and seeds 7 and 8 of hosted run 52921435811 lost that fight. The guards
-        // come after it: at the Defence before it the entry check refused them on five of nine seeds of hosted run 52925518334.
+        const talisman = fights.filter(s => s.text.includes('UNTIL_ITEM=body talisman'));
+        expect(talisman.every(s => s.skipIfOwnedIds?.includes(1446))).toBe(true);
+        expect(talisman.map(s => s.tries)).toEqual([...Array(9).fill(1), undefined]);
+        // The entry check counts fish alone as cover, so the river comes first and each fight takes 12.
+        expect(steps.findIndex(s => s.text.includes('river-trout.ts'))).toBeLessThan(steps.indexOf(fights[0]!));
+        expect(fights.every(s => s.text.includes('COMBAT_FOOD=12'))).toBe(true);
+        // Then short fights to Hitpoints 60, before Shilo Village.
+        const train = fights.filter(s => !talisman.includes(s));
+        expect(train.length).toBeGreaterThan(0);
+        expect(train.every(s => s.skipAtLevel?.skill === 'Hitpoints' && s.tries === 1)).toBe(true);
         const order = loadIronmanAccountOrder('RuneOnly')!;
-        expect(order.indexOf('rune-pickaxe')).toBeLessThan(order.indexOf('shilo-village'));
-        expect(order.indexOf('shilo-village')).toBeLessThan(order.indexOf('body-talisman'));
+        expect(order.indexOf('rune-pickaxe')).toBeLessThan(order.indexOf('body-talisman'));
+        expect(order.indexOf('body-talisman')).toBeLessThan(order.indexOf('shilo-village'));
         expect(texts('shilo-village', cuts).some(t => t.includes('agility order gnome 60'))).toBe(true);
         const shilo = texts('shilo-village', cuts);
         expect(shilo.findIndex(t => t.includes('river-trout.ts'))).toBeLessThan(shilo.findIndex(t => t.includes('sweep zombiequeen')));

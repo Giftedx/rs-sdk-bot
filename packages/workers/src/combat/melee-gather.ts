@@ -3956,7 +3956,8 @@ export async function runMeleeGatherCli(
     const stallWords = () => combatStallWords(cowStop.reason());
     const lifeDied = combatLifeWatch(ownedSession, cleanupScope);
     const runEnd = () => (lifeDied() ? 'died' : undefined) ?? stopEnd();
-    const foodWant = combatFoodWanted(targetConf);
+    // COMBAT_FOOD=<pieces>: a weak account takes more, because the admission counts the plain food of the pack as cover.
+    const foodWant = combatFoodWanted(env.COMBAT_FOOD ? { ...targetConf, food: Number(env.COMBAT_FOOD) } : targetConf);
     let foodless = false;
     // The survival check of each fight (admission.ts). A run that only picks up items, or takes them by Telekinetic
     // Grab, does not fight.

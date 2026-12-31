@@ -2050,11 +2050,17 @@ const LATE_FREE_QUESTS: readonly RowStep[] = [sweep('hunt', "Pirate's Treasure")
 const BODY_TALISMAN = 1446;
 /** The pickaxe costs 32,000 coins. The rod, the feathers, the staff of water and the supplies of the lamp quest take the rest. */
 const RUNE_BOARD_COINS = 38_000;
-/** The fish for the fight of Shilo Village: 24, of which few must be trout, because a fire burns trout below Cooking 49. */
-const RUNE_RIVER_STEP: RowStep = { text: 'scripts/route/river-trout.ts 4 20', skipIfOwnedIds: [333], skipIfOwnedMin: 4 };
-const BODY_TALISMAN_CAKES: readonly RowStep[] = [
-    { text: 'scripts/route/stall-cakes.ts 10 BANK_PACK=1', skipIfOwnedIds: [BODY_TALISMAN] }, { text: 'scripts/eat-to-full.ts AT=45', skipIfOwnedIds: [BODY_TALISMAN] },
-];
+/** The fish for the guards and for Shilo Village, of which few must be trout, because a fire burns trout below Cooking 49. */
+const RUNE_RIVER_STEP: RowStep = { text: 'scripts/route/river-trout.ts 4 20', skipIfOwnedIds: [333, 329], skipIfOwnedMin: 12 };
+const RUNE_GUARDS = 'scripts/aio-fighter.ts ardougne_guard BANK_PACK=1 COMBAT_FOOD=12';
+/** Ten tries for the talisman: 3 kills of 128 drop it, and a try ends when the food does. Cakes heal the account between two tries. */
+const RUNE_TALISMAN_STEPS: readonly RowStep[] = Array.from({ length: 10 }).flatMap((_, i, all): RowStep[] => [
+    ...(i ? [{ text: 'scripts/route/stall-cakes.ts 6 BANK_PACK=1' }] : []), { text: 'scripts/eat-to-full.ts AT=45' },
+    { text: `${RUNE_GUARDS} MAX_KILLS=500 "UNTIL_ITEM=body talisman"`, ...(i < all.length - 1 && { tries: 1 }) },
+].map(s => ({ ...s, skipIfOwnedIds: [BODY_TALISMAN] })));
+/** A guard gives about 700 Hitpoints XP and 2,200 Defence XP in 28 ticks. Shilo Village stopped accounts of 49 to 53 Hitpoints. */
+const RUNE_HITPOINTS_STEPS: readonly RowStep[] = Array.from({ length: 5 }, () => (
+    { text: `${RUNE_GUARDS} MAX_KILLS=15 UNTIL_ITEM=`, skipAtLevel: { skill: 'Hitpoints', level: 60 }, tries: 1 }));
 const SLAY_CAKES_STEP: RowStep = { text: 'scripts/route/stall-cakes.ts 20 BANK_PACK=1', skipIfOwnedIds: [...PLAIN_FOOD], skipIfOwnedMin: 20, skipAtLevel: { skill: 'Slayer', level: 30 } };
 /** The nails, the axe and the wire serve quests that an account for one board does not play. */
 const withoutNailKit = (spec: StepRow): StepRow => ({ ...spec, steps: spec.steps.filter(s => !s.text.includes('gnome-mine.ts')) });
@@ -2420,18 +2426,14 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
     'rune-board': {
         // Plague City ends beside the knights. One farm pays the rune pickaxe, the rod, the staff and the lamp quest.
         'plague-city': spec => ({ ...spec, steps: [...spec.steps, { text: `scripts/aio-skiller.ts thieving knights TARGET_COINS=${RUNE_BOARD_COINS} TICKS=6000`, skipIfOwnedIds: [1275], skipIfCoins: RUNE_BOARD_COINS }] }),
-        // Each try steals cakes, eats to full and fights until the Hitpoints are low, 12 to 85 kills. 3 kills of 128 drop the
-        // talisman, and seed 9 of hosted run 52919535799 had none in 240 kills. Ten tries miss it once in some 10,000 rows.
-        // The cakes stay in the pack (BANK_PACK=0). In the bank they are no food of the fight, and seed 11 of hosted run 52922223240
-        // walked there 56 times in 69 kills.
-        'body-talisman': spec => ({ ...spec, steps: Array.from({ length: 10 }).flatMap((_, i, all) => [...BODY_TALISMAN_CAKES,
-            ...spec.steps.map(s => ({ ...s, text: s.text.replace('BANK_PACK=1', 'BANK_PACK=0'), skipIfOwnedIds: [BODY_TALISMAN], ...(i < all.length - 1 && { tries: 1 }) }))]) }),
+        // The river lies on the way to Ardougne. Without fish the entry check refused the guards on five of nine seeds of hosted run
+        // 52925518334, and the account entered Shilo Village too weak on seeds 7 and 10 of runs 52926370217 and 52926373365.
+        'body-talisman': spec => ({ ...spec, steps: [...(PLAN_ROWS['sheep-shearer'] as StepRow).steps, RUNE_RIVER_STEP, ...RUNE_TALISMAN_STEPS, ...RUNE_HITPOINTS_STEPS] }),
         'knights-sword': withoutNailKit, 'grand-tree': withoutNailKit,
         'rune-mysteries': spec => ({ ...spec, steps: spec.steps.filter(s => s.quest === 'Rune Mysteries Quest') }),
         'family-crest': spec => ({ ...spec, steps: [...spec.steps, ...LATE_FREE_QUESTS] }),
         'shilo-village': spec => ({ ...spec, steps: [
-            ...(PLAN_ROWS['sheep-shearer'] as StepRow).steps,
-            // The river lies on the way to the gnome course. Two of three accounts without fish died in the Shilo Village fight.
+            // Two of three accounts without fish died in the Shilo Village fight.
             { ...RUNE_RIVER_STEP, quest: 'Shilo Village' },
             { text: 'scripts/aio-logistics.ts walk-to 2461 3382 0', skipAtLevel: AGILITY_60_STEP.trains }, AGILITY_60_STEP,
             // Shilo Village fills the prayer points in Ardougne first: two boats.
