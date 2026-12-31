@@ -1,6 +1,7 @@
 // BenchCase definitions for the 6 fresh-clock fast-skill specialist Rank #1 winners.
 import type { SaveConfig } from '../../vendor/rs-sdk/sdk/test/utils/save-generator';
 import { CRAFTING_CW_BATCH, CRAFTING_CW_NOTED_SUPPLIES } from '../crafting-specialist';
+import { MAGIC_ARENA_GIVE, MAGIC_ARENA_NOTED } from '../../packages/workers/src/logistics/specialist-supply';
 import { ITEM_IDS } from '../fast-skills-lib';
 import {
  HERBLORE_KIT_BATCH,
@@ -9,6 +10,7 @@ import {
 import { LUMBRIDGE_SAFE_SPOT, MAGIC_BATCHES } from '../magic-specialist';
 import { PRAYER_RUNNER_COUNT } from '../prayer-specialist';
 import { BODY_RUNNER_COUNT } from '../runecraft-specialist';
+import { CASTER_INDEX, CASTER_RUNES, deliveryOf, helperTotals, parseSmithStock, SEERS_BANK_SPOT, SMITH_GIVERS, smithLoads } from '../../packages/workers/src/logistics/smithing-relay';
 import type { BenchCase } from './bench-case-types';
 
 const SUFFIXES = 'bcdefghijklmnopqrstuvwxyz0123456789';
@@ -23,9 +25,12 @@ const STACKABLE_IDS = new Set<number>([
  ITEM_IDS.lawrune,
  ITEM_IDS.bloodrune,
  ITEM_IDS.bodyrune,
+ ...CASTER_RUNES.map(r => r.id),
+ 561,
  995,
  ...HERBLORE_NOTED_SUPPLIES.map(s => s.certId),
  ...CRAFTING_CW_NOTED_SUPPLIES.map(s => s.certId),
+ ...MAGIC_ARENA_NOTED.map(s => s.certId),
 ]);
 
 export function expandInventory(items: readonly { id: number; count: number }[]): { id: number; count: number }[] {
@@ -51,6 +56,22 @@ function helperArg(count: number): string {
 
 const okSpecialist = (stdout: string) =>
  /\bRESULT ok\b/.test(stdout) && /\blevel=99\b/.test(stdout) && !/\bRESULT fail\b/.test(stdout);
+
+/** The start of one smithing helper: load 1 in the backpack at Seers' Village, or the caster in Lumbridge. */
+export function smithingHelperSave(index: number, stock?: string): SaveConfig {
+ const loads = smithLoads(parseSmithStock(stock));
+ const caster = index === CASTER_INDEX;
+ const pack = caster ? CASTER_RUNES : deliveryOf(loads, index);
+ const bank = helperTotals(loads, index)
+  .map(t => ({ id: t.id, count: t.count - (pack.find(p => p.id === t.id)?.count ?? 0) }))
+  .filter(t => t.count > 0);
+ return {
+  position: caster ? { x: 3222, z: 3223, level: 0 } : { ...SEERS_BANK_SPOT },
+  ...(caster ? { skills: { Magic: 90 } } : {}),
+  inventory: expandInventory(pack),
+  bank,
+ };
+}
 
 function staticCompanion(
  index: number,
@@ -92,60 +113,11 @@ export const SPECIALIST_FAST_SKILLS_CASES: readonly BenchCase[] = [
   script: 'scripts/aio-skiller.ts',
   preset: 'fresh_lumbridge',
   presetConfig: freshTutorialStart(),
-  scriptArgs: ['smithing', 'specialist', 'CAP=1350', helperArg(4)],
+  scriptArgs: ['smithing', 'specialist', 'CAP=1350', helperArg(SMITH_GIVERS)],
   pass: okSpecialist,
   output: /ticks=(\d+)/,
   timeoutMs: 600_000,
-  companions: [
-   staticCompanion(0, { x: 3222, z: 3223, level: 0 }, [
-    { id: ITEM_IDS.hammer, count: 1 },
-    { id: ITEM_IDS.amulet_of_glory_4, count: 1 },
-    { id: ITEM_IDS.bronze_bar, count: 9 },
-    { id: ITEM_IDS.iron_bar, count: 17 },
-   ]),
-   {
-    suffix: 'c',
-    preset: 'fresh_lumbridge',
-    presetConfig: {
-     position: { x: 3185, z: 3436, level: 0 },
-     inventory: expandInventory([{ id: ITEM_IDS.iron_bar, count: 25 }]),
-     bank: [
-      { id: ITEM_IDS.iron_bar, count: 25 },
-      { id: ITEM_IDS.steel_bar, count: 100 },
-      { id: ITEM_IDS.mithril_bar, count: 275 },
-      { id: ITEM_IDS.adamantite_bar, count: 400 },
-     ],
-    },
-   },
-   {
-    suffix: 'd',
-    preset: 'fresh_lumbridge',
-    presetConfig: {
-     position: { x: 3185, z: 3436, level: 0 },
-     inventory: expandInventory([{ id: ITEM_IDS.steel_bar, count: 25 }]),
-     bank: [
-      { id: ITEM_IDS.iron_bar, count: 25 },
-      { id: ITEM_IDS.steel_bar, count: 100 },
-      { id: ITEM_IDS.mithril_bar, count: 275 },
-      { id: ITEM_IDS.adamantite_bar, count: 400 },
-     ],
-    },
-   },
-   {
-    suffix: 'e',
-    preset: 'fresh_lumbridge',
-    presetConfig: {
-     position: { x: 3185, z: 3436, level: 0 },
-     inventory: expandInventory([{ id: ITEM_IDS.steel_bar, count: 25 }]),
-     bank: [
-      { id: ITEM_IDS.iron_bar, count: 25 },
-      { id: ITEM_IDS.steel_bar, count: 100 },
-      { id: ITEM_IDS.mithril_bar, count: 275 },
-      { id: ITEM_IDS.adamantite_bar, count: 400 },
-     ],
-    },
-   },
-  ],
+  companions: Array.from({ length: SMITH_GIVERS }, (_, i) => ({ suffix: SUFFIXES[i]!, preset: 'fresh_lumbridge', presetConfig: smithingHelperSave(i) })),
  },
  {
   key: 'skiller:runecraft:specialist',
@@ -256,6 +228,26 @@ export const SPECIALIST_FAST_SKILLS_EXTERNAL_CASES: readonly BenchCase[] = [
      bank: [{ id: ITEM_IDS.blankrune, count: 500 }],
     },
    })),
+  ],
+ },
+ {
+  key: 'skiller:magic:specialist-arena',
+  script: 'scripts/measure/specialist-bench.ts',
+  preset: 'fresh_lumbridge',
+  presetConfig: freshTutorialStart(),
+  scriptArgs: [helperArg(1).slice('HELPERS='.length), 'scripts/mage-specialist.ts', 'SUPPLIER_KIT=magic-arena', 'CAP=1300'],
+  pass: stdout => {
+   const result = stdout.match(/^RESULT ok\b.*$/m)?.[0] ?? '';
+   const ticks = Number(/\bticks=(\d+)/.exec(result)?.[1] ?? NaN);
+   return !!result && /\blevel=99\b/.test(result) && !/\bRESULT fail\b/.test(stdout) && ticks <= 862;
+  },
+  output: /ticks=(\d+)/,
+  timeoutMs: 600_000,
+  companions: [
+   staticCompanion(0, { x: 3222, z: 3223, level: 0 }, [
+    ...MAGIC_ARENA_GIVE,
+    ...MAGIC_ARENA_NOTED.map(n => ({ id: n.certId, count: n.count })),
+   ]),
   ],
  },
 ];

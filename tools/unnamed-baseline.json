@@ -494,6 +494,10 @@
   "extra:agility-specialist-nopot",
   "extra:agility-specialist-noalign",
   "extra:agility-specialist-tourist",
+  "extra:agility-specialist-laps",
+  "extra:agility-specialist-hunter",
+  "extra:agility-specialist-camp",
+  "extra:agility-specialist-crew",
   "extra:fishing-shilo-fly-99"
  ],
  "tools": [

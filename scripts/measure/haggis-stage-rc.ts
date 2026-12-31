@@ -14,7 +14,7 @@ import { ISOLATED, pointBotAt, startIsolatedStack } from '../../packages/practic
 import { playerSavePath } from '../../packages/practice/src/save-library';
 import { tick, xp } from '../../packages/practice/src/floor-lib';
 import { configureSpecialistGuardEnv } from '../combat-quest-specialists';
-import { burstTradeHost, countItem, findLocBy, ITEM_IDS, waitUntil } from '../fast-skills-lib';
+import { burstTradeHost, countItem, findLocBy, ITEM_IDS, waitCraftDelay, waitUntil } from '../fast-skills-lib';
 
 const NATURE_STAND = { x: 2400, z: 4838, level: 0 } as const;
 const NATURE_ALTAR_ID = 2486;
@@ -30,23 +30,13 @@ function ensurePackedGameAssets(): void {
     if (res.exitCode !== 0 || !existsSync(packed)) throw Error(`failed packing rs-sdk game assets (exit=${res.exitCode})`);
 }
 
-async function craftAltar(spec: Session, altarId: number, deadlineTick: number, preSentCraft = false): Promise<void> {
+async function craftAltar(spec: Session, altarId: number, deadlineTick: number): Promise<void> {
     const drainDialogs = async () => {
         while (spec.tick() < deadlineTick && spec.sdk.getState()?.dialog?.isOpen) {
             await spec.direct({ type: 'closeModal', reason: 'SDK' });
             await tick(spec, 1);
         }
     };
-    if (preSentCraft && countItem(spec.sdk.getInventory(), ITEM_IDS.blankrune) === 0) {
-        for (let i = 0; i < 3 && spec.tick() < deadlineTick; i++) {
-            if (spec.sdk.getState()?.dialog?.isOpen) {
-                await spec.direct({ type: 'closeModal', reason: 'SDK' });
-            }
-            await tick(spec, 1);
-        }
-        await drainDialogs();
-        return;
-    }
     while (spec.tick() < deadlineTick) {
         if (countItem(spec.sdk.getInventory(), ITEM_IDS.blankrune) === 0) return;
         const st = spec.sdk.getState();
@@ -134,14 +124,29 @@ async function measureAltar(
         const deadline = t0 + 200;
 
         const altarLoc = crafter.sdk.findNearbyLoc(/^altar$/i);
+        const crafts: number[] = [];
         for (let i = 0; i < runners.length; i++) {
+            let clickTick = crafter.tick();
+            const click = () => {
+                clickTick = crafter.tick();
+                return crafter.direct({ type: 'interactLoc', x: altarLoc!.x, z: altarLoc!.z, locId: altarLoc!.id, optionIndex: 1, reason: 'SDK' });
+            };
             await burstTradeHost(crafter, runners[i]!, {
                 giveIds: [ITEM_IDS.blankrune],
                 deadlineTick: deadline,
-                ...(altarLoc ? { onConfirmSend: () => crafter.direct({ type: 'interactLoc', x: altarLoc.x, z: altarLoc.z, locId: altarLoc.id, optionIndex: 1, reason: 'SDK' }) } : {}),
+                allowHelperOnSingleModal: true,
+                ...(altarLoc ? { onConfirmSend: click } : {}),
             });
-            await craftAltar(crafter, altarId, deadline, Boolean(altarLoc));
+            if (altarLoc) {
+                if (countItem(crafter.sdk.getInventory(), ITEM_IDS.blankrune) > 0) {
+                    await click();
+                    await waitUntil(crafter, () => countItem(crafter.sdk.getInventory(), ITEM_IDS.blankrune) === 0, { timeoutTicks: 3 });
+                }
+                crafts.push(clickTick + 1 - t0);
+                await waitCraftDelay(crafter, clickTick);
+            } else await craftAltar(crafter, altarId, deadline);
         }
+        console.log(`RC_CRAFTS ${label} at=${crafts.join(',')}`);
 
         const ticks = crafter.tick() - t0;
         const xpGained = xp(crafter, 'Runecraft') - xp0;

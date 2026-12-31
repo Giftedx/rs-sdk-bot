@@ -82,6 +82,16 @@ const campHelper = (suffix: string, x: number, z: number) => ({
     },
 });
 
+const LAPS_START: SaveConfig = {
+    position: { x: 2998, z: 3933, level: 0 },
+    skills: { Agility: 77, Hitpoints: 21, Prayer: 46, Magic: 44 },
+    inventory: [
+        ...Array.from({ length: 6 }, () => ({ id: ITEMS.agilityPot4, count: 1 })),
+        ...Array.from({ length: 3 }, () => ({ id: ITEMS.chocolateCake, count: 1 })),
+        { id: ITEMS.prayerPot4, count: 1 },
+    ],
+};
+
 export const SPECIALIST_AGILITY_CASES: BenchCase[] = [
     {
         key: 'skiller:agility:specialist',
@@ -115,17 +125,20 @@ export const SPECIALIST_AGILITY_CASES: BenchCase[] = [
         key: 'extra:agility-specialist-laps',
         script: 'scripts/agility-specialist.ts',
         preset: 'fresh_lumbridge',
-        presetConfig: {
-            position: { x: 2998, z: 3933, level: 0 },
-            skills: { Agility: 77, Hitpoints: 21, Prayer: 46, Magic: 44 },
-            inventory: [
-                ...Array.from({ length: 6 }, () => ({ id: ITEMS.agilityPot4, count: 1 })),
-                ...Array.from({ length: 3 }, () => ({ id: ITEMS.chocolateCake, count: 1 })),
-                { id: ITEMS.prayerPot4, count: 1 },
-            ],
-        },
+        presetConfig: LAPS_START,
         scriptArgs: ['AGI_ROUTE=laps', 'AGI_POTION=1', 'AGI_PRAY=1', 'AGI_PIPE_ALIGN=1'],
         pass: (out: string) => /^RESULT ok route=laps agility=99\b/m.test(out),
+        timeoutMs: 900_000,
+    },
+    {
+        // A player of combat 35 comes to the course in the laps: the account logs out, waits and goes on.
+        key: 'extra:agility-specialist-hunter',
+        script: 'scripts/measure/agility-hunter-case.ts',
+        preset: 'fresh_lumbridge',
+        presetConfig: LAPS_START,
+        scriptArgs: ['{bot:h}'],
+        companions: [{ suffix: 'h', preset: 'fresh_lumbridge', presetConfig: { position: { x: 2999, z: 3933, level: 0 }, skills: { Hitpoints: 70, Defence: 70 }, varps: { 281: 1000 } } }],
+        pass: (out: string) => /^RESULT ok route=laps agility=99\b.* relogs=[1-9]/m.test(out),
         timeoutMs: 900_000,
     },
     {

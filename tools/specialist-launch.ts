@@ -7,8 +7,9 @@ import { dirname, join, resolve } from 'node:path';
 import { getSpecialistCampaignSpec, isReservedSpecialistAccount } from '../packages/brain/src/campaigns/specialists';
 import { writeAtomicFile } from '../packages/core/src/atomic-file';
 import { loadOwners } from '../packages/core/src/fleet';
+import { serverFromEnv } from '../packages/core/src/bot-env-server';
 import { fresh, localFile, sha, type Binding, type SupplyRequirement } from '../packages/core/src/launch-evidence';
-import { liveFleetDataDir, liveRoot, operatorCommandsDir, practiceRoot, resolveFleetDataDir, resolveSpecialistHiscoresRel, specialistHiscoresRelPaths } from '../packages/core/src/practice-paths';
+import { liveFleetDataDir, liveRoot, operatorCommandsDir, practiceRoot, resolveBotEnvPath, resolveFleetDataDir, resolveSpecialistHiscoresRel, specialistHiscoresRelPaths } from '../packages/core/src/practice-paths';
 export { resolveSpecialistHiscoresRel };
 import { missionSignature } from '../packages/core/src/session-admission';
 import {
@@ -918,6 +919,14 @@ export interface SpecialistLaunchResult {
     readonly expiresAt?: number;
 }
 
+/** The login gate accepts only LIVE_SERVER. A login that names another address of the same game gets no first login. */
+function assertLiveLogin(root: string, account: string): void {
+    const path = resolveBotEnvPath(account, root);
+    if (!existsSync(path)) return;
+    const server = serverFromEnv(readFileSync(path, 'utf8'));
+    if (server !== LIVE_SERVER) throw Error(`the login of ${account} names the server ${server}, and the login gate accepts only ${LIVE_SERVER}`);
+}
+
 export function runSpecialistLaunch(
     argv: readonly string[],
     opts: {
@@ -998,21 +1007,23 @@ export function runSpecialistLaunch(
     };
 
     let expiresAt: number | undefined;
+    // `--launch --dry-run` makes the same checks as `--launch` and writes nothing.
+    if (parsed.launch) assertLiveLogin(root, account);
+    const companions = parsed.launch
+        ? planLaunchCompanions({
+            root,
+            account,
+            board: board.name,
+            holder: parsed.holder,
+            tanks: parsed.tanks,
+            requirements: rehearsal.requirements,
+            env: rehearsal.env,
+            runId,
+            freeGB: opts.freeGB ?? freemem() / 2 ** 30,
+            now,
+        })
+        : [];
     if (!parsed.dryRun) {
-        const companions = parsed.launch
-            ? planLaunchCompanions({
-                root,
-                account,
-                board: board.name,
-                holder: parsed.holder,
-                tanks: parsed.tanks,
-                requirements: rehearsal.requirements,
-                env: rehearsal.env,
-                runId,
-                freeGB: opts.freeGB ?? freemem() / 2 ** 30,
-                now,
-            })
-            : [];
         writeJsonAtomic(join(root, evidenceRel), evidenceDoc);
         const token = evaluateSpecialist(
             root,

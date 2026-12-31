@@ -9,13 +9,18 @@
 //   SUPPLIER_EXTERNAL=1                  (default: 0; when 0 and <supplier>/bot.env exists, runs built-in supplier)
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { openBot, finish, settle } from '../packages/core/src/bot';
+import { openBot, finish, relogSession, settle } from '../packages/core/src/bot';
 import { depositBatchFast, withdrawBatchFast } from '../packages/core/src/bank-trip';
 import { disembark, sail } from '../packages/core/src/boat';
 import { gameTextWatch } from '../packages/core/src/game-messages';
 import type { Session } from '../packages/core/src/inprocess';
 import { componentId } from '../packages/core/src/logout';
 import { resolveBotEnvPath } from '../packages/core/src/practice-paths';
+import { accountServer } from '../packages/core/src/quest-complete';
+import { followWorldRoster } from '../packages/core/src/roster-feed';
+import { censusExclude } from '../packages/core/src/site-census';
+import { ownedAccounts } from '../packages/core/src/tradeguard';
+import { isLiveWorld } from '../packages/core/src/websocket-proxy';
 import { waitTicks, waitUntil } from '../packages/core/src/ticks';
 import { applyKnownDoorBlocks, sessionWalker, walkPath, type PathDeps } from '../packages/core/src/walk';
 import { fireSpell } from '../packages/workers/src/quest/fire-spells';
@@ -23,8 +28,11 @@ import { fastTradeExternalReceive } from './fast-skills-lib';
 import { openQuest } from './generated/quest-lib';
 import { leaveRuneStarter } from './rune-starter';
 import type { CampCrew } from './agility-camp-route';
+import { WildWatch } from './agility-wild-watch';
 import { countById, exactNameRe } from '../packages/workers/src/logistics';
 import { resumeStep, weaveWhileRunning, type AgilityWeaveState } from '../packages/workers/src/agility';
+import { leaveSkeletons } from '../packages/workers/src/agility/course-exit';
+import { bySkeletons } from '../packages/workers/src/agility/courses';
 import { countById as countRowsById, countWhere } from '../packages/core/src/inventory-count';
 
 /** 'laps' starts south of the pipe with a kit and runs only the Wilderness course, for the bench. */
@@ -1784,8 +1792,9 @@ async function train1To49Gnome(s: Session, stop?: () => boolean): Promise<void> 
     await rubGlory(s, /edgeville/i, { x: 3087, z: 3496 }, 20);
 }
 
-async function runWildernessCourseTo99(s: Session, cfg: AgilityRouteConfig, stop?: () => boolean): Promise<{
+async function runWildernessCourseTo99(s: Session, cfg: AgilityRouteConfig, stop?: () => boolean, watch?: WildWatch): Promise<{
     laps: number; fails: number; doses: number; preClicks: number; closes: number; courseTicks: number;
+    /** The players for whom the laps stopped. The account stands where no monster reaches it, ready for a logout. */ hunters: string[];
 }> {
     const manualPrayer = process.env.PRAYER_GUARD === '0';
     // Walk from Edgeville (or surface ladder) to Wilderness Ridge Gate (2998, 3916).
@@ -1839,7 +1848,7 @@ async function runWildernessCourseTo99(s: Session, cfg: AgilityRouteConfig, stop
     const LOG_IDX = 3;
     let i = 0, prog = 0, laps = 0, fails = 0, preClicks = 0, closes = 0, energyMin = 100;
     let stepXp = skillXp(s, 'Agility'), lastPos = '', still = 0, inPit = false, pitClicked = false, preBlock = -1, sentTick = -1, ropeBack = false;
-    let lastPotTick = -10;
+    let lastPotTick = -10, hunters: string[] = [];
     const allowWeave = process.env.AGI_WEAVE !== '0';
     const alchIds = process.env.AGI_ALCH_IDS ? process.env.AGI_ALCH_IDS.split(',').map(Number).filter(n => Number.isSafeInteger(n) && n > 0) : undefined;
     const weave: AgilityWeaveState = { alchReadyAt: -Infinity, needsReclick: false, fletches: 0, alchs: 0 };
@@ -1940,7 +1949,14 @@ async function runWildernessCourseTo99(s: Session, cfg: AgilityRouteConfig, stop
         while (skillLvl(s, 'Agility') < 99 && s.tick() - tStart < cfg.cap && !stop?.()) {
             await waitTicks(s, 1);
             const p = posOf(s);
-            if (!p || p.isDead) continue;
+            if (!p) continue;
+            if (p.isDead) throw Error('died on the Wilderness course');
+            // A skeleton hit holds the logout for 16 ticks, so from their ground the lap goes on to the rocks.
+            if (watch && p.worldZ < 9000 && !bySkeletons(p)) {
+                hunters = watch.of(s);
+                if (hunters.length && await leaveSkeletons(s)) break;
+                hunters = [];
+            }
             energyMin = Math.min(energyMin, p.runEnergy ?? 100);
             if (laps >= 6) tickTraceOff?.();
             if (skillCur(s, 'Hitpoints') <= 5) await maybeEat();
@@ -2076,7 +2092,7 @@ async function runWildernessCourseTo99(s: Session, cfg: AgilityRouteConfig, stop
         offMsg();
         if (cfg.usePrayer && manualPrayer) await setProtectFromMelee(s, false);
     }
-    return { laps, fails, doses, preClicks, closes, courseTicks: s.tick() - tStart };
+    return { laps, fails, doses, preClicks, closes, courseTicks: s.tick() - tStart, hunters };
 }
 
 const TRADE_OFFER_INV_COMP = 3322;
@@ -2205,6 +2221,9 @@ async function agilityBurstTradeHost(
 /** The steps that scripts/agility-camp-route.ts takes from this file; it cannot import a script that still runs. */
 export const AGILITY_TOOLS = { agilityBurstTradeHost, ensureRunOn, openQuest, restockAtBank, rubGlory, walkNear } as const;
 
+/** The hiscores count this many ticks for a logout and a login. */
+const RELOG_TICKS = 6;
+
 export async function runAgilitySpecialist(bot: string, argv: readonly string[] = process.argv.slice(2)): Promise<never> {
     const cfg = resolveAgilityRouteConfig(bot, argv);
     let stopped = false;
@@ -2217,7 +2236,8 @@ export async function runAgilitySpecialist(bot: string, argv: readonly string[] 
         crew = new CampCrew({ supplierA: names[0]!, supplierB: names[1]!, captain: names[2]!, guards: names[3]! }, AGILITY_TOOLS);
         try { await crew.start(); } catch (e) { await crew.close().catch(() => {}); throw e; }
     }
-    const spec = await openBot(bot, { onStop: async () => { stopped = true; } });
+    let spec = await openBot(bot, { onStop: async () => { stopped = true; } });
+    let watch: WildWatch | undefined;
     let supplier: SupplierAgent | null = null;
     let supplierTask: Promise<void> | null = null;
     try {
@@ -2235,12 +2255,31 @@ export async function runAgilitySpecialist(bot: string, argv: readonly string[] 
                 : supplier.runSingleLumbridgeFlow(bot, trade1);
         }
 
-        const t0 = spec.tick();
+        let t0 = spec.tick(), before = 0, relogs = 0;
         traceTicks(spec);
+        const server = accountServer(bot), live = isLiveWorld(server);
+        watch = new WildWatch(live ? censusExclude({ site: 'wild-laps', account: bot, owned: ownedAccounts(server!) }) : new Set([bot.toLowerCase()]), live ? followWorldRoster : undefined);
+        /** The laps, with a logout while a player who can attack the account is near the course. */
+        const lapsTo99 = async () => {
+            const sum = { laps: 0, fails: 0, doses: 0, preClicks: 0, closes: 0, courseTicks: 0 };
+            for (;;) {
+                const r = await runWildernessCourseTo99(spec, cfg, stop, watch);
+                for (const k of Object.keys(sum) as (keyof typeof sum)[]) sum[k] += r[k];
+                if (!r.hunters.length || stop()) return sum;
+                const combat = (spec.sdk.getState()?.player as { combatLevel?: number } | undefined)?.combatLevel;
+                console.log(`WILD_HUNTERS ${r.hunters.join()} combat=${combat} t=${spec.tick()}`);
+                before += spec.tick() - t0 + RELOG_TICKS;
+                relogs++;
+                let waited = false;
+                // A second login try after the wait must not wait again.
+                spec = await relogSession(spec, { beforeLogin: async () => { if (!waited) await watch!.clear(combat); waited = true; } });
+                t0 = spec.tick();
+            }
+        };
         if (cfg.route === 'laps') {
-            const lapStats = await runWildernessCourseTo99(spec, cfg, stop);
+            const lapStats = await lapsTo99();
             return await finish([spec], !stop() && skillLvl(spec, 'Agility') >= 99, `route=laps agility=${skillLvl(spec, 'Agility')} xp=${skillXp(spec, 'Agility')} ` +
-                `ticks=${spec.tick() - t0} laps=${lapStats.laps} fails=${lapStats.fails} doses=${lapStats.doses} preClicks=${lapStats.preClicks} closes=${lapStats.closes}`);
+                `ticks=${before + spec.tick() - t0} relogs=${relogs} laps=${lapStats.laps} fails=${lapStats.fails} doses=${lapStats.doses} preClicks=${lapStats.preClicks} closes=${lapStats.closes}`);
         }
         await leaveRuneStarter(spec, stop);
         const tutorialTicks = spec.tick() - t0;
@@ -2358,9 +2397,9 @@ export async function runAgilitySpecialist(bot: string, argv: readonly string[] 
         }
 
         setupTicks = spec.tick() - t0;
-        wildStats = await runWildernessCourseTo99(spec, cfg, stop);
+        wildStats = await lapsTo99();
 
-        const totalTicks = spec.tick() - t0;
+        const totalTicks = before + spec.tick() - t0;
         const agiLvl = skillLvl(spec, 'Agility');
         const ok = !stop() && agiLvl >= 99;
         await crew?.close().catch(() => {});
@@ -2370,7 +2409,7 @@ export async function runAgilitySpecialist(bot: string, argv: readonly string[] 
             `route=${cfg.route} potion=${cfg.usePotion ? 1 : 0} pray=${cfg.usePrayer ? 1 : 0} alignPipe=${cfg.alignPipe ? 1 : 0} ` +
             `agility=1->${agiLvl} xp=${skillXp(spec, 'Agility')} ticks=${totalTicks} tutorial=${tutorialTicks} setup=${setupTicks} ` +
             `wildy=${wildStats.courseTicks} laps=${wildStats.laps} fails=${wildStats.fails} doses=${wildStats.doses} ` +
-            `preClicks=${wildStats.preClicks} closes=${wildStats.closes}`,
+            `preClicks=${wildStats.preClicks} closes=${wildStats.closes} relogs=${relogs}`,
         );
     } catch (e) {
         supplier?.stop();
@@ -2378,6 +2417,8 @@ export async function runAgilitySpecialist(bot: string, argv: readonly string[] 
         await supplier?.close().catch(() => {});
         await crew?.close().catch(() => {});
         return await finish([spec], false, `${e instanceof Error ? e.message : String(e)} ticks=${spec.tick()}`);
+    } finally {
+        watch?.stop();
     }
 }
 
