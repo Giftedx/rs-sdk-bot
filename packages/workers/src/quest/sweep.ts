@@ -1940,11 +1940,11 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         dropSpareMeals(food, jungle ? 'zombiequeen' : quest, baseLevel('Hitpoints'), st()?.inventory ?? [], [], base);
         if (fight) {
             for (const [id, n] of withFightMeals(food, quest, baseLevel('Hitpoints'))) food.set(id, n);
-            // The mine carts of The Tourist Trap cost 2 Hitpoints for each failed try, and 155 of 256 tries fail at Agility 1.
-            const most = Number(process.env.QUEST_MEALS ?? 0), meal = [...food.keys()].find(id => isMeal(id));
-            if (meal !== undefined && most > food.get(meal)!) food.set(meal, most);
             console.log(`QUEST_SWEEP_FIGHT_MEALS ${JSON.stringify({ quest, hitpoints: baseLevel('Hitpoints'), meals: fight })}`);
         }
+        // The mine carts of The Tourist Trap cost 2 Hitpoints for each failed try, and 155 of 256 tries fail at Agility 1.
+        const most = Number(process.env.QUEST_MEALS ?? 0), meal = [...food.keys()].find(id => isMeal(id));
+        if (meal !== undefined && most > food.get(meal)!) food.set(meal, most);
         // The teleport exit from a walled area is required, not optional (QUEST_EXIT_RUNES).
         if (QUEST_EXIT_RUNES[quest]) {
             const exit = withExitRunes(base, food, quest, baseLevel('Magic'));
