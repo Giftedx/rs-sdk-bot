@@ -3,7 +3,7 @@ import { inDimintheisEstate, templeWayEast, VARROCK_EAST_GATE } from '../src/que
 import { readFileSync } from 'node:fs';
 import type { Session } from '../../core/src/inprocess';
 import { spawnsByDistance } from '../../core/src/spawn-index';
-import { CARRY_REACH, LIGHT_SOURCES, QUEST_PICKUP_SLOTS, MIN_PICKUP_SLOTS, bankPassWork, bulkGathersLast, withdrawMore, emptySteps, inputsLeaveFirst, missingAfterGather, carryGathers, shopFailedSpawns, netBankPass, questPickupSlots, gatherSlotRows, lightPlan, questGatherPlan, shopPlan, sweepBankView, sweepCarry } from '../src/quest/sweep-plan';
+import { CARRY_REACH, LIGHT_SOURCES, QUEST_PICKUP_SLOTS, MIN_PICKUP_SLOTS, bankPassWork, bulkGathersLast, withdrawMore, emptySteps, inputsLeaveFirst, missingAfterGather, carryGathers, spareCoins, shopFailedSpawns, netBankPass, questPickupSlots, gatherSlotRows, lightPlan, questGatherPlan, shopPlan, sweepBankView, sweepCarry } from '../src/quest/sweep-plan';
 import { buyFromShops, drainedMarkMs, drainedSellersWait, emptyInPack, lightAtBank, RESTOCK_MARK_SLACK_TICKS, sellerInRange, sellerLocked } from '../src/quest/sweep-travel';
 import { sellerShelf } from '../../core/src/shop-index';
 import { markShopItemDrained, resetDrainedShopsForTest } from '../../core/src/shop-memory';
@@ -858,6 +858,12 @@ test('a requeued buy keeps the near seller that ran out and asks for the restock
         clearInterval(timer);
         resetDrainedShopsForTest();
     }
+});
+
+test('QUEST_SPARE_COINS names the coins beside the plan', () => {
+    expect(spareCoins({})).toBe(0);
+    expect(spareCoins({ QUEST_SPARE_COINS: '60' })).toBe(60);
+    expect(() => spareCoins({ QUEST_SPARE_COINS: '-60' })).toThrow(/QUEST_SPARE_COINS/);
 });
 
 test('a sweep carry takes a later quest\'s spawn item only when it is near, unowned and leaves the quest its pickup room', () => {

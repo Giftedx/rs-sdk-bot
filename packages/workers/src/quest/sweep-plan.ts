@@ -2926,6 +2926,14 @@ export const CARRY_REACH = 120;
 // CARRY_DETOUR straight-line tiles to the way to the quest start. From the Ardougne north bank to the Wizards' Tower the
 // knives at 2700,3407 and 2903,3148 (Musa Point) tie at 488 tiles, and only the second is on the boat route.
 export const CARRY_DETOUR = 16;
+/** QUEST_SPARE_COINS=<coins>: coins beside those of the plan, for a trip of the quest after this one. Jungle Potion ends on
+ *  Karamja, and Shilo Village then took both boats to an altar in Ardougne with no coins for the second one. */
+export function spareCoins(env: Record<string, string | undefined> = process.env): number {
+    const text = env.QUEST_SPARE_COINS?.trim();
+    if (!text) return 0;
+    if (!/^\d{1,4}$/.test(text)) throw Error(`QUEST_SPARE_COINS needs 0 to 9999 coins, not ${text}`);
+    return Number(text);
+}
 export type Carry = Item & { at?: Tile };
 export function sweepCarry(env: Record<string, string | undefined> = process.env): Carry[] {
     const text = env.QUEST_SWEEP_CARRY?.trim();

@@ -2426,7 +2426,9 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
             ...(PLAN_ROWS['sheep-shearer'] as StepRow).steps,
             // The river lies on the way to the gnome course. Two of three accounts without fish died in the Shilo Village fight.
             { ...RUNE_RIVER_STEP, quest: 'Shilo Village' },
-            { text: 'scripts/aio-logistics.ts walk-to 2461 3382 0', skipAtLevel: AGILITY_36_STEP.trains }, AGILITY_36_STEP, ...spec.steps] }),
+            { text: 'scripts/aio-logistics.ts walk-to 2461 3382 0', skipAtLevel: AGILITY_36_STEP.trains }, AGILITY_36_STEP,
+            // Shilo Village fills the prayer points in Ardougne first: two boats.
+            ...stepSetting(spec, ' sweep junglepotion ', 'QUEST_SPARE_COINS=60').steps] }),
         'lundail-runes': spec => ({ ...spec, steps: spec.steps.map(s => ({ ...s, text: s.text.replace(/lundail-laws\.ts \d+/, `lundail-laws.ts ${RUNE_BOARD_LAWS}`), skipIfOwnedMin: RUNE_BOARD_LAWS })) }),
         'rc-fire-yanille': spec => ({ ...spec, fundingBank: 'nearest', steps: [
             { text: 'scripts/aio-skiller.ts magic teleport varrock 40 900 MEMBERS=1 TELEPORT_TO_LEVEL=37', skipAtLevel: { skill: 'Magic', level: 37 } },
