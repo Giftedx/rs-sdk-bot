@@ -5,7 +5,7 @@ import { xpForLevel } from '../packages/planner/src/curve';
 import { finish, openBot } from '../packages/core/src/bot';
 import type { Session } from '../packages/core/src/inprocess';
 import { miningProfiles, MINING_SITES, incidentalMiningGems, runRotationMining, siteTiles } from '../packages/workers/src/gather';
-import { dialCaster, enterMine, IronBeatCaster, leaveMine, localCaster, MEET, readyMiner, runIronBeat, type CasterLink } from '../packages/workers/src/gather/iron-beat-run';
+import { dialCaster, enterMine, IronBeatCaster, leaveMine, localCaster, MEET, readyMiner, runIronBeat, watchTurn, type CasterLink } from '../packages/workers/src/gather/iron-beat-run';
 import { wearCasterArmour } from './companion-caster';
 import {
     externalSupplierName,
@@ -95,9 +95,12 @@ export const isIronBeat = (): boolean => process.env.IRON_BEAT === '1';
 async function mineWithCaster(main: Session, link: CasterLink, isStopped: () => boolean): Promise<{ made: number; note: string }> {
     await rubTeleport(main, MINING_GLORY_IDS, 1, p => p.worldX >= 3070 && p.worldX <= 3110 && p.worldZ >= 3480 && p.worldZ <= 3515, isStopped);
     await readyMiner(main);
+    const turned = watchTurn(main);
     await walkWaypointsSafe(main, [[3112, 3560, 4], [3126, 3650, 4], [MEET.x, 3745, 1], [MEET.x, MEET.z, 0]], isStopped);
-    const from = main.tick(), hit = await enterMine(main, isStopped);
+    const from = main.tick(), hit = await enterMine(main, isStopped, turned);
+    turned.stop();
     console.log(`IRON_BEAT_ENTER helper=${hit} ticks=${main.tick() - from}`);
+    if (!hit) throw Error('the helper did not cast at the meeting tile');
     const res = await runIronBeat(main, {
         stop: isStopped,
         done: () => (main.sdk.getSkill('Mining')?.baseLevel ?? 0) >= 99,

@@ -119,6 +119,7 @@ export class IronBeatCaster {
     private castTick = -99;
     private xp = 0;
     private landed = false;
+    private inside = false;
     private was?: Spot;
     private readonly spell = componentId('magic:wind_strike');
 
@@ -185,7 +186,9 @@ export class IronBeatCaster {
         if (!this.landed && !stands) { if (cheb(at, MEET_FROM) > 0) await go(this.s, MEET_FROM); return; }
         const settled = !!t && t.x <= START.x + 1 && at.x === CAST_FROM.x;
         if (!await this.heard() && n + 1 >= this.castTick + (settled ? LOCK_TICKS : CAST_TICKS)) this.cast();
-        const post = this.landed ? CAST_FROM : MEET_FROM;
+        // The helper stays until the miner comes in. A miner that missed the hit waits for the next one.
+        this.inside ||= this.landed && !!t && t.x < MEET.x - 1;
+        const post = this.inside ? CAST_FROM : MEET_FROM;
         if (n > this.castTick && cheb(at, post) > 0) await go(this.s, post);
     }
 }
@@ -248,9 +251,17 @@ export async function readyMiner(s: Session): Promise<void> {
     console.log(`IRON_BEAT_READY ${JSON.stringify({ weapon: s.sdk.getState()?.combatStyle?.weaponName, style: s.sdk.getState()?.combatStyle?.currentStyle })}`);
 }
 
-/** From MEET to the first tile, after the first hit of the helper. */
-export async function enterMine(s: Session, stop: () => boolean): Promise<boolean> {
-    const met = await waitUntil(s, () => s.sdk.getState()?.player?.combat?.targetType === 'player' || stop(), { timeoutTicks: 40 });
+/** The tick of the last hit of the helper. Start it before the walk to MEET: the first hit can come before the walk returns. */
+export function watchTurn(s: Session): { tick: number; stop: () => void } {
+    const turned = { tick: -Infinity, stop: () => {} };
+    const off = s.onTick(() => { if (s.sdk.getState()?.player?.combat?.targetType === 'player') turned.tick = s.tick(); });
+    if (typeof off === 'function') turned.stop = off;
+    return turned;
+}
+
+/** From MEET to the first tile, after a hit of the helper in the last 5 ticks. No monster starts a fight for 8 ticks after a hit. */
+export async function enterMine(s: Session, stop: () => boolean, turned: { tick: number }): Promise<boolean> {
+    const met = await waitUntil(s, () => s.tick() - turned.tick <= 5 || stop(), { timeoutTicks: 100 });
     if (!met || stop()) return false;
     for (let i = 0; i < 5 && !stop(); i++) {
         await go(s, START);

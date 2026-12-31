@@ -3,7 +3,7 @@
 // The miner's and the helper's loops are in packages/workers/src/gather/iron-beat-run.ts.
 import { finish } from '../../packages/core/src/bot';
 import { waitTicks } from '../../packages/core/src/ticks';
-import { enterMine, IronBeatCaster, localCaster, MEET, readyMiner, runIronBeat } from '../../packages/workers/src/gather/iron-beat-run';
+import { enterMine, IronBeatCaster, localCaster, MEET, readyMiner, runIronBeat, watchTurn } from '../../packages/workers/src/gather/iron-beat-run';
 import { openHelperAndMain, walkWaypointsSafe } from '../gathering-specialist-lib';
 import { wearCasterArmour } from '../companion-caster';
 
@@ -22,10 +22,11 @@ try {
     await readyMiner(main);
     const caster = new IronBeatCaster(helper, main.name), link = localCaster(caster);
     const off = helper.onTick(() => void caster.step());
-    const left = main.tick();
+    const left = main.tick(), turned = watchTurn(main);
     end = left + CAP;
     await walkWaypointsSafe(main, [[3112, 3560, 4], [3126, 3650, 4], [MEET.x, 3745, 1], [MEET.x, MEET.z, 0]], stop);
-    const entered = await enterMine(main, stop), arrive = main.tick() - left;
+    const entered = await enterMine(main, stop, turned), arrive = main.tick() - left;
+    turned.stop();
     if (!entered) throw Error(`the miner did not enter, casts=${caster.casts}`);
     const res = await runIronBeat(main, { stop, done: made => made >= ORES, trace: Number(args.BEAT_TRACE ?? 0), ...(args.HITS === '0' ? {} : { link }) });
     if (typeof off === 'function') off();
