@@ -1,6 +1,6 @@
 // Thieving 1 to 99 for a new account with helpers: men to level 5, Tribal Totem (level 55) with the bakers' stalls of East Ardougne in
-// between, The Feud until the second pocket, the bandits of Pollnivneach to level 65 and the Menaphite Thugs to level 99, both asleep under
-// the blackjacks of the helpers (scripts/thieving-knockout-lib.ts).
+// between, the bandits of Pollnivneach to level 65, The Feud until the second pocket and the Menaphite Thugs to level 99. Bandits and thugs
+// sleep under the blackjacks of the helpers (scripts/thieving-knockout-lib.ts). A bandit has his pocket before the quest, a thug after it.
 // Usage: bun scripts/thieving-knockout-specialist.ts <thief> <supplier> GUARDS=<2 names> BANDITS=<4 names> THUGS=<4 names> [CAP=1900] [FROM=quest] [UNTIL=totem]
 // The supplier stands in Lumbridge with the kit of the thief. The two of GUARDS fight the guards of the market.
 // FROM=quest starts a thief of level 45 or more at the Duel Arena with the kit in its pack. UNTIL=totem ends at level 55.
@@ -26,8 +26,8 @@ const DEPOT_TO_MARKET: [number, number, number][] = [[2648, 3274, 2], [2656, 327
 /** KNOCKOUT_TRACE=1 prints the tile of the thief in each tick. */
 const TRACE = process.env.KNOCKOUT_TRACE === '1' || process.argv.includes('KNOCKOUT_TRACE=1');
 const LEVEL_TOTEM = 21, LEVEL_THUGS = 65;
-/** The variable of The Feud: its stage is in the lowest five bits, and from this one on the thief talks with no thug any more. */
-const FEUD_VARP = 435, FEUD_JOINED = 6;
+/** The variable of The Feud: its stage is in the lowest five bits, and from this one on the thief talks with no thug any more (their receipt goes to the Operator). */
+const FEUD_VARP = 435, FEUD_ASKED = 3;
 /** The logged-in ticks that the board adds for one relog. */
 const RELOG_TICKS = 6;
 
@@ -89,6 +89,15 @@ if (import.meta.main) {
         helpers.push(...crew);
         for (const h of crew) void waitUntil(h, () => over, { timeoutTicks: 2 * cap }).catch(() => {});
         return new KnockoutCrew(den, crew);
+    };
+    let banditsIn: Promise<KnockoutCrew> | undefined;
+    const openBandits = (): Promise<KnockoutCrew> => {
+        if (!banditsIn) {
+            banditsIn = openCrew(BANDIT_DEN, bandits).then(crew => { crew.start(); return crew; });
+            // A failure shows where the thief needs the crew.
+            banditsIn.catch(() => {});
+        }
+        return banditsIn;
     };
     const pickUntil = async (crew: KnockoutCrew, goal: number) => {
         const thief = pickSleepers(main, crew);
@@ -152,7 +161,7 @@ if (import.meta.main) {
         watch.start();
         marketDone = () => {
             watch.stop();
-            for (const h of fighters) void logoutSession(h).catch(err => { console.log(`WARN fighter: ${String(err)}`); });
+            void Promise.all(fighters.map(h => logoutSession(h).catch(err => { console.log(`WARN fighter: ${String(err)}`); }))).then(() => { if (until !== 'totem') void openBandits(); });
         };
         main = await openMain();
         sessStart = main.tick();
@@ -181,32 +190,35 @@ if (import.meta.main) {
             await rubTeleport(main, RING_OF_DUELING_IDS, /duel arena/i, p => p.level === 0 && p.worldX >= 3300 && p.worldX <= 3330 && p.worldZ >= 3220 && p.worldZ <= 3250, stopped);
         }
         check();
-        // The two crews log in now, so at most eight helpers are online at one time. The thugs go to sleep when the thief needs no talk with them.
-        const joined = () => (((main.client as unknown as { var?: number[] }).var?.[FEUD_VARP] ?? 0) & 31) >= FEUD_JOINED;
-        const banditsIn = openCrew(BANDIT_DEN, bandits).then(crew => { crew.start(); return crew; });
+        // The fighters of the market are gone, so at most eight helpers are online at one time. The thugs go to sleep when the thief needs no talk with them.
+        const asked = () => (((main.client as unknown as { var?: number[] }).var?.[FEUD_VARP] ?? 0) & 31) >= FEUD_ASKED;
+        openBandits();
         const thugsIn = openCrew(MENAPHITE_DEN, thugs).then(async crew => {
             closeThugs = () => crew.retire(s => logoutSession(s));
-            await waitUntil(main, () => joined() || over, { timeoutTicks: cap });
+            await waitUntil(main, () => asked() || over, { timeoutTicks: cap });
             crew.start();
             return crew;
         });
         // A failure shows at the await below.
-        for (const crew of [banditsIn, thugsIn]) crew.catch(() => {});
+        thugsIn.catch(() => {});
         // The quest keeps this session logged in and hands it back (quest-feud.ts, UNTIL=pockets).
-        const handoff = globalThis as { QUEST_SESSION?: Session };
+        const handoff = globalThis as { QUEST_SESSION?: Session; FEUD_ON_ARRIVAL?: () => Promise<void> };
         handoff.QUEST_SESSION = main;
+        handoff.FEUD_ON_ARRIVAL = async () => {
+            phase('desert');
+            const crew = await openBandits();
+            await walkDirectNoDetour(main, [[3357, 2997, 1]], stopped);
+            if (!await passCurtain(main, crew, 'in')) throw Error('no way into the house of the bandits');
+            phase('bandits');
+            await pickUntil(crew, LEVEL_THUGS);
+            phase('bandits done');
+            await passCurtain(main, crew, 'out');
+            void crew.retire(s => logoutSession(s)).catch(err => { console.log(`WARN bandit crew: ${String(err)}`); });
+        };
         process.argv.push('UNTIL=pockets');
         await import('./generated/quest-feud');
         handoff.QUEST_SESSION = undefined;
         check(); phase('quest');
-        const banditCrew = await banditsIn;
-        await walkDirectNoDetour(main, [[3358, 2997, 2]], stopped);
-        if (!await passCurtain(main, banditCrew, 'in')) throw Error('no way into the house of the bandits');
-        phase('bandits');
-        await pickUntil(banditCrew, LEVEL_THUGS);
-        phase('bandits done');
-        await passCurtain(main, banditCrew, 'out');
-        void banditCrew.retire(s => logoutSession(s)).catch(err => { console.log(`WARN bandit crew: ${String(err)}`); });
         const thugCrew = await thugsIn;
         await walkDirectNoDetour(main, [[3350, 2960, 2]], stopped);
         if (!await passCurtain(main, thugCrew, 'in')) throw Error('no way into the house of the Menaphites');

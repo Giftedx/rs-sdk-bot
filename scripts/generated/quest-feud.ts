@@ -56,7 +56,8 @@ const NPC = {
 const BLADE = /scimitar|dagger|sword|whip|axe|mace|maul|spear/i;
 const PROTECT_FROM_MELEE = 14;
 
-const handoff = globalThis as { QUEST_SCRIPT_ID?: string; QUEST_SESSION?: Session };
+/** FEUD_ON_ARRIVAL runs once where the desert way passes the house of the bandits. A thief empties their pockets there before the town part. */
+const handoff = globalThis as { QUEST_SCRIPT_ID?: string; QUEST_SESSION?: Session; FEUD_ON_ARRIVAL?: () => Promise<void> };
 const prevQuestId = handoff.QUEST_SCRIPT_ID;
 handoff.QUEST_SCRIPT_ID = 'quest-feud';
 // A thief can have 10 hitpoints, and the line of the later fights would make it eat all its food.
@@ -111,8 +112,10 @@ try {
         if (!inDesert()) await q.fail('the gate of Shantay stays shut');
         // The way round the wolves and the scorpions of the desert led to and fro for 2,000 ticks: this walk goes straight on, corner by corner.
         const deps = { ...await sessionWalker(q.s), hunters: () => [], danger: undefined, dangerAsync: undefined, prepare: undefined, planAsync: undefined, plan: (_level: number, _from: { x: number; z: number }, to: { x: number; z: number }) => [to] };
-        const walked = await walkPath(deps, DESERT_WAY.map(([x, z]) => ({ x, z, tol: 3 })), { maxTicks: 200, reclickAt: 10, look: 22 });
-        console.log(`DESERT ${JSON.stringify(walked)}`);
+        const along = async (way: readonly (readonly [number, number])[]) => console.log(`DESERT ${JSON.stringify(await walkPath(deps, way.map(([x, z]) => ({ x, z, tol: 3 })), { maxTicks: 200, reclickAt: 10, look: 22 }))}`);
+        const stop = handoff.FEUD_ON_ARRIVAL ? DESERT_WAY.findIndex(([x, z]) => x === 3353 && z === 2998) + 1 : 0;
+        if (stop) { await along(DESERT_WAY.slice(0, stop)); await handoff.FEUD_ON_ARRIVAL!(); }
+        await along(DESERT_WAY.slice(stop));
         q.milestone('town');
     };
 

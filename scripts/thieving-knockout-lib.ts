@@ -553,10 +553,10 @@ const PLAN_TICKS = 15;
 /**
  * What the thief does in `tick`. A click takes him to the first tile beside the npc that the client finds, so the order of the pockets
  * decides how far he runs. This tries each order of pockets and steps. A pocket takes two ticks, a run of two tiles fits in the tick of
- * the pocket, and each two further tiles take one tick more. From the tile of the npc the server moves him aside first (Player.ts
- * pathToTarget), and `under` = false plans without that.
+ * the pocket, and each two further tiles take one tick more. From the tile of the npc the server moves him one tile in a random direction
+ * first (PathingEntity.randomWalk), and a wall there costs the tick.
  */
-export function planPocket(me: Tile, tick: number, sleepers: readonly Sleeper[], can: CanStep, under = true): PocketMove {
+export function planPocket(me: Tile, tick: number, sleepers: readonly Sleeper[], can: CanStep): PocketMove {
     const spots = sleepers.flatMap(s => [at(s.tile.x - 1, s.tile.z), at(s.tile.x + 1, s.tile.z), at(s.tile.x, s.tile.z - 1), at(s.tile.x, s.tile.z + 1)]).filter(q => !sleepers.some(s => far(s.tile, q) === 0));
     const known = new Map<number, { value: number; move: PocketMove }>();
     const best = (from: Tile, t: number): { value: number; move: PocketMove } => {
@@ -574,7 +574,15 @@ export function planPocket(me: Tile, tick: number, sleepers: readonly Sleeper[],
             if (value > top.value) top = { value, move: { step: q } };
         }
         for (const s of sleepers) {
-            const way = under || far(from, s.tile) > 0 ? clickTile(from, s.tile, can) : undefined;
+            if (far(from, s.tile) === 0) {
+                if (!s.safe(t)) continue;
+                let value = 0;
+                for (const [dx, dz] of [[-1, 0], [1, 0], [0, -1], [0, 1]] as const)
+                    value += (can(from, dx, dz) ? s.worth * early + best(at(from.x + dx, from.z + dz), t + 2).value : best(from, t + 1).value) / 4;
+                if (value > top.value) top = { value, move: { pick: s.index } };
+                continue;
+            }
+            const way = clickTile(from, s.tile, can);
             const then = way && t + Math.max(0, Math.ceil(way.steps / 2) - 1);
             if (then === undefined || !s.safe(then)) continue;
             const value = s.worth * early - way!.steps / 1e6 + best(way!.to, then + 2).value;
@@ -588,7 +596,7 @@ export function planPocket(me: Tile, tick: number, sleepers: readonly Sleeper[],
 
 /** The thief: one pocket each two ticks, always from a thug that still sleeps when the server runs the click. */
 export function pickSleepers(s: Session, crew: KnockoutCrew, onPick: (tick: number) => void = () => {}): { stop: () => void } {
-    let lastMessage = -1, last = -99, sent = -99, ate = -99, target: number | undefined, from = -99, under = true;
+    let lastMessage = -1, last = -99, sent = -99, ate = -99, target: number | undefined;
     const map = stepMap(undefined), { furniture } = crew.den;
     const room: CanStep = (from, dx, dz) => {
         const to = at(from.x + dx, from.z + dz);
@@ -603,6 +611,7 @@ export function pickSleepers(s: Session, crew: KnockoutCrew, onPick: (tick: numb
         for (const m of (state.gameMessages ?? []).filter((x: any) => (x.observationId ?? 0) > lastMessage).sort((a: any, b: any) => a.observationId - b.observationId)) {
             lastMessage = m.observationId;
             if (/^you attempt to pick/i.test(m.text)) { last = t; crew.stats.picks++; onPick(t); }
+            else if (/i can't reach that/i.test(m.text)) { sent = -99; crew.note(`t=${t} thief: ${m.text}`); }
             else if (/been stunned|you fail to pick/i.test(m.text)) { crew.stats.stuns++; crew.note(`t=${t} thief: ${m.text}`); }
         }
         const me = { x: state.player.worldX, z: state.player.worldZ };
@@ -620,15 +629,12 @@ export function pickSleepers(s: Session, crew: KnockoutCrew, onPick: (tick: numb
             index: n.index, tile: npcTile(n), worth: crew.den.worth[n.combatLevel] ?? 1,
             safe: (tick: number) => crew.sleep.sleeps(n.index, tick, next + 1) && (!slack || crew.sleep.sleeps(n.index, tick + 1, next + 1) && crew.sleep.sleeps(n.index, tick - 1, next + 1)),
         }));
-        if (from > last && under) { under = false; crew.note(`t=${t} no pocket from the tile of the npc`); }
-        from = -99;
-        const move = planPocket(me, next, sleepers, room, under);
+        const move = planPocket(me, next, sleepers, room);
         if (!move) return;
         if ('step' in move) { void s.direct({ type: 'walkTo', x: move.step.x, z: move.step.z, running: true, reason: 'SDK' }); return; }
         const open = near.find(n => n.index === move.pick)!, op = open.optionsWithIndex.find(o => /^pickpocket$/i.test(o.text));
         if (!op) return;
         sent = t; target = open.index;
-        if (far(npcTile(open), me) === 0) from = t;
         void s.direct({ type: 'interactNpc', npcIndex: open.index, optionIndex: op.opIndex, reason: 'SDK' });
     });
     return { stop: off };
