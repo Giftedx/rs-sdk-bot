@@ -2892,6 +2892,15 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         equipment: [{ id: 74, count: 1, slot: 0 }, { id: 1731, count: 1, slot: 2 }, { id: 861, count: 1, slot: 3 }, { id: 884, count: arrows, slot: 13 }],
         inventory: [{ id: 385, count: 4 }] },
     })),
+    // Ranged from level 1 at the rock crabs with the bow of a new account and iron arrows (scripts/iron-crabs.ts): 1,500 ticks at
+    // three levels, and the whole way to 99 (-full), which also gives the arrows and the food that it takes.
+    ...([[1, 10, 1500], [40, 35, 1500], [75, 65, 1500], [1, 10, 0]] as const).map(([level, hp, ticks]): BenchCase => ({
+      key: `extra:iron-crabs-${ticks ? level : 'full'}`, script: 'scripts/iron-crabs.ts', preset: 'fresh_lumbridge',
+      scriptArgs: [...(ticks ? [`TICKS=${ticks}`] : []), 'CAP=12000'], pass: (s: string) => ok(s) && /iron-crabs level=\d+/.test(s),
+      timeoutMs: ticks ? 600_000 : 1_800_000, output: ticks ? /xpPerTick=([\d.]+)/ : / ticks=(\d+)/,
+      presetConfig: { position: { x: 2704, z: 3727, level: 0 }, skills: { Ranged: level, Hitpoints: hp },
+        equipment: [{ id: 841, count: 1, slot: 3 }, { id: 884, count: 600, slot: 13 }], inventory: [{ id: 1891, count: 26 }] },
+    })),
     // The other half of extra:ranged-dragons-whole-babies at the Edgeville giants: 223,000 XP from the Falador bank and back.
     ...(['', '-now'] as const).map((now): BenchCase => ({
       key: `extra:soft-target-giant-visit${now}`, script: 'scripts/measure/soft-target.ts', preset: 'fresh_lumbridge', scriptArgs: ['hill-giant', 'XP=223000'],

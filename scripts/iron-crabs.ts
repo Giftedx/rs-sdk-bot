@@ -1,0 +1,46 @@
+// Ranged to GOAL at the rock crabs east of Rellekka (packages/workers/src/combat/rock-crabs.ts), with the bow and the arrows that the account
+// wears or holds, and with its food. It walks there first and picks its arrows up again.
+// Usage: bun scripts/iron-crabs.ts <account> [GOAL=99] [TICKS=<most ticks at the crabs>] [CAP=12000]
+// Bench: extra:iron-crabs-<level>.
+import { finish, openBot } from '../packages/core/src/bot';
+import { sessionWalker, walkPath } from '../packages/core/src/walk';
+import { equipBatchFastOrBot } from '../packages/workers/src/combat/tick-combat';
+import { ensureRangedRapidStyle } from '../packages/workers/src/combat/ranged-dragons';
+import { CRAB_BEACH, shootCrabs } from '../packages/workers/src/combat/rock-crabs';
+
+/** The best first: a shortbow takes iron arrows at Ranged 1. */
+const ARROWS = [884, 882], BOWS = [853, 849, 843, 841];
+const [account = '', ...args] = process.argv.slice(2);
+const arg = (key: string, fallback: number) => Number(args.find(a => a.startsWith(`${key}=`))?.slice(key.length + 1) ?? fallback);
+const GOAL = arg('GOAL', 99), TICKS = arg('TICKS', Infinity), CAP = arg('CAP', 12_000);
+if (!account || account.includes('=')) { console.log('RESULT fail usage: bun scripts/iron-crabs.ts <account> [GOAL=99] [TICKS=n] [CAP=12000]'); process.exit(2); }
+let stopped = false;
+const s = await openBot(account, { onStop: async () => { stopped = true; } });
+try {
+    const start = s.tick(), level = () => s.sdk.getSkill('Ranged')?.baseLevel ?? 1, xp = () => s.sdk.getSkillXp('Ranged') ?? 0, hp = () => s.sdk.getSkill('Hitpoints')?.level ?? 0;
+    const owned = (id: number) => [...s.sdk.getInventory(), ...s.sdk.getEquipment()].filter(i => i.id === id).reduce((n, i) => n + (i.count ?? 1), 0);
+    const arrows = () => ARROWS.reduce((n, id) => n + owned(id), 0);
+    const over = () => stopped || s.tick() - start >= CAP;
+    let hpMin = hp();
+    s.onTick(() => { hpMin = Math.min(hpMin, hp()); });
+    const bow = BOWS.find(owned), arrow = ARROWS.find(owned);
+    if (!bow || !arrow) throw Error('no bow or no arrows');
+    const wear = [bow, arrow].filter(id => !s.sdk.getEquipment().some(e => e.id === id));
+    if (wear.length) await equipBatchFastOrBot(s as any, wear, { timeoutTicks: 6, stackIds: new Set([arrow]) });
+    const way = await walkPath(await sessionWalker(s), [{ x: CRAB_BEACH.x, z: CRAB_BEACH.z, tol: 4 }], { stop: over });
+    if (!way.ok) throw Error(`the way to the crabs failed: ${way.detail ?? ''}`);
+    if (!await ensureRangedRapidStyle(s)) throw Error('Rapid is not set');
+    console.log(`CRABS_WAY ${JSON.stringify({ ticks: s.tick() - start, hp: hp(), arrows: arrows() })}`);
+    const t0 = s.tick(), xp0 = xp(), arrows0 = arrows();
+    let mark = level();
+    s.onTick(() => {
+        if (level() < mark + 10 && level() !== GOAL || level() === mark) return;
+        mark = level();
+        console.log(`CRABS_LEVEL ${JSON.stringify({ level: mark, ticks: s.tick() - t0, arrows: arrows(), hp: hp(), food: s.sdk.getInventory().filter(i => !ARROWS.includes(i.id)).length })}`);
+    });
+    const camp = await shootCrabs(s, { arrows: ARROWS, goal: () => level() >= GOAL, stop: () => over() || s.tick() - t0 >= TICKS });
+    const ticks = s.tick() - t0;
+    await finish([s], camp.why === 'goal' || (camp.why === 'stop' && ticks >= TICKS), `iron-crabs level=${level()} xpPerTick=${((xp() - xp0) / Math.max(1, ticks)).toFixed(1)} ticks=${ticks} arrowsLost=${arrows0 - arrows()} hpMin=${hpMin} ${JSON.stringify(camp)}`);
+} catch (e) {
+    await finish([s], false, String(e));
+}

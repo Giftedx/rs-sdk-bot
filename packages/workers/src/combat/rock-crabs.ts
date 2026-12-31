@@ -1,0 +1,102 @@
+import type { Session } from '../../../core/src/inprocess';
+import { waitTicks } from '../../../core/src/ticks';
+import { equipBatchFastOrBot } from './tick-combat';
+
+/**
+ * Rock crabs of the beach east of Rellekka, shot with a bow from beside them. A crab sleeps as a rock with no attack option until a player
+ * stands within one tile of it (huntrange 1). It then stays awake for 1,000 ticks. The beach is multi-way combat, so a rock also wakes
+ * while another crab attacks. This is no safespot camp (ranged.ts runRangedCamp): the account stands in reach of the crabs, whose blows are 1
+ * at most, and an account with 10 Hitpoints can start here.
+ */
+export const CRAB_BEACH = { x: 2706, z: 3720, level: 0 };
+export const CRABS: ReadonlySet<number> = new Set([1265, 1267]), CRAB_ROCKS: ReadonlySet<number> = new Set([1266, 1268]);
+export interface CrabTile { x: number; z: number }
+export interface CrabSeen {
+    me: CrabTile;
+    crabs: readonly (CrabTile & { index: number })[];
+    rocks: readonly (CrabTile & { index: number })[];
+    /** The own arrows on the ground. */
+    piles: readonly (CrabTile & { id: number; count: number })[];
+    target?: number;
+    /** Ticks since the last arrow left the bow. */
+    sinceShot: number;
+    /** Rocks that did not wake with the account beside them. */
+    dead: ReadonlySet<number>;
+}
+export type CrabStep = { do: 'shoot'; index: number } | { do: 'take'; x: number; z: number; id: number } | { do: 'wake'; index: number; x: number; z: number } | { do: 'wait' };
+
+/** A shortbow on Rapid shoots each 3 ticks. A pile beside the account costs none of them when the click goes out in the tick of a shot. */
+const FREE_TAKE = 1, NEAR_PILE = 4, SHOOT_FROM = 6;
+const far = (a: CrabTile, b: CrabTile): number => Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z));
+const nearest = <T extends CrabTile>(me: CrabTile, list: readonly T[], most = Infinity): T | undefined =>
+    list.filter(t => far(t, me) <= most).sort((a, b) => far(a, me) - far(b, me))[0];
+
+export function crabStep(seen: CrabSeen): CrabStep {
+    const { me, crabs } = seen, target = crabs.find(c => c.index === seen.target);
+    if (target) {
+        const pile = seen.sinceShot === 0 ? nearest(me, seen.piles.filter(p => p.count > 1), FREE_TAKE) : undefined;
+        return pile ? { do: 'take', x: pile.x, z: pile.z, id: pile.id } : { do: 'shoot', index: target.index };
+    }
+    const pile = nearest(me, seen.piles, NEAR_PILE);
+    if (pile) return { do: 'take', x: pile.x, z: pile.z, id: pile.id };
+    const awake = nearest(me, crabs, SHOOT_FROM);
+    if (awake) return { do: 'shoot', index: awake.index };
+    const rock = nearest(me, seen.rocks.filter(r => !seen.dead.has(r.index)));
+    return rock ? { do: 'wake', index: rock.index, x: rock.x, z: rock.z } : { do: 'wait' };
+}
+
+export interface CrabCamp { kills: number; shots: number; taken: number; ticks: number; idle: number; why: 'goal' | 'stop' | 'arrows' | 'ended' }
+const DEAD_ROCK_TICKS = 40, WAKE_TICKS = 5, LOW_QUIVER = 15;
+
+/** Shoots crabs until `goal` or `stop`, or until no arrow is left. The session's guard eats. */
+export async function shootCrabs(s: Session, o: { arrows: readonly number[]; goal: () => boolean; stop: () => boolean }): Promise<CrabCamp> {
+    const start = s.tick(), dead = new Map<number, number>();
+    const worn = () => s.sdk.getEquipment().find(i => i.slot === 13 && o.arrows.includes(i.id))?.count ?? 0;
+    const pack = () => s.sdk.getInventory().find(i => o.arrows.includes(i.id));
+    const out: CrabCamp = { kills: 0, shots: 0, taken: 0, ticks: 0, idle: 0, why: 'stop' };
+    let target: number | undefined, last = '', sentAt = -99, quiver = worn(), shotAt = -99, xp = s.sdk.getSkillXp('Ranged') ?? 0, xpAt = s.tick(), beside = 0, life: number | undefined;
+    for (;; await waitTicks(s, 1)) {
+        const state = s.sdk.getState(), p = state?.player, now = s.tick();
+        out.ticks = now - start;
+        if (!state || !p) { out.why = 'ended'; return out; }
+        life ??= p.lifeId;
+        if (p.isDead || p.lifeId !== life) { out.why = 'ended'; return out; }
+        if (o.goal()) { out.why = 'goal'; return out; }
+        if (o.stop()) return out;
+        const count = worn(), me = { x: p.worldX, z: p.worldZ };
+        if (count === quiver - 1) { out.shots++; shotAt = now; }
+        quiver = count;
+        const gained = s.sdk.getSkillXp('Ranged') ?? 0;
+        if (gained > xp) { xp = gained; xpAt = now; }
+        const npcs = (state.nearbyNpcs ?? []).map(n => ({ index: n.index, id: n.id, hp: n.hp, x: n.tileX ?? n.x, z: n.tileZ ?? n.z }));
+        const crabs = npcs.filter(n => CRABS.has(n.id) && n.hp !== 0), rocks = npcs.filter(n => CRAB_ROCKS.has(n.id));
+        const piles = (state.groundItems ?? []).filter(g => o.arrows.includes(g.id)).map(g => ({ id: g.id, x: g.x, z: g.z, count: g.count ?? 1 }));
+        if (target !== undefined && !crabs.some(c => c.index === target)) { out.kills++; target = undefined; last = ''; }
+        const spare = pack();
+        if (spare && (count < LOW_QUIVER || (target === undefined && spare.count > 20))) {
+            await equipBatchFastOrBot(s as any, [spare.id], { timeoutTicks: 3, stackIds: new Set([spare.id]) });
+            quiver = worn(); last = '';
+            continue;
+        }
+        if (!count && !spare && !piles.length) { out.why = 'arrows'; return out; }
+        for (const [index, at] of dead) if (now - at > DEAD_ROCK_TICKS) dead.delete(index);
+        const step = crabStep({ me, crabs, rocks, piles, target, sinceShot: now - shotAt, dead: new Set(dead.keys()) });
+        if (now - xpAt > 20 && target !== undefined) { last = ''; xpAt = now; }
+        const key = step.do === 'shoot' || step.do === 'wake' ? `${step.do} ${step.index}` : step.do === 'take' ? `take ${step.x},${step.z}` : 'wait';
+        if (step.do === 'wake' && far(me, step) <= 1) { if (++beside > WAKE_TICKS) { dead.set(step.index, now); beside = 0; } } else beside = 0;
+        if (step.do === 'wait') out.idle++;
+        if (key === last && now - sentAt < 8) continue;
+        last = key; sentAt = now;
+        if (step.do === 'shoot') {
+            target = step.index;
+            const op = state.nearbyNpcs?.find(n => n.index === step.index)?.optionsWithIndex?.find(x => /^attack$/i.test(x.text))?.opIndex ?? 2;
+            await s.direct({ type: 'interactNpc', npcIndex: step.index, optionIndex: op, reason: 'SDK' });
+        } else if (step.do === 'take') {
+            out.taken++;
+            await s.direct({ type: 'pickupItem', x: step.x, z: step.z, itemId: step.id, reason: 'SDK' });
+        } else if (step.do === 'wake' && far(me, step) > 1) {
+            const side = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dz]) => ({ x: step.x + dx!, z: step.z + dz! })).sort((a, b) => far(a, me) - far(b, me))[0]!;
+            await s.direct({ type: 'walkTo', ...side, running: true, reason: 'SDK' });
+        }
+    }
+}
