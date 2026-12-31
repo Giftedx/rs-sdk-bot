@@ -15,8 +15,7 @@ import {
     walkWaypointsSafe,
     slotOfId,
     itemQty,
-    OBJ_DUELING_8,
-    RING_OF_DUELING_IDS,
+    OBJ_GLORY_4,
     OBJ_KNIFE,
     OBJ_LOGS,
     SKILL_MULTI3_MAKE1_A,
@@ -37,6 +36,7 @@ export const OBJ_AIR_RUNE = 556;
 export const OBJ_MIND_RUNE = 558;
 export const PROTECT_FROM_MELEE_PRAYER = 14;
 const PROTECT_LEVEL = 43;
+const GLORY_IDS = [1712, 1710, 1708, 1706] as const;
 
 // 25 items fit after 4-tick tutorial junk drop (keeping Shortbow + 25 supply slots = 26 occupied slots).
 // 11 dragon bones give Prayer 43. The robes and the symbol slow the drain, so 20 doses hold Protect from Melee to 99.
@@ -44,7 +44,7 @@ export const WOODCUTTING_SPECIALIST_SUPPLIES: Readonly<Record<number, number>> =
     [OBJ_RUNE_AXE]: 1,
     [OBJ_KNIFE]: 1,
     [OBJ_LOGS]: 1,
-    [OBJ_DUELING_8]: 1,
+    [OBJ_GLORY_4]: 1,
     [OBJ_MONK_ROBE_BOTTOM]: 1,
     [OBJ_MONK_ROBE_TOP]: 1,
     [OBJ_HOLY_SYMBOL]: 1,
@@ -54,7 +54,7 @@ export const WOODCUTTING_SPECIALIST_SUPPLIES: Readonly<Record<number, number>> =
     [OBJ_PRAYER_POTION_4]: 5,
 };
 
-const WC_KEEP_IDS = new Set<number>([...Object.keys(WOODCUTTING_SPECIALIST_SUPPLIES).map(Number), ...RING_OF_DUELING_IDS, ...PRAYER_POTION_IDS, OBJ_SHORTBOW]);
+const WC_KEEP_IDS = new Set<number>([...Object.keys(WOODCUTTING_SPECIALIST_SUPPLIES).map(Number), ...GLORY_IDS, ...PRAYER_POTION_IDS, OBJ_SHORTBOW]);
 
 export type TreeKind = 'normal' | 'oak' | 'willow';
 export interface Tree {
@@ -70,16 +70,24 @@ const KINDS: Readonly<Record<TreeKind, { xp: number; level: number; low: number;
     willow: { xp: 1687.5, level: 30, low: 56, high: 175, size: 2 },
 };
 
-/** The wood west of the Khazard battlefield. One tile touches both oaks, and one tile touches both near willows. */
+/** Oaks beside the Draynor jail (multi combat, three guards that attack each player) and willows south of Port Sarim (one black knight). */
 export const TWIN_TREES: readonly Tree[] = [
-    { x: 2592, z: 3062, kind: 'oak' },
-    { x: 2594, z: 3066, kind: 'oak' },
-    { x: 2606, z: 3059, kind: 'willow' },
-    { x: 2607, z: 3057, kind: 'willow' },
-    { x: 2604, z: 3054, kind: 'willow' },
+    { x: 3114, z: 3239, kind: 'oak' },
+    { x: 3114, z: 3243, kind: 'oak' },
+    { x: 3118, z: 3246, kind: 'oak' },
+    { x: 3115, z: 3250, kind: 'oak' },
+    { x: 3028, z: 3176, kind: 'willow' },
+    { x: 3029, z: 3173, kind: 'willow' },
+    { x: 3031, z: 3168, kind: 'willow' },
 ];
-const FIRST_TREES = { x: 2590, z: 3060 } as const;
-const inWood = (x: number, z: number) => x >= 2577 && x <= 2618 && z >= 3048 && z <= 3072;
+const FIRST_TREES = { x: 3111, z: 3249 } as const;
+const WILLOW_STAND = { x: 3029, z: 3175 } as const;
+const JAIL_WOOD = { x0: 3098, x1: 3122, z0: 3234, z1: 3262 } as const;
+const SARIM_WOOD = { x0: 3014, x1: 3036, z0: 3164, z1: 3182 } as const;
+const GUARD_SPAWNS = [{ x: 3109, z: 3237 }, { x: 3120, z: 3238 }, { x: 3121, z: 3249 }] as const;
+
+/** A guard drops a target that is more than 8 tiles from the spawn of the guard. */
+export const outOfGuardReach = (x: number, z: number) => GUARD_SPAWNS.every(g => Math.max(Math.abs(g.x - x), Math.abs(g.z - z)) > 9);
 
 export function isBesideTree(px: number, pz: number, t: Tree): boolean {
     const size = KINDS[t.kind].size;
@@ -124,7 +132,7 @@ export function rankStands(up: readonly Tree[], me: { x: number; z: number }, le
 
 const WIND_STRIKE = componentId('magic:wind_strike');
 const AUTO_RETALIATE_ON_COMP = 150;
-const DWARF_SWING = 5;
+const SWING = 5;
 
 function equipActions(s: Session): Parameters<Session['direct']>[0][] {
     const acts: Parameters<Session['direct']>[0][] = [];
@@ -158,10 +166,12 @@ export function dropSlots(inv: readonly { id: number; slot: number }[]): number[
     return [...inv.filter(i => i.id === OBJ_OAK_LOGS || i.id === OBJ_WILLOW_LOGS), ...normal].map(i => i.slot);
 }
 
-interface ChopStats { rolls: number; hits: number; tags: number; moves: number; noTree: number; buried: number; idle: number }
+interface ChopStats { rolls: number; hits: number; tags: number; moves: number; noTree: number; buried: number; idle: number; trek: number }
 
-/** Chop to 99 in the wood. A dwarf that swings each 5 ticks and the knife give 2 rolls in 5 ticks. */
+/** Chop to 99 beside the jail, then at the willows. A monster that swings each 5 ticks and the knife give 2 rolls in 5 ticks. */
 async function chopTo99(s: Session, stop: () => boolean, stats: ChopStats): Promise<void> {
+    const willowFrom = Number(process.env.WC_WILLOW_FROM ?? 71);
+    let wood: { x0: number; x1: number; z0: number; z1: number } = JAIL_WOOD;
     const trace = Number(process.env.WC_TRACE ?? 0);
     const start = s.tick();
     const seen = new Set<number>();
@@ -169,7 +179,7 @@ async function chopTo99(s: Session, stop: () => boolean, stats: ChopStats): Prom
     let beat: HitBeatState = { delay: -1, chopping: false };
     let sent: { t: number; input: HitBeatInput; busy: boolean } = { t: -1, input: 'none', busy: false };
     let applied = s.tick();
-    let attacker: { index: number; hit: number } | undefined;
+    const attackers = new Map<number, number>();
     let target: TreeStand | undefined;
     let walkSent = -99, lastTag = -99, buriedAt = -99, level = 0, levelAt = -99;
     let tagged = -1;
@@ -201,28 +211,47 @@ async function chopTo99(s: Session, stop: () => boolean, stats: ChopStats): Prom
         applied = now;
         for (const [tick, index] of hits) {
             stats.hits++;
-            attacker = { index, hit: tick };
+            attackers.set(index, tick);
         }
         const lvl = s.sdk.getSkill('Woodcutting')?.baseLevel ?? 1;
         if (lvl !== level) { level = lvl; levelAt = now; }
 
         // The ticks of the next swings. A swing that is overdue can come in each next tick.
-        const near = attacker && st.nearbyNpcs.find(n => n.index === attacker!.index);
-        if (attacker && (now - attacker.hit > DWARF_SWING + 4 || !near || near.hp === 0)) attacker = undefined;
         const swings = new Set<number>();
-        if (attacker) for (let k = Math.max(t, attacker.hit + DWARF_SWING); k < t + 14; k += DWARF_SWING) swings.add(k);
+        for (const [index, hit] of attackers) {
+            const npc = st.nearbyNpcs.find(n => n.index === index);
+            if (now - hit > SWING + 4 || !npc || npc.hp === 0) attackers.delete(index);
+            else for (let k = Math.max(t, hit + SWING); k < t + 14; k += SWING) swings.add(k);
+        }
+        const attacked = attackers.size > 0;
+
+        if (wood === JAIL_WOOD && lvl >= willowFrom && beat.delay < t) {
+            wood = SARIM_WOOD;
+            const from = s.tick();
+            await walkWaypointsSafe(s, [[WILLOW_STAND.x, WILLOW_STAND.z, 1]], stop);
+            stats.trek = s.tick() - from;
+            beat = { delay: -1, chopping: false };
+            applied = s.tick();
+            sent = { t: -1, input: 'none', busy: false };
+            target = undefined;
+            hitsUpTo();
+            attackers.clear();
+            continue;
+        }
 
         const up: (Tree & { id: number; op: number })[] = [];
         for (const l of st.nearbyLocs) {
             const op = l.optionsWithIndex?.find(o => /chop/i.test(o.text));
             const kind: TreeKind | undefined = /^tree$/i.test(l.name) ? 'normal' : /^oak$/i.test(l.name) ? 'oak' : /^willow$/i.test(l.name) ? 'willow' : undefined;
-            if (op && kind && inWood(l.x, l.z)) up.push({ x: l.x, z: l.z, kind, id: l.id, op: op.opIndex });
+            if (op && kind && l.x >= wood.x0 && l.x <= wood.x1 && l.z >= wood.z0 && l.z <= wood.z1) up.push({ x: l.x, z: l.z, kind, id: l.id, op: op.opIndex });
         }
         const pos = { x: me.worldX, z: me.worldZ };
+        const guarded = protectOn(s);
         const same = (tree: Tree) => up.find(u => u.x === tree.x && u.z === tree.z);
-        const better = level === 15 || level === 30 || level % 10 === 0;
+        const better = level % 5 === 0;
         if (!target || !same(target.tree) || (levelAt === now && better)) {
-            target = rankStands(up, pos, level, attacker ? 2.5 : 3).find(c => {
+            target = rankStands(up, pos, level, attacked ? 2.5 : 3).find(c => {
+                if (!guarded && !outOfGuardReach(c.x, c.z)) return false;
                 if (c.x === pos.x && c.z === pos.z) return true;
                 const key = `${c.x},${c.z}`;
                 if (!reach.has(key)) {
@@ -246,7 +275,6 @@ async function chopTo99(s: Session, stop: () => boolean, stats: ChopStats): Prom
         const click = () => acts.push({ type: 'interactLoc', x: tree!.x, z: tree!.z, locId: tree!.id, optionIndex: tree!.op, reason: 'SDK' });
         const prayer = s.sdk.getSkill('Prayer');
         const bone = slotOfId(s, OBJ_DRAGON_BONES);
-        const protectedNow = protectOn(s);
         const potion = inv.find(i => (PRAYER_POTION_IDS as readonly number[]).includes(i.id));
         let input: HitBeatInput = 'none', busy = false;
 
@@ -260,12 +288,12 @@ async function chopTo99(s: Session, stop: () => boolean, stats: ChopStats): Prom
             if (acts.length === 0) acts.push({ type: 'useItemOnItem', sourceSlot: slotOfId(s, OBJ_RUNE_AXE)!, targetSlot: slotOfId(s, OBJ_AIR_RUNE)!, reason: 'SDK' });
         };
 
-        if (!protectedNow && (prayer?.baseLevel ?? 1) >= PROTECT_LEVEL && (prayer?.level ?? 0) > 0) {
+        if (!guarded && (prayer?.baseLevel ?? 1) >= PROTECT_LEVEL && (prayer?.level ?? 0) > 0) {
             acts.push({ type: 'togglePrayer', prayerIndex: PROTECT_FROM_MELEE_PRAYER, reason: 'SDK' });
         }
         if (!target || !tree) {
             stats.noTree++;
-            if (attacker || beat.chopping) clear();
+            if (attacked || beat.chopping) clear();
         } else if (!isBesideTree(pos.x, pos.z, tree)) {
             const steps = Math.max(Math.abs(target.x - pos.x), Math.abs(target.z - pos.z));
             busy = true;
@@ -289,16 +317,16 @@ async function chopTo99(s: Session, stop: () => boolean, stats: ChopStats): Prom
             buriedAt = t;
             stats.buried++;
         } else {
-            const dwarf = !attacker && protectedNow && level >= 15 && now - lastTag > 14 && beat.delay < t && itemQty(s, OBJ_MIND_RUNE) > 0
-                ? st.nearbyNpcs.filter(n => /^dwarf$/i.test(n.name) && n.hp !== 0 && n.distance <= 8 && !(n.index === tagged && now - lastTag < 40))
+            const prey = !attacked && guarded && now - lastTag > 14 && beat.delay < t && itemQty(s, OBJ_MIND_RUNE) > 0
+                ? st.nearbyNpcs.filter(n => /^(black knight|jail guard)$/i.test(n.name) && n.hp !== 0 && n.distance <= 8 && !(n.index === tagged && now - lastTag < 40))
                     .sort((a, b) => a.distance - b.distance)[0]
                 : undefined;
-            if (dwarf) {
-                acts.push({ type: 'spellOnNpc', npcIndex: dwarf.index, spellComponent: WIND_STRIKE, reason: 'SDK' });
+            if (prey) {
+                acts.push({ type: 'spellOnNpc', npcIndex: prey.index, spellComponent: WIND_STRIKE, reason: 'SDK' });
                 beat = { delay: t + 5, chopping: false };
                 input = 'clear';
                 lastTag = now;
-                tagged = dwarf.index;
+                tagged = prey.index;
                 stats.tags++;
             } else {
                 input = planHitBeat(beat, t, swings);
@@ -316,7 +344,7 @@ async function chopTo99(s: Session, stop: () => boolean, stats: ChopStats): Prom
         }
         if (acts.length === 0) stats.idle++;
         if (trace && now - start < trace) {
-            console.log(`WC_TRACE t=${now - start} at=${pos.x},${pos.z} lvl=${level} xp=${s.sdk.getSkillXp('Woodcutting')} delay=${beat.delay - now} chop=${beat.chopping} hit=${attacker ? now - attacker.hit : '-'} in=${input}${busy ? '/walk' : ''} n=${acts.map(a => a.type).join('+')} tree=${tree ? `${tree.kind}@${tree.x},${tree.z}` : '-'} pray=${prayer?.level} inv=${inv.length}`);
+            console.log(`WC_TRACE t=${now - start} at=${pos.x},${pos.z} lvl=${level} xp=${s.sdk.getSkillXp('Woodcutting')} delay=${beat.delay - now} chop=${beat.chopping} hit=${[...attackers.values()].map(h => now - h).join('/') || '-'} in=${input}${busy ? '/walk' : ''} n=${acts.map(a => a.type).join('+')} tree=${tree ? `${tree.kind}@${tree.x},${tree.z}` : '-'} pray=${prayer?.level} inv=${inv.length}`);
         }
         sent = { t, input, busy };
         await Promise.all(acts.map(a => s.direct(a)));
@@ -351,9 +379,9 @@ if (import.meta.main) {
 
         await rubTeleport(
             main,
-            RING_OF_DUELING_IDS,
-            /castle wars/i,
-            p => p.level === 0 && p.worldX >= 2430 && p.worldX <= 2455 && p.worldZ >= 3075 && p.worldZ <= 3105,
+            GLORY_IDS,
+            /draynor/i,
+            p => p.level === 0 && p.worldX >= 3095 && p.worldX <= 3115 && p.worldZ >= 3240 && p.worldZ <= 3262,
             isStopped,
         );
         const teleTick = main.tick() - t0;
@@ -363,7 +391,7 @@ if (import.meta.main) {
         ]);
         const arriveTick = main.tick() - t0;
 
-        const stats: ChopStats = { rolls: 0, hits: 0, tags: 0, moves: 0, noTree: 0, buried: 0, idle: 0 };
+        const stats: ChopStats = { rolls: 0, hits: 0, tags: 0, moves: 0, noTree: 0, buried: 0, idle: 0, trek: 0 };
         await chopTo99(main, isStopped, stats);
         const totalTicks = main.tick() - t0;
         const finalLvl = main.sdk.getSkill('Woodcutting')?.baseLevel ?? 0;
@@ -371,8 +399,8 @@ if (import.meta.main) {
         detail = `level=${finalLvl} xp=${main.sdk.getSkillXp('Woodcutting') ?? 0} ticks=${totalTicks} tut=${tutTicks} trade=${tradeTicks} tele=${teleTick} arrive=${arriveTick} ${Object.entries(stats).map(([k, v]) => `${k}=${v}`).join(' ')} hp=${main.sdk.getSkill('Hitpoints')?.level} prayer=${main.sdk.getSkill('Prayer')?.level}`;
 
         if (main.sdk.getState()?.dialog?.isOpen || main.sdk.getState()?.modalOpen) await main.direct({ type: 'closeModal', reason: 'SDK' });
-        // Leave the dwarf before the logout: a hit refuses it for 10 seconds.
-        await main.bot.walkTo(2585, 3050, 2);
+        // Leave the attacker before the logout: a hit refuses it for 10 seconds.
+        await main.bot.walkTo(3048, 3172, 2);
         await waitTicks(main, 10);
         if (!helperSettled) await Promise.race([helperDone, waitTicks(main, 4)]);
     } catch (error) {
