@@ -12,6 +12,7 @@ import { accountOf, finish, getWorld, openBot } from '../../packages/core/src/bo
 import { holdSessionEater } from '../../packages/core/src/sustain';
 import { protectSessionPrayer, PROTECT } from '../../packages/core/src/prayer-guard';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
+import { quietStep } from './waterfall-spiders';
 import { applyKnownDoorBlocks, goTo, sessionWalker, walkPath, type PathPoint } from '../../packages/core/src/walk';
 import { withDoorPolicy } from '../../packages/core/src/door-policy';
 import { messageTally } from '../../packages/core/src/message-tally';
@@ -807,6 +808,28 @@ try {
             if (!near(x, z, 1)) await fail(`dash ${label} ${x},${z}`);
         }
     };
+    /** A run through the hall whose ticks end away from the spiders (waterfall-spiders.ts). Without the scene of the client it is a plain dash. */
+    const quietRun = async (label: string, x: number, z: number, stop?: () => boolean): Promise<void> => {
+        const c = s.client as { ensureCollision?: () => void; collision?: ({ flags: ArrayLike<number> } | null)[]; minusedlevel?: number; mapBuildBaseX?: number; mapBuildBaseZ?: number } | undefined;
+        let waits = 0;
+        for (let i = 0; i < 50 && !near(x, z, 0); i++) {
+            await guard(`run ${label}`);
+            noteDrain(label);
+            if (stop?.()) return;
+            c?.ensureCollision?.();
+            const flags = c?.collision?.[c.minusedlevel ?? 0]?.flags, base = { x: c?.mapBuildBaseX ?? NaN, z: c?.mapBuildBaseZ ?? NaN };
+            const me = { x: pos()!.worldX, z: pos()!.worldZ };
+            const spiders = ((st()?.nearbyNpcs ?? []) as any[]).filter(n => /^shadow spider$/i.test(n.name)).map(n => ({ x: n.tileX ?? n.x, z: n.tileZ ?? n.z }));
+            const to = flags && Number.isFinite(base.x + base.z)
+                ? quietStep((lx, lz) => (lx >= 0 && lz >= 0 && lx < 104 && lz < 104 ? flags[lx * 104 + lz] ?? null : null), base, me, { x, z }, spiders) : undefined;
+            if (!to) { console.log(`WATERFALL_QUIET ${label} no way at=${me.x},${me.z}`); return dash(label, [[x, z]], stop); }
+            if (to.x === me.x && to.z === me.z) waits++;
+            else await s.direct({ type: 'walkTo', x: to.x, z: to.z, running: true, reason: 'SDK' });
+            await waitTicks(s, 1);
+        }
+        console.log(`WATERFALL_QUIET ${label} tick=${s.tick()} waits=${waits} points=${prayerPoints()} at=${pos()?.worldX},${pos()?.worldZ}`);
+        if (!near(x, z, 1)) await fail(`run ${label} ${x},${z}`);
+    };
     // Walk maze corridors with look=4 using mazeWalker so outer-hedge danger boxes cannot bend the path outside the fence.
     const walkMazeLeg = async (label: string, x: number, z: number, tol: number): Promise<void> => {
         if (near(x, z, tol)) return;
@@ -1298,11 +1321,10 @@ try {
     };
     if (!inRoom) coverHall();
     if (!inRoom && !has(ITEM.baxKey)) {
-        await ratShield();
+        if (process.env.FALLS_RAT === '1') await ratShield();
+        await quietRun('hall door', 2581, 9876);
         await openHallDoor();
-        // From the open door the first of these tiles lies 7 tiles back, beside the spiders.
-        if (!near(2581, 9876, 2)) await dash('falls crate', [[2574, 9873], [2584, 9876]]);
-        await dash('falls crate', [[2589, 9887]]);
+        await quietRun('falls crate', 2589, 9887);
         await step('falls crate', () => opLoc(LOC.baxCrate), () => has(ITEM.baxKey), 12, 3);
     }
     // Cause of the 8 failed runs (MEASURED practice, quest_waterfall_falls preset): the fire giant room is
@@ -1332,7 +1354,7 @@ try {
     // direct client path across the hall and leave before opening the door if low.
     const leaveHall = async () => {
         goOnInFalls(s);
-        await dash('return to ledge exit', [[2575,9863]]);
+        await quietRun('return to ledge exit', 2575, 9863);
         await step('falls exit', () => opLoc({ id: 2000, x: 2575, z: 9861 }), () => near(2511,3463,3), 15, 4);
         giantCover?.release();
         giantCover = undefined;
@@ -1352,7 +1374,7 @@ try {
         await rechargeAtAltar('door');
         await enterFalls();
         coverHall();
-        await dash('return with key', [approachDoor]);
+        await quietRun('return with key', ...approachDoor);
     };
     // quest_waterfall.rs2:392 returns the raised chamber to the original room; door 2000:287 exits to the ledge, and
     // barrel:291 washes safely to 2527,3413. A giant hits up to 11 of 10 Hitpoints, no point comes back in the room, and a
@@ -1385,7 +1407,7 @@ try {
     }
     // The last spider on the way stands beside the ledge exit. With too few points left the account turns back there, not at
     // the door.
-    if (!inRoom) await dash('double door', near(2589,9887,3) ? [[2584,9876], approachDoor] : [approachDoor], reserveLow);
+    if (!inRoom) await quietRun('double door', ...approachDoor, reserveLow);
     while (!inRoom) {
         if (reserveLow()) {
             await restoreAndReturn();
