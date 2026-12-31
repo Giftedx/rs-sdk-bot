@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { createRequire } from 'node:module';
 import { join, relative, resolve } from 'node:path';
 import { SPECIALIST_BOARDS } from '../../packages/core/src/specialist-boards';
-import { ATTACK_QUESTS_ENV, DUEL_DEFENCE_ENV, DUEL_MELEE_ENV, DUEL_RANGED_ENV, MAGIC_BANK_ENV } from '../../packages/planner/src/specialists';
+import { ATTACK_QUESTS_ENV, DUEL_DEFENCE_ENV, DUEL_MELEE_ENV, DUEL_MELEE_WHIP_ENV, DUEL_RANGED_ENV, MAGIC_BANK_ENV } from '../../packages/planner/src/specialists';
 import { checkSpecialistSegment, type RehearsalReport, type Segment, type SupplierSpec } from '../../packages/practice/src/rehearse';
 import type { SaveConfig } from '../../packages/practice/src/presets';
 import { playerSavePath } from '../../packages/practice/src/save-library';
@@ -41,6 +41,7 @@ export const READY_SPECIALIST_ACCOUNTS = [
     'BigSwinger',
     'FullBlooded',
     'HaggisMelee',
+    'HaggisStr',
     'HaggisDef',
     'HaggisRange',
     'HaggisMagic',
@@ -190,7 +191,7 @@ function combatPvpSuppliers(mode: CombatPvpMode, rangedTank = false): readonly S
 }
 
 /** Two duel tanks with the levels of our own tanks. The first one hands over the kit too. */
-function duelSuppliers(mode: 'duel-hitpoints' | 'duel-defence' | 'ranged-duel'): readonly SpecialistSupplierDef[] {
+function duelSuppliers(mode: 'duel-hitpoints' | 'duel-hitpoints-whip' | 'duel-defence' | 'ranged-duel'): readonly SpecialistSupplierDef[] {
     const { COMBAT_BENCH_MODES, DEFENCE_DUEL_TANKS, duelTankSaves } = loadMod<typeof import('./specialist-combat-quests-cases')>('./specialist-combat-quests-cases');
     return (['supplier-tank', 'tank'] as const).map((role, i): SpecialistSupplierDef => ({
         script: 'scripts/measure/specialist-combat-quests-cases.ts',
@@ -613,6 +614,17 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
         planTicks: 12530,
         planSource: 'hosted-bench extra:specialist-duel-hitpoints 12418/12478/12625t, Strength 3888/3838/3772t on the way (<=15532t vs #1 15849t)',
         targetCap: 15532,
+    },
+    {
+        account: 'HaggisStr',
+        id: 'haggisstr-hitpoints',
+        script: 'scripts/hp-specialist.ts',
+        env: DUEL_MELEE_WHIP_ENV,
+        suppliers: () => duelSuppliers('duel-hitpoints-whip'),
+        defaultSeed: 7,
+        planTicks: 10900,
+        planSource: 'ESTIMATE from the live run of HaggisMelee (Strength 3890t, then 8657t with the scimitar) and the max hits 23 to 29 (<=12296t vs #1 12547t)',
+        targetCap: 12296,
     },
     {
         account: 'HaggisDef',

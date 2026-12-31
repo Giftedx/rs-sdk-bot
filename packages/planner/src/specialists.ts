@@ -113,9 +113,18 @@ export const MELEE_WHIP_SPECIALIST_SUPPLIES = (stage: string): readonly Speciali
     supply(2440, 'Super strength(4)', 4, stage),
 ];
 
+/** The scimitar for Strength and the abyssal whip for Hitpoints, two sharks and five super strength potions: 28 slots. */
+export const MELEE_SCIM_WHIP_SPECIALIST_SUPPLIES = (stage: string): readonly SpecialistSupplyItem[] => [
+    ...MELEE_SCIM_SPECIALIST_SUPPLIES(stage).map(s => (s.itemId === 385 ? { ...s, count: 2 } : s)),
+    supply(2440, 'Super strength(4)', 5, stage),
+    supply(4151, 'Abyssal whip', 1, stage),
+];
+
 /** Normal swings in duels with two of our tanks. No tank brings potions: the end of each duel refills the prayer points. */
 const DUEL_ENV = { WEAPON_ID: '1333', SWING_MODE: 'normal', SWING_PLACE: 'duel', SWING_POTIONS: '0' } as const;
 export const DUEL_MELEE_ENV = { ...DUEL_ENV, FIRST_BOARDS: 'strength', CAP: '15500' } as const;
+/** Strength with the scimitar, then Hitpoints with the whip. */
+export const DUEL_MELEE_WHIP_ENV = { ...DUEL_MELEE_ENV, NEXT_WEAPON_ID: '4151', CAP: '13500' } as const;
 export const DUEL_DEFENCE_ENV = { ...DUEL_ENV, WEAPON_ID: '4151', CAP: '7500' } as const;
 /** One supplier with notes and the Castle Wars chest (scripts/magic-specialist.ts). */
 export const MAGIC_BANK_ENV = { MAGIC_KIT: 'bank', CAP: '1600' } as const;
@@ -552,6 +561,21 @@ export const SPECIALIST_SPECS: readonly SpecialistSpec[] = [
         weight: 1.0,
         defaultStagingHolder: null,
         requiredSupplies: MELEE_SCIM_SPECIALIST_SUPPLIES('Hitpoints'),
+    },
+    {
+        account: 'haggisstr',
+        board: SPECIALIST_BOARDS.haggisstr!.name,
+        category: SPECIALIST_BOARDS.haggisstr!.category,
+        skill: 'hitpoints',
+        protectedClock: true,
+        status: 'reserved',
+        variant: 'solo',
+        script: 'scripts/hp-specialist.ts',
+        defaultEnv: DUEL_MELEE_WHIP_ENV,
+        planTicks: 10900,
+        weight: 1.0,
+        defaultStagingHolder: null,
+        requiredSupplies: MELEE_SCIM_WHIP_SPECIALIST_SUPPLIES('Hitpoints'),
     },
     {
         account: 'haggisattack',

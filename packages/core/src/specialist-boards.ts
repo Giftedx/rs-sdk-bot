@@ -25,6 +25,8 @@ export const SPECIALIST_BOARDS: Readonly<Record<string, {name:string; category:n
     haggisattack: {name:'Attack', category:1},
     // Its board is the last one of its run. It takes Strength first (FIRST_BOARDS).
     haggismelee: {name:'Hitpoints', category:4},
+    // The same two boards again, with the whip and super strength.
+    haggisstr: {name:'Hitpoints', category:4},
     haggisdef: {name:'Defence', category:2},
     haggisrange: {name:'Ranged', category:5},
     haggismagic: {name:'Magic', category:7},
