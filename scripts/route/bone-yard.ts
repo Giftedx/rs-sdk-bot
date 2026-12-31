@@ -37,7 +37,7 @@ const WAY_ALTARS = PRAYER_ALTARS.filter(a => a.name === 'Varrock East Church Alt
 const ALTAR_COST = 120;
 /** The skeletons take up to 30 prayer points in a trip, and the rows after it meet more attackers before an altar. */
 const YARD_PRAYER = 60;
-const MAX_TRIPS = 5;
+const MAX_TRIPS = Number(process.env.MAX_TRIPS ?? 5);
 /** Below this many Prayer XP a tick over a whole window another player takes the bones, and the dragons or giants pay more. */
 const SLOW_XP_A_TICK = 12;
 const SLOW_WINDOW = 500;
