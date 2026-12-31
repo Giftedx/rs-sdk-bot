@@ -889,7 +889,9 @@ describe('the cuts of an account order', () => {
         const fights = steps.filter(s => s.text.includes('ardougne_guard'));
         expect(steps.every(s => s.skipIfOwnedIds?.includes(1446))).toBe(true);
         expect(fights.map(s => s.tries)).toEqual([...Array(9).fill(1), undefined]);
-        fights.forEach(fight => expect(steps[steps.indexOf(fight) - 2]!.text).toContain('stall-cakes.ts'));
+        fights.forEach(fight => expect(steps[steps.indexOf(fight) - 2]!.text).toContain('stall-cakes.ts 10 BANK_PACK=1'));
+        // The cakes stay in the pack. A trip that banks them leaves the fight with no food, and the next trip follows at once.
+        expect(fights.every(s => s.text.includes('BANK_PACK=0'))).toBe(true);
         // The account fought Shilo Village with a bronze sword, and seeds 7 and 8 of hosted run 52921435811 lost that fight. The guards
         // of the talisman give Hitpoints and Defence first.
         const order = loadIronmanAccountOrder('RuneOnly')!;

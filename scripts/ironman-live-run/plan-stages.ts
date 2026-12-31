@@ -2053,7 +2053,7 @@ const RUNE_BOARD_COINS = 38_000;
 /** The fish for the fight of Shilo Village: 24, of which few must be trout, because a fire burns trout below Cooking 49. */
 const RUNE_RIVER_STEP: RowStep = { text: 'scripts/route/river-trout.ts 4 20', skipIfOwnedIds: [333], skipIfOwnedMin: 4 };
 const BODY_TALISMAN_CAKES: readonly RowStep[] = [
-    { text: 'scripts/route/stall-cakes.ts 10', skipIfOwnedIds: [BODY_TALISMAN] }, { text: 'scripts/eat-to-full.ts AT=45', skipIfOwnedIds: [BODY_TALISMAN] },
+    { text: 'scripts/route/stall-cakes.ts 10 BANK_PACK=1', skipIfOwnedIds: [BODY_TALISMAN] }, { text: 'scripts/eat-to-full.ts AT=45', skipIfOwnedIds: [BODY_TALISMAN] },
 ];
 const SLAY_CAKES_STEP: RowStep = { text: 'scripts/route/stall-cakes.ts 20 BANK_PACK=1', skipIfOwnedIds: [...PLAIN_FOOD], skipIfOwnedMin: 20, skipAtLevel: { skill: 'Slayer', level: 30 } };
 /** The nails, the axe and the wire serve quests that an account for one board does not play. */
@@ -2422,8 +2422,10 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
         'plague-city': spec => ({ ...spec, steps: [...spec.steps, { text: `scripts/aio-skiller.ts thieving knights TARGET_COINS=${RUNE_BOARD_COINS} TICKS=6000`, skipIfOwnedIds: [1275], skipIfCoins: RUNE_BOARD_COINS }] }),
         // Each try steals cakes, eats to full and fights until the Hitpoints are low, 12 to 85 kills. 3 kills of 128 drop the
         // talisman, and seed 9 of hosted run 52919535799 had none in 240 kills. Ten tries miss it once in some 10,000 rows.
+        // The cakes stay in the pack (BANK_PACK=0). In the bank they are no food of the fight, and seed 11 of hosted run 52922223240
+        // walked there 56 times in 69 kills.
         'body-talisman': spec => ({ ...spec, steps: Array.from({ length: 10 }).flatMap((_, i, all) => [...BODY_TALISMAN_CAKES,
-            ...spec.steps.map(s => ({ ...s, skipIfOwnedIds: [BODY_TALISMAN], ...(i < all.length - 1 && { tries: 1 }) }))]) }),
+            ...spec.steps.map(s => ({ ...s, text: s.text.replace('BANK_PACK=1', 'BANK_PACK=0'), skipIfOwnedIds: [BODY_TALISMAN], ...(i < all.length - 1 && { tries: 1 }) }))]) }),
         'knights-sword': withoutNailKit, 'grand-tree': withoutNailKit,
         'rune-mysteries': spec => ({ ...spec, steps: spec.steps.filter(s => s.quest === 'Rune Mysteries Quest') }),
         'family-crest': spec => ({ ...spec, steps: [...spec.steps, ...LATE_FREE_QUESTS] }),
