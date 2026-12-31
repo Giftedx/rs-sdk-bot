@@ -211,6 +211,8 @@ interface SpecialistSpecDefinition {
     readonly supplier?: SpecialistSupplierDef;
     readonly suppliers?: () => readonly SpecialistSupplierDef[];
     readonly defaultSeed?: number;
+    /** 400 ms ticks by the clock. A lockstep engine does not wait for the helpers while the player starts its process. */
+    readonly realtime?: true;
     readonly planTicks: number;
     readonly planSource: string;
     readonly targetCap: number;
@@ -287,6 +289,7 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
         id: 'lightmylog-firemaking',
         script: 'scripts/firemaking-jogre.ts',
         env: { CAP: '900' },
+        realtime: true,
         suppliers: () => loadMod<typeof import('../firemaking-jogre')>('../firemaking-jogre').buildJogreHelperSaves().map((save, n): SpecialistSupplierDef => ({
             script: 'scripts/firemaking-jogre.ts',
             args: ['{ACTOR}', '--supplier', `--load=${n}`],
@@ -927,10 +930,14 @@ async function runSingleSeedRehearsal(
     if (existsSync(outAbs)) {
         throw Error(`rehearse-specialist-cli: output directory already exists: ${normOut}`);
     }
+    const extraEnv: Record<string, string> = {
+        ...(seed !== undefined ? { SIM_SEED: String(seed), SIM_SEED_ANCHOR: '^$' } : {}),
+        ...(BY_ACCOUNT.get(seg.specialist.toLowerCase())?.realtime ? { REHEARSE_REALTIME: '1' } : {}),
+    };
     const exitCode = await spawn(
         ['bun', 'packages/practice/src/rehearse.ts', '--specialist', segFile, '--start', '--out', normOut],
         root,
-        seed !== undefined ? { SIM_SEED: String(seed), SIM_SEED_ANCHOR: '^$' } : undefined,
+        Object.keys(extraEnv).length ? extraEnv : undefined,
     );
     const summary = collectRehearsalSummary(outAbs, seg);
     const boardKey = Object.keys(seg.expect.skills ?? {})[0] ?? '';

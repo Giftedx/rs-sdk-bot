@@ -2,7 +2,7 @@
 // Helpers lay the logs and the bones of one line of tiles. The player makes no bank trip and no trade.
 // Usage: bun scripts/firemaking-jogre.ts <account> <helper,helper,...>
 //        bun scripts/firemaking-jogre.ts <helper> --supplier <account> --load=<n>   one helper of an external run
-import { existsSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { finish, openBot } from '../packages/core/src/bot';
 import { countById } from '../packages/core/src/inventory-count';
 import type { Session } from '../packages/core/src/inprocess';
@@ -108,8 +108,12 @@ export function buildJogreRoute(plan = JOGRE_PLAN): JogreRoute {
 
 /** The ticks between a drop and its fire: 100 until other players see it, 300 until it goes. */
 const DROP_AHEAD = 140;
-/** The ticks from the login to the first click. External helpers are in the world this long before the player. */
-const TO_LINE_TICKS = 15, PREWAIT_TICKS = DROP_AHEAD - TO_LINE_TICKS;
+/** The ticks from the login to the first click. */
+const TO_LINE_TICKS = 15;
+/** An external helper writes this file when the player can log in. An older file is from another run, and the items of
+ * load 0 go 300 ticks after their drop. */
+const readyMs = (load: number) => load === 0 ? 40_000 : 180_000;
+const readyFile = (account: string, load: number) => `.practice/fm-jogre-ready-${account.toLowerCase()}-${load}`;
 /** The expected ticks of the failed rolls below level 43. All of them come in the first 12 logs. */
 const EARLY_FAIL_TICKS = 30;
 const useTick = (t: { tick: number }) => t.tick + Math.min(EARLY_FAIL_TICKS, t.tick * 0.6);
@@ -241,11 +245,16 @@ if (import.meta.main) {
         const [name, target] = pos;
         const load = Number(argv.find(a => a.startsWith('--load='))?.slice(7));
         if (!name || !target || !Number.isInteger(load)) throw Error('usage: firemaking-jogre.ts <helper> --supplier <account> --load=<n>');
+        rmSync(readyFile(target, load), { force: true });
         const s = await openBot(name), t0 = s.tick();
         const stop = () => existsSync(`.practice/stop-${name}`) || existsSync('.practice/stop-all') || s.tick() - t0 >= 2 * cap;
         let ok = true, detail = `load ${load} laid`;
         try {
-            await serveJogreLoad(s, target, load, stop, () => console.log(`SUPPLIER_READY ${JSON.stringify({ helper: name, target, load })}`));
+            await serveJogreLoad(s, target, load, stop, () => {
+                mkdirSync('.practice', { recursive: true });
+                writeFileSync(readyFile(target, load), '');
+                console.log(`SUPPLIER_READY ${JSON.stringify({ helper: name, target, load })}`);
+            });
         } catch (e) { ok = false; detail = String(e); }
         await finish([s], ok && !stop(), detail);
         process.exit(ok ? 0 : 1);
@@ -265,8 +274,12 @@ if (import.meta.main) {
             .catch(e => { if (!stopFlag) console.log(`WARN helper ${n}: ${String(e)}`); if (--left === 0) go(); })));
         await ready;
     } else {
-        // The first load shows to the player 100 ticks after the drop.
-        await Bun.sleep(Number(process.env.FM_PREWAIT_TICKS ?? PREWAIT_TICKS) * (process.env.SIM_LOCKSTEP === '1' ? 75 : 400));
+        const files = Array.from({ length: JOGRE_FM_HELPERS }, (_, n) => readyFile(account, n));
+        const fresh = (f: string) => Date.now() - (statSync(f, { throwIfNoEntry: false })?.mtimeMs ?? 0) < readyMs(files.indexOf(f));
+        for (const end = Date.now() + readyMs(1); !files.every(fresh);) {
+            if (Date.now() > end) throw Error(`helpers not ready: ${files.filter(f => !fresh(f)).join(' ')}`);
+            await Bun.sleep(25);
+        }
     }
     const main = await openBot(account, { onStop: async () => { stopFlag = true; } });
     const t0 = main.tick();
