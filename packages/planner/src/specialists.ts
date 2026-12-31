@@ -438,7 +438,7 @@ export const SPECIALIST_SPECS: readonly SpecialistSpec[] = [
         variant: 'solo',
         script: 'scripts/crafting-specialist.ts',
         defaultEnv: { CAP: '2500', CRAFTING_MODE: 'edge' },
-        planTicks: 118,
+        planTicks: 119,
         weight: 1.0,
         defaultStagingHolder: null,
         requiredSupplies: [
@@ -463,7 +463,7 @@ export const SPECIALIST_SPECS: readonly SpecialistSpec[] = [
         variant: 'solo',
         script: 'scripts/crafting-specialist.ts',
         defaultEnv: { CAP: '2500', CRAFTING_MODE: 'edge' },
-        planTicks: 118,
+        planTicks: 119,
         weight: 1.0,
         defaultStagingHolder: null,
         requiredSupplies: [
@@ -673,7 +673,7 @@ export const SPECIALIST_SPECS: readonly SpecialistSpec[] = [
         variant: 'solo',
         script: 'scripts/woodcutting-specialist.ts',
         defaultEnv: OAK_BEAT_ENV,
-        planTicks: 2660,
+        planTicks: 2616,
         weight: 1.0,
         defaultStagingHolder: null,
         requiredSupplies: [

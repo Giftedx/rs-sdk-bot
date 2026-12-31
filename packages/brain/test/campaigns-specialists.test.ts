@@ -168,7 +168,7 @@ describe('Declarative specialist Campaign specs & manifest loading', () => {
         expect(mineshafted.requiredSupplies.find((s) => s.itemId === 1275)?.count).toBe(1);
 
         const cutmyjewels = SPECIALIST_CAMPAIGN_BY_ACCOUNT.get('cutmyjewels')!;
-        expect(cutmyjewels.planTicks).toBe(118);
+        expect(cutmyjewels.planTicks).toBe(119);
         expect(cutmyjewels.defaultEnv).toEqual({ CAP: '2500', CRAFTING_MODE: 'edge' });
         expect(cutmyjewels.requiredSupplies.find((s) => s.itemId === 1712)?.count).toBe(1);
 

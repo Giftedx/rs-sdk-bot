@@ -407,8 +407,8 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
                 }),
             }];
         },
-        planTicks: 118,
-        planSource: 'hosted specialist rehearsals of the Edgeville route with two shells: 116-120t, mean 117t, on 12 seeds (vs #1 126t)',
+        planTicks: 119,
+        planSource: 'the HaggisCraft row: the same route and kit (<=122t vs #1 126t)',
         targetCap: 122,
     },
     {
@@ -427,8 +427,8 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
                 }),
             }];
         },
-        planTicks: 118,
-        planSource: 'hosted rehearse-specialist-cli HaggisCraft with 80 diamonds and 222 dragonstones, board 119/118/118/118/117/120t at seeds 7 to 12, mean 118t (<=122t vs #1 126t)',
+        planTicks: 119,
+        planSource: 'hosted rehearse-specialist-cli HaggisCraft with 82 diamonds and 222 dragonstones, board 118/120/119/117/119/118/120/118/118t at seeds 7 to 15, mean 119t (<=122t vs #1 126t)',
         targetCap: 122,
     },
     {
@@ -786,8 +786,8 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
             },
         ],
         crowd: true,
-        planTicks: 2660,
-        planSource: 'hosted rehearse-specialist-cli HaggisWood with the fast sender, board 2667/2699/2702t and 2650/2594/2648t at seeds 7 to 9, mean 2660t (<=2791t vs #1 2848t)',
+        planTicks: 2616,
+        planSource: 'hosted rehearse-specialist-cli HaggisWood with both accounts read on one tick, board 2661/2610/2618/2627/2562/2572/2630/2628/2634t at seeds 7 to 15, mean 2616t (<=2791t vs #1 2848t)',
         targetCap: 2791,
     },
     {
