@@ -170,8 +170,8 @@ export interface OakBeatOptions {
 }
 export interface OakBeatResult {
     rolls: number; logs: number; ticks: number; hitRolls: number; knifeRolls: number; moves: number; damage: number;
-    /** `lost`: clicks that gave no roll. `noHit`: hits that did not come in time. `sips`: drinks in a wait for a tree. */
-    lost: number; noHit: number; drinks: number; sips: number; buried: number; expected: number;
+    /** `lost`: clicks that gave no roll. `noHit`: hits that did not come in time. `rewalks`: plans made again after a stop on the way. */
+    lost: number; noHit: number; drinks: number; rewalks: number; buried: number; expected: number;
     gaps: Record<number, number>; backs: Record<number, number>;
 }
 
@@ -185,11 +185,11 @@ async function playOakBeat(s: Session, o: OakBeatOptions, prayer: () => Record<s
     let respawn = o.respawn ?? 20;
     const up = OAK_TREES.map(() => true), fell = OAK_TREES.map(() => 0), back = OAK_TREES.map(() => 0);
     const gaps: Record<number, number> = {}, backs: Record<number, number> = {};
-    const res = { rolls: 0, logs: 0, hitRolls: 0, knifeRolls: 0, moves: 0, damage: 0, lost: 0, noHit: 0, drinks: 0, sips: 0, buried: 0 };
+    const res = { rolls: 0, logs: 0, hitRolls: 0, knifeRolls: 0, moves: 0, damage: 0, lost: 0, noHit: 0, drinks: 0, rewalks: 0, buried: 0 };
     let expected = 0, last = begin, plan: Plan | undefined, xp = s.sdk.getSkillXp('Woodcutting') ?? 0;
     // Until the prayer is on, each roll takes the knife and each knife tick takes a bone.
     const burying = () => (s.sdk.getSkill('Prayer')?.baseLevel ?? 1) < MISSILES_LEVEL && s.sdk.getInventory().some(i => i.id === BONES);
-    let lastLevel = s.sdk.getSkill('Woodcutting')?.level ?? 1, waited = false, drankAt = -9;
+    let lastLevel = s.sdk.getSkill('Woodcutting')?.level ?? 1, waited = false, plannedAt = begin, was: Tile | undefined;
     const seen = new Set<string>(), refused: string[] = [];
     while (!o.stop()) {
         const n = s.tick(), st = s.sdk.getState(), at = pos(s);
@@ -221,6 +221,7 @@ async function playOakBeat(s: Session, o: OakBeatOptions, prayer: () => Record<s
             const roll = Math.max(next.roll, soonest, burying() ? n + walk + 3 : 0), knife = roll - last !== 2;
             plan = { tree: next.tree, stand: next.stand, roll, knife };
             fresh = true;
+            plannedAt = n;
             if (!sameTile(at, next.stand)) {
                 // The window of a new level stops the walk.
                 send({ type: 'closeModal' });
@@ -262,32 +263,27 @@ async function playOakBeat(s: Session, o: OakBeatOptions, prayer: () => Record<s
         } else if (!locs[plan.tree] && back[plan.tree]! + 1 > plan.roll) {
             // Another player cut this tree, or it stays away longer than planned.
             choose(n, n + 3);
+        } else if ((!sameTile(at, plan.stand) && was && sameTile(at, was) && n - plannedAt >= 2) || n - Math.max(last, plannedAt) > respawn) {
+            // A window or a hit ended the walk, or no roll came for the time of a whole respawn. Without a new click nothing goes on.
+            res.rewalks++;
+            note = ' REWALK';
+            choose(n, n + 3);
         }
+        was = at;
         xp = nowXp;
         lastLevel = level;
         if (!plan) { await waitTicks(s, 1); continue; }
-        const points = s.sdk.getSkill('Prayer')?.level ?? 0, potion = burying() || n - drankAt < 5 ? undefined : pack.find(i => POTIONS.includes(i.id));
-        const drink = (how: string) => {
-            res.drinks++;
-            drankAt = n;
-            note += how;
-            send({ type: 'useInventoryItem', slot: potion!.slot, optionIndex: potion!.optionsWithIndex?.find(q => /^drink$/i.test(q.text))?.opIndex ?? 1 });
-        };
+        const low = (s.sdk.getSkill('Prayer')?.level ?? 0) <= 12, drink = low ? pack.find(i => POTIONS.includes(i.id)) : undefined;
         if (plan.knife && plan.roll - n >= 3) {
             // The walk is behind, so the roll waits for it.
             const need = Math.ceil(stepsTo(at, plan.stand) / 2) + 1;
             if (need > plan.roll - n) { plan = { ...plan, roll: n + need }; note += ` slow ${need}`; }
-            // A potion holds the player for 2 ticks, so a long wait for a tree has room for it before the knife. One dose gives 17 points.
-            const extra = Math.max(0, 6 - (plan.roll - n));
-            if (potion && points <= (extra ? 16 : 23) && extra <= 1 && need + 2 <= plan.roll + extra - n) {
-                if (extra) plan = { ...plan, roll: plan.roll + extra };
-                res.sips++;
-                drink(` SIP ${extra}`);
-            }
-        } else if (!plan.knife && plan.roll === n + 2 && potion && points <= 12) {
+        } else if (!plan.knife && plan.roll === n + 2 && drink) {
             // A potion holds the player for 2 ticks. The hits wait in the queue, and the roll comes 2 ticks later.
             plan = { ...plan, roll: n + 4 };
-            drink(' DRINK');
+            res.drinks++;
+            note += ' DRINK';
+            send({ type: 'useInventoryItem', slot: drink.slot, optionIndex: drink.optionsWithIndex?.find(q => /^drink$/i.test(q.text))?.opIndex ?? 1 });
         }
         const facing = st.player?.combat?.targetType === 'player';
         if (!plan.knife && n === plan.roll - 1 && !facing) {
