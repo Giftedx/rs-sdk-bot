@@ -7,11 +7,12 @@ import { finish, openBot } from '../packages/core/src/bot';
 import { sessionWalker, walkPath } from '../packages/core/src/walk';
 import { equipBatchFastOrBot } from '../packages/workers/src/combat/tick-combat';
 import { ensureRangedRapidStyle } from '../packages/workers/src/combat/ranged-dragons';
+import { mealIds } from '../packages/core/src/meals';
 import { eatToFull } from './eat-to-full';
 import { BEFORE_WOLF, COW_FIELD, CRAB_BEACH, IdleZones, shootCrabs, WOLF_ROAD_HITPOINTS } from '../packages/workers/src/combat/rock-crabs';
 
 /** The best first: a shortbow takes iron arrows at Ranged 1. */
-const ARROWS = [884, 882], BOWS = [853, 849, 843, 841];
+const ARROWS = [884, 882], BOWS = [853, 849, 843, 841], COW_BITE = 5;
 const [account = '', ...args] = process.argv.slice(2);
 const arg = (key: string, fallback: number) => Number(args.find(a => a.startsWith(`${key}=`))?.slice(key.length + 1) ?? process.env[key] ?? fallback);
 const GOAL = arg('GOAL', 99), TICKS = arg('TICKS', Infinity), CAP = arg('CAP', 12_000);
@@ -37,8 +38,14 @@ try {
         const t = s.tick(), field = await walkPath(await sessionWalker(s), [{ ...COW_FIELD.at, tol: 4 }], { stop: over });
         if (!field.ok) throw Error(`the way to the cows failed: ${field.detail ?? ''}`);
         if (!await ensureRangedRapidStyle(s)) throw Error('Rapid is not set');
-        const camp = await shootCrabs(s, { arrows: ARROWS, goal: () => hpLevel() >= COWS, stop: over, field: COW_FIELD });
-        console.log(`CRABS_COWS ${JSON.stringify({ walk: field.ticks, hp: hp(), hpMin, max: hpLevel(), ranged: level(), hurt, left: arrows(), ...camp, ticks: s.tick() - t })}`);
+        // The session's guard eats at 2 Hitpoints here. A bite at 5 costs a few ticks and keeps a margin.
+        const hungry = () => hp() <= COW_BITE && s.sdk.getInventory().some(i => mealIds().includes(i.id));
+        let bites = 0, camp = await shootCrabs(s, { arrows: ARROWS, goal: () => hpLevel() >= COWS, stop: () => over() || hungry(), field: COW_FIELD });
+        while (camp.why === 'stop' && !over() && hungry()) {
+            bites += (await eatToFull(s, COW_BITE + 1)).eaten;
+            camp = await shootCrabs(s, { arrows: ARROWS, goal: () => hpLevel() >= COWS, stop: () => over() || hungry(), field: COW_FIELD });
+        }
+        console.log(`CRABS_COWS ${JSON.stringify({ walk: field.ticks, hp: hp(), hpMin, max: hpLevel(), ranged: level(), hurt, bites, left: arrows(), ...camp, ticks: s.tick() - t })}`);
         if (camp.why !== 'goal') throw Error(`the cows end with Hitpoints ${hpLevel()} of ${COWS}: ${camp.why}`);
     }
     if (arg('CRABS', 1) === 0) { await finish([s], hpLevel() >= COWS, `iron-crabs cows hitpoints=${hpLevel()} level=${level()} ticks=${s.tick() - start} hpMin=${hpMin} hurt=${hurt} arrows=${arrows()}`); process.exit(process.exitCode ?? 0); }
