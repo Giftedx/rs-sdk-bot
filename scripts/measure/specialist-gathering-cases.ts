@@ -166,23 +166,22 @@ export const SPECIALIST_GATHERING_EXTERNAL_CASES: BenchCase[] = [
     externalCase('woodcutting', WOODCUTTING_SPECIALIST_SUPPLIES, /\bticks=(\d+)/),
     externalCase('woodcutting', WOODCUTTING_SPECIALIST_SUPPLIES, /\bticks=(\d+)/, true),
     ...(['hits', 'knife'] as const).map((mode): BenchCase => ({
-        // Iron at the hobgoblin mine from Mining 64 with the player count of the live server. "hits": a helper throws one dart for each second rock.
+        // Iron at the hobgoblin mine from Mining 64 with the player count of the live server. "hits": a fresh helper in full bronze splashes one spell for each second rock.
         key: `extra:mining-iron-beat-${mode}`,
         script: 'scripts/measure/iron-player-beat.ts',
         preset: 'fresh_lumbridge',
         presetConfig: {
-            position: { x: 3100, z: 3767, level: 0 },
+            position: { x: 3087, z: 3496, level: 0 },
             skills: { Mining: 64 },
-            inventory: expandSupplyInventory({ 1275: 1, 946: 1, 1511: 1, 841: 1, 1117: 1, 1075: 1, 1155: 1 }),
+            inventory: expandSupplyInventory({ 1275: 1, 946: 1, 1511: 1, 841: 1, 1925: 1, 1117: 1, 1075: 1, 1155: 1 }),
         },
         scriptArgs: ['{bot:b}', 'BEAT_TRACE=160', ...(mode === 'knife' ? ['HITS=0'] : [])],
         companions: [{
             suffix: 'b',
             preset: 'fresh_lumbridge',
             presetConfig: {
-                position: { x: 3100, z: 3770, level: 0 },
-                skills: { Hitpoints: 40, Defence: 30 },
-                inventory: [{ id: 806, count: 1000 }, { id: 556, count: 5 }, { id: 1351, count: 1 }, { id: 1117, count: 1 }, { id: 1075, count: 1 }, { id: 1155, count: 1 }],
+                position: { x: 3117, z: 3767, level: 0 },
+                inventory: expandSupplyInventory({ 1925: 1, 556: 1000, 558: 1000, 1117: 1, 1075: 1, 1155: 1, 1189: 1, 385: 18 }),
             },
         }],
         engineEnv: { SIM_LIVE_CROWD: '1' },

@@ -6,12 +6,16 @@
 // - A hit of a player queues pvp_retaliate, also after a miss. With auto-retaliate on, no open interaction and no path it sets
 //   %action_delay = map_clock + 1 for a shortbow on accurate or rapid at hand (auto_retaliate.rs2). A roll then comes 2 ticks after the last
 //   roll, from the same tile.
+// - A splash is the hit to use: the spell of a helper in full metal armour (magic attack -65, bronze too) always fails, does no damage and
+//   queues the retaliation at delay 0 (pvp_magic.rs2 pvp_spell_fail). A cast takes 5 ticks, so the hits are at least 5 ticks apart.
+// - The server plays the players in a random order, new each 100 to 150 ticks (PlayerLoop.ts). A helper before the runner casts on the tick
+//   after the roll (lead 1). A helper after the runner casts on the tick of the roll (lead 2), because its hit waits for the next tick.
 // The planner looks a few ores ahead over all tiles beside the rocks and gives the next roll with the lowest end tick.
 export interface Spot { readonly x: number; readonly z: number }
 export interface NextRoll { readonly stand: Spot; readonly rock: number; readonly roll: number; readonly hit: boolean }
 
+export const CAST_TICKS = 5;
 const KNIFE_TICKS = 3, HIT_TICKS = 2;
-const same = (a: Spot, b: Spot) => a.x === b.x && a.z === b.z;
 const id = (x: number, z: number) => `${x},${z}`;
 
 export class IronBeatPlan {
@@ -56,28 +60,29 @@ export class IronBeatPlan {
 
     /**
      * The next roll after a roll (or an idle tick) at `last`. `back[i]` is the first tick on which rock i shows its ore again, or
-     * -Infinity when it shows it now. A click goes out on a tick that shows the ore and rolls one tick later.
+     * -Infinity when it shows it now. A click goes out on a tick that shows the ore and rolls one tick later. `castAt` is the first tick
+     * on which the helper can cast again (Infinity: no helper), and `lead` is the number of ticks from the cast to the second roll.
      */
-    next(last: number, at: Spot, back: readonly number[], depth = 4, hits = true): NextRoll | undefined {
-        return this.search(last, at, [...back], depth, hits)?.first;
+    next(last: number, at: Spot, back: readonly number[], depth = 4, castAt = -Infinity, lead: 1 | 2 = 1): NextRoll | undefined {
+        return this.search(last, at, [...back], depth, castAt, lead)?.first;
     }
 
-    private search(last: number, at: Spot, back: number[], depth: number, hits: boolean): { end: number; first: NextRoll } | undefined {
+    private search(last: number, at: Spot, back: number[], depth: number, castAt: number, lead: number): { end: number; first: NextRoll } | undefined {
         const steps = this.stepsFrom(at);
         let best: { end: number; first: NextRoll } | undefined;
         for (const stand of this.stands) {
             const far = steps.get(id(stand.at.x, stand.at.z));
             if (far === undefined) continue;
-            const here = far === 0 || same(stand.at, at);
+            const cast = far === 0 && last + HIT_TICKS - lead >= castAt;
             for (const i of stand.rocks) {
-                const ready = Math.max(last + (here && hits ? HIT_TICKS : KNIFE_TICKS), last + 1 + Math.ceil(far / 2), back[i]! + 1);
+                const ready = Math.max(last + (cast ? HIT_TICKS : KNIFE_TICKS), last + 1 + Math.ceil(far / 2), back[i]! + 1);
                 if (best && ready > best.end) continue;
-                const first: NextRoll = { stand: stand.at, rock: i, roll: ready, hit: here && hits && ready === last + HIT_TICKS };
+                const first: NextRoll = { stand: stand.at, rock: i, roll: ready, hit: cast && ready === last + HIT_TICKS };
                 let end = ready;
                 if (depth > 1) {
                     const was = back[i]!;
                     back[i] = ready + this.respawn;
-                    end = this.search(ready, stand.at, back, depth - 1, hits)?.end ?? ready;
+                    end = this.search(ready, stand.at, back, depth - 1, first.hit ? last + HIT_TICKS - lead + CAST_TICKS : castAt, lead)?.end ?? ready;
                     back[i] = was;
                 }
                 if (!best || end < best.end || (end === best.end && ready < best.first.roll)) best = { end, first };
