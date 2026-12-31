@@ -299,6 +299,8 @@ export interface IronBeatOptions {
     /** The rocks of another mine, and the tiles beside them where nobody can stand. */
     readonly rocks?: readonly Spot[];
     readonly blocked?: ReadonlySet<string>;
+    /** The ids of the full rocks, for another ore than iron. */
+    readonly rockIds?: readonly number[];
     /** The ticks of a swing with a pickaxe that is slower than the rune pickaxe (pickaxes.obj mining_rate): 7 for bronze. */
     readonly swing?: number;
 }
@@ -307,7 +309,7 @@ const SURE_LEVEL = 63;
 export interface IronBeatResult { made: number; ticks: number; rate: number; misses: number; pairs: number; flips: number; damage: number; minHp: number; gaps: Record<number, number>; backs: Record<number, number>; earlies: number; sendMs: string }
 
 export async function runIronBeat(s: Session, o: IronBeatOptions): Promise<IronBeatResult> {
-    const ROCKS = o.rocks ?? IRON_BEAT_ROCKS, begin = s.tick(), makeOne = componentId('skill_multi3:make1_a');
+    const ROCKS = o.rocks ?? IRON_BEAT_ROCKS, rockIds = o.rockIds ?? IRON_ROCKS, begin = s.tick(), makeOne = componentId('skill_multi3:make1_a');
     let respawn = o.respawn ?? 13, plan = new IronBeatPlan(ROCKS, respawn, o.blocked);
     const back = ROCKS.map(() => -Infinity), wasUp = ROCKS.map(() => true), downAt = ROCKS.map(() => -Infinity);
     const dropAt = new Map<number, number>(), gaps: Record<number, number> = {}, backs: Record<number, number> = {};
@@ -333,7 +335,7 @@ export async function runIronBeat(s: Session, o: IronBeatOptions): Promise<IronB
     while (!o.stop() && !o.done(made)) {
         const n = s.tick(), st = s.sdk.getState(), at = pos(s);
         if (!st || !at) { await waitTicks(s, 1); continue; }
-        const locs = ROCKS.map(r => st.nearbyLocs.find(l => l.x === r.x && l.z === r.z && IRON_ROCKS.includes(l.id)));
+        const locs = ROCKS.map(r => st.nearbyLocs.find(l => l.x === r.x && l.z === r.z && rockIds.includes(l.id)));
         ROCKS.forEach((_, i) => {
             const up = !!locs[i];
             if (wasUp[i] && !up) { downAt[i] = n; back[i] = n + respawn; }

@@ -274,6 +274,19 @@ export const SPECIALIST_GATHERING_EXTERNAL_CASES: BenchCase[] = [
         timeoutMs: 600_000,
         output: /"ticks":(\d+)/,
     },
+    ...(['', '-start'] as const).map((kind): BenchCase => ({
+        // The whole Mining run of a new Iron Man account alone. "-start" stops at the first iron rock.
+        key: `extra:iron-mining-solo${kind}`,
+        solo: true,
+        script: 'scripts/iron-mining-solo.ts',
+        preset: 'fresh_lumbridge',
+        presetConfig: FRESH_TUTORIAL_START,
+        scriptArgs: ['TRACE=6000', ...(kind === '-start' ? ['UNTIL=iron', 'CAP=1500'] : [])],
+        engineEnv: { SIM_LIVE_CROWD: '1' },
+        pass: stdout => /^RESULT ok /m.test(stdout),
+        timeoutMs: 600_000,
+        output: /\bticks=(\d+)/,
+    })),
     {
         // The whole Mining run of a new account with the helper of the hobgoblin mine in the same process.
         key: 'extra:specialist-mining-beat',
