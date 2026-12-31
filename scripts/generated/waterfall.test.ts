@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fallsWayOut, goOnInFalls, runWaterfall, TOMB_COFFIN_STAND, tombGoesOn, waterfallFood, prepareWaterfallPack, waterfallConserved, waterfallDialogue, waterfallResumeAtBookcase, dropWaterfallRunes, needsAlmeraTravel, talkToAlmera, waterfallPreRaftMissing, tombBanned, prayerAfterSpiders, waterfallEntryNeedsAltar, waterfallShieldRat, waterfallLedgeMissing, WATERFALL_CROSS_PRAYER, WATERFALL_ALMERA_BURST, WATERFALL_HUDON_BURST, WATERFALL_BOLREN_START_PLAN, canUseBolrenMazeExit, sendWaterfallDialogBurst } from './waterfall';
+import { fallsWayOut, goOnInFalls, runWaterfall, TOMB_COFFIN_STAND, tombGoesOn, waterfallFood, prepareWaterfallPack, waterfallConserved, waterfallDialogue, waterfallResumeAtBookcase, dropWaterfallRunes, needsAlmeraTravel, talkToAlmera, waterfallPreRaftMissing, tombBanned, prayerAfterSpiders, waterfallEntryNeedsAltar, crateWayStep, waterfallLoneRat, waterfallShieldRat, waterfallLedgeMissing, WATERFALL_CROSS_PRAYER, WATERFALL_ALMERA_BURST, WATERFALL_HUDON_BURST, WATERFALL_BOLREN_START_PLAN, canUseBolrenMazeExit, sendWaterfallDialogBurst } from './waterfall';
 import type { Session } from '../../packages/core/src/inprocess';
 import { waterfallApproach } from './waterfall';
 import { installHpFloor } from '../../packages/core/src/hp-floor';
@@ -526,4 +526,21 @@ test('the shield against the spiders is the nearest rat beside the ledge door', 
     // Two attacks on the 33 points at the ledge door end below the reserve, one does not.
     expect(prayerAfterSpiders(33, 2)).toBeLessThan(WATERFALL_CROSS_PRAYER + 2);
     expect(prayerAfterSpiders(33, 1)).toBeGreaterThan(WATERFALL_CROSS_PRAYER);
+});
+
+test('the shield takes no rat with a shadow spider beside it', () => {
+    const npc = (name: string, x: number, z: number) => ({ name, x, z }), at = { x: 2575, z: 9863 };
+    // Hosted runs 52957634075 seed 11 and 52957642483 seed 17: the points fell from 33 to 16 and from 29 to 15 before the first hit.
+    expect(waterfallLoneRat([npc('Rat', 2572, 9867), npc('Shadow spider', 2572, 9866)], at)).toBeNull();
+    expect(waterfallLoneRat([npc('Rat', 2574, 9866), npc('Shadow spider', 2572, 9867)], at)).toBeNull();
+    expect(waterfallLoneRat([npc('Rat', 2574, 9866), npc('Shadow spider', 2574, 9869)], at)?.x).toBe(2574);
+    expect(waterfallLoneRat([npc('Rat', 2574, 9864), npc('Rat', 2572, 9867), npc('Shadow spider', 2574, 9864)], at)).toBeNull();
+});
+
+test('the way with the skeleton goes from the crate to the hall by the tiles of the hosted plays', () => {
+    let at = { x: 2588, z: 9887 }, steps = 0;
+    const seen = new Set<string>();
+    while ((at.x !== 2579 || at.z !== 9876) && steps++ < 30) { at = crateWayStep(at.x, at.z); seen.add(`${at.x},${at.z}`); }
+    expect(steps).toBe(16);
+    for (const tile of ['2589,9885', '2589,9881', '2585,9877', '2584,9876', '2582,9876']) expect(seen.has(tile)).toBe(true);
 });

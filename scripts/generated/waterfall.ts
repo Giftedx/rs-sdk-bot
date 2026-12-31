@@ -161,6 +161,19 @@ export function waterfallShieldRat<T extends { name: string }>(npcs: readonly T[
     const away = (n: T): number => Math.max(Math.abs(x(n) - at.x), Math.abs(z(n) - at.z));
     return npcs.filter(n => /^rat$/i.test(n.name) && z(n) <= 9868 && away(n) <= 7).sort((a, b) => away(a) - away(b))[0] ?? null;
 }
+/** The rat for the shield where no shadow spider is two tiles or less from it or nearer than it: such a spider halves the points before the rat hits. */
+export function waterfallLoneRat<T extends { name: string }>(npcs: readonly T[], at: { x: number; z: number }): T | null {
+    const x = (n: any): number => n.tileX ?? n.x, z = (n: any): number => n.tileZ ?? n.z;
+    const gap = (a: any, b: any): number => Math.max(Math.abs(x(a) - x(b)), Math.abs(z(a) - z(b)));
+    const spiders = npcs.filter(n => /^shadow spider$/i.test(n.name));
+    return waterfallShieldRat(npcs.filter(n => !/^rat$/i.test(n.name) || !spiders.some(p => gap(p, n) <= 2 || gap(p, at) < gap(n, at))), at);
+}
+/** One step on the way from the crate in the east to the hall, for a walk with a skeleton beside the player. */
+export function crateWayStep(x: number, z: number): { x: number; z: number } {
+    if (z > 9881) return { x: Math.min(2589, x + 1), z: z - 1 };
+    if (z > 9877) return { x: Math.max(2585, x - 1), z: z - 1 };
+    return { x: x - 1, z: 9876 };
+}
 // A resume outside the falls prays at the East Ardougne altar before the raft when two spider attacks on the way to the
 // double door would leave less than the reserve: a trip back out from the door costs the ledge exit and a second entry.
 export function waterfallEntryNeedsAltar(points: number): boolean {
@@ -1314,7 +1327,7 @@ try {
     /** Goes a tile at a time while the rat is beside the player, up to the tile where the run starts, or until its last hit wears off. */
     const leadRat = async (label: string, target: number, to: { x: number; z: number }, next: (x: number, z: number) => { x: number; z: number }, lastHit: () => number, done?: () => boolean): Promise<void> => {
         const from = s.tick();
-        let still = 0, was = '', behind = 0;
+        let still = 0, was = '', behind = 0, held = 0;
         for (let i = 0; i < 40 && !died; i++) {
             await guard(label);
             noteDrain(label);
@@ -1325,6 +1338,9 @@ try {
             const rat: any = (st()?.nearbyNpcs ?? []).find((n: any) => n.index === target);
             const gap = rat ? Math.max(Math.abs((rat.tileX ?? rat.x) - me.worldX), Math.abs((rat.tileZ ?? rat.z) - me.worldZ)) : 0;
             behind = gap > 1 ? behind + 1 : 0;
+            if (behind) held++;
+            // A spider on its tile can hold it for good: 40 ticks of steps to and fro took 5 points and brought it no nearer.
+            if (held > 12) break;
             // A corner or a spider can hold the rat up. It hits again when the account is beside it, and no hit comes from a wait.
             if (behind >= 2 && gap <= 4) {
                 await s.direct({ type: 'walkTo', x: me.worldX + Math.sign((rat.tileX ?? rat.x) - me.worldX), z: me.worldZ + Math.sign((rat.tileZ ?? rat.z) - me.worldZ), running: true, reason: 'SDK' });
@@ -1359,7 +1375,7 @@ try {
             let sent = -99, target = -1;
             for (const from = s.tick(); lastHit() < 0 && !died && s.tick() - start < QUIET_RAT_WAIT && s.tick() - from < 40;) {
                 await guard('rat shield');
-                const rat: any = waterfallShieldRat(st()?.nearbyNpcs ?? [], { x: pos()!.worldX, z: pos()!.worldZ });
+                const rat: any = waterfallLoneRat(st()?.nearbyNpcs ?? [], { x: pos()!.worldX, z: pos()!.worldZ });
                 if (rat && (rat.index !== target || s.tick() - sent >= 5)) {
                     // The steady prayer comes first: a boost that the guard turns on for the attack stays on beside a later one, and the
                     // points then go at up to three times the rate (28 to 8 on the way in, in 3 of 30 bench plays).
@@ -1525,6 +1541,16 @@ try {
     // npc_retal_ready), and no other spider attacks in that time. From the east half of the hall the run to the door takes longer than
     // that, so the account first walks on with the spider beside it until its next attack, and runs then.
     const drainedFar = (): boolean => s.tick() - drainTick <= 1 && (pos()?.worldX ?? 0) > 2574;
+    // A skeleton comes to the crate in nearly each play, hits nothing through the prayer, and keeps the spiders off for 8 ticks as the rat
+    // does. It follows for 11 tiles from its place. So the account walks to the hall with it, and runs to the door on a fresh hit.
+    if (!inRoom && QUIET && !MIGHTY && canPfm() && near(2589, 9887, 3)) {
+        const from = s.tick(), hit = hitSince(from - 6), points = prayerPoints();
+        const beside = (): any => (st()?.nearbyNpcs ?? []).filter((n: any) => /^skeleton$/i.test(n.name) && near(n.tileX ?? n.x, n.tileZ ?? n.z, 1))[0];
+        while (s.tick() - from < 5 && !died && (hit() < 0 || !beside())) { await guard('skeleton shield'); await waitTicks(s, 1); }
+        const skeleton = beside();
+        if (skeleton && hit() >= 0) await leadRat('hall from the east', skeleton.index, { x: 2579, z: 9876 }, crateWayStep, hit);
+        console.log(`WATERFALL_SKELETON_LEAD ${skeleton ? 'led' : 'none'} ticks=${s.tick() - from} hit=${hit() - from} points=${points}->${prayerPoints()} at=${pos()?.worldX},${pos()?.worldZ} hp=${hp()}`);
+    }
     if (!inRoom && QUIET) await quietRun('double door', ...approachDoor, () => reserveLow() || drainedFar());
     if (!inRoom && QUIET && drainedFar() && !reserveLow()) {
         const from = s.tick(), hit = hitSince(from), me = { x: pos()!.worldX, z: pos()!.worldZ };
