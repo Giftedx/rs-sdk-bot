@@ -2236,7 +2236,7 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
     },
     // A new account that plays for Thieving 99 alone. Its pockets pay The Feud, and the blackjack of the quest gives the rest.
     'thieving-board': {
-        'thieve-knights': spec => ({ ...spec, steps: [{ text: 'scripts/iron-thief.ts CAP=6000', trains: { skill: 'Thieving', level: 99 } }], evidence: 'extra:iron-thief-route' }),
+        'thieve-knights': spec => ({ ...spec, steps: [{ text: 'scripts/iron-thief.ts -- CAP=6000', trains: { skill: 'Thieving', level: 99 } }], evidence: 'extra:iron-thief-route' }),
     },
     // The nails and the adamant axe come from the mine under the Grand Tree, where that quest ends, and from the anvil of
     // Varrock on the way to the willows. The Mining Guild trip after The Knight's Sword goes, and the bank stop for the next

@@ -13,6 +13,7 @@ import { holdSessionEater } from '../packages/core/src/sustain';
 import { hpFloorOf } from '../packages/core/src/hp-floor';
 import { LIVE_TICK_MS } from '../packages/core/src/websocket-proxy';
 import { waitUntil } from '../packages/core/src/ticks';
+import { offlineClock, type OfflineClock } from '../packages/core/src/wait-offline';
 import { BANDIT_DEN, BLACKJACK_OAK, MENAPHITE_DEN } from './thieving-knockout-lib';
 import { walkDirectNoDetour } from './thieving-specialist';
 import { FEUD_ITEM, FEUD_THIEVING } from '../packages/workers/src/quest/feud';
@@ -23,6 +24,10 @@ export const FEUD_COINS = 560;
 export const GATE_COINS = 10;
 const LEVEL_WARRIORS = 25, LEVEL_BANDITS = 45, LEVEL_THUGS = 65;
 const RELOG_TICKS = 6;
+/** A man hits 1 at most, and a logout ends his attack, so a thief without meals still works among them down to this. */
+const MEN_LINE = 2;
+/** The logout after a failed blow, or the stun of a failed pick. */
+const FAIL_COVER_TICKS = 9;
 const TO_GATE = [[3222, 3219], [3235, 3225], [3254, 3226], [3267, 3227]] as const, TO_KARIM = [[3274, 3227], [3277, 3205], [3275, 3190], [3274, 3183]] as const, TO_PALACE = [[3276, 3181], [3291, 3180], [3293, 3174]] as const;
 /** About 20 picks of a warrior fail on the way to level 45, 2 hitpoints each, and a kebab gives 4 or 5. The desert takes some more. */
 const KEBABS = 16, DESERT_MEALS = 7, TOWN_MEALS = 11, THUG_MEALS = 20;
@@ -46,7 +51,7 @@ if (import.meta.main) {
     // The gate of the client that refuses each packet that ends Iron Man status (ironman-loss-gate.ts), on practice as well.
     process.env.IRONMAN_ELIGIBLE ??= '1';
     const { account, cap, from, goal, ticks, clock: clockName } = parseIronThiefArgs(process.argv.slice(2));
-    let stopFlag = false, over = false, relogging = false, relogs = 0, past = 0, sessStart = 0, lowest = 99, planned = false, leaving = false, paused = 0;
+    let stopFlag = false, over = false, relogging = false, relogs = 0, past = 0, sessStart = 0, lowest = 99, planned = false, leaving = false, paused = 0, failedAt = -Infinity, offlineTicks = 0, enough = Infinity;
     let main!: Session, clock: Session | undefined;
     const elapsed = () => past + Math.max(0, main.tick() - sessStart);
     const stopRequested = () => stopFlag || existsSync(`.practice/stop-${account}`) || existsSync('.practice/stop-all');
@@ -57,10 +62,13 @@ if (import.meta.main) {
     const xp = () => main.sdk.getSkillXp('Thieving') ?? 0;
     const coins = () => main.sdk.getInventory().find(i => i.id === OBJ_COINS)?.count ?? 0;
     const phase = (name: string) => console.log(`PHASE ${name} tick=${elapsed()} level=${level()} xp=${xp()} hp=${hp()} coins=${coins()} relogs=${relogs}`);
-    /** The loops eat before the next failure could take the last hitpoint. Without a meal the guards of the session act as usual. */
+    /**
+     * The loops eat before the next failure could take the last hitpoint. Without a meal the plan still covers the damage of the
+     * thief's own failure, until his logout or his next step. After that the guards of the session act as usual.
+     */
     const guardFloor = (s: Session) => {
         holdSessionEater(s.sdk);
-        hpFloorOf(s)?.configure({ plannedLowHp: () => leaving || (planned && mealsLeft(s) > 0) });
+        hpFloorOf(s)?.configure({ plannedLowHp: () => leaving || (planned && (mealsLeft(s) > 0 || s.tick() - failedAt <= FAIL_COVER_TICKS || hp() >= enough)) });
     };
     const openMain = async () => {
         const s = await openBot(account, {
@@ -75,9 +83,18 @@ if (import.meta.main) {
         setLoginWait(account, beforeLogin);
         try { return await (old as unknown as { [RELOG_REOPEN]: () => Promise<Session> })[RELOG_REOPEN](); } finally { setLoginWait(account, null); }
     };
-    const now = () => clock ? clock.tick() * LIVE_TICK_MS : Date.now();
+    /** A practice world stands still with nobody logged in, so there an offline wait runs it through the save port. */
+    let offline: OfflineClock | null = null;
+    const practice = process.env.SIM_LOCKSTEP === '1';
+    const now = () => clock ? clock.tick() * LIVE_TICK_MS : offline ? (elapsed() + offlineTicks) * LIVE_TICK_MS : Date.now();
     const chains = LOGIN_CHAINS.map(() => ({ n: 0, last: -Infinity }));
-    const pauseOffline = async (ms: number) => { if (ms > 0) { if (clock) await waitTicks(clock, Math.ceil(ms / LIVE_TICK_MS)); else await Bun.sleep(ms); } };
+    const pauseOffline = async (ms: number) => {
+        if (!(ms > 0)) return;
+        const ticks = Math.ceil(ms / LIVE_TICK_MS);
+        if (clock) await waitTicks(clock, ticks);
+        else if (offline) { await offline.wait(ticks); offlineTicks += ticks; }
+        else await Bun.sleep(ms);
+    };
     /** Waits until the login limits of the server take one more login, and counts it. */
     const paceLogin = async (): Promise<void> => {
         const pause = Math.max(0, ...chains.map((c, i) => c.n >= LOGIN_CHAINS[i]!.most ? c.last + LOGIN_CHAINS[i]!.gapMs - now() : 0));
@@ -86,6 +103,7 @@ if (import.meta.main) {
     };
     const owner: ThiefOwner = {
         session: () => main, check, level,
+        failed: () => { failedAt = main.tick(); },
         relog: async (away = 0) => {
             relogging = true;
             const old = main;
@@ -107,7 +125,7 @@ if (import.meta.main) {
                 past += Math.max(1, old.tick() - sessStart);
                 relogs++;
                 guardFloor(main);
-                sessStart = main.tick();
+                sessStart = main.tick(); failedAt = -Infinity;
                 return main;
             } finally { relogging = false; }
         },
@@ -139,14 +157,15 @@ if (import.meta.main) {
         if (clockName) { clock = await openBot(clockName); void keepClock(clock).catch(() => {}); }
         main = await openMain();
         sessStart = main.tick();
+        if (practice && !clock && !(offline = offlineClock({ live: false, tick: () => main.tick() }))) throw Error('this practice world has no save port, so nothing runs it while the thief is offline: give CLOCK=<account>');
         if (from === 'start') {
             await skipTutorialFast(main, stopped);
             const starved = () => !mealsLeft(main) && hp() <= 2;
             phase('tutorial');
-            planned = true;
+            planned = true; enough = MEN_LINE;
             await pickAwake(owner, /^(man|woman)$/i, 1, () => (level() >= LEVEL_WARRIORS && coins() >= GATE_COINS + KEBABS) || (starved() && coins() >= GATE_COINS + 8), stats.men);
             if (coins() < GATE_COINS) throw Error('no meal left, and no coins for the gate');
-            planned = false;
+            planned = false; enough = Infinity;
             // Out of meals after many failures: nobody of Lumbridge attacks him, and the kebabs stand 80 tiles away.
             leaving = starved();
             phase('men');
@@ -163,9 +182,9 @@ if (import.meta.main) {
             leaving = false;
             // Bad luck with the first men: those of Al Kharid give the rest, beside the kebabs.
             if (level() < LEVEL_WARRIORS) {
-                planned = true;
+                planned = true; enough = MEN_LINE;
                 await pickAwake(owner, /^man$/i, 1, () => level() >= LEVEL_WARRIORS && coins() >= KEBABS, stats.men);
-                planned = false;
+                planned = false; enough = Infinity;
                 await walkCorners(main, [[3274, 3183]], 2, stopped);
                 await buyKebabs(main, KEBABS, check);
             }
