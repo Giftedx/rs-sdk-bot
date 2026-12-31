@@ -1,0 +1,112 @@
+// The holders of a specialist launch whose rehearsal had several suppliers: what each one must own, and its live job.
+// The rehearsed segment (.practice/hosted-rehearse/<account>.segment.json) names the suppliers in order, each with its save, script, arguments and environment.
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import type { SupplyRequirement } from '../packages/core/src/launch-evidence';
+import { practiceRoot } from '../packages/core/src/practice-paths';
+import { COMPANION_STALL_TICKS, findHolderStatusFile, isPlainRecord, loadHolderBankSnapshot, normalizeItemRows, sumItemId, type CompanionJob } from './specialist-companions';
+
+export interface HolderPlan {
+    readonly name: string;
+    /** The supply lines of the rehearsal that this holder brings. */
+    readonly lines: readonly SupplyRequirement[];
+    /** Items of the rehearsed save that are not supply lines, such as the runes of a caster. */
+    readonly extras: readonly { readonly id: number; readonly count: number }[];
+    readonly skills: Readonly<Record<string, number>>;
+    readonly job: CompanionJob;
+}
+
+const strings = (raw: unknown): Record<string, string> =>
+    isPlainRecord(raw) ? Object.fromEntries(Object.entries(raw).filter((e): e is [string, string] => typeof e[1] === 'string')) : {};
+
+/** One plan for each named holder. The first name takes the first rehearsed supplier, the second name the second one. */
+export function holderPlans(o: {
+    readonly root: string;
+    readonly account: string;
+    readonly board: string;
+    readonly holders: readonly string[];
+    readonly requirements: readonly SupplyRequirement[];
+    readonly runId: string;
+}): HolderPlan[] {
+    const path = join(practiceRoot(o.root), 'hosted-rehearse', `${o.account}.segment.json`);
+    const raw = existsSync(path) ? (JSON.parse(readFileSync(path, 'utf8')) as unknown) : undefined;
+    const suppliers = isPlainRecord(raw) && Array.isArray(raw.suppliers) ? raw.suppliers.filter(isPlainRecord) : [];
+    if (suppliers.length !== o.holders.length) {
+        throw Error(`the rehearsal of ${o.account} had ${suppliers.length} suppliers, and --holder names ${o.holders.length}`);
+    }
+    const lineOf = new Map(o.requirements.map((r) => [r.itemId, r.item]));
+    const plans = suppliers.map((s, i): HolderPlan => {
+        const name = o.holders[i]!, save = isPlainRecord(s.save) ? s.save : {};
+        const owned = new Map<number, number>();
+        for (const row of [...normalizeItemRows(save.inventory), ...normalizeItemRows(save.bank)]) owned.set(row.id, (owned.get(row.id) ?? 0) + row.count);
+        if (typeof s.script !== 'string' || !Array.isArray(s.args)) throw Error(`the rehearsed supplier ${i} of ${o.account} has no script or arguments`);
+        return {
+            name,
+            lines: [...owned].filter(([id]) => lineOf.has(id)).map(([itemId, count]) => ({ item: lineOf.get(itemId)!, itemId, count })),
+            extras: [...owned].filter(([id]) => !lineOf.has(id)).map(([id, count]) => ({ id, count })),
+            skills: isPlainRecord(save.skills) ? Object.fromEntries(Object.entries(save.skills).filter((e): e is [string, number] => typeof e[1] === 'number')) : {},
+            job: {
+                account: name,
+                script: s.script,
+                args: s.args.map((a) => String(a).replaceAll('{ACTOR}', o.account)),
+                role: 'specialist-supplier',
+                goal: `${o.board} specialist ${o.account}: supplier ${i + 1} of ${suppliers.length}`,
+                enabled: true,
+                repeat: false,
+                // The rehearsal turns the stall limit off. A live holder keeps one that is long enough for its waits.
+                env: { ...strings(s.env), FLEET_RUN_ID: o.runId, STALL_TICKS: COMPANION_STALL_TICKS },
+            },
+        };
+    });
+    for (const r of o.requirements) {
+        const sum = plans.reduce((n, p) => n + (p.lines.find((l) => l.itemId === r.itemId)?.count ?? 0), 0);
+        if (sum !== r.count) throw Error(`the rehearsed suppliers of ${o.account} hold ${sum} ${r.item}, and the rehearsal used ${r.count}`);
+    }
+    return plans;
+}
+
+/** Refuses a holder without the levels or the extra items of its rehearsed save. The staging manifest proves the supply lines. */
+export function assertHolders(root: string, account: string, plans: readonly HolderPlan[], now: number): void {
+    for (const p of plans) {
+        const stock = loadHolderBankSnapshot(root, account, p.name, now);
+        for (const x of p.extras) {
+            const has = sumItemId(stock.bank, x.id) + sumItemId(stock.inventory, x.id);
+            if (has < x.count) throw Error(`holder ${p.name} has ${has} of ${x.count} of item ${x.id}`);
+        }
+        const file = findHolderStatusFile(root, p.name);
+        const status = file ? (JSON.parse(readFileSync(file, 'utf8')) as { skills?: Array<{ name: string; level: number }> }) : {};
+        for (const [skill, need] of Object.entries(p.skills)) {
+            const level = status.skills?.find((k) => k.name === skill)?.level ?? 0;
+            if (level < need) throw Error(`holder ${p.name} has ${skill} ${level}, and the rehearsal needs ${need}`);
+        }
+    }
+}
+
+const logOf = (root: string, name: string) => join(practiceRoot(root), 'swarm-logs', `${name}.log`);
+const sizeOf = (path: string) => (existsSync(path) ? statSync(path).size : 0);
+
+/** The end of each holder's log. Read it before the jobs start, so that a line of an older run does not count. */
+export const logMarks = (root: string, names: readonly string[]) => new Map(names.map((n) => [n, sizeOf(logOf(root, n))]));
+
+/** The holders that printed no SUPPLIER_READY after their mark. */
+export function unreadyHolders(root: string, marks: ReadonlyMap<string, number>): string[] {
+    return [...marks].filter(([name, mark]) => {
+        const path = logOf(root, name);
+        // A log that is shorter than its mark was replaced, so all of it is new.
+        return !existsSync(path) || !readFileSync(path).subarray(sizeOf(path) < mark ? 0 : mark).includes('SUPPLIER_READY ');
+    }).map(([name]) => name);
+}
+
+/** A supplier ends 2,000 ticks (800 s) after its start. This wait and the longest route with several holders fit in that time. */
+export const READY_WAIT_MS = 300_000;
+const READY_POLL_MS = 500;
+
+/** Waits until each holder is ready, as the rehearsal does before the specialist logs in. Returns the holders that are not. */
+export function waitForHolders(root: string, account: string, marks: ReadonlyMap<string, number>, sleep: (ms: number) => void): string[] {
+    const stops = ['stop-swarm', 'stop-all', ...[account, ...marks.keys()].map((n) => `stop-${n}`)].map((f) => join(practiceRoot(root), f));
+    for (let waited = 0; ; waited += READY_POLL_MS) {
+        const missing = unreadyHolders(root, marks);
+        if (missing.length === 0 || waited >= READY_WAIT_MS || stops.some((f) => existsSync(f))) return missing;
+        sleep(READY_POLL_MS);
+    }
+}
