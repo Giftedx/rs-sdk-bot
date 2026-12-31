@@ -32,7 +32,7 @@ const CHEST = { x: 2506, z: 3259 };                        // chestclosed_khazar
 const ITEM = { logs: 1511, orb: 587, orbs: 588, amulet: 589, prayerPot: [2434, 139, 141, 143], food: 379 };
 const PFM = 14;                                            // protect_from_melee (sdk PRAYER_INDICES)
 
-export async function runQuestTree(opts: { session?: Session; cap?: number; stop?: () => boolean; burst?: boolean; food?: number[]; eatAt?: number; keepAlive?: boolean } = {}): Promise<{ ok: boolean; detail: string }> {
+export async function runQuestTree(opts: { session?: Session; cap?: number; stop?: () => boolean; burst?: boolean; food?: number[]; eatAt?: number; keepAlive?: boolean; /** 7: end beside Elkoy, outside the maze, before the warlord. */ until?: 7 } = {}): Promise<{ ok: boolean; detail: string }> {
 const g = globalThis as { QUEST_SCRIPT_ID?: string };
 const prevScriptId = g.QUEST_SCRIPT_ID;
 g.QUEST_SCRIPT_ID = 'quest-tree';
@@ -227,6 +227,7 @@ try {
         await q.talk('bolren 2', /^king bolren$/i, [/i will find the warlord/i], () => !q.has(ITEM.orb) && q.cheb(ELKOY_OUT.x, ELKOY_OUT.z) <= 6, BOLREN, 120);
         q.milestone(7);
     }
+    if (opts.until === 7 && opts.session) { await q.dispose(); return { ok: true, detail: 'warlord next' }; }
 
     // 8. The Khazard warlord: Protect from Melee, then the strongest fire spell every 5 ticks until he falls and the orbs are in the pack.
     // He gives lost orbs again at 8 (khazard_warlord.rs2 defeat_warlord).

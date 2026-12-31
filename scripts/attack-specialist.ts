@@ -16,8 +16,12 @@ import { runQuestTree } from './generated/quest-tree';
 import {
     configureSpecialistGuardEnv,
     mazeWalkWaypoints,
+    CASTLE_WARS_LAND,
+    equipItemById,
     MELEE_PVP_CORE_KIT,
     awaitHolderBeforeLogin,
+    rubRingOfDueling,
+    WHIP_MELEE_WEAPON_ID,
     runMeleePvpSpecialist,
     runSpecialistWaterfall,
     type KitSpecItem,
@@ -29,6 +33,7 @@ import {
     weaveCooldownTick,
 } from '../packages/workers/src/combat';
 import {
+    ATTACK_QUESTS_KIT,
     ATTACK_SPECIALIST_KIT,
     countById,
     exactNameRe,
@@ -917,6 +922,59 @@ export function shouldEnableRailingProtectMelee(
     return !!pos && (pos.worldZ ?? 9999) <= RAILING_PROTECT_Z && activePrayers?.[PROTECT_MELEE_INDEX] !== true;
 }
 
+/** One quest stage number for a script that reads it from the environment (quest-lib stageFrom). */
+async function fromStage<T>(env: 'TREE_FROM' | 'ARENA_FROM', stage: number, run: () => Promise<T>): Promise<T> {
+    const before = process.env[env];
+    process.env[env] = String(stage);
+    try {
+        return await run();
+    } finally {
+        if (before === undefined) delete process.env[env];
+        else process.env[env] = before;
+    }
+}
+
+const QUEST_RUN_JUNK = new Set([1601, 2357, 299, 297, 298, 292, 293, 294, 295, 296, 229, 954]);
+
+/**
+ * VARIANT=quests: Attack 99 from three quest rewards (934,375 XP) and the blows of their fights, with one supplier and no
+ * tank. Tree Gnome Village starts beside Golrie's cellar, so the Waterfall trip into the maze serves both quests. Its
+ * warlord waits until the Waterfall reward (Attack 83) lets the account wield the whip.
+ */
+function questRun(s: Session, cap: () => number, stop: StopFn, milestone: (step: string) => void) {
+    const xpNow = () => `attack=${skillInfo(s, 'Attack').baseLevel} xp=${skillInfo(s, 'Attack').experience}`;
+    const quest = { session: s, stop, burst: true, food: [385] };
+    return {
+        kit: ATTACK_QUESTS_KIT,
+        afterGolrie: async () => {
+            milestone('golrie');
+            await walkGolrieToBolren(s, stop);
+            await topUpPrayer(s, 20, stop);
+            await runQuestTree({ ...quest, cap: cap(), until: 7 });
+            await setProtectMelee(s, false, stop);
+            milestone('tree_orb');
+        },
+        afterWaterfall: async (detail: string) => {
+            const junk = s.sdk.getInventory().filter(i => QUEST_RUN_JUNK.has(i.id));
+            for (const i of junk) void s.direct({ type: 'dropItem', slot: i.slot, reason: 'SDK' });
+            await setProtectMelee(s, false, stop);
+            await rubRingOfDueling(s, /castle wars/i, CASTLE_WARS_LAND, stop);
+            await equipItemById(s, WHIP_MELEE_WEAPON_ID, stop, 'Abyssal whip');
+            await topUpPrayer(s, 26, stop);
+            await fromStage('TREE_FROM', 7, () => runQuestTree({ ...quest, cap: cap() }));
+            milestone(`tree_gnome_village ${xpNow()}`);
+            await exitMazeAndClearArenaGear(s, stop);
+            await setProtectMelee(s, false, stop);
+            await topUpPrayer(s, 32, stop);
+            await runQuestArena({ session: s, cap: cap(), stop, burst: true });
+            milestone(`fight_arena ${xpNow()}`);
+            const attack = skillInfo(s, 'Attack');
+            if (attack.baseLevel < 99) throw Error(`Attack ended at ${attack.baseLevel}, xp=${attack.experience} ${detail}`);
+            return `${xpNow()} ${detail}`;
+        },
+    };
+}
+
 async function main(): Promise<void> {
     const bot = process.argv[2] ?? '';
     const capArg = process.argv.slice(3).find(a => /^\d+$/.test(a));
@@ -933,10 +991,11 @@ async function main(): Promise<void> {
         process.env.VARIANT === 'pvp' ||
         process.env.ATTACK_MODE === 'pvp' ||
         tankNames.length > 0;
+    const quests = process.env.VARIANT === 'quests';
 
     const root = resolve(import.meta.dir, '..');
-    if (pvpMode) {
-        if (tankNames.length === 0) throw Error('Attack PvP mode requires TANKS or PRACTICE_TANKS');
+    if (pvpMode || quests) {
+        if (tankNames.length === 0 && !quests) throw Error('Attack PvP mode requires TANKS or PRACTICE_TANKS');
         configureSpecialistGuardEnv();
         const retired = new WeakSet<Session>();
         let ended = false;
@@ -981,8 +1040,15 @@ async function main(): Promise<void> {
                 t0,
                 stop,
                 onRetireSession: sess => retired.add(sess),
+                ...(quests ? {
+                    weaponId: WHIP_MELEE_WEAPON_ID,
+                    swingMode: 'normal' as const,
+                    place: 'duel' as const,
+                    boards: ['attack'] as const,
+                    ...questRun(s, () => Math.max(200, CAP - (s.tick() - t0)), stop, step => console.log(`MILESTONE ${step} tick=${s.tick() - t0}`)),
+                } : {}),
             });
-            await finish([res.session], true, res.message);
+            await finish([res.session], true, `${res.message}${quests ? ` ticks=${s.tick() - t0}` : ''}`);
         } catch (e) {
             if (!retired.has(s)) {
                 await finish([s], false, String(e));

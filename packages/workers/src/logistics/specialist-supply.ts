@@ -317,6 +317,21 @@ export const MELEE_PVP_SCIM_KIT: readonly KitSpecItem[] = MELEE_PVP_SPECIALIST_K
         : item.id === 385 ? { ...item, count: 3 } : item,
 );
 
+/** 28 slots, the most that one trade gives: Waterfall, Tree Gnome Village (six logs) and Fight Arena (coins for the brew). */
+export const ATTACK_QUESTS_KIT: readonly KitSpecItem[] = [
+    { id: 556, name: 'Air rune', count: 6, stackable: true },
+    { id: 557, name: 'Earth rune', count: 6, stackable: true },
+    { id: 555, name: 'Water rune', count: 6, stackable: true },
+    { id: 995, name: 'Coins', count: 10, stackable: true },
+    { id: 4151, name: 'Abyssal whip', count: 1, stackable: false },
+    { id: 2552, name: 'Ring of dueling(8)', count: 1, stackable: false },
+    { id: 954, name: 'Rope', count: 1, stackable: false },
+    { id: 2434, name: 'Prayer potion(4)', count: 2, stackable: false },
+    { id: 385, name: 'Shark', count: 2, stackable: false },
+    { id: 536, name: 'Dragon bones', count: 11, stackable: false },
+    { id: 1511, name: 'Logs', count: 6, stackable: false },
+];
+
 /** The scimitar kit with an abyssal whip and four super strength potions (meleePvpCoreKit). */
 export const MELEE_PVP_WHIP_KIT: readonly KitSpecItem[] = [
     ...MELEE_PVP_SCIM_KIT.map(item => (item.id === 1333 ? { id: 4151, name: 'Abyssal whip', count: 1, stackable: false } : item)),
@@ -743,6 +758,7 @@ export const FIREMAKING_SPECIALIST_KIT: readonly KitSpecItem[] = [
 export const SPECIALIST_KITS = {
     attack: ATTACK_SPECIALIST_KIT,
     'attack-pvp': ATTACK_PVP_SPECIALIST_KIT,
+    'attack-quests': ATTACK_QUESTS_KIT,
     'attack-pvp-scim': MELEE_PVP_SCIM_KIT,
     agility: AGILITY_SPECIALIST_KIT,
     hitpoints: HP_SPECIALIST_KIT,

@@ -22,6 +22,7 @@ export const SPECIALIST_BOARDS: Readonly<Record<string, {name:string; category:n
     polevaulter: {name:'Agility', category:17},
     stickyfinger: {name:'Thieving', category:18},
     pouchstuffed: {name:'Runecraft', category:21},
+    haggisattack: {name:'Attack', category:1},
     // Its board is the last one of its run. It takes Strength first (FIRST_BOARDS).
     haggismelee: {name:'Hitpoints', category:4},
     haggisdef: {name:'Defence', category:2},

@@ -119,6 +119,8 @@ export const DUEL_MELEE_ENV = { ...DUEL_ENV, FIRST_BOARDS: 'strength', CAP: '155
 export const DUEL_DEFENCE_ENV = { ...DUEL_ENV, WEAPON_ID: '4151', CAP: '7500' } as const;
 /** One supplier with notes and the Castle Wars chest (scripts/magic-specialist.ts). */
 export const MAGIC_BANK_ENV = { MAGIC_KIT: 'bank', CAP: '1600' } as const;
+/** Three quests, one supplier, no tank (scripts/attack-specialist.ts). */
+export const ATTACK_QUESTS_ENV = { VARIANT: 'quests', CAP: '3500' } as const;
 export const DUEL_RANGED_ENV = { VARIANT: 'duel', SWING_MODE: 'normal', SWING_PLACE: 'duel', SWING_POTIONS: '0', CAP: '5000' } as const;
 
 export const SPECIALIST_SPECS: readonly SpecialistSpec[] = [
@@ -550,6 +552,33 @@ export const SPECIALIST_SPECS: readonly SpecialistSpec[] = [
         weight: 1.0,
         defaultStagingHolder: null,
         requiredSupplies: MELEE_SCIM_SPECIALIST_SUPPLIES('Hitpoints'),
+    },
+    {
+        account: 'haggisattack',
+        board: SPECIALIST_BOARDS.haggisattack!.name,
+        category: SPECIALIST_BOARDS.haggisattack!.category,
+        skill: 'attack',
+        protectedClock: true,
+        status: 'reserved',
+        variant: 'solo',
+        script: 'scripts/attack-specialist.ts',
+        defaultEnv: ATTACK_QUESTS_ENV,
+        planTicks: 2450,
+        weight: 1.0,
+        defaultStagingHolder: null,
+        requiredSupplies: [
+            supply(385, 'Shark', 2, 'Attack'),
+            supply(536, 'Dragon bones', 11, 'Attack'),
+            supply(555, 'Water rune', 6, 'Attack'),
+            supply(556, 'Air rune', 6, 'Attack'),
+            supply(557, 'Earth rune', 6, 'Attack'),
+            supply(954, 'Rope', 1, 'Attack'),
+            supply(995, 'Coins', 10, 'Attack'),
+            supply(1511, 'Logs', 6, 'Attack'),
+            supply(2434, 'Prayer potion(4)', 2, 'Attack'),
+            supply(2552, 'Ring of dueling(8)', 1, 'Attack'),
+            supply(4151, 'Abyssal whip', 1, 'Attack'),
+        ],
     },
     {
         account: 'haggisdef',
