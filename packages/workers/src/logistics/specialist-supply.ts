@@ -1611,6 +1611,8 @@ export async function runSpecialistServe(args: readonly string[], env: Record<st
         await warmRoutePlans(trips, ['ring_of_dueling_8'], low);
     }
     if (plan.name === 'runecraft' && parseSupplierRole(args, env) === 'runner') await warmRoutePlans([[BODY_RUINS, EDGEVILLE_BANK], [{ x: 3051, z: 3441, level: 0 }, EDGEVILLE_BANK], [EDGEVILLE_BANK, BODY_RUINS]], [], { hitpoints: 10, combatLevel: 3 });
+    // The first walk loads the local path finder. Five runners that load it in the same tick held that tick for 0.55 s.
+    if (plan.name === 'runecraft') (await import('../../../../vendor/rs-sdk/sdk/pathfinding')).initPathfinding();
     const s = await openBot(holder);
     const stop = () => stopFile();
     try {
