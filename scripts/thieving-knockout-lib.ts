@@ -60,6 +60,7 @@ export interface Den {
     /**
      * Extra steps for a thug who sleeps badly in this house, by his place in the npc list of the town (TOWN). An npc walks towards a
      * tile near his spawn while he is awake, so those of the north and the west stay in the corner by the curtain, and the thief needs no walk.
+     * Infinity stands for one who cannot come in: an npc leaves a leader who is more than 11 tiles from its spawn (Npc.targetWithinMaxRange).
      */
     far?: Readonly<Record<number, number>>;
 }
@@ -83,7 +84,7 @@ export const MENAPHITE_DEN: Den = {
     reach: 16,
     pocketLevel: { 55: 65 },
     worth: {},
-    far: { 13: 5, 15: 5, 14: 9, 4: 9, 7: 9, 8: 9, 22: 14 },
+    far: { 13: 5, 15: 5, 14: 9, 4: Infinity, 7: Infinity, 8: Infinity, 22: 14 },
 };
 /** The house of the bandits. Its curtain hangs open, and it opens again 200 ticks after somebody shuts it. */
 export const BANDIT_DEN: Den = {
@@ -98,6 +99,8 @@ export const BANDIT_DEN: Den = {
     reach: 16,
     pocketLevel: { 41: 45, 56: 55 },
     worth: { 41: 0.77, 56: 1 },
+    // These four have the smaller pocket.
+    far: { 33: 8, 34: 8, 41: 8, 52: 8, 32: Infinity, 47: Infinity, 53: Infinity },
 };
 
 type Npc = { index: number; name: string; x: number; z: number; tileX?: number; tileZ?: number; distance: number; animId: number; combatLevel: number; reachable?: boolean; optionsWithIndex: { text: string; opIndex: number }[] };
@@ -458,7 +461,7 @@ export class KnockoutCrew {
             if (!mine) {
                 this.base ??= townBase(st().nearbyNpcs);
                 const cost = (n: Npc) => far(npcTile(n), me()) + (this.base === undefined ? 0 : den.far?.[n.index - this.base] ?? 0);
-                mine = seen.filter(n => n.index !== other && n.index !== this.evict && this.now(s) >= (this.caught.get(n.index) ?? 0) && n.reachable !== false && !inBack(npcTile(n)) && this.pairs(n, seen.find(x => x.index === other)) && far(npcTile(n), den.curtain) <= den.reach)
+                mine = seen.filter(n => cost(n) < Infinity && n.index !== other && n.index !== this.evict && this.now(s) >= (this.caught.get(n.index) ?? 0) && n.reachable !== false && !inBack(npcTile(n)) && this.pairs(n, seen.find(x => x.index === other)) && far(npcTile(n), den.curtain) <= den.reach)
                     .sort((a, b) => cost(a) - cost(b))[0];
                 this.leading[slot] = false;
                 if (!mine) { walk(den.approach[0]!); return; }
@@ -509,7 +512,7 @@ export class KnockoutCrew {
             if (isShut() && !inDen(den, me())) return;
             if (!den.narrow) { walk(slot === 0 ? den.straight : den.deep[1]); return; }
             if (s.tick() === moved) return;
-            const others = seen.filter(n => n.index !== mine!.index).map(npcTile), wall = isShut() ? undefined : den.curtain;
+            const others = (st().nearbyNpcs as Npc[]).filter(n => n.index !== mine!.index).map(npcTile), wall = isShut() ? undefined : den.curtain;
             const to = outside ? leadStep(npcTile(mine), me(), (p, l) => inDen(den, p) && inDen(den, l), stepMap(wall, others), stepMap(wall))?.to ?? den.within : den.straight;
             moved = s.tick();
             if (far(me(), to) > 0) void s.direct({ type: 'walkTo', x: to.x, z: to.z, running: true, reason: 'SDK' });
