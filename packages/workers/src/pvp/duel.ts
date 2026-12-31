@@ -361,16 +361,18 @@ export async function runDuelCli(argv: readonly string[], env: Record<string, st
     const { openBot, finish } = await import('../../../core/src/bot');
     let halted: string | undefined;
     // A lost duel is part of the plan: the account plays on, and it writes no death alert.
-    const open = (name: string) => openBot(name, {
+    const cut = env.DUEL_CUT === '1';
+    const open = (name: string, mayDrop = false) => openBot(name, {
         continueAfterDeath: true, plannedDeath: at => at.x >= 3328 && at.x < 3392 && at.z >= 3200 && at.z < 3267,
         onStop: async (_s, reason) => { halted ??= reason; }, stopLimit: false,
+        // A partner that is cut on purpose ends alone: the other side still has its duel to win.
+        ...(mayDrop ? { onSessionEnd: async () => {} } : {}),
     });
-    const s = await open(account), partner = env.DUEL_PARTNER === '1' ? await open(rival) : null;
+    const s = await open(account), partner = env.DUEL_PARTNER === '1' ? await open(rival, cut) : null;
     const config = (me: Session, against: string): DuelConfig => ({
         rival: against, duels, kit, waitTicks: waitFor, dir: env.DUEL_DIR ?? join(REPO_ROOT, '.practice', 'duel'),
         log: line => console.log(partner ? `[${me.name}] ${line}` : line), halt: () => halted !== undefined || isStopFilePresent(me.name),
     });
-    const cut = env.DUEL_CUT === '1';
     const [run, other] = await Promise.all([
         runDuels(s, config(s, rival)),
         partner ? runDuels(partner, { ...config(partner, account), kit: partnerKit, ...(cut ? { onFight: duel => { if (duel === duels) cutSession(partner); } } : {}) }) : null,
