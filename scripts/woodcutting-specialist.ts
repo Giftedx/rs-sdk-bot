@@ -92,8 +92,12 @@ const GUARD_SPAWNS = [{ x: 3109, z: 3237 }, { x: 3120, z: 3238 }, { x: 3121, z: 
 /** A guard drops a target that is more than 8 tiles from the spawn of the guard. */
 export const outOfGuardReach = (x: number, z: number) => GUARD_SPAWNS.every(g => Math.max(Math.abs(g.x - x), Math.abs(g.z - z)) > 9);
 
-/** The black knight drops a target that is more than 13 tiles from its spawn. */
-export const inKnightReach = (x: number, z: number) => Math.max(Math.abs(KNIGHT_SPAWN.x - x), Math.abs(KNIGHT_SPAWN.z - z)) <= 13;
+/** The black knight walks at most 12 tiles from its spawn, and it swings from a tile beside the player. */
+export function inKnightReach(x: number, z: number): boolean {
+    const reach = (kx: number, kz: number) => Math.max(Math.abs(KNIGHT_SPAWN.x - kx), Math.abs(KNIGHT_SPAWN.z - kz)) <= 12
+        && !TWIN_TREES.some(t => kx >= t.x && kx < t.x + KINDS[t.kind].size && kz >= t.z && kz < t.z + KINDS[t.kind].size);
+    return reach(x + 1, z) || reach(x - 1, z) || reach(x, z + 1) || reach(x, z - 1);
+}
 
 export function isBesideTree(px: number, pz: number, t: Tree): boolean {
     const size = KINDS[t.kind].size;
@@ -385,7 +389,8 @@ async function chopTo99(s: Session, stop: () => boolean, stats: ChopStats): Prom
         }
         if (acts.length === 0) stats.idle++;
         if (trace && now - start < trace) {
-            console.log(`WC_TRACE t=${now - start} at=${pos.x},${pos.z} lvl=${level} xp=${s.sdk.getSkillXp('Woodcutting')} delay=${beat.delay - now} chop=${beat.chopping} hit=${[...attackers.values()].map(h => now - h).join('/') || '-'} in=${input}${busy ? '/walk' : ''} n=${acts.map(a => a.type).join('+')} tree=${tree ? `${tree.kind}@${tree.x},${tree.z}` : '-'} pray=${prayer?.level} inv=${inv.length}`);
+            const foes = st.nearbyNpcs.filter(n => /^(black knight|jail guard|dark wizard)$/i.test(n.name)).sort((a, b) => a.distance - b.distance);
+            console.log(`WC_TRACE t=${now - start} at=${pos.x},${pos.z} lvl=${level} xp=${s.sdk.getSkillXp('Woodcutting')} delay=${beat.delay - now} chop=${beat.chopping} hit=${[...attackers.values()].map(h => now - h).join('/') || '-'} in=${input}${busy ? '/walk' : ''} n=${acts.map(a => a.type).join('+')} tree=${tree ? `${tree.kind}@${tree.x},${tree.z}` : '-'} pray=${prayer?.level} inv=${inv.length} foe=${foes.slice(0, 3).map(n => `${n.index}:${n.x},${n.z}:${n.hp}`).join('/')} mind=${itemQty(s, OBJ_MIND_RUNE)} hp=${s.sdk.getSkill('Hitpoints')?.level}`);
         }
         sent = { t, input, busy };
         await Promise.all(acts.map(a => s.direct(a)));
