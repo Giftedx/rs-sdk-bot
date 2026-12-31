@@ -804,7 +804,7 @@ export function loadIronmanSeeds(mode: Mode, path = IRONMAN_SEEDS_FILE): string[
 }
 
 /** New runs that play the stored order of an older run. An entry of the account's own wins. */
-export const IRONMAN_ORDER_OF: Readonly<Record<string, string>> = { HaggisBTW: 'HaggisAgain', HaggisNew: 'HaggisAgain', WeeHaggis: 'HardRockCafe', HaggisLuck: 'NextSafe', HaggisUnluck: 'NextSafe', HaggisIronSm: 'SmithOnly', HaggisIronPr: 'PrayOnly' };
+export const IRONMAN_ORDER_OF: Readonly<Record<string, string>> = { HaggisBTW: 'HaggisAgain', HaggisNew: 'HaggisAgain', WeeHaggis: 'HardRockCafe', HaggisLuck: 'NextSafe', HaggisUnluck: 'NextSafe', HaggisIronSm: 'SmithOnly', HaggisIronPr: 'PrayOnly', HaggisIronCk: 'CookOnly' };
 
 /** The name in the seeds file whose order and cuts `account` plays. Its practice proof in ready-rows.json has this name too. */
 export function ironmanOrderName(account: string, path = IRONMAN_SEEDS_FILE): string {
@@ -1803,6 +1803,10 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
         'merlins-crystal': ({ coins: _, minLevel: _levels, ...row }) => row,
         'holy-grail': ({ coins: _, minLevel: _levels, ...row }) => row,
         'pray-finish': row => ({ ...row, requires: ['holy-grail'], train: { ...row.train!, xpPerTick: { ...row.train!.xpPerTick, floor: 31, realistic: 31 } } }),
+    } },
+    // An account for the Cooking board alone: one script from the tutorial to Cooking 99 (extra:iron-cooking-full).
+    'cooking-board': { rows: {
+        'cook-catherby': ({ coins: _, calibration: _calibration, strict: _strict, setupTicks: _setup, ...row }) => ({ ...row, requires: [], train: { ...row.train!, xpPerTick: { ...row.train!.xpPerTick, floor: 171, realistic: 165 } } }),
     } },
     // 38 laws at Lundail, and those of the later rows from Tutab inside Monkey Madness.
     'tutab-laws': { rows: { 'lundail-runes': row => ({ ...row, coins: { ...row.coins!, cost: Math.max(0, (row.coins!.cost ?? 0) - TUTAB_LAWS_LUNDAIL_COINS) } }),

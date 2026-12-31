@@ -51,7 +51,6 @@ export const SPECIALIST_GATHERING_CASES: BenchCase[] = [
         script: 'scripts/ironman-cooking-specialist.ts',
         preset: 'fresh_lumbridge',
         presetConfig,
-        scriptArgs: [`FROM=${from}`],
         pass: specialistPass,
         timeoutMs: 1_800_000,
         output: /\btotalTicks=(\d+)/,

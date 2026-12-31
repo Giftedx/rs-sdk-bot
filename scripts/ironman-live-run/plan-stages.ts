@@ -2191,6 +2191,10 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
             { text: `scripts/route/bone-yard.ts 99 CAP=26000 FOOD_PACK=${YARD_CAKES} YARD_ARMOUR=1 YARD_ONLY=1`, trains: { skill: 'Prayer', level: 99 } },
         ] }),
     },
+    // A new account that plays for Cooking 99 alone. Pockets pay the raw sardines of Port Sarim.
+    'cooking-board': {
+        'cook-catherby': spec => ({ ...spec, steps: [{ text: 'scripts/ironman-cooking-specialist.ts CAP=9000', trains: { skill: 'Cooking', level: 99 } }], evidence: 'extra:iron-cooking-full' }),
+    },
     // The nails and the adamant axe come from the mine under the Grand Tree, where that quest ends, and from the anvil of
     // Varrock on the way to the willows. The Mining Guild trip after The Knight's Sword goes, and the bank stop for the next
     // rows stays. A stop without the runes of the bars makes the guild trip as before. It changes the nail step of `early-lundail`.

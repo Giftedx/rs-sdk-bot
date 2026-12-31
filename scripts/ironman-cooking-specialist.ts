@@ -4,9 +4,11 @@
 //    The food comes from the Baker's stall, 8 cakes at first and 4 at a time later (baker-tuck.ts).
 // 3. Sail back to Port Sarim with the coins.
 // 4. Chop normal logs beside Gerrant's shop, and cook his raw sardines on a fire inside the shop. Each sardine is 40 XP before the 25x rate at level 1 (cooking_generic.dbrow raw_sardine).
-// Usage: bun scripts/ironman-cooking-specialist.ts <account> [FROM=full|ardougne|cook] [CAP=7000]
+// It starts at the step that the place and the coins of the account give, so a stopped run goes on where it stands.
+// Usage: bun scripts/ironman-cooking-specialist.ts <account> [CAP=7000]
 import { existsSync } from 'node:fs';
 import { disembark, sail } from '../packages/core/src/boat';
+import { relogSession } from '../packages/core/src/bot/relog';
 import { hasIronmanLossGate } from '../packages/core/src/ironman-loss-gate';
 import type { Session } from '../packages/core/src/inprocess';
 import { waitUntil } from '../packages/core/src/ticks';
@@ -14,7 +16,7 @@ import { attachIronmanShopGuard } from '../packages/workers/src/market/ironman-s
 import { restockAtBank } from '../packages/workers/src/shared/specialist-common';
 import { stealAtBakerTuck } from '../packages/workers/src/gather/baker-tuck';
 import {
-    chebDist, closeWithin, finish, foodBitesCount, itemQty, logoutSession, openBot,
+    chebDist, finish, foodBitesCount, itemQty, openBot,
     skipTutorialFast, waitTicks, walkWaypointsSafe,
 } from './gathering-specialist-lib';
 import { runArdougneStunRelogThieving } from './thieving-specialist';
@@ -37,8 +39,14 @@ const USER_EVENTS = 5;
 /** Six tries to light one log. A window can end them, so a new click follows. */
 const LIGHT_TICKS = 27;
 
-/** Coins for the fish that the remaining XP needs: about 306 coins for 28 fish at a full shelf of 200, and `spare` fish that burn. */
-export const sardineCoins = (xp: number, spare = 25): number => Math.ceil((Math.max(0, XP_99 - xp) / 1000 + spare) * 11.2);
+/** Coins for the fish that the remaining XP needs: about 306 coins for 28 fish at a full shelf of 200, and `spare` fish that burn. Six runs with 11.2 a fish kept 763 to 913 coins. */
+export const sardineCoins = (xp: number, spare = 25): number => Math.ceil((Math.max(0, XP_99 - xp) / 1000 + spare) * 10.8);
+
+export type Leg = 'mainland' | 'karamja' | 'ardougne';
+/** The side of the two boats that a tile is on. */
+export const legOf = (x: number, z: number): Leg => (z < 3245 && x > 2740 && x < 2990 ? 'karamja' : x <= 2740 && z > 3200 ? 'ardougne' : 'mainland');
+/** True when the coins buy most of the fish that the XP still needs. A stopped run then goes on with the cooking. */
+export const canCook = (xp: number, coins: number): boolean => coins >= 0.8 * sardineCoins(xp, 0);
 
 /** The buy clicks for `want` fish: chunks of 10, 5 and 1, at most `events` in one tick. The last click rounds up when single fish would need more clicks: the server stops at a full pack or the last coin (shop.rs2 buy_item). */
 export function buyChunks(want: number, events = USER_EVENTS): (10 | 5 | 1)[] {
@@ -269,35 +277,17 @@ if (import.meta.main) {
     process.env.THIEVING_STALLS ??= '0';
     const args = process.argv.slice(2);
     const account = args.find(a => !a.includes('='));
-    if (!account) throw Error('usage: bun scripts/ironman-cooking-specialist.ts <account> [FROM=full|ardougne|cook] [CAP=7000]');
+    if (!account) throw Error('usage: bun scripts/ironman-cooking-specialist.ts <account> [CAP=7000]');
     const setting = (key: string, fallback: string) => args.find(a => a.startsWith(`${key}=`))?.slice(key.length + 1) ?? process.env[key] ?? fallback;
-    const from = setting('FROM', 'full'), cap = Number(setting('CAP', '7000'));
-    let stopFlag = false, stopReason = '', token = 1, relogging = false, done = 0;
-    const open = async (): Promise<Session> => {
-        const mine = token;
-        return openBot(account, {
-            onStop: async (_s, why) => { if (mine === token) { stopReason ||= why; stopFlag = true; } },
-            onSessionEnd: async (sess, detail) => { if (!relogging) await finish([sess], false, `unexpected end: ${detail}`); },
-        });
-    };
-    let main = await open(), start = main.tick();
+    const cap = Number(setting('CAP', '7000'));
+    let stopFlag = false, stopReason = '', done = 0;
+    let main = await openBot(account, {
+        onStop: async (_s, why) => { stopReason ||= why; stopFlag = true; },
+        onSessionEnd: async (sess, detail) => { await finish([sess], false, `unexpected end: ${detail}`); },
+    });
+    let start = main.tick();
     const elapsed = () => done + Math.max(0, main.tick() - start);
     const stop = () => stopFlag || existsSync(`.practice/stop-${account}`) || existsSync('.practice/stop-all') || elapsed() >= cap;
-    const relogSession = async (cur: Session): Promise<Session> => {
-        relogging = true;
-        try {
-            const out = await logoutSession(cur);
-            if (out !== 'logged-out' && out !== 'disconnected') throw Error(`relog logout failed: ${out}`);
-            await closeWithin([cur], 5000);
-            token++;
-            for (let tries = 0; ; tries++) {
-                try { return await open(); } catch (e) {
-                    if (tries >= 3 || !/already logged in|try again|econnreset|timeout/i.test(String(e))) throw e;
-                    await Bun.sleep(100);
-                }
-            }
-        } finally { relogging = false; }
-    };
     let loads = 0, nextCake = 0;
     const firstLoad = Number(setting('CAKES', '8'));
     const nextLoad = Number(setting('MORE_CAKES', '4'));
@@ -311,15 +301,17 @@ if (import.meta.main) {
         return got;
     };
     const thieve = async (enough: (s: Session) => boolean, food: boolean) => {
-        const r = await runArdougneStunRelogThieving({ main, cap, initialTicks: elapsed(), isStopped: () => stopFlag, relogSession, enough, refill: food ? stealFood : undefined, noStallFood: true });
+        const r = await runArdougneStunRelogThieving({ main, cap, initialTicks: elapsed(), isStopped: () => stopFlag, relogSession: s => relogSession(s), enough, refill: food ? stealFood : undefined, noStallFood: true });
         main = r.session; done = r.totalTicks; start = main.tick();
         console.log(`THIEVE coins=${itemQty(main, COINS)} level=${r.finalLevel} relogs=${r.relogs} stuns=${r.stuns} attempts=${r.attempts}`);
     };
     const phase = (name: string) => console.log(`PHASE ${name} tick=${elapsed()} coins=${itemQty(main, COINS)} hp=${pos(main)?.hp}`);
     let ok = false, detail = '';
     try {
-        if (from === 'full') {
-            await skipTutorialFast(main, stop);
+        await skipTutorialFast(main, stop);
+        const leg = () => legOf(pos(main)?.worldX ?? 0, pos(main)?.worldZ ?? 0);
+        const ready = () => canCook(cookXp(main), itemQty(main, COINS));
+        if (leg() === 'mainland' && !ready()) {
             for (const i of main.sdk.getInventory().filter(x => !KEEP.has(x.id))) await main.direct({ type: 'dropItem', slot: i.slot, reason: 'SDK' });
             phase('tutorial');
             await thieve(s => itemQty(s, COINS) >= BOAT_COINS || (itemQty(s, COINS) >= BOAT_COINS - BANK_COINS && foodBitesCount(s) === 0 && (pos(s)?.hp ?? 10) <= 5), false);
@@ -333,22 +325,26 @@ if (import.meta.main) {
             }
             await walkWaypointsSafe(main, [[3060, 3265, 3], [3047, 3237, 3], [3029, 3217, 3]], stop);
             await boat(main, /^(seaman|captain tobias)/i, SAILOR, { x: 2956, z: 3143 }, stop);
+        }
+        if (leg() === 'karamja' && !ready()) {
             await walkWaypointsSafe(main, [[2920, 3160, 5], [2850, 3175, 5], [2800, 3200, 5], [2774, 3228, 3]], stop);
             await boat(main, /^customs officer$/i, CUSTOMS, { x: 2683, z: 3268 }, stop);
             await walkWaypointsSafe(main, [[2654, 3296, 3]], stop);
             phase('ardougne');
         }
-        if (from !== 'cook') {
+        if (leg() === 'ardougne') {
             const need = Number(setting('COINS', String(sardineCoins(cookXp(main)) + BOAT_COINS)));
-            await thieve(s => itemQty(s, COINS) >= need, true);
+            if (itemQty(main, COINS) < need) await thieve(s => itemQty(s, COINS) >= need, true);
             phase('coins');
             await walkWaypointsSafe(main, [[2679, 3275, 3]], stop);
             await boat(main, /^captain barnaby$/i, SAILOR, { x: 2775, z: 3234 }, stop);
+        }
+        if (leg() === 'karamja') {
             await walkWaypointsSafe(main, [[2774, 3228, 3], [2800, 3200, 5], [2850, 3175, 5], [2920, 3160, 5], [2956, 3146, 3]], stop);
             await boat(main, /^customs officer$/i, CUSTOMS, { x: 3032, z: 3217 }, stop);
-            for (const i of main.sdk.getInventory().filter(x => ![COINS, AXE, TINDERBOX, LOGS].includes(x.id)).slice(0, USER_EVENTS)) await main.direct({ type: 'dropItem', slot: i.slot, reason: 'SDK' });
             phase('sarim');
         }
+        for (const i of main.sdk.getInventory().filter(x => !COOK_KIT.has(x.id)).slice(0, USER_EVENTS)) await main.direct({ type: 'dropItem', slot: i.slot, reason: 'SDK' });
         const t0 = main.tick();
         const use = await cookSardines(main, { stop, gap: Number(setting('COOK_GAP', '3')), round: Number(setting('LOG_ROUND', '8')) });
         console.log(`COOK ticks=${main.tick() - t0} ${Object.entries(use).map(([k, v]) => `${k}=${v}`).join(' ')}`);
