@@ -10,11 +10,14 @@ import { buyFromShops } from '../../packages/workers/src/quest/sweep-travel';
 import { walk } from './smith-unlock';
 
 const COINS = 995, DRAYNOR_BANK = { x: 3093, z: 3243, level: 0 };
-interface Store { npc: RegExp; tile: { x: number; z: number; level: number }; keep: Readonly<Record<number, number>>; bank?: typeof DRAYNOR_BANK; buy?: { id: number; name: string; npcId: number; npc: string; to: number } }
+interface Store { npc: RegExp; tile: { x: number; z: number; level: number }; keep: Readonly<Record<number, number>>; bank?: typeof DRAYNOR_BANK; buy?: { id: number; name: string; to: number }; seller?: { npcId: number; npc: string } }
 /** `keep`: the goods to sell, each with the count that stays. */
 const STORES: Readonly<Record<string, Store>> = {
     aemad: { npc: /^(aemad|kortan)$/i, tile: { x: 2614, z: 3293, level: 0 }, keep: { 1601: 0, 2357: 0 } },
-    betty: { npc: /^betty$/i, tile: { x: 3012, z: 3259, level: 0 }, bank: DRAYNOR_BANK, keep: { 556: 6, 558: 0, 559: 0 }, buy: { id: 557, name: 'Earth rune', npcId: 583, npc: 'Betty', to: 6 } },
+    betty: { npc: /^betty$/i, tile: { x: 3012, z: 3259, level: 0 }, bank: DRAYNOR_BANK, keep: { 556: 6, 558: 0, 559: 0 },
+        buy: { id: 557, name: 'Earth rune', to: 6 },
+        seller: { npcId: 583, npc: 'Betty' },
+    },
 };
 
 if (import.meta.main) {
@@ -39,7 +42,7 @@ if (import.meta.main) {
         }
         await s.bot.closeShop();
     }
-    const gained = held(COINS) - coins, short = store.buy ? Math.max(0, store.buy.to - held(store.buy.id)) : 0;
-    const error = short ? await buyFromShops(s, await getWorld(), [{ id: store.buy!.id, name: store.buy!.name, count: short, npcId: store.buy!.npcId, npc: store.buy!.npc, tile: store.tile }]) : undefined;
+    const gained = held(COINS) - coins, short = store.buy && store.seller ? Math.max(0, store.buy.to - held(store.buy.id)) : 0;
+    const error = short ? await buyFromShops(s, await getWorld(), [{ id: store.buy!.id, name: store.buy!.name, count: short, ...store.seller!, tile: store.tile }]) : undefined;
     await finish([s], gained > 0 && !error, `sell-goods ${JSON.stringify({ gained, coins: held(COINS), ticks: s.tick() - start, open: open.message, ...(error ? { error } : {}) })}`);
 }
