@@ -1808,7 +1808,7 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
         'holy-grail': ({ coins: _, minLevel: _levels, ...row }) => row,
         'pray-finish': row => ({ ...row, requires: ['holy-grail'], train: { ...row.train!, xpPerTick: { ...row.train!.xpPerTick, floor: 31, realistic: 31 } } }),
     } },
-    // An account for the Cooking board alone: one script from the tutorial to Cooking 99 (extra:iron-cooking-full).
+    // An account for the Cooking board alone: one script from the tutorial to Cooking 99 (scripts/ironman-cooking-specialist.ts).
     'cooking-board': { rows: {
         'cook-catherby': ({ coins: _, calibration: _calibration, strict: _strict, setupTicks: _setup, ...row }) => ({ ...row, requires: [], train: { ...row.train!, xpPerTick: { ...row.train!.xpPerTick, floor: 167, realistic: 160 } } }),
     } },

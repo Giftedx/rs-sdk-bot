@@ -2215,7 +2215,7 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
     },
     // A new account that plays for Cooking 99 alone. It fishes and cooks at the Lumbridge river with the feathers of its own chickens.
     'cooking-board': {
-        'cook-catherby': spec => ({ ...spec, steps: [{ text: 'scripts/ironman-cooking-specialist.ts CAP=9000', trains: { skill: 'Cooking', level: 99 } }], evidence: 'extra:iron-cooking-full' }),
+        'cook-catherby': spec => ({ ...spec, steps: [{ text: 'scripts/ironman-cooking-specialist.ts CAP=9000', trains: { skill: 'Cooking', level: 99 } }], evidence: 'route ironman-plan-stages cook-catherby with the order CookOnly' }),
     },
     // An account that plays for Smithing 99 alone: the quests that open One Small Favour, then both of its lamps, in place of the
     // iron. Sheep Shearer and its wool give Crafting 25, Druidic Ritual gives Herblore 28, and the gnome course gives Agility 36.

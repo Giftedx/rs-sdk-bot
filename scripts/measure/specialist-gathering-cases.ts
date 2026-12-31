@@ -41,20 +41,6 @@ const specialistPass = (stdout: string): boolean =>
     && !/^RESULT fail\b/m.test(stdout);
 
 export const SPECIALIST_GATHERING_CASES: BenchCase[] = [
-    ...([
-        ['river', { position: { x: 3229, z: 3296, level: 0 }, skills: { Fishing: 20 }, inventory: [946, 1511, 309, 1351, 590, 317, 317, 317, 317].map(id => ({ id, count: 1 })).concat({ id: 314, count: 520 }) }],
-        ['full', FRESH_TUTORIAL_START],
-    ] as [string, SaveConfig][]).map(([from, presetConfig]): BenchCase => ({
-        key: `extra:iron-cooking-${from}`,
-        solo: true,
-        script: 'scripts/ironman-cooking-specialist.ts',
-        scriptArgs: [],
-        preset: 'fresh_lumbridge',
-        presetConfig,
-        pass: specialistPass,
-        timeoutMs: 1_800_000,
-        output: /\btotalTicks=(\d+)/,
-    })),
     {
         key: 'skiller:fletching:specialist',
         script: 'scripts/aio-skiller.ts',
