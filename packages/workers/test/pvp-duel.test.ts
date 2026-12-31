@@ -182,4 +182,8 @@ test('the book brings the best build that the account owns, and ancient spells o
     expect(chooseBuild('hide', noFlail, true)?.name).toBe('whip');
     expect(chooseBuild('hide', noFlail.set(objPackIds().get('barrows_verac_weapon_25')!, 1), true)?.name).toBe('verac');
     expect(chooseBuild('robes', new Map(), true)).toBeNull();
+    const noCape = but(itemId('saradomin_cape'), 0), noDagger = but(itemId('dragon_dagger_p'), 0);
+    noCape.delete(itemId('saradomin_cape')); noDagger.delete(itemId('dragon_dagger_p'));
+    expect((['robes', 'hide', 'set'] as const).map(a => chooseBuild(a, noCape, false)?.name)).toEqual(['bow', 'verac', 'verac']);
+    expect(chooseBuild('robes', noDagger, false)?.name).toBe('bow');
 });

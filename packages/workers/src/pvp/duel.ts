@@ -230,7 +230,8 @@ async function refit(s: Session, last: DuelPlan | null, choose: (held: ReadonlyM
     for (const i of [...bank(), ...state().inventory, ...state().equipment]) held.set(i.id, (held.get(i.id) ?? 0) + i.count);
     const build = choose(held, viewOf(s).var?.[ANCIENT_BOOK] === 1);
     if (!build) return 'no build of the book is complete in the bank';
-    const plan = duelPlan(build.kit);
+    // Without a piece that the account does not own, else each refit changes the gear again to look for it.
+    const whole = duelPlan(build.kit), plan = { ...whole, worn: whole.worn.filter(w => wearForms(w.id).some(id => held.has(id))) };
     shut = await changeGear(s, plan);
     if (shut) return shut;
     const low = (b: (typeof BOOSTS)[number]) => { const k = state().skills.find(x => x.name === b.skill); return !b.skill || !k || k.level < k.baseLevel + 3; };
@@ -260,7 +261,7 @@ async function refit(s: Session, last: DuelPlan | null, choose: (held: ReadonlyM
     await wearKit(s, plan);
     const food = countAny(state().inventory, plan.foods);
     if (food < Math.ceil(plan.food / 2)) return `only ${food} food for a duel`;
-    const bare = plan.worn.filter(w => w.slot !== 12 && !countAny(state().equipment, wearForms(w.id)));
+    const bare = whole.worn.filter(w => w.slot !== 12 && !countAny(state().equipment, wearForms(w.id)));
     if (bare.length) log(`DUEL not worn: ${bare.map(b => b.id).join(',')}`);
     return build;
 }

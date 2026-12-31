@@ -44,12 +44,16 @@ export const DUEL_OPENER: readonly string[] = ['ice', 'verac', 'sara', 'whip', '
 
 /** The share of a stack of runes or arrows that is enough for one duel. */
 export const STACK_LOW = 0.5;
+const CAPE_SLOT = 1;
 /** True when the account has every piece of the build's gear, the runes and arrows for a duel, and the spellbook that it casts from. */
 export function canBring(b: DuelBuild, held: ReadonlyMap<number, number>, ancient: boolean): boolean {
     if (b.options.damageSpell !== undefined && (kitOf(b.kit).varps?.[439] === 1) !== ancient) return false;
     const { equipment, inventory } = kitItems(b.kit);
     if ([...equipment, ...inventory].some(i => i.count > 10 && (held.get(i.id) ?? 0) < i.count * STACK_LOW)) return false;
-    const gear = [...equipment.map(e => e.id), ...Object.values(kitSwitches(b.kit)).flat()];
+    // The god cape helps a spell only, and a rotation without a style never holds that style's weapons.
+    const worn = equipment.filter(e => e.slot !== CAPE_SLOT || b.options.damageSpell !== undefined);
+    const switches = Object.entries(kitSwitches(b.kit)).filter(([style]) => (b.options.rotation as readonly string[] | undefined)?.includes(style) ?? true);
+    const gear = [...worn.map(e => e.id), ...switches.flatMap(([, ids]) => ids), ...(b.options.spec?.kit ?? [])];
     return gear.every(id => wearForms(id).some(form => held.has(form)));
 }
 /** The best build against `armour` that the account can bring, or null. */
