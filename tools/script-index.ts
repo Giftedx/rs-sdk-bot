@@ -22,7 +22,6 @@ export const OUTSIDE_CATALOG: Readonly<Record<string, string>> = {
  'scripts/cloud-launch.ts': 'fleet control: starts Claude Code and Codex cloud sessions for silent cloud sides',
  'scripts/cloud-side.ts': 'fleet control: sets up a cloud side and keeps its swarm, fleet agent and planner running',
  'scripts/fleet-vault.ts': 'fleet control: seals and restores account credentials in the fleet vault',
- 'scripts/eat-to-full.ts': 'hand tool: eats the pack\'s meals to full hitpoints out of combat, before a walk onto dangerous ground',
  'scripts/fleet-agent.ts': 'fleet control: syncs fleet data and runs this side of each order',
  'scripts/fleet-health.ts': 'fleet control: audits owned accounts for stranding or loops and automates bounded recovery',
  'scripts/fleet-order.ts': 'fleet control: places a transfer order between two sides',

@@ -8,6 +8,7 @@ import { hasStopFile } from '../packages/core/src/practice-paths';
 import { holdSessionPrayer } from '../packages/core/src/prayer-guard';
 import { holdSessionEater } from '../packages/core/src/sustain';
 import type { Session } from '../packages/core/src/inprocess';
+import { holdPartResults } from '../packages/core/src/status';
 import { indentWriter } from '../packages/core/src/run-child';
 import { leaveCombat } from '../packages/core/src/combat-leave';
 import { rsPathLength } from '../packages/core/src/world';
@@ -34,18 +35,21 @@ const GUARD_KEYS = ['PRAYER_GUARD', 'EAT_GUARD', 'RANDOM_EVENTS'] as const;
 const CUT_GRACE_MS = 45_000;
 
 /** The time offline after a flight, and the most flights of one leg. The board clock does not run offline. */
-const FLIGHT_MS = 90_000, FLIGHTS = 20;
+const FLIGHT_MS = 90_000, FLIGHTS = 40;
+
+/** The tiles past a line from which the account still runs back over it. From further north the way south leads to the hunter. */
+const BACK_TILES = 24;
 
 /** A reason to leave the world now. `line` is the first z on which the player can attack, and `name` is his name. */
 export interface Danger { text: string; name: string; line: number }
 
 /**
  * `danger` gives the reason to leave the world now, or null. Then the leg stops at once, the account goes south of the line if
- * it is past it, logs out, waits (`away`, else a fixed time) and plays the same leg again.
+ * it is a little past it, logs out, waits offline (`clear`, else a fixed time) and plays the same leg again.
  * The server refuses a logout in combat, so the watch tries until the account is out.
  */
-export function holdAccount(account: string, o: { danger?: (s: Session) => Danger | null; away?: (d: Danger) => Promise<unknown> } = {}): HeldAccount {
-    const key = account.toLowerCase();
+export function holdAccount(account: string, o: { danger?: (s: Session) => Danger | null; clear?: () => Promise<unknown> } = {}): HeldAccount {
+    const key = account.toLowerCase(), parts = holdPartResults(account);
     const write = indentWriter(text => process.stdout.write(text));
     // The START, LOGOUT and RESULT lines of the run and its tick record are those of the script that holds the login.
     const record = { script: process.argv[1]!, argv: process.argv.slice(2), env: { ...process.env } };
@@ -56,6 +60,7 @@ export function holdAccount(account: string, o: { danger?: (s: Session) => Dange
         const here = () => live === real && !ended;
         /** A death is no flight: the run then ends with its DEATH line, and nobody walks back in by himself. */
         const life = () => (real.sdk.getState()?.player as { respawnCount?: number; hp: number } | undefined);
+        const back = (why: Danger) => (real.sdk.getState()?.player?.worldZ ?? Infinity) <= why.line + BACK_TILES;
         const leave = async (why: Danger) => {
             const lives = life()?.respawnCount ?? 0, alive = () => (life()?.respawnCount ?? 0) === lives && (life()?.hp ?? 1) > 0;
             // The leg gave up its tick waits, and a lockstep engine holds the tick of an account with no waiter.
@@ -66,7 +71,7 @@ export function holdAccount(account: string, o: { danger?: (s: Session) => Dange
                     if (!here()) break;
                     // A monster that hits the account holds the logout. A safe tile past the line is no way out.
                     const length = await rsPathLength();
-                    const south = (a: Parameters<typeof length>[0], b: Parameters<typeof length>[1]) => b.z > why.line - 6 ? null : length(a, b, [], 1);
+                    const south = (a: Parameters<typeof length>[0], b: Parameters<typeof length>[1]) => back(why) && b.z > why.line - 6 ? null : length(a, b, [], 1);
                     const quiet = await executionContext.exit(() => leaveCombat(real, { walkTicks: 40, quietTicks: 25, pathLength: south })).catch(() => null);
                     console.log(`HELD_QUIET ${JSON.stringify(quiet)} hp=${life()?.hp}`);
                     if (here()) await Promise.race([waitTicks(real, 1), real.ended]);
@@ -84,7 +89,7 @@ export function holdAccount(account: string, o: { danger?: (s: Session) => Dange
                 flight = leave(reason);
             }
             const at = real.sdk.getState()?.player;
-            if (at && at.worldZ >= reason.line - 2 && real.tick() % 2 === 0) {
+            if (at && at.worldZ >= reason.line - 2 && back(reason) && real.tick() % 2 === 0) {
                 void real.direct({ type: 'walkTo', x: at.worldX, z: Math.max(at.worldZ - 14, reason.line - 4), running: true, reason: 'SDK' }).catch(() => undefined);
             }
         });
@@ -162,7 +167,7 @@ export function holdAccount(account: string, o: { danger?: (s: Session) => Dange
             const from = fled as Danger | null;
             if (from && flights < FLIGHTS && !hasStopFile(account)) {
                 console.log(`HELD_FLIGHT n=${++flights} ${from.text}`);
-                await (o.away ? o.away(from) : Bun.sleep(FLIGHT_MS));
+                await (o.clear?.() ?? Bun.sleep(FLIGHT_MS));
                 returns--;
                 continue;
             }
@@ -175,6 +180,7 @@ export function holdAccount(account: string, o: { danger?: (s: Session) => Dange
         // finish() would leave the process running, because the steps made it a bot host.
         // settle() prints the RESULT line and ends the session, so what is online must be read before it.
         const online = live && !ended ? live : null;
+        parts.end();
         const final = online ? await settle([online], ok, detail) : ok;
         if (!online) console.log(`RESULT ${ok ? 'ok' : 'fail'} ${detail}`);
         process.exit(final ? 0 : 1);

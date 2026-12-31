@@ -113,6 +113,20 @@ export function declarePlannedWait(
         log(`PLANNED_WAIT_END ${JSON.stringify({ reason, outcome, ticks: now() - from })}`);
     };
 }
+/**
+ * The accounts whose run has more than one part. The RESULT line of a part is no result of the run, so the row shows none
+ * until `end` is called. The specialist gate reads a result in the row as the end of the run and refuses each later login.
+ */
+const partRuns = new Set<string>();
+export function holdPartResults(name: string): { end(): void } {
+    const key = name.toLowerCase();
+    partRuns.add(key);
+    return { end() {
+        partRuns.delete(key);
+        const e = perBot.get(key);
+        if (e) e.result = '';
+    } };
+}
 /** The planned wait that the account declared and that still runs, or null. */
 export function declaredWait(name: string, tick: number): PlannedWait | null {
     const e = perBot.get(name.toLowerCase());
@@ -398,7 +412,7 @@ export function startStatus(s: { name: string; client?: unknown; sdk: { getState
         const envNow = hostedEnv ?? process.env;
         const doc = {
             name: s.name, server, role: roleOf(s.name, envNow), goal: readEnv('BOT_GOAL') ?? process.argv[1]?.split(/[\\/]/).pop() ?? '',
-            phase: lines.line, result: lines.result, at: Date.now(), started, tick: s.tick(), workRevision: readEnv('WORKER_RELEASE') ?? null, workEntry: readEnv('WORKER_ENTRY') || null,
+            phase: lines.line, result: partRuns.has(key) ? '' : lines.result, at: Date.now(), started, tick: s.tick(), workRevision: readEnv('WORKER_RELEASE') ?? null, workEntry: readEnv('WORKER_ENTRY') || null,
             coordinatorRunId: readEnv('FLEET_RUN_ID') ?? readEnv('COORDINATOR_RUN_ID') ?? null,
             // The producer's lifecycle attempt for this exact session (session-lifecycle.ts); null when absent.
             sessionAttemptId: (s as { lifecycle?: { attemptId?: unknown } }).lifecycle?.attemptId ?? null,
