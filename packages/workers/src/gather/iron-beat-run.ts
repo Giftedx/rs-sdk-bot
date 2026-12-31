@@ -312,25 +312,25 @@ export async function runIronBeat(s: Session, o: IronBeatOptions): Promise<IronB
             wasUp[i] = up;
         });
         const xp = s.sdk.getSkillXp('Mining') ?? 0;
-        let ore = false, failed = false, late = false;
+        let ore = false, failed = false;
         // The walk and the knife go out together. No step on the next tick: both reach the server one tick late.
-        if (left && n === left.tick + 1 && cheb(at, left.at) === 0) { if (delay > n) delay++; walkEnd++; }
+        if (left && n === left.tick + 1 && cheb(at, left.at) === 0) { delay++; walkEnd++; }
         left = undefined;
-        if (n >= clickAt) {
-            if (xp > lastXp) {
-                ore = true;
-                made++;
-                if (first < 0) first = n;
-                else { gaps[n - last] = (gaps[n - last] ?? 0) + 1; if (n - last === 2) pairs++; }
-                last = n;
-            } else {
-                misses++;
-                // A swing without ore was a roll. Without a swing the click is late or the delay was over. The knife starts again in each case.
-                failed = true;
-                late = !st.gameMessages?.some(m => m.tick === n && /swing your pick/i.test(m.text));
-            }
-            clickAt = Infinity;
+        if (xp > lastXp) {
+            ore = true;
+            made++;
+            if (first < 0) first = n;
+            else { gaps[n - last] = (gaps[n - last] ?? 0) + 1; if (n - last === 2) pairs++; }
+            last = n;
+            delay = n;
+        } else if (n >= clickAt) {
+            misses++;
+            failed = true;
+            // The swing goes on after a miss, and the knife changes nothing while its delay runs (cut_logs.rs2). A swing without ore was a roll
+            // without luck, or the knife was late and the ore comes on the next tick. Without a swing the delay was over, or the click is late.
+            delay = st.gameMessages?.some(m => m.tick === n && /swing your pick/i.test(m.text)) ? n + 3 : n + 2;
         }
+        if (n >= clickAt) clickAt = Infinity;
         lastXp = xp;
         // The miner turns to the helper on the tick of the hit. With the delay over, the hit sets the delay to the next tick.
         const face = st.player?.combat?.targetType === 'player', hit = face && !facing;
@@ -379,8 +379,8 @@ export async function runIronBeat(s: Session, o: IronBeatOptions): Promise<IronB
                 }
             }
         } else if (delay <= n) {
-            const from = failed || ore ? n : Math.max(last, n - 1);
-            const next = plan.next(from, at, back, 4, lead === 1 && from === n && !late ? castAt : Infinity, 1);
+            const from = ore ? n : Math.max(last, n - 1);
+            const next = plan.next(from, at, back, 4, lead === 1 && ore ? castAt : Infinity, 1);
             if (next?.hit) { aim(); drop(3); note = ' cast1'; }
             else if (waitTo > n) { drop(2); note = ' wait'; }
             else if (next) {
@@ -396,11 +396,11 @@ export async function runIronBeat(s: Session, o: IronBeatOptions): Promise<IronB
                     send({ type: 'clickComponent', componentId: makeOne });
                     delay = n + 3;
                 }
-                if (cut || failed) send({ type: 'closeModal' });
+                if (cut) send({ type: 'closeModal' });
                 if (!cut) drop(2);
                 note = ` go ${next.stand.x},${next.stand.z} r=${next.roll}`;
             }
-        } else drop(2);
+        } else if (!failed) drop(2);
         // A cast at least each 7 ticks holds the monsters off the miner.
         if (o.link && n + 1 >= castTick + LOCK_TICKS) { cast(); note += ' guard'; }
         o.link?.signal(n, wanted === n);
