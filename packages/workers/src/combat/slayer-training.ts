@@ -277,6 +277,8 @@ const PRAYER_POTION_DRINK_ORDER = [143, 141, 139, 2434] as const;
 const PRAYER_POTION_NEXT: Record<number, number> = { 2434: 139, 139: 141, 141: 143, 143: 229 };
 /** Prayer potions pay from this XP to the goal: one bank stop takes about 80 ticks. */
 const SLAYER_POTION_MIN_XP = 60_000;
+/** With SLAYER_VIALS_FIRST=1: four last tasks with no dose gave 0 to 28% less XP a tick (hosted seeds 7 and 23), so the stop pays from here. */
+const VIALS_FIRST_MIN_XP = 15_000;
 /** A pack with fewer doses goes to the bank before the next assignment. A long task takes about 12. */
 const SLAYER_LOW_PRAYER_DOSES = 8;
 const SLAYER_PRAYER_VIALS = 7, SLAYER_POTION_PACK = 26;
@@ -291,7 +293,7 @@ export const slayerPrayerDrinkDue = (points: number, base: number, fighting: boo
     points < (fighting ? 10 : base - prayerDosePoints(base) + 1);
 /** The pack is short of Prayer doses and the bank has vials: worth a bank stop before the next assignment. */
 export const slayerPotionStopDue = (pack: Stock, bank: Stock, remainingXp: number): boolean =>
-    remainingXp >= SLAYER_POTION_MIN_XP && prayerDoses(pack) < SLAYER_LOW_PRAYER_DOSES && prayerDoses(bank) >= SLAYER_LOW_PRAYER_DOSES;
+    remainingXp >= (vialsFirst() ? VIALS_FIRST_MIN_XP : SLAYER_POTION_MIN_XP) && prayerDoses(pack) < SLAYER_LOW_PRAYER_DOSES && prayerDoses(bank) >= SLAYER_LOW_PRAYER_DOSES;
 const SLAYER_BOOST_REDRINK_DELTA = 6;
 const SLAYER_MAX_AIR_RUNES = 450;
 const SLAYER_MAX_WATER_RUNES = 60;
@@ -2089,8 +2091,14 @@ const KIT_OF_TASK: Partial<Record<SlayerTaskName, readonly number[]>> = {
 export const spareForTask = (name: SlayerTaskName, id: number): boolean =>
     id === 229 || BOOST_POTION_IDS.has(id) || (PRAYER_POTION_IDS as readonly number[]).includes(id) || (TASK_KIT.includes(id) && !KIT_OF_TASK[name]?.includes(id));
 
+const isVial = (id: number): boolean => BOOST_POTION_IDS.has(id) || (PRAYER_POTION_IDS as readonly number[]).includes(id);
+/** With SLAYER_VIALS_FIRST=1 the Prayer and boost vials stay in the pack when the other spare items make the room for `want` more. A stop for
+ *  antipoison put them all in the bank, and the hellhound task after it took 5,753 ticks for 95,120 XP (hosted run 52961038193, seed 7). */
+export const keepsVials = (name: SlayerTaskName, pack: Stock, want: number): boolean =>
+    vialsFirst() && pack.filter(i => isVial(i.id) || !spareForTask(name, i.id)).length + want <= 28;
+
 /** Makes room for a purchase: banks the boosts, the empty vials, the food above six and the kit that task `name` does not use. */
-async function bankSpareKit(s: Session, name: SlayerTaskName, walk: Walk, stop: () => boolean) {
+async function bankSpareKit(s: Session, name: SlayerTaskName, walk: Walk, stop: () => boolean, want: number) {
     await leaveCamp(s, walk, stop);
     const p = s.sdk.getState()?.player;
     if (!p || stop()) throw Error('Slayer spare kit bank start unknown or stopped');
@@ -2098,7 +2106,8 @@ async function bankSpareKit(s: Session, name: SlayerTaskName, walk: Walk, stop: 
     if (!(await ensureBankOpen(s, { requireObservation: true, stop })).ok || stop()) throw Error('Slayer spare kit bank unavailable');
     try {
         const foods = s.sdk.getInventory().filter(i => PLAIN_FOOD.includes(i.id));
-        await depositPack(s, i => !spareForTask(name, i.id) && !(foods.length > 6 && PLAIN_FOOD.includes(i.id)));
+        const vials = keepsVials(name, s.sdk.getInventory(), want);
+        await depositPack(s, i => (vials && isVial(i.id)) || (!spareForTask(name, i.id) && !(foods.length > 6 && PLAIN_FOOD.includes(i.id))));
         if (foods.length > 6) await withdrawFastOrBot(s, [{ id: foods[0]!.id, amount: 6 }]);
     } finally { if (s.sdk.getState()?.bank.isOpen) await s.bot.closeBank(); }
 }
@@ -2172,7 +2181,7 @@ export async function slayerSupplies(s: Session, name: SlayerTaskName, walk: Wal
         const before = held(id);
         const want = total - before;
         if (want <= 0) return;
-        if (s.sdk.getInventory().length + want > 28) await bankSpareKit(s, name, walk, stop);
+        if (s.sdk.getInventory().length + want > 28) await bankSpareKit(s, name, walk, stop, want);
         await walk(where, 3);
         const opened = await openShopAgain(s, shop, stop);
         if (!opened.success) throw Error('Slayer supply shop unavailable ' + shop.source + ': ' + opened.message);
@@ -2307,15 +2316,17 @@ export async function slayerSupplies(s: Session, name: SlayerTaskName, walk: Wal
             if (!(await ensureBankOpen(s, { requireObservation: true, stop })).ok || stop()) throw Error('Slayer Taverley bank unavailable');
             try {
                 const reqs: { id: number; amount: number }[] = [];
+                const bottles = needAntipoison() ? Math.ceil((antiBudget - cover(s.sdk.getInventory())) / bottle) : 0;
+                const vials = keepsVials(name, s.sdk.getInventory(), Number(needKey) + Number(needShield) + bottles + (antifires ? ANTIFIRE_VIALS : 0));
                 // One-dose bottles and the kit of other tasks leave no room for the key, the shield and full bottles.
                 if ((needKey || needShield || needAntipoison()) && s.sdk.getInventory().length > 20) {
-                    await depositPack(s, i => !spareForTask(name, i.id) && !(needAntipoison() && antidotes.some(d => d.id === i.id)));
+                    await depositPack(s, i => (vials && isVial(i.id)) || (!spareForTask(name, i.id) && !(needAntipoison() && antidotes.some(d => d.id === i.id))));
                 }
                 if (needKey) reqs.push({ id: DUSTY_KEY, amount: 1 });
                 if (needShield) reqs.push({ id: ANTI_DRAGON_SHIELD, amount: 1 });
                 if (needAntipoison()) {
                     const bank = s.bankObservation?.()?.items ?? s.sdk.getState()?.bank.items ?? [];
-                    reqs.push(...antidoteWithdrawals(s.sdk.getInventory(), bank, antiBudget, Math.min(4, Math.max(0, 24 - s.sdk.getInventory().length))));
+                    reqs.push(...antidoteWithdrawals(s.sdk.getInventory(), bank, antiBudget, Math.min(4, Math.max(0, (vials ? 28 - Number(needKey) - Number(needShield) : 24) - s.sdk.getInventory().length))));
                 }
                 if (antifires) {
                     const bank = s.bankObservation?.()?.items ?? s.sdk.getState()?.bank.items ?? [];
