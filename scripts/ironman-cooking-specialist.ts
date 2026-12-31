@@ -5,7 +5,7 @@
 // 3. Take the 25 coins of the tutorial from the Draynor bank. Buy a fly rod and the last feathers from Gerrant.
 // 4. Catch trout and salmon at the Lumbridge river and cook them on fires beside it (runLumbridgeFlyCooking, FISH_COOK_ONLY).
 // Each step looks at the pack and the levels first, so a stopped run goes on where it stands.
-// Usage: bun scripts/ironman-cooking-specialist.ts <account> [CAP=7000] [FEATHERS=520] [PENS=3229,3298/3188,3278]
+// Usage: bun scripts/ironman-cooking-specialist.ts <account> [CAP=7000] [FEATHERS=520] [PENS=3229,3298/3188,3278] [PEN_END=2000]
 import { existsSync } from 'node:fs';
 import { gatherItems } from '../packages/core/src/gather';
 import type { Session } from '../packages/core/src/inprocess';
@@ -87,7 +87,7 @@ if (import.meta.main) {
     const account = args.find(a => !a.includes('='));
     if (!account) throw Error('usage: bun scripts/ironman-cooking-specialist.ts <account> [CAP=7000] [FEATHERS=520]');
     const setting = (key: string, fallback: string) => args.find(a => a.startsWith(`${key}=`))?.slice(key.length + 1) ?? process.env[key] ?? fallback;
-    const cap = Number(setting('CAP', '7000')), target = Number(setting('FEATHERS', '520'));
+    const cap = Number(setting('CAP', '7000')), target = Number(setting('FEATHERS', '520')), penEnd = Number(setting('PEN_END', String(PEN_END)));
     let stopFlag = false, stopReason = '';
     const main = await openBot(account, {
         onStop: async (_s, why) => { stopReason ||= why; stopFlag = true; },
@@ -101,7 +101,7 @@ if (import.meta.main) {
     const walk = (to: { x: number; z: number; level?: number }) => navigateWorld(main, to.x, to.z, to.level ?? 0);
     const step = () => cookStep({
         knife: itemQty(main, KNIFE) > 0, rod: itemQty(main, FLY_ROD) > 0, fishing: base(main, 'Fishing'),
-        feathers: itemQty(main, FEATHER), cookingXp: cookXp(main), target, late: elapsed() >= PEN_END,
+        feathers: itemQty(main, FEATHER), cookingXp: cookXp(main), target, late: elapsed() >= penEnd,
     });
     const chopOne = () => chopRiverLog(main, { log: LOGS, over: stop, pick: trees => [...trees].sort((a, b) => a.distance - b.distance)[0] });
     const off = hasIronmanLossGate(main.client) ? attachIronmanShopGuard(main, { account }) : undefined;
@@ -153,7 +153,7 @@ if (import.meta.main) {
             if (!style) throw Error('the sword kept its style');
             await runFeathersAtPens(main, {
                 pens: setting('PENS', LUMBRIDGE_PENS.join('/')).split('/'), target: target - SHOP_FEATHERS, ticks: Math.max(1, cap - elapsed()),
-                stop: () => stop() || (elapsed() >= PEN_END && itemQty(main, FEATHER) >= LEAST_FEATHERS),
+                stop: () => stop() || (elapsed() >= penEnd && itemQty(main, FEATHER) >= LEAST_FEATHERS),
                 guard: async () => { if ((at()?.hp ?? 10) <= EAT_AT) await eatAnyFood(main); },
             });
         },
