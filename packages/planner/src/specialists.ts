@@ -49,10 +49,10 @@ function supply(itemId: number, itemName: string, count: number, stage: string):
 /** The items of scripts/firemaking-jogre.ts. Its test compares this bill with the built route. */
 const FIREMAKING_JOGRE_SUPPLIES: readonly SpecialistSupplyItem[] = [
     supply(1511, 'Logs', 2, 'Firemaking'),
-    supply(1513, 'Magic logs', 100, 'Firemaking'),
-    supply(1515, 'Yew logs', 21, 'Firemaking'),
-    supply(1517, 'Maple logs', 10, 'Firemaking'),
-    supply(1519, 'Willow logs', 6, 'Firemaking'),
+    supply(1513, 'Magic logs', 118, 'Firemaking'),
+    supply(1515, 'Yew logs', 30, 'Firemaking'),
+    supply(1517, 'Maple logs', 16, 'Firemaking'),
+    supply(1519, 'Willow logs', 9, 'Firemaking'),
     supply(1521, 'Oak logs', 4, 'Firemaking'),
     supply(3125, 'Jogre bones', 96, 'Firemaking'),
 ];
@@ -399,9 +399,9 @@ export const SPECIALIST_SPECS: readonly SpecialistSpec[] = [
         ],
     },
     {
-        account: 'lightmylog',
-        board: SPECIALIST_BOARDS.lightmylog!.name,
-        category: SPECIALIST_BOARDS.lightmylog!.category,
+        account: 'haggisflame',
+        board: SPECIALIST_BOARDS.haggisflame!.name,
+        category: SPECIALIST_BOARDS.haggisflame!.category,
         skill: 'firemaking',
         protectedClock: true,
         status: 'reserved',

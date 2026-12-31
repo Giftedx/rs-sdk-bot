@@ -471,13 +471,20 @@ A log fire and a Jogre bone fire have separate clocks, so the 4 ticks of a log d
 2,250 XP. A walk or a click on a ground item clears the timer. So the log after the start of the timer comes from the pack, and
 its fire pushes the player to the next tile, where a second bone lies. Each bone fire uses 2 bones and no ticks.
 
-Route (`scripts/firemaking-jogre.ts`): 139 logs and 48 bone fires in place of 157 logs. 8 helpers lay 191 items: logs 2,
-oak 4, willow 6, maple 10, yew 21, magic 100 (4 spare), Jogre bones 96. Jogres drop the bones.
+Route (`scripts/firemaking-jogre.ts`): 139 logs and 48 bone fires in place of 157 logs. 8 helpers lay 275 items: logs 2,
+oak 4, willow 9, maple 16, yew 30, magic 118, Jogre bones 96. Jogres drop the bones. 22 magic logs lie after the plan, and the
+first ground logs of a tier have a log of the tier before beside them. They burn when a fire was lost.
+
+A click that reaches the server one tick late starts a new 4-tick attempt for a log. `SIM_LATE_CLICKS` plays such clicks, and
+`scripts/measure/fm-line-world.ts` gives the share of runs under a time from a copy of the server rules.
 
 | Check (MEASURED, practice) | Result |
 |---|---|
 | `extra:fm-jogre-cadence`, 12 magic logs and 7 bone fires | 44 ticks, no log later than 4 ticks |
-| `skiller:firemaking:jogre`, 16 seeds, fresh start to logout | 570-630, median 592; 15 of 16 at most 618 |
+| `skiller:firemaking:jogre`, 48 seeds, no late clicks (the plan ticks come from this row) | 568-628, mean 591.5, median 592; 48 under 630, 47 at most 617 |
+| `skiller:firemaking:jogre`, 48 seeds, late share 0.008 (`SIM_LATE_CLICKS=1`) | 576-671, mean 602, median 600; 45 under 630, 43 at most 617 |
+| 24 of these seeds, late share 0.04 | 600-672, median 628; 15 under 630, 6 at most 618 |
+| The same 24 seeds, late share 0.08 | 633-703, median 664; none under 630 |
 
 The spread is the failed rolls below level 43. All of them come in the first 12 logs.
 

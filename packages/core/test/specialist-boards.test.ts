@@ -24,7 +24,7 @@ test('each skill board has a specialist, and each specialist a name from the nam
 test('the reserved list is the main account and every specialist that has never logged in', () => {
     expect([...RESERVED_ACCOUNTS].sort()).toEqual([
         'bigboner', 'bigswinger', 'castmyload', 'cutmyjewels', 'fullblooded',
-        'grindmyherb', 'haggis', 'haggisagile', 'haggiscraft', 'haggisfire', 'haggisherb', 'haggismage', 'haggisminer', 'haggissmith', 'haggiswood', 'lightmylog',
+        'grindmyherb', 'haggis', 'haggisagile', 'haggiscraft', 'haggisfire', 'haggisflame', 'haggisherb', 'haggismage', 'haggisminer', 'haggissmith', 'haggiswood',
         'morningwood', 'polevaulter', 'pouchstuffed', 'rocksolid',
         'saltysausage', 'steelrod', 'stickyfinger', 'tipmyshaft',
     ]);
@@ -39,7 +39,7 @@ test('the reserved list is the main account and every specialist that has never 
     expect(SPECIALIST_BOARDS.stickyfinger).toEqual({ name: 'Thieving', category: 18 });
     expect(SPECIALIST_BOARDS.tipmyshaft).toEqual({ name: 'Fletching', category: 10 });
     expect(SPECIALIST_BOARDS.morningwood).toEqual({ name: 'Woodcutting', category: 9 });
-    expect(SPECIALIST_BOARDS.lightmylog).toEqual({ name: 'Firemaking', category: 12 });
+    expect(SPECIALIST_BOARDS.haggisflame).toEqual({ name: 'Firemaking', category: 12 });
     expect(SPECIALIST_BOARDS.saltysausage).toEqual({ name: 'Cooking', category: 8 });
 });
 

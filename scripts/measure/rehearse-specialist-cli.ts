@@ -24,7 +24,7 @@ export const READY_SPECIALIST_ACCOUNTS = [
     'StickyFinger',
     'TipMyShaft',
     'Saltysausage',
-    'Lightmylog',
+    'HaggisFlame',
     'Morningwood',
     'Lochnessrod',
     'Shaftshooter',
@@ -318,8 +318,8 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
         targetCap: 20,
     },
     {
-        account: 'Lightmylog',
-        id: 'lightmylog-firemaking',
+        account: 'HaggisFlame',
+        id: 'haggisflame-firemaking',
         script: 'scripts/firemaking-jogre.ts',
         env: { CAP: '900' },
         realtime: true,
@@ -329,7 +329,7 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
             save: () => save,
         })),
         planTicks: 592,
-        planSource: 'hosted-bench skiller:firemaking:jogre median 592t, 570-630t over 16 seeds (Jogre bone fires between the log fires)',
+        planSource: 'hosted-bench skiller:firemaking:jogre mean 591.5t, median 592t, 568-628t over 48 seeds without late clicks (Jogre bone fires between the log fires)',
         targetCap: 618,
     },
     {
@@ -344,7 +344,7 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
             save: () => save,
         })),
         planTicks: 592,
-        planSource: 'hosted-bench extra:fm-jogre-specialist median 592t, 570-630t over 16 seeds (Jogre bone fires between the log fires)',
+        planSource: 'hosted-bench skiller:firemaking:jogre mean 591.5t, median 592t, 568-628t over 48 seeds without late clicks (Jogre bone fires between the log fires)',
         targetCap: 618,
     },
     {

@@ -1881,7 +1881,7 @@ test('chooseSkillUnlock skips level-capped trainers like fresh45 when unlocking 
     const fresh45 = catalog.require('gather:woodcutting-fresh45');
     const normalAct = catalog.require('gather:woodcutting-normal');
     const demand: GoalDemand = {
-        id: 'campaign:lightmylog:item:1515',
+        id: 'campaign:haggisflame:item:1515',
         goalKind: 'main_supply',
         valueScore: 500,
         target: { kind: 'item', itemId: 1515, itemName: 'Yew logs', count: 28 },
