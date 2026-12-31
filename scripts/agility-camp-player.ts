@@ -82,13 +82,14 @@ export function lockClicks(page: string, rolls: number): PlanToken[] {
 export async function freeSlave(s: Session, q: Quest): Promise<number> {
     const me = () => s.sdk.getState()!.player!;
     const slave = () => s.sdk.getNearbyNpcs().filter(n => /^male slave$/i.test(n.name) && Math.abs((n.tileX ?? n.x) - SLAVE.x) <= 4 && Math.abs((n.tileZ ?? n.z) - SLAVE.z) <= 4)[0];
-    const guardNear = () => s.sdk.getNearbyNpcs().some(n => /^mercenary$/i.test(n.name)
-        && Math.max(Math.abs((n.tileX ?? n.x) - me().worldX), Math.abs((n.tileZ ?? n.z) - me().worldZ)) <= GUARD_RANGE);
+    const guardBy = (at: { x: number; z: number }) => s.sdk.getNearbyNpcs().some(n => /^mercenary$/i.test(n.name)
+        && Math.max(Math.abs((n.tileX ?? n.x) - at.x), Math.abs((n.tileZ ?? n.z) - at.z)) <= GUARD_RANGE);
+    const guardNear = () => guardBy({ x: me().worldX, z: me().worldZ });
     const fails0 = q.msgCount(/^you fail!/i);
     const fails = () => q.msgCount(/^you fail!/i) - fails0;
     const page = () => JSON.stringify(s.sdk.getDialog() ?? '');
-    let start = -1, waits = 0, sent = -99, tries = 0;
-    for (let turn = 0; turn < 8 && !wearsSlaveClothes(s); turn++) {
+    let start = -1, waits = 0, sent = -99, tries = 0, freed = false;
+    for (let turn = 0; turn < 14 && !wearsSlaveClothes(s); turn++) {
         for (let t = 0; t < 40 && !q.dialogOpen(); t++) {
             await q.guard('slave');
             const n = slave();
@@ -101,13 +102,29 @@ export async function freeSlave(s: Session, q: Quest): Promise<number> {
             // The plan ends on the page before the first roll.
             await waitTicks(s, q.sendPlan(TO_LOCK));
         }
-        let shut = 0;
+        let shut = 0, held = 0;
         for (let t = 0; t < 150 && !wearsSlaveClothes(s) && shut < 3; t++) {
             await q.guard('slave lock');
             shut = q.dialogOpen() ? 0 : shut + 1;
             if (q.dialogOpen()) {
                 // A late batch reaches the server with the next one, so the tries of the last tick can still be open.
                 const near = guardNear(), now = page(), open = s.tick() - sent < 2 ? tries : 0;
+                freed ||= /satisfying|trade clothes now|yes, i'll trade/i.test(now);
+                // The slave stands still while he talks. With a mercenary in range he could stay on the wrong side for good,
+                // so the player lets him go, waits at the east end and talks again when both are out of range.
+                held = near && !freed && open === 0 && fails() >= 2 ? held + 1 : 0;
+                if (held > 4) {
+                    console.log(`SLAVE_WAIT t=${s.tick()} me=${me().worldX},${me().worldZ} fails=${fails()}`);
+                    await s.direct({ type: 'closeModal', reason: 'SDK' });
+                    await s.direct({ type: 'walkTo', x: SLAVE.x, z: SLAVE.z, running: true, reason: 'SDK' });
+                    for (let w = 0; w < 80; w++) {
+                        await q.guard('slave wait');
+                        const n = slave();
+                        if (w > 2 && n && !guardBy({ x: n.tileX ?? n.x, z: n.tileZ ?? n.z })) break;
+                        await waitTicks(s, 1);
+                    }
+                    break;
+                }
                 const clicks = near && open > 0 && fails() + open >= 2 ? [] : lockClicks(now, near ? 2 - fails() - open : 9);
                 if (clicks.length) { q.sendPlan(clicks); sent = s.tick(); tries = lockTries(now, clicks); } else waits++;
                 if (process.env.AGI_TRACE) console.log(`SLAVE t=${s.tick()} me=${me().worldX},${me().worldZ} fails=${fails()} near=${guardNear()} clicks=${clicks.join()} guards=${s.sdk.getNearbyNpcs().filter(n => /^mercenary$/i.test(n.name)).map(n => `${n.tileX}:${n.tileZ}`).join()} ${s.sdk.getDialog()?.text?.slice(0, 60) ?? ''}`);
