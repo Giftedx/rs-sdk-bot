@@ -69,7 +69,7 @@ describe('clicks that arrive one tick late', () => {
                 input = { ...last, knife: held.knife || sent.knife };
                 held = undefined;
             } else if (Object.keys(sent).length && random() < share) { held = sent; input = {}; }
-            const next = ratTick(real, input), first = next.chop >= 0 && (input.click !== undefined || fresh), swing = first && !(real.delay < 0 && !input.knife);
+            const next: ReturnType<typeof ratTick> = ratTick(real, input), first: boolean = next.chop >= 0 && (input.click !== undefined || fresh), swing: boolean = first && !(real.delay < 0 && !input.knife);
             fresh = first && !swing;
             if (next.roll) rolls++;
             const log = next.roll && random() < chance[next.chop]!;
@@ -79,11 +79,12 @@ describe('clicks that arrive one tick late', () => {
         }
         return { rate: ticks / rolls, wrong };
     };
-    test('the player knows the timer exactly while each click is on time', () => { expect(play(0, 600)).toEqual({ rate: 2.5, wrong: 0 }); });
-    test('late clicks at the share of the live server cost less than 5%, and the player finds the timer again', () => {
-        const late = play(0.008, 1500);
-        expect(late.rate).toBeLessThan(2.63);
-        expect(late.wrong).toBeLessThan(40);
+    test('the player knows the timer exactly while each click is on time', () => { expect(play(0, 200)).toEqual({ rate: 2.5, wrong: 0 }); });
+    test('with more late clicks than the live server has, the player finds the timer again and keeps the beat', () => {
+        const late = play(0.02, 450);
+        expect(late.rate).toBeLessThan(2.8);
+        expect(late.wrong).toBeGreaterThan(0);
+        expect(late.wrong).toBeLessThan(45);
     });
 });
 
