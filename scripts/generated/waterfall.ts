@@ -1220,7 +1220,7 @@ try {
     // So the way in starts after a hit from the rat at the ledge door, which leaves the way back as the only open one.
     // The run from the ledge door to the last spider is 10 ticks, two more than one hit covers. So the first hit covers the
     // walk to the edge of the hall with the rat behind, and the run starts there on the second hit, 4 ticks later.
-    const RAT_WAIT = 60;
+    const RAT_WAIT = 30;
     const ratShield = async (): Promise<void> => {
         if (MIGHTY || prayerMax() < 43 || prayerPoints() >= WATERFALL_TOMB_PRAYER) return;
         const from = s.tick();
@@ -1243,19 +1243,31 @@ try {
         }
         const first = lastHit();
         if (first >= 0) {
-            // From the ledge side of the hall the door opens 7 ticks after the hit, and the last spider attacks 1 tick later. Two tiles
-            // further on there is a tick to spare. A run leaves the rat behind (no hit there in 3 of 5 plays of bench 52934909297), so
-            // the player goes a tile at a time while the rat is beside him, and the rat hits every 4 ticks on the way.
-            const EDGE = { x: 2574, z: 9871 };
-            for (let i = 0; i < 24 && !died; i++) {
+            // From the ledge the way past the last spider takes 9 ticks, one more than a hit covers. So the rat comes along to the middle
+            // of the hall: the player goes a tile at a time while it is beside him, and it hits every 4 ticks on the way. A run leaves it
+            // behind (no hit at 2574,9871 in 3 of 5 plays of bench 52934909297).
+            const EDGE = { x: 2576, z: 9875 };
+            const laneX = (z: number): number => z <= 9863 ? 2575 : z <= 9865 ? 2574 : z <= 9868 ? 2573 : z <= 9873 ? 2574 : z === 9874 ? 2575 : EDGE.x;
+            let still = 0, was = '';
+            for (let i = 0; i < 40 && !died; i++) {
                 await guard('hall edge');
-                const now = s.tick(), me = pos()!, age = now - lastHit();
-                if (age >= 7 || (near(EDGE.x, EDGE.z, 0) && age <= 1)) break;
+                noteDrain('hall edge');
+                const now = s.tick(), me = pos()!, age = now - lastHit(), there = near(EDGE.x, EDGE.z, 0);
+                if (age >= 7 || (there && age <= 1)) break;
                 const rat: any = (st()?.nearbyNpcs ?? []).find((n: any) => n.index === target);
                 const gap = rat ? Math.max(Math.abs((rat.tileX ?? rat.x) - me.worldX), Math.abs((rat.tileZ ?? rat.z) - me.worldZ)) : 0;
-                if (gap <= 1 && !near(EDGE.x, EDGE.z, 0)) await s.direct({ type: 'walkTo', x: me.worldX + Math.sign(EDGE.x - me.worldX), z: me.worldZ + Math.sign(EDGE.z - me.worldZ), running: true, reason: 'SDK' });
+                still = was === `${me.worldX},${me.worldZ}` && gap <= 1 ? still + 1 : 0;
+                was = `${me.worldX},${me.worldZ}`;
+                if (gap <= 1 && !there) {
+                    const dx = Math.sign(laneX(me.worldZ + 1) - me.worldX);
+                    // A corner can shut the slanted step.
+                    const step = still < 2 ? { x: me.worldX + dx, z: me.worldZ + 1 } : still % 2 && dx ? { x: me.worldX + dx, z: me.worldZ } : { x: me.worldX, z: me.worldZ + 1 };
+                    await s.direct({ type: 'walkTo', ...step, running: true, reason: 'SDK' });
+                }
                 await waitTicks(s, 1);
             }
+        } else {
+            console.log(`WATERFALL_NO_RAT ${JSON.stringify((st()?.nearbyNpcs ?? []).filter((n: any) => /rat/i.test(n.name)).map((n: any) => [n.name, n.tileX ?? n.x, n.tileZ ?? n.z, n.distance]))}`);
         }
         console.log(`WATERFALL_RAT_SHIELD first=${first} last=${lastHit()} now=${s.tick()} ticks=${s.tick() - from} points=${prayerPoints()} at=${pos()?.worldX},${pos()?.worldZ}`);
     };
@@ -1282,7 +1294,7 @@ try {
         await ratShield();
         await openHallDoor();
         // From the open door the first of these tiles lies 7 tiles back, beside the spiders.
-        await dash('falls crate', near(2581, 9876, 2) ? [[2584, 9876]] : [[2574, 9873], [2584, 9876]]);
+        if (!near(2581, 9876, 2)) await dash('falls crate', [[2574, 9873], [2584, 9876]]);
         await dash('falls crate', [[2589, 9887]]);
         await step('falls crate', () => opLoc(LOC.baxCrate), () => has(ITEM.baxKey), 12, 3);
     }
