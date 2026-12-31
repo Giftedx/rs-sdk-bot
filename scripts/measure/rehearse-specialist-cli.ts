@@ -54,6 +54,7 @@ export const READY_SPECIALIST_ACCOUNTS = [
     'HaggisHerb',
     'HaggisSmith',
     'HaggisWood',
+    'HaggisAgile',
 ] as const;
 
 export type ReadySpecialistAccount = (typeof READY_SPECIALIST_ACCOUNTS)[number];
@@ -536,8 +537,20 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
         suppliers: () => loadMod<typeof import('./specialist-agility-cases')>('./specialist-agility-cases').CREW_SAVES.map((save): SpecialistSupplierDef => ({
             script: 'scripts/agility-camp-route.ts', args: [], openedBy: 'worker', save: () => save,
         })),
-        planTicks: 5000,
-        planSource: 'hosted-bench extra:agility-specialist-crew mean 4995t, 4873-5137t in 40 runs on seeds 7 to 30 (<=5321t vs #1 5430t)',
+        planTicks: 5034,
+        planSource: 'hosted-bench extra:agility-specialist-crew and hosted rehearse-specialist-cli Polevaulter: mean 5034t, 4919-5243t in 13 runs on seeds 7 to 16 (<=5321t vs #1 5430t)',
+        targetCap: 5321,
+    },
+    {
+        account: 'HaggisAgile',
+        id: 'haggisagile-agility',
+        script: 'scripts/agility-specialist.ts',
+        env: { CAP: '6500', AGI_ROUTE: 'camp', AGI_POTION: '1', AGI_PRAY: '1', AGI_PIPE_ALIGN: '1' },
+        suppliers: () => loadMod<typeof import('./specialist-agility-cases')>('./specialist-agility-cases').CREW_SAVES.map((save): SpecialistSupplierDef => ({
+            script: 'scripts/agility-camp-route.ts', args: [], openedBy: 'worker', save: () => save,
+        })),
+        planTicks: 5034,
+        planSource: 'hosted-bench extra:agility-specialist-crew and hosted rehearse-specialist-cli Polevaulter: mean 5034t, 4919-5243t in 13 runs on seeds 7 to 16 (<=5321t vs #1 5430t)',
         targetCap: 5321,
     },
     {

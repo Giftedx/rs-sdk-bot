@@ -134,6 +134,34 @@ const HERBLORE_SPECIALIST_SUPPLIES = [
     supply(3853, 'Games necklace(8)', 1, 'Herblore'),
 ];
 
+/** The rows of the two Agility accounts: scripts/agility-camp-route.ts, then the laps. */
+const AGILITY_CAMP = {
+    skill: 'agility',
+    protectedClock: true,
+    status: 'reserved',
+    variant: 'solo',
+    script: 'scripts/agility-specialist.ts',
+    defaultEnv: { CAP: '6500', AGI_ROUTE: 'camp', AGI_POTION: '1', AGI_PRAY: '1', AGI_PIPE_ALIGN: '1' },
+    planTicks: 5034,
+    weight: 1.0,
+    defaultStagingHolder: null,
+    requiredSupplies: [
+        // The first and the third trade of scripts/agility-camp-route.ts, with a glory for the way of the holder to Edgeville.
+        supply(536, 'Dragon bones', 11, 'Agility'),
+        supply(53, 'Headless arrow', 50, 'Agility'),
+        supply(39, 'Bronze arrowtips', 50, 'Agility'),
+        supply(1833, 'Desert shirt', 1, 'Agility'),
+        supply(1835, 'Desert robe', 1, 'Agility'),
+        supply(1837, 'Desert boots', 1, 'Agility'),
+        supply(1712, 'Amulet of glory(4)', 2, 'Agility'),
+        supply(3853, 'Games necklace(8)', 1, 'Agility'),
+        supply(3016, 'Super energy(4)', 3, 'Agility'),
+        supply(2434, 'Prayer potion(4)', 2, 'Agility'),
+        supply(1897, 'Chocolate cake', 6, 'Agility'),
+        supply(3032, 'Agility potion(4)', 6, 'Agility'),
+    ],
+} satisfies Omit<SpecialistSpec, 'account' | 'board' | 'category'>;
+
 export const SPECIALIST_SPECS: readonly SpecialistSpec[] = [
     {
         account: 'hiltsdeep',
@@ -560,30 +588,13 @@ export const SPECIALIST_SPECS: readonly SpecialistSpec[] = [
         account: 'polevaulter',
         board: SPECIALIST_BOARDS.polevaulter!.name,
         category: SPECIALIST_BOARDS.polevaulter!.category,
-        skill: 'agility',
-        protectedClock: true,
-        status: 'reserved',
-        variant: 'solo',
-        script: 'scripts/agility-specialist.ts',
-        defaultEnv: { CAP: '6500', AGI_ROUTE: 'camp', AGI_POTION: '1', AGI_PRAY: '1', AGI_PIPE_ALIGN: '1' },
-        planTicks: 5000,
-        weight: 1.0,
-        defaultStagingHolder: null,
-        requiredSupplies: [
-            // The first and the third trade of scripts/agility-camp-route.ts, with a glory for the way of the holder to Edgeville.
-            supply(536, 'Dragon bones', 11, 'Agility'),
-            supply(53, 'Headless arrow', 50, 'Agility'),
-            supply(39, 'Bronze arrowtips', 50, 'Agility'),
-            supply(1833, 'Desert shirt', 1, 'Agility'),
-            supply(1835, 'Desert robe', 1, 'Agility'),
-            supply(1837, 'Desert boots', 1, 'Agility'),
-            supply(1712, 'Amulet of glory(4)', 2, 'Agility'),
-            supply(3853, 'Games necklace(8)', 1, 'Agility'),
-            supply(3016, 'Super energy(4)', 3, 'Agility'),
-            supply(2434, 'Prayer potion(4)', 2, 'Agility'),
-            supply(1897, 'Chocolate cake', 6, 'Agility'),
-            supply(3032, 'Agility potion(4)', 6, 'Agility'),
-        ],
+        ...AGILITY_CAMP,
+    },
+    {
+        account: 'haggisagile',
+        board: SPECIALIST_BOARDS.haggisagile!.name,
+        category: SPECIALIST_BOARDS.haggisagile!.category,
+        ...AGILITY_CAMP,
     },
     {
         account: 'stickyfinger',
