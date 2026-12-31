@@ -2,6 +2,7 @@
 // A crab has 50 hitpoints, Defence 1 and hits 1 at most. It sleeps as "Rocks" without an Attack option until a player stands
 // one tile away (horror_rockcrab.npc huntrange=1), and then stays awake for 1,000 ticks. The field is a multi-combat area.
 // Usage: bun scripts/iron-crabs.ts <account> SKILL=strength|defence [GOAL=99] [CAP=9000] [TICKS=<limit of a bench stage>]
+//   [DEFENCE=<level>]: with SKILL=strength, trains Defence to this level first. At 25 a crab hits a third as often as at 1.
 // Bench: extra:iron-crabs-new (Defence 1 after Waterfall Quest), extra:iron-crabs-defence, extra:iron-crabs-strength, extra:iron-crabs-walk.
 import { existsSync } from 'node:fs';
 import type { Session } from '../packages/core/src/inprocess';
@@ -27,7 +28,7 @@ if (import.meta.main) {
     const account = argv.find(a => !a.includes('=') && !a.startsWith('-')) ?? '';
     const skill = ({ strength: 'Strength', defence: 'Defence' } as Record<string, string>)[opt('SKILL') ?? ''];
     if (!account || !skill) throw Error('usage: bun scripts/iron-crabs.ts <account> SKILL=strength|defence [GOAL=99] [CAP=9000]');
-    const goal = Number(opt('GOAL') ?? 99), cap = Number(opt('CAP') ?? 9000), limit = Number(opt('TICKS') ?? Infinity);
+    const goal = Number(opt('GOAL') ?? 99), cap = Number(opt('CAP') ?? 9000), limit = Number(opt('TICKS') ?? Infinity), guard = Number(opt('DEFENCE') ?? 1);
 
     let ended = '', lowest = 99, kills = 0, woken = 0, eaten = 0, clicks = 0, rests = 0;
     const s: Session = await openBot(account, {
@@ -62,8 +63,13 @@ if (import.meta.main) {
             if (!there.ok && !inField(at(), 12)) throw Error(`no way to the crabs: ${JSON.stringify(there).slice(0, 200)}`);
         }
         await waitUntil(s, () => !!st()?.combatStyle?.known, { timeoutTicks: 10 });
-        const style = giantStyle(st()?.combatStyle as Parameters<typeof giantStyle>[0], skill);
-        if (!await setCombatStyleSeen(s, () => s.sdk.sendSetCombatStyle(style.index), () => st()?.combatStyle?.currentStyle === style.index)) throw Error(`the style for ${skill} did not change`);
+        const train = async (name: string) => {
+            const style = giantStyle(st()?.combatStyle as Parameters<typeof giantStyle>[0], name);
+            if (!await setCombatStyleSeen(s, () => s.sdk.sendSetCombatStyle(style.index), () => st()?.combatStyle?.currentStyle === style.index)) throw Error(`the style for ${name} did not change`);
+        };
+        const guarded = () => skill === 'Defence' || (s.sdk.getSkill('Defence')?.baseLevel ?? 1) >= guard;
+        let shielding = !guarded();
+        await train(shielding ? 'Defence' : skill);
         phase('field');
         stageStart = elapsed(); stageXp = xp();
         let target = -1, clickedAt = -99, struckAt = s.tick(), lastXp = xp(), nextLog = 500;
@@ -71,6 +77,7 @@ if (import.meta.main) {
         let moves = 0;
         const done = () => level() >= goal || elapsed() - stageStart >= limit;
         while (!over() && !done()) {
+            if (shielding && guarded()) { shielding = false; await train(skill); phase('guarded'); }
             const now = s.tick(), npcs = crabs(), me = at();
             lowest = Math.min(lowest, hp());
             if (xp() > lastXp) { lastXp = xp(); struckAt = now; }
