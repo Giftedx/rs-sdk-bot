@@ -6,7 +6,7 @@ import { MINING_BEAT_SUPPLIES } from './mining-specialist';
 import { companionJobs } from './specialist-companions';
 
 test('the Mining run plays its caster itself, so the caster gets no job', () => {
-    const o = { account: 'HaggisMining', board: 'Mining', tanks: 'CastOne', requirements: [], runId: 'run', cap: '4200' };
+    const o = { account: 'HaggisMiner', board: 'Mining', tanks: 'CastOne', requirements: [], runId: 'run', cap: '4200' };
     expect(companionJobs({ ...o, swingEnv: MINING_BEAT_ENV })).toEqual([]);
     expect(companionName('CASTER', { TANKS: 'CastOne' })).toBe('CastOne');
     expect(companionName('CASTER', { CASTER: 'CastTwo', TANKS: 'CastOne' })).toBe('CastTwo');

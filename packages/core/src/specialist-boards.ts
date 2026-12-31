@@ -35,6 +35,8 @@ export const SPECIALIST_BOARDS: Readonly<Record<string, {name:string; category:n
     // The same board again, with casts while it walks.
     haggismage: {name:'Magic', category:7},
     haggismining: {name:'Mining', category:15},
+    // The same board again: the clock of haggismining ran 1,490 ticks before its run was stopped.
+    haggisminer: {name:'Mining', category:15},
     // The board of morningwood again, at the oaks with a helper that throws knives.
     haggiswood: {name:'Woodcutting', category:9},
     haggisherb: {name:'Herblore', category:16},
@@ -47,7 +49,9 @@ export const SPECIALIST_BOARDS: Readonly<Record<string, {name:string; category:n
 export const RECYCLED_SPECIALISTS: readonly string[] = ['hiltsdeep', 'shaftshooter', 'lochnessrod', 'mineshafted',
     // Their scored runs are done. A later login keeps the stored time of a level-99 row (LoginServer.ts), so they can trade
     // their whip and other kit to the next run.
-    'haggismelee', 'haggisdef', 'haggisrange', 'haggismagic', 'haggisattack', 'haggisstr'];
+    'haggismelee', 'haggisdef', 'haggisrange', 'haggismagic', 'haggisattack', 'haggisstr',
+    // Stopped at tick 1,490 of its run, so its clock can no longer win.
+    'haggismining'];
 
 // A specialist account that still waits for its scored launch.
 export function isActiveSpecialist(name: string): boolean {

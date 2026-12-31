@@ -203,11 +203,11 @@ test('tool planners keep their exact recommendations and a squad key finds its i
     expect(squadItemId('rune scimitar')).toBe(1333);
     expect(squadItemId('magic_shortbow')).toBe(861);
 
-    expect(SPECIALIST_SPECS).toHaveLength(32);
+    expect(SPECIALIST_SPECS).toHaveLength(33);
     expect(SPECIALIST_SPECS_BY_ACCOUNT.get('cutmyjewels')?.planTicks).toBe(118);
     expect(SPECIALIST_SPECS_BY_ACCOUNT.get('grindmyherb')?.planTicks).toBe(367);
     const cmp = compareSoloVsOverall(join(root, 'research', 'hiscores-live.json'), 'realistic');
-    expect(cmp).toHaveLength(32);
+    expect(cmp).toHaveLength(33);
     expect(cmp.find(c => c.skill === 'prayer')!.soloModelTicks!).toBeLessThan(1500);
     // Each relog adds RELOG_PENALTY_TICKS, so a plan with a relog for each swing shows a win that no account can play.
     for (const skill of ['attack', 'strength', 'defence', 'hitpoints', 'ranged']) {
