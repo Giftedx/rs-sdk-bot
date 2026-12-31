@@ -98,6 +98,8 @@ const OWN_LISTS: Readonly<Record<string, number>> = {
     'scripts/pk-live/live-pilot.ts': 1,
     'scripts/ranged-specialist.ts': 1,
     'scripts/thieving-specialist.ts': 1,
+    // The kits of the board runs. Each row belongs to another account.
+    'packages/planner/src/specialists.ts': 1,
     // The bank or pack of a practice case.
     'packages/practice/src/presets/quests.ts': 1,
     'packages/practice/src/quest-sweep-proof.ts': 3,

@@ -334,7 +334,7 @@ export const SPECIALIST_SPECS: readonly SpecialistSpec[] = [
         variant: 'solo',
         script: 'scripts/woodcutting-specialist.ts',
         defaultEnv: { CAP: '3500' },
-        planTicks: 2700,
+        planTicks: 2740,
         weight: 1.0,
         defaultStagingHolder: null,
         requiredSupplies: [
@@ -514,7 +514,7 @@ export const SPECIALIST_SPECS: readonly SpecialistSpec[] = [
         variant: 'solo',
         script: 'scripts/woodcutting-specialist.ts',
         defaultEnv: { CAP: '3500' },
-        planTicks: 2700,
+        planTicks: 2740,
         weight: 1.0,
         defaultStagingHolder: null,
         requiredSupplies: [

@@ -228,6 +228,8 @@ function equipActions(s: Session): Parameters<Session['direct']>[0][] {
 
 /** Wear the kit during the walk, then choose rapid and auto-retaliate: a hit then sets the next roll to the next tick. */
 async function wearKit(s: Session, stop: () => boolean): Promise<void> {
+    // The first ticks belong to the walk.
+    await waitTicks(s, 2);
     for (let i = 0; i < 6 && !stop(); i++) {
         const acts = equipActions(s).slice(0, 4);
         if (acts.length === 0) break;
@@ -550,7 +552,7 @@ if (import.meta.main) {
         const teleTick = main.tick() - t0;
         await Promise.all([
             walkWaypointsSafe(main, [[FIRST_TREES.x, FIRST_TREES.z, 1]], isStopped),
-            waitTicks(main, 2).then(() => wearKit(main, isStopped)),
+            wearKit(main, isStopped),
         ]);
         const arriveTick = main.tick() - t0;
 

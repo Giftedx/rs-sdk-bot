@@ -316,8 +316,8 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
             }),
         },
         crowd: true,
-        planTicks: 2700,
-        planSource: 'hosted-bench skiller:woodcutting:specialist mean 2697t, 2606-2757t at seeds 7 to 15 with 1,163 players online (<=2791t vs #1 2848t)',
+        planTicks: 2740,
+        planSource: 'hosted rehearse-specialist-cli HaggisWood 2752/2727/2749t, skiller:woodcutting:specialist mean 2698t at seeds 7 to 18 with 1,163 players online (<=2791t vs #1 2848t)',
         targetCap: 2791,
     },
     {
@@ -705,8 +705,8 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
             }),
         }],
         crowd: true,
-        planTicks: 2700,
-        planSource: 'hosted-bench skiller:woodcutting:specialist mean 2697t, 2606-2757t at seeds 7 to 15 with 1,163 players online (<=2791t vs #1 2848t)',
+        planTicks: 2740,
+        planSource: 'hosted rehearse-specialist-cli HaggisWood 2752/2727/2749t, skiller:woodcutting:specialist mean 2698t at seeds 7 to 18 with 1,163 players online (<=2791t vs #1 2848t)',
         targetCap: 2791,
     },
     {

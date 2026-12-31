@@ -180,7 +180,7 @@ describe('Declarative specialist Campaign specs & manifest loading', () => {
         expect(saltysausage.defaultEnv).toEqual({ CAP: '100' });
 
         const morningwood = SPECIALIST_CAMPAIGN_BY_ACCOUNT.get('morningwood')!;
-        expect(morningwood.planTicks).toBe(2700);
+        expect(morningwood.planTicks).toBe(2740);
         expect(morningwood.defaultEnv).toEqual({ CAP: '3500' });
 
         const bigboner = SPECIALIST_CAMPAIGN_BY_ACCOUNT.get('bigboner')!;
