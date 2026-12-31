@@ -1802,7 +1802,7 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
     'gnome-mine': {},
     // An account for the Thieving board alone: one script from the tutorial to Thieving 99 (extra:iron-thief-route).
     'thieving-board': { rows: {
-        'thieve-knights': ({ coins: _, minLevel: _levels, calibration: _calibration, strict: _strict, setupTicks: _setup, ...row }) => ({ ...row, requires: [], train: { ...row.train!, xpPerTick: { ...row.train!.xpPerTick, floor: 460, realistic: 420 } } }),
+        'thieve-knights': ({ minLevel: _levels, calibration: _calibration, strict: _strict, setupTicks: _setup, ...row }) => ({ ...row, requires: [], coins: { ...row.coins!, cost: 0 }, train: { ...row.train!, xpPerTick: { ...row.train!.xpPerTick, floor: 460, realistic: 420 } } }),
     } },
     // An account for the Prayer board alone: The Restless Ghost, Waterfall Quest, Merlin's Crystal and Holy Grail pay for their
     // own kit, and the bone yard gives the rest (extra:solo-prayer-yard).
