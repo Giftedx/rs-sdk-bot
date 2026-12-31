@@ -183,7 +183,7 @@ async function eatSharkIfLow(spec: Session): Promise<boolean> {
  return true;
 }
 
-export async function castWindStrikeToLevel7(spec: Session, deadline: number): Promise<void> {
+async function castWindStrikeToLevel7(spec: Session, deadline: number): Promise<void> {
  const windStrike = componentId('magic:wind_strike');
  const isPassiveTarget = (name: string) => /^(chicken|rat|giant rat)$/i.test(name);
  let prevCastXp = skillXp(spec, 'Magic');
@@ -272,7 +272,8 @@ async function enchantHeldRings(spec: Session, target: number, deadline: number,
  }
 }
 
-async function buryBones(spec: Session, deadline: number): Promise<void> {
+/** Buries every bone. A bone holds the player for 1 tick (bury_bone.rs2), so a click on each 2nd tick is the fastest rate. */
+export async function buryBones(spec: Session, deadline: number, every = 1): Promise<void> {
  while (spec.tick() < deadline) {
   const bone = spec.sdk.getInventory().find(i => i.id === ITEM_IDS.dragon_bones);
   if (!bone) return;
@@ -280,7 +281,7 @@ async function buryBones(spec: Session, deadline: number): Promise<void> {
   if (spec.sdk.getState()?.dialog?.isOpen) acts.push(spec.direct({ type: 'closeModal', reason: 'SDK' }));
   acts.push(spec.direct({ type: 'useInventoryItem', slot: bone.slot, optionIndex: 1, reason: 'SDK' }));
   await Promise.all(acts);
-  await waitTicks(spec, 1);
+  await waitTicks(spec, every);
  }
 }
 
@@ -305,7 +306,7 @@ export async function slashWebAt(spec: Session, webX: number, webZ: number, walk
  throw Error(`slashWebAt(${webX},${webZ}) exceeded cap`);
 }
 
-export async function keepProtectedInArena(spec: Session): Promise<void> {
+async function keepProtectedInArena(spec: Session): Promise<void> {
  const st = spec.sdk.getState();
  const prayerPts = st?.prayers?.prayerPoints ?? 0;
  const magicPrayOn = !!st?.prayers?.activePrayers?.[PROTECT_FROM_MAGIC_INDEX];
@@ -580,9 +581,10 @@ export async function takeCapeAndStaff(spec: Session, start: number, deadline: n
    await waitTicks(spec, 1);
    continue;
   }
-  if (spec.tick() - prayedAt >= 12) {
-   prayedAt = spec.tick();
+  const held = (spec.sdk.getState()?.player as { delayed?: boolean } | undefined)?.delayed === true;
+  if (!held && spec.tick() - prayedAt >= 12) {
    const statue = findLocBy(spec, l => l.id === 2874);
+   if (statue) prayedAt = spec.tick();
    if (statue) await spec.direct({ type: 'interactLoc', x: statue.x, z: statue.z, locId: statue.id, optionIndex: 1, reason: 'SDK' });
    else await spec.direct({ type: 'walkTo', x: 2516, z: 4718, running: true, reason: 'SDK' });
   }

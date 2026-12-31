@@ -744,20 +744,18 @@ export const MAGIC_BANK_SPECIALIST_KIT: readonly KitSpecItem[] = [...MAGIC_BANK_
 
 /**
  * One trade of 28 slots for scripts/mage-specialist.ts: casts while it walks from Castle Wars to the Mage Arena, then banks
- * at Gundai beside the arena. The worn pieces are those that Kolodion lets in.
+ * at Gundai beside the arena.
  */
 export const MAGIC_ARENA_GIVE: readonly { id: number; count: number }[] = [
     { id: SPECIALIST_ITEM_IDS.staff_of_fire, count: 1 },
     { id: SPECIALIST_ITEM_IDS.amulet_of_magic, count: 1 },
-    { id: SPECIALIST_ITEM_IDS.boots_wizard, count: 1 },
-    { id: 577, count: 1 },
-    { id: 3040, count: 1 },
+    { id: SPECIALIST_ITEM_IDS.wizards_mind_bomb, count: 1 },
     { id: SPECIALIST_ITEM_IDS.ring_of_dueling_8, count: 1 },
     { id: SPECIALIST_ITEM_IDS.knife, count: 1 },
-    { id: SPECIALIST_ITEM_IDS.mindrune, count: 25 },
+    { id: SPECIALIST_ITEM_IDS.bodyrune, count: 4 },
     { id: SPECIALIST_ITEM_IDS.cosmicrune, count: 120 },
-    { id: SPECIALIST_ITEM_IDS.waterrune, count: 900 },
-    { id: SPECIALIST_ITEM_IDS.airrune, count: 1500 },
+    { id: SPECIALIST_ITEM_IDS.waterrune, count: 450 },
+    { id: SPECIALIST_ITEM_IDS.airrune, count: 1200 },
     { id: SPECIALIST_ITEM_IDS.earthrune, count: 1100 },
     { id: SPECIALIST_ITEM_IDS.naturerune, count: 150 },
     { id: SPECIALIST_ITEM_IDS.bloodrune, count: 800 },
@@ -767,17 +765,20 @@ export const MAGIC_ARENA_GIVE: readonly { id: number; count: number }[] = [
 /** Each item that the trade brings as a note. */
 export const MAGIC_ARENA_NOTED: readonly { id: number; certId: number; count: number }[] = [
     { id: SPECIALIST_ITEM_IDS.sapphire_ring, certId: 1638, count: 120 },
-    { id: SPECIALIST_ITEM_IDS.ruby_ring, certId: 1642, count: 14 },
-    { id: SPECIALIST_ITEM_IDS.diamond_ring, certId: 1644, count: 40 },
-    { id: SPECIALIST_ITEM_IDS.dragonstone_ring, certId: 1646, count: 40 },
-    { id: 3040, certId: 3041, count: 4 },
+    { id: SPECIALIST_ITEM_IDS.ruby_ring, certId: 1642, count: 12 },
+    { id: SPECIALIST_ITEM_IDS.diamond_ring, certId: 1644, count: 60 },
+    { id: SPECIALIST_ITEM_IDS.wizards_mind_bomb, certId: 1908, count: 4 },
     { id: SPECIALIST_ITEM_IDS.prayer_potion_4, certId: 2435, count: 2 },
 ];
 
-export const MAGIC_ARENA_SPECIALIST_KIT: readonly KitSpecItem[] = [...MAGIC_ARENA_GIVE, ...MAGIC_ARENA_NOTED].map(({ id, count }) => ({
+// One Wizard's mind bomb comes as an item for the first spell, and four come as notes.
+const MAGIC_ARENA_IDS = [...new Set([...MAGIC_ARENA_GIVE, ...MAGIC_ARENA_NOTED].map(k => k.id))];
+const magicArenaCount = (id: number): number =>
+    (MAGIC_ARENA_GIVE.find(k => k.id === id)?.count ?? 0) + (MAGIC_ARENA_NOTED.find(k => k.id === id)?.count ?? 0);
+export const MAGIC_ARENA_SPECIALIST_KIT: readonly KitSpecItem[] = MAGIC_ARENA_IDS.map(id => ({
     id,
     name: STATIC_KIT_ITEM_NAMES[id] ?? catalogItemsById().get(id)?.name ?? `Item ${id}`,
-    count,
+    count: magicArenaCount(id),
     stackable: STACKABLE_IDS.has(id),
 }));
 

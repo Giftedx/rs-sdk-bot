@@ -272,7 +272,7 @@ export const SPECIALIST_FAST_SKILLS_EXTERNAL_CASES: readonly BenchCase[] = [
   script: 'scripts/measure/specialist-bench.ts',
   preset: 'fresh_lumbridge',
   presetConfig: freshTutorialStart(),
-  scriptArgs: [helperArg(1).slice('HELPERS='.length), 'scripts/mage-specialist.ts', 'SUPPLIER_KIT=magic-arena', 'CAP=1300', 'MAGE_TRACE=1'],
+  scriptArgs: [helperArg(1).slice('HELPERS='.length), 'scripts/mage-specialist.ts', 'SUPPLIER_KIT=magic-arena', 'CAP=1300'],
   pass: stdout => {
    const result = stdout.match(/^RESULT ok\b.*$/m)?.[0] ?? '';
    const ticks = Number(/\bticks=(\d+)/.exec(result)?.[1] ?? NaN);

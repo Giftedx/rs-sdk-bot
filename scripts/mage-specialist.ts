@@ -2,6 +2,7 @@
 // the East Ardougne lever, Gundai's bank beside the Mage Arena, Kolodion from Magic 60, then Charge.
 import type { Session } from '../packages/core/src/inprocess';
 import { componentId } from '../packages/core/src/logout';
+import { hasSessionPrayerGuard } from '../packages/core/src/prayer-guard';
 import { expandPath, type PathTile } from '../packages/core/src/walk/path';
 import { sessionWalker, walkPath } from '../packages/core/src/walk';
 import { MAGIC_ARENA_GIVE, MAGIC_ARENA_NOTED } from '../packages/workers/src/logistics/specialist-supply';
@@ -26,8 +27,10 @@ import {
 import {
  ARDOUGNE_LEVER,
  askKolodionForFight,
+ buryBones,
  ENCHANT_TIERS,
  leaveTutorialForMagic,
+ magicDrink,
  openCastleWarsChest,
  passArenaDoorToCave,
  PROTECT_FROM_MAGIC_INDEX,
@@ -41,14 +44,15 @@ import {
 
 const NATURE_RUNE = 561;
 const SAPPHIRE_NOTE = 1638;
-const POTION_IDS: readonly number[] = [3040, 3042, 3044, 3046];
 const PRAYER_POTION_IDS: readonly number[] = [2434, 139, 141, 143];
-const BOOST = 4;
-const LOW_ALCH = { component: () => componentId('magic:lowlvl_alchemy'), level: 21 };
+/** The ticks from a spell to the next packet that the server takes: enchant.rs2 and low alchemy delay by 1, high alchemy by 3 (alchemy.rs2). */
+const HOLD = 3;
+const LOW_ALCH = { component: () => componentId('magic:lowlvl_alchemy'), level: 21, hold: HOLD };
+const HIGH_ALCH = { component: () => componentId('magic:highlvl_alchemy'), level: 55, hold: 5 };
 /** Kolodion refuses a base level under 60. */
 export const ARENA_BASE = 60;
-/** The base level that a dose of Magic potion lifts to the 80 of Charge. */
-export const CHARGE_BASE = 76;
+/** The base level that a Wizard's mind bomb lifts to the 80 of Charge: 2 levels and 2% of the base level. */
+export const CHARGE_BASE = 77;
 
 type Item = { id: number; slot: number; count: number };
 
@@ -65,71 +69,57 @@ export function bestWave(level: number, inv: readonly { id: number; count: numbe
  return WAVES.find(w => level >= w.level && w.runes.every(r => (inv.find(i => i.id === r)?.count ?? 0) >= 7))?.spell;
 }
 
-/** The item spell with the most XP at this level: a held ring, else low alchemy on the sapphire ring notes. */
-export function bestItemSpell(inv: readonly { id: number; slot: number }[], level: number): { slot: number; component: number } | undefined {
+export interface ItemSpell { slot: number; component: number; hold: number }
+
+/** The item spell with the most XP at this level: a held ring, else alchemy on the sapphire ring notes. */
+export function bestItemSpell(inv: readonly { id: number; slot: number }[], level: number): ItemSpell | undefined {
  for (const tier of [...ENCHANT_TIERS].reverse()) {
   const ring = level >= tier.level ? inv.find(i => i.id === tier.ringId) : undefined;
-  if (ring) return { slot: ring.slot, component: tier.component };
+  if (ring) return { slot: ring.slot, component: tier.component, hold: HOLD };
  }
- const note = level >= LOW_ALCH.level && inv.some(i => i.id === NATURE_RUNE) ? inv.find(i => i.id === SAPPHIRE_NOTE) : undefined;
- return note && { slot: note.slot, component: LOW_ALCH.component() };
+ const note = inv.some(i => i.id === NATURE_RUNE) ? inv.find(i => i.id === SAPPHIRE_NOTE) : undefined;
+ const alch = [HIGH_ALCH, LOW_ALCH].find(a => level >= a.level);
+ return note && alch && { slot: note.slot, component: alch.component(), hold: alch.hold };
 }
 
-/** The first wave and the best wave. The two between them add less XP than the item spell that a dose costs. */
-const ARENA_DOSE_LEVELS: readonly number[] = [62, 75];
+/** The level that is worth a drink on the walk (the ruby enchant), and the one in the arena (the first wave). */
+const WALK_DOSE_LEVEL = 49;
+const ARENA_DOSE_LEVEL = 62;
 
-/** The level after a dose: 4 more than now, and never more than 4 over the base level (stat_change in consume_effects.dbrow). */
-export const afterDose = (base: number, current: number): number => Math.max(current, Math.min(current, base) + BOOST);
-
-/** Whether a dose now opens a spell that the current level does not. */
-export function doseOpensSpell(base: number, current: number, inv: readonly { id: number }[], arena: boolean): boolean {
- const needed = [
-  ...ENCHANT_TIERS.filter(t => inv.some(i => i.id === t.ringId)).map(t => t.level),
-  ...(inv.some(i => i.id === SAPPHIRE_NOTE) ? [LOW_ALCH.level] : []),
-  ...(arena ? ARENA_DOSE_LEVELS : []),
- ];
- return needed.some(level => current < level && level <= afterDose(base, current));
-}
-
-/** The Magic doses in the pack. Ids 3040, 3042, 3044 and 3046 hold 4, 3, 2 and 1. */
-export const dosesOf = (inv: readonly { id: number }[]): number =>
- inv.reduce((sum, i) => sum + (POTION_IDS.includes(i.id) ? (3048 - i.id) / 2 : 0), 0);
+/** Whether a drink that adds `adds` levels lifts the current level over `needed`. stat_boost never goes past the base level + `adds`. */
+export const doseOpens = (base: number, current: number, adds: number, needed: number): boolean =>
+ current < needed && Math.min(current, base) + adds >= needed;
 
 const pack = (spec: Session): Item[] => spec.sdk.getInventory() as Item[];
 const boosted = (spec: Session): number => spec.sdk.getSkill('Magic')?.level ?? skillLevel(spec, 'Magic');
 
-/** Sends item spells at the rate of the server: a spell on tick T holds the player on T and T+1, and the next one lands on T+3. */
+/** Sends item spells at the rate of the server. A held player loses each packet, so the next one waits for the end of the hold. */
 class Caster {
- private lastCast = -99;
- private lastDrink = -99;
+ private freeAt = -99;
  constructor(private readonly spec: Session) {}
 
  free(): boolean {
-  return this.spec.tick() - this.lastCast >= 3;
+  return this.spec.tick() >= this.freeAt;
  }
 
- /** One dose. It holds the player as long as a spell does. */
+ /** One drink. It holds the player as long as an enchant does. */
  drink(slot: number): Promise<unknown> {
-  this.lastDrink = this.spec.tick();
-  this.lastCast = this.spec.tick();
+  this.freeAt = this.spec.tick() + HOLD;
   return this.spec.direct({ type: 'useInventoryItem', slot, optionIndex: 1, reason: 'SDK' });
  }
 
- /** One spell, or the dose that opens a better one, or nothing. */
- cast(opts: { arena?: boolean; until?: number } = {}): Promise<unknown>[] {
+ /** One spell, or the drink that opens the level `dose`, or nothing. */
+ cast(opts: { dose?: number; until?: number } = {}): Promise<unknown>[] {
   const { spec } = this;
   if (!this.free()) return [];
   if (opts.until !== undefined && skillXp(spec, 'Magic') >= xpForLevel(opts.until)) return [];
   const inv = pack(spec);
-  const potion = inv.find(i => POTION_IDS.includes(i.id));
-  // Charge needs level 80 at a base level of 76, so the last dose stays.
-  const spare = !opts.arena || dosesOf(inv) > 1;
-  if (potion && spare && spec.tick() - this.lastDrink >= 3 && doseOpensSpell(skillLevel(spec, 'Magic'), boosted(spec), inv, opts.arena === true)) {
-   return [this.drink(potion.slot)];
-  }
+  const base = skillLevel(spec, 'Magic');
+  const drink = magicDrink(inv, base);
+  if (drink && opts.dose !== undefined && doseOpens(base, boosted(spec), drink.adds, opts.dose)) return [this.drink(drink.item.slot)];
   const spell = bestItemSpell(inv, boosted(spec));
   if (!spell) return [];
-  this.lastCast = spec.tick();
+  this.freeAt = spec.tick() + spell.hold;
   const acts: Promise<unknown>[] = [];
   if (spec.sdk.getState()?.dialog?.isOpen) acts.push(spec.direct({ type: 'closeModal', reason: 'SDK' }));
   acts.push(spec.direct({ type: 'spellOnItem', slot: spell.slot, spellComponent: spell.component, reason: 'SDK' }));
@@ -173,21 +163,20 @@ async function castWalk(spec: Session, caster: Caster, points: readonly PathTile
   if (d8(p, tiles[end]!) <= 1) return;
   if (still >= 10) break;
   if (caster.free()) {
-   if (sent === 0 || (sent < end && sent - at <= 8) || still >= 3) {
+   if (sent === 0 || (sent < end && sent - at <= 12) || still >= 3) {
     // The client routes inside its loaded scene, and it refuses a target that it cannot route to.
     wear = true;
     for (const look of [60, 45, 30, 20, 12]) {
      sent = Math.min(end, at + look);
      const r = await spec.direct({ type: 'walkTo', x: tiles[sent]!.x, z: tiles[sent]!.z, running: true, reason: 'SDK' }) as { success?: boolean; data?: { outOfRange?: boolean } } | undefined;
      if (r?.success !== false && !r?.data?.outOfRange) break;
-     console.log(`CAST_WALK_SHORTER at=${p.x},${p.z} look=${look} ${JSON.stringify(r).slice(0, 120)}`);
     }
    } else {
     const acts: Promise<unknown>[] = [];
     const ring = wear ? pack(spec).find(i => WEARABLE_RINGS.includes(i.id)) : undefined;
     if (ring) acts.push(spec.direct({ type: 'useInventoryItem', slot: ring.slot, optionIndex: 2, reason: 'SDK' }));
     wear = false;
-    acts.push(...caster.cast({ until }));
+    acts.push(...caster.cast({ until, dose: WALK_DOSE_LEVEL }));
     await Promise.all(acts);
    }
   }
@@ -199,38 +188,33 @@ async function castWalk(spec: Session, caster: Caster, points: readonly PathTile
 }
 
 /**
- * One Water Strike with a dose of Magic potion gives Magic 3, also when it misses. The target stands some tiles off, because a hit
- * from it closes the menu of the ring of dueling.
+ * A Wizard's mind bomb opens Confuse at Magic 1, and two of them give Magic 7. A creature takes it once, so the second one goes to
+ * another. The targets stand some tiles off, because a hit from them closes the menu of the ring of dueling.
  */
-async function strikeToLevel3(spec: Session, deadline: number): Promise<void> {
- const strike = componentId('magic:water_strike');
+async function confuseToLevel7(spec: Session, deadline: number): Promise<void> {
+ const confuse = componentId('magic:confuse');
+ const used = new Set<number>();
+ let xp = 0;
+ let target = -1;
  while (spec.tick() < deadline) {
-  if (skillLevel(spec, 'Magic') >= 3) return;
-  const potion = pack(spec).find(i => POTION_IDS.includes(i.id));
-  if (boosted(spec) < 5 && potion) {
-   await spec.direct({ type: 'useInventoryItem', slot: potion.slot, optionIndex: 1, reason: 'SDK' });
+  if (skillLevel(spec, 'Magic') >= 7) return;
+  const now = skillXp(spec, 'Magic');
+  if (now > xp) { xp = now; used.add(target); }
+  const drink = boosted(spec) < 3 ? magicDrink(pack(spec), skillLevel(spec, 'Magic')) : undefined;
+  if (drink) {
+   await spec.direct({ type: 'useInventoryItem', slot: drink.item.slot, optionIndex: 1, reason: 'SDK' });
   } else {
    const npc = spec.sdk.getNearbyNpcs()
-    .filter(n => n.distance <= 9 && n.reachable !== false && n.optionsWithIndex.some(o => /^attack$/i.test(o.text)) && /^(chicken|rat|giant rat|spider|giant spider|goblin|imp|man|woman)$/i.test(n.name))
+    .filter(n => !used.has(n.index) && n.distance <= 9 && n.reachable !== false && n.optionsWithIndex.some(o => /^attack$/i.test(o.text)) && /^(chicken|rat|giant rat|spider|giant spider|goblin|imp|man|woman)$/i.test(n.name))
     .sort((a, b) => b.distance - a.distance)[0];
-   if (npc) await spec.direct({ type: 'spellOnNpc', npcIndex: npc.index, spellComponent: strike, reason: 'SDK' });
+   if (npc) {
+    target = npc.index;
+    await spec.direct({ type: 'spellOnNpc', npcIndex: npc.index, spellComponent: confuse, reason: 'SDK' });
+   }
   }
   await waitTicks(spec, 1);
  }
- throw Error('strikeToLevel3 exceeded cap');
-}
-
-/** Buries every bone. A bone holds the player for 1 tick (bury_bone.rs2). */
-async function buryBones(spec: Session, deadline: number): Promise<void> {
- while (spec.tick() < deadline) {
-  const bone = pack(spec).find(i => i.id === ITEM_IDS.dragon_bones);
-  if (!bone) return;
-  const acts: Promise<unknown>[] = [];
-  if (spec.sdk.getState()?.dialog?.isOpen) acts.push(spec.direct({ type: 'closeModal', reason: 'SDK' }));
-  acts.push(spec.direct({ type: 'useInventoryItem', slot: bone.slot, optionIndex: 1, reason: 'SDK' }));
-  await Promise.all(acts);
-  await waitTicks(spec, 2);
- }
+ throw Error('confuseToLevel7 exceeded cap');
 }
 
 const bankRows = (spec: Session): Item[] => (spec.sdk.getState()?.bank?.items ?? []) as Item[];
@@ -255,7 +239,6 @@ const depositAllBut = (spec: Session, keep: ReadonlySet<number>): BankClick[] =>
 
 const WALK_KEEP: ReadonlySet<number> = new Set([
  ITEM_IDS.cosmicrune, ITEM_IDS.waterrune, ITEM_IDS.airrune, ITEM_IDS.earthrune, NATURE_RUNE, ITEM_IDS.knife, SAPPHIRE_NOTE, ITEM_IDS.ring_of_dueling_8, 2554,
- ...POTION_IDS,
 ]);
 
 /** Turns the notes into rings at the Castle Wars chest. Most of the sapphire rings stay notes, which low alchemy takes one by one. */
@@ -263,10 +246,11 @@ async function loadForWalk(spec: Session, deadline: number): Promise<void> {
  await openCastleWarsChest(spec, deadline);
  const notes = pack(spec).find(i => i.id === SAPPHIRE_NOTE);
  if (!notes) throw Error('no sapphire ring notes at Castle Wars');
- await sendBankClicks(spec, [{ type: 'bankDeposit', slot: notes.slot, amount: 5, reason: 'SDK' }, ...depositAllBut(spec, WALK_KEEP)], false);
+ await sendBankClicks(spec, [...[5, 1, 1].map((amount): BankClick => ({ type: 'bankDeposit', slot: notes.slot, amount, reason: 'SDK' })), ...depositAllBut(spec, WALK_KEEP)], false);
  await sendBankClicks(spec, [
-  ...withdraw(spec, ITEM_IDS.sapphire_ring, 5),
-  ...withdraw(spec, ITEM_IDS.ruby_ring, 14),
+  ...withdraw(spec, ITEM_IDS.wizards_mind_bomb, 1),
+  ...withdraw(spec, ITEM_IDS.sapphire_ring, 7),
+  ...withdraw(spec, ITEM_IDS.ruby_ring, 12),
  ], true);
 }
 
@@ -288,7 +272,7 @@ async function openGundaiBank(spec: Session, deadline: number): Promise<void> {
 }
 
 const FIGHT_KEEP: ReadonlySet<number> = new Set([
- ITEM_IDS.cosmicrune, ITEM_IDS.waterrune, ITEM_IDS.airrune, ITEM_IDS.earthrune, NATURE_RUNE, SAPPHIRE_NOTE, ...POTION_IDS,
+ ITEM_IDS.cosmicrune, ITEM_IDS.waterrune, ITEM_IDS.airrune, ITEM_IDS.earthrune, NATURE_RUNE, SAPPHIRE_NOTE, ITEM_IDS.wizards_mind_bomb, ITEM_IDS.diamond_ring,
 ]);
 
 /** Reaches the base level that Kolodion wants with diamond rings from Gundai's bank, then loads the fight. */
@@ -302,18 +286,19 @@ async function loadForFight(spec: Session, caster: Caster, deadline: number): Pr
    await sendBankClicks(spec, [
     ...withdraw(spec, ITEM_IDS.bloodrune, 1e9),
     ...withdraw(spec, ITEM_IDS.prayer_potion_4, 1),
-    ...withdraw(spec, 3040, 1),
-    // One slot stays free for the coins of low alchemy.
-    ...withdraw(spec, ITEM_IDS.dragonstone_ring, free - 4),
+    // One for the first wave, and one for Charge.
+    ...withdraw(spec, ITEM_IDS.wizards_mind_bomb, 2 - countItem(pack(spec), ITEM_IDS.wizards_mind_bomb)),
+    // One slot stays free for the coins of alchemy.
+    ...withdraw(spec, ITEM_IDS.diamond_ring, free - 5),
    ], true);
-   // Kolodion hits 10 on 10 Hitpoints, so the prayer and the dose come before the talk.
+   // Kolodion hits 10 on 10 Hitpoints, so the prayer and the drink come before the talk.
    await keepProtection(spec);
-   const potion = pack(spec).find(i => POTION_IDS.includes(i.id));
-   if (potion) await spec.direct({ type: 'useInventoryItem', slot: potion.slot, optionIndex: 1, reason: 'SDK' });
+   const drink = magicDrink(pack(spec), skillLevel(spec, 'Magic'));
+   if (drink) await caster.drink(drink.item.slot);
    await waitTicks(spec, 1);
    return;
   }
-  await sendBankClicks(spec, [...withdraw(spec, 3040, 1), ...withdraw(spec, ITEM_IDS.diamond_ring, Math.min(free - 2, missing()))], true);
+  await sendBankClicks(spec, withdraw(spec, ITEM_IDS.diamond_ring, Math.min(free - 1, missing())), true);
   while (spec.tick() < deadline && missing() > 0 && countItem(pack(spec), ITEM_IDS.diamond_ring) > 0) {
    await Promise.all(caster.cast({ until: ARENA_BASE }));
    await waitTicks(spec, 1);
@@ -321,19 +306,19 @@ async function loadForFight(spec: Session, caster: Caster, deadline: number): Pr
  }
 }
 
-/** The XP that sapphire ring notes give on the walks in the chamber. A larger gap is worth a visit to Gundai for dragonstone rings. */
-const CHAMBER_ALCH_XP = 11_500;
-const CHARGE_KEEP: ReadonlySet<number> = new Set([...FIGHT_KEEP, ITEM_IDS.bloodrune, ITEM_IDS.dragonstone_ring]);
+/** The XP that alchemy gives on the walks in the chamber. A larger gap is worth a visit to Gundai for diamond rings. */
+const CHAMBER_ALCH_XP = 9_000;
+const CHARGE_KEEP: ReadonlySet<number> = new Set([...FIGHT_KEEP, ITEM_IDS.bloodrune]);
 
 async function loadForCharge(spec: Session, deadline: number): Promise<void> {
- const gap = xpForLevel(CHARGE_BASE) - skillXp(spec, 'Magic');
- const held = countItem(pack(spec), ITEM_IDS.dragonstone_ring) * 1950;
- if (gap - held <= CHAMBER_ALCH_XP && dosesOf(pack(spec)) > 0) return;
+ const rings = Math.ceil((xpForLevel(CHARGE_BASE) - skillXp(spec, 'Magic')) / 1675) - countItem(pack(spec), ITEM_IDS.diamond_ring);
+ const bomb = countItem(pack(spec), ITEM_IDS.wizards_mind_bomb) > 0;
+ if (rings * 1675 <= CHAMBER_ALCH_XP && bomb) return;
  await openGundaiBank(spec, deadline);
  await sendBankClicks(spec, depositAllBut(spec, CHARGE_KEEP), false);
  await sendBankClicks(spec, [
-  ...(dosesOf(pack(spec)) > 0 ? [] : withdraw(spec, 3040, 1)),
-  ...withdraw(spec, ITEM_IDS.dragonstone_ring, Math.min(28 - pack(spec).length - 4, Math.max(0, Math.ceil((gap - held) / 1950)))),
+  ...(bomb ? [] : withdraw(spec, ITEM_IDS.wizards_mind_bomb, 1)),
+  ...withdraw(spec, ITEM_IDS.diamond_ring, Math.min(28 - pack(spec).length - 4, rings)),
  ], true);
 }
 
@@ -341,6 +326,8 @@ const lastToggle = new WeakMap<Session, number>();
 
 /** The button switches the prayer on and off, and the state shows it some ticks later, so a second press waits 4 ticks. */
 async function keepProtection(spec: Session): Promise<void> {
+ // leaveTutorialForMagic stopped the guard. With a guard, two senders toggle the prayer off again.
+ if (hasSessionPrayerGuard(spec.sdk)) return;
  if (spec.sdk.getState()?.prayers?.activePrayers?.[PROTECT_FROM_MAGIC_INDEX]) return;
  if (spec.tick() - (lastToggle.get(spec) ?? -99) < 4) return;
  lastToggle.set(spec, spec.tick());
@@ -371,7 +358,7 @@ async function fightForms(spec: Session, caster: Caster, deadline: number): Prom
   if (boss && since >= 4) {
    const wave = bestWave(boosted(spec), inv);
    if (!wave) {
-    acts.push(...caster.cast({ arena: true }));
+    acts.push(...caster.cast({ dose: ARENA_DOSE_LEVEL, until: CHARGE_BASE }));
     await Promise.all(acts);
     await waitTicks(spec, 1);
     continue;
@@ -379,26 +366,12 @@ async function fightForms(spec: Session, caster: Caster, deadline: number): Prom
    if (spec.sdk.getState()?.dialog?.isOpen) acts.push(spec.direct({ type: 'closeModal', reason: 'SDK' }));
    acts.push(spec.direct({ type: 'spellOnNpc', npcIndex: boss.index, spellComponent: componentId(wave), reason: 'SDK' }));
   } else if (!boss || since === 1 || since === 2) {
-   acts.push(...caster.cast({ arena: true }));
+   acts.push(...caster.cast({ dose: ARENA_DOSE_LEVEL, until: CHARGE_BASE }));
   }
   await Promise.all(acts);
   await waitTicks(spec, 1);
  }
  console.log(`MAGE_WAVES ${waves}`);
-}
-
-function traceTicks(spec: Session, start: number): () => void {
- let last = '';
- return spec.onTick(() => {
-  const s = spec.sdk.getState();
-  const p = s?.player;
-  if (!p) return;
-  const m = spec.sdk.getSkill('Magic');
-  const boss = spec.sdk.getNearbyNpcs().find(n => FORM_IDS.includes(n.id));
-  const line = `${p.worldX},${p.worldZ} m${m?.level}/${skillLevel(spec, 'Magic')} xp${skillXp(spec, 'Magic')} hp${spec.sdk.getSkill('Hitpoints')?.level} pr${s?.prayers?.prayerPoints} en${Math.round(p.runEnergy ?? -1)} d${(p as { delayed?: boolean }).delayed ? 1 : 0} dlg${s?.dialog?.isOpen ? 1 : 0} bank${s?.bank?.isOpen ? 1 : 0} pp${s?.prayers?.activePrayers?.[PROTECT_FROM_MAGIC_INDEX] ? 1 : 0} boss${boss ? `${boss.id}:${boss.healthPercent ?? '?'}` : 0} inv${pack(spec).length}`;
-  console.log(`TT ${spec.tick() - start} ${line === last ? '=' : line}`);
-  last = line;
- });
 }
 
 export async function runMageExternal(
@@ -411,62 +384,57 @@ export async function runMageExternal(
  const start = spec.tick();
  const deadline = start + opts.cap;
  const stop = () => spec.tick() >= deadline;
- const untrace = process.env.MAGE_TRACE === '1' ? traceTicks(spec, start) : () => {};
- try {
-  await leaveTutorialForMagic(spec, deadline);
-  const give = [...MAGIC_ARENA_GIVE, ...MAGIC_ARENA_NOTED.map(r => ({ id: r.certId, count: r.count }))];
-  await fastTradeExternalReceive(spec, supplierNames, {
-   acceptOffer: offer => give.every(g => countItem(offer, g.id) >= g.count),
-   deadlineTick: deadline,
-  });
-  logPhase(spec, start, 'mage_trade');
-  const gear = [ITEM_IDS.staff_of_fire, ITEM_IDS.amulet_of_magic, ITEM_IDS.boots_wizard, 577];
-  await Promise.all(pack(spec).filter(i => gear.includes(i.id)).map(i => spec.direct({ type: 'useInventoryItem', slot: i.slot, optionIndex: 2, reason: 'SDK' })));
+ await leaveTutorialForMagic(spec, deadline);
+ const give = [...MAGIC_ARENA_GIVE, ...MAGIC_ARENA_NOTED.map(r => ({ id: r.certId, count: r.count }))];
+ await fastTradeExternalReceive(spec, supplierNames, {
+  acceptOffer: offer => give.every(g => countItem(offer, g.id) >= g.count),
+  deadlineTick: deadline,
+ });
+ logPhase(spec, start, 'mage_trade');
+ const gear = [ITEM_IDS.staff_of_fire, ITEM_IDS.amulet_of_magic];
+ await Promise.all(pack(spec).filter(i => gear.includes(i.id)).map(i => spec.direct({ type: 'useInventoryItem', slot: i.slot, optionIndex: 2, reason: 'SDK' })));
+ await waitTicks(spec, 1);
+ await confuseToLevel7(spec, deadline);
+ logPhase(spec, start, `mage_bones lvl=${skillLevel(spec, 'Magic')} pray=${skillLevel(spec, 'Prayer')} worn=${spec.sdk.getState()?.equipment?.length}`);
+ await rubRingOfDueling(spec, /castle wars/i, { x: 2440, z: 3090 }, stop);
+ await buryBones(spec, deadline, 2);
+ await loadForWalk(spec, deadline);
+ logPhase(spec, start, 'mage_cw_loaded');
+
+ const caster = new Caster(spec);
+ const walker = await sessionWalker(spec, { noFareFloat: true });
+ // The door of the chest room is shut, and walkPath opens it.
+ await walkPath(walker, [{ x: 2447, z: 3089, tol: 1 }], { maxTicks: 30 });
+ await castWalk(spec, caster, [{ x: 2564, z: 3308 }], deadline, ARENA_BASE);
+ await walkPath(walker, [{ x: ARDOUGNE_LEVER.x, z: ARDOUGNE_LEVER.z, tol: 1 }], { maxTicks: Math.max(10, deadline - spec.tick()) });
+ logPhase(spec, start, `mage_lever lvl=${skillLevel(spec, 'Magic')}`);
+ await pullArdougneLever(spec, deadline);
+ await castWalk(spec, caster, [{ x: 3158, z: 3950 }], deadline, ARENA_BASE);
+ await slashWebAt(spec, 3158, 3951, 3158, 3952, () => (playerPos(spec)?.worldZ ?? 0) >= 3952, deadline);
+ await castWalk(spec, caster, [{ x: 3096, z: 3957 }], deadline, ARENA_BASE);
+ await passArenaDoorToCave(spec, deadline);
+ logPhase(spec, start, `mage_cave lvl=${skillLevel(spec, 'Magic')}`);
+
+ await loadForFight(spec, caster, deadline);
+ logPhase(spec, start, `mage_fight_loaded lvl=${skillLevel(spec, 'Magic')}`);
+ await askKolodionForFight(spec, deadline);
+ logPhase(spec, start, 'mage_arena');
+ await fightForms(spec, caster, deadline);
+ logPhase(spec, start, `mage_kolodion_done lvl=${skillLevel(spec, 'Magic')}`);
+ await loadForCharge(spec, deadline);
+ const finishing = async () => {
+  const base = skillLevel(spec, 'Magic');
+  const drink = base >= CHARGE_BASE && boosted(spec) < 80 && caster.free() ? magicDrink(pack(spec), base) : undefined;
+  if (drink) await caster.drink(drink.item.slot);
+  else await Promise.all(caster.cast({ until: CHARGE_BASE }));
+ };
+ await takeCapeAndStaff(spec, start, deadline, finishing, CHARGE_KEEP);
+ while (!stop() && skillLevel(spec, 'Magic') < CHARGE_BASE) {
+  await finishing();
   await waitTicks(spec, 1);
-  await strikeToLevel3(spec, deadline);
-  logPhase(spec, start, `mage_bones lvl=${skillLevel(spec, 'Magic')} pray=${skillLevel(spec, 'Prayer')} worn=${spec.sdk.getState()?.equipment?.length}`);
-  await rubRingOfDueling(spec, /castle wars/i, { x: 2440, z: 3090 }, stop);
-  await buryBones(spec, deadline);
-  await loadForWalk(spec, deadline);
-  logPhase(spec, start, 'mage_cw_loaded');
-
-  const caster = new Caster(spec);
-  const walker = await sessionWalker(spec, { noFareFloat: true });
-  // The door of the chest room is shut, and walkPath opens it.
-  await walkPath(walker, [{ x: 2447, z: 3089, tol: 1 }], { maxTicks: 30 });
-  await castWalk(spec, caster, [{ x: 2564, z: 3308 }], deadline, ARENA_BASE);
-  await walkPath(walker, [{ x: ARDOUGNE_LEVER.x, z: ARDOUGNE_LEVER.z, tol: 1 }], { maxTicks: Math.max(10, deadline - spec.tick()) });
-  logPhase(spec, start, `mage_lever lvl=${skillLevel(spec, 'Magic')}`);
-  await pullArdougneLever(spec, deadline);
-  await castWalk(spec, caster, [{ x: 3158, z: 3950 }], deadline, ARENA_BASE);
-  await slashWebAt(spec, 3158, 3951, 3158, 3952, () => (playerPos(spec)?.worldZ ?? 0) >= 3952, deadline);
-  await castWalk(spec, caster, [{ x: 3096, z: 3957 }], deadline, ARENA_BASE);
-  await passArenaDoorToCave(spec, deadline);
-  logPhase(spec, start, `mage_cave lvl=${skillLevel(spec, 'Magic')}`);
-
-  await loadForFight(spec, caster, deadline);
-  logPhase(spec, start, `mage_fight_loaded lvl=${skillLevel(spec, 'Magic')}`);
-  await askKolodionForFight(spec, deadline);
-  logPhase(spec, start, 'mage_arena');
-  await fightForms(spec, caster, deadline);
-  logPhase(spec, start, `mage_kolodion_done lvl=${skillLevel(spec, 'Magic')}`);
-  await loadForCharge(spec, deadline);
-  const finishing = async () => {
-   const base = skillLevel(spec, 'Magic');
-   const dose = base >= CHARGE_BASE && boosted(spec) < 80 && caster.free() ? pack(spec).find(i => POTION_IDS.includes(i.id)) : undefined;
-   if (dose) await caster.drink(dose.slot);
-   else await Promise.all(caster.cast({ until: CHARGE_BASE }));
-  };
-  await takeCapeAndStaff(spec, start, deadline, finishing, CHARGE_KEEP);
-  while (!stop() && skillLevel(spec, 'Magic') < CHARGE_BASE) {
-   await finishing();
-   await waitTicks(spec, 1);
-  }
-  logPhase(spec, start, `mage_charge lvl=${skillLevel(spec, 'Magic')}`);
-  await spamChargeTo99(spec, target, deadline);
- } finally {
-  untrace();
  }
+ logPhase(spec, start, `mage_charge lvl=${skillLevel(spec, 'Magic')}`);
+ await spamChargeTo99(spec, target, deadline);
  const level = skillLevel(spec, 'Magic');
  const xp = skillXp(spec, 'Magic');
  const ticks = spec.tick() - start;
@@ -480,7 +448,6 @@ export async function runMageExternal(
 }
 
 if (import.meta.main) {
- process.env.PRAYER_GUARD ??= '0';
  const cfg = parseSpecialistArgs(process.argv.slice(2), process.env, { cap: 1100, target: 99, defaultHelpers: 0 });
  await withSingleSpecialist(cfg.account, spec =>
   runMageExternal(spec, parseExternalSuppliers(cfg.env), { cap: cfg.cap, target: cfg.target }),
