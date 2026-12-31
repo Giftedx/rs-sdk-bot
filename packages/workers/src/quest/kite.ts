@@ -83,3 +83,18 @@ export function kiteMove(o: { me: KiteTile; foe: KiteTile; size: number; ready: 
 export function kiteShotSafe(o: { me: KiteTile; foe: KiteTile; size: number; canStep: CanStep }): boolean {
     return !kiteTouches(o.me, kiteFoeStep(o.me, o.foe, o.size, o.canStep), o.size);
 }
+
+/** Ticks with no shot after which the other of two attackers is the target. */
+const STALL_TICKS = 6;
+
+/**
+ * The monster to shoot when more than one is near. The server refuses a shot at any but the one that fights the account
+ * (player_combat.rs2: "I'm already under attack"), so a monster that hunts the account comes before the target.
+ */
+export function kiteTarget<T extends { index: number; distance: number }>(o: { current: number; foes: readonly T[]; hunts: (foe: T) => boolean; sinceShot: number }): T | undefined {
+    const current = o.foes.find(f => f.index === o.current);
+    const hunters = o.foes.filter(o.hunts).sort((a, b) => a.distance - b.distance);
+    if (!hunters.length) return current;
+    if (current && hunters.includes(current) && (hunters.length === 1 || o.sinceShot < STALL_TICKS)) return current;
+    return hunters.find(f => f.index !== o.current) ?? current;
+}

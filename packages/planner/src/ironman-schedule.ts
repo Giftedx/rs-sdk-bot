@@ -1860,6 +1860,10 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
         'family-crest': row => work(SLAY_LATE_QUEST_TICKS)({ ...row, qp: (row.qp ?? 0) + 14 }),
         'slayer-99': row => ({ ...setup(LOST_CITY_TICKS)(row), requires: ['monkey-madness', 'shilo-village', 'knights-sword', 'rune-mysteries', 'wc-36-unlock', 'lundail-runes'] }),
     } },
+    // An account for the Herblore board alone (plan-stages.ts herb-board): Druidic Ritual, Jungle Potion, then the wall.
+    'herb-board': { rows: {
+        'herb-druids': row => ({ ...row, requires: ['druidic-ritual'], setupTicks: { floor: 700, realistic: 900, evidence: 'ESTIMATE', source: 'Jungle Potion with the boat; the wall gives 62.3 XP a tick to a new account (hosted run 52924703032)' } }),
+    } },
     // An account for the Woodcutting board alone (plan-stages.ts wood-board): the first row takes it from level 1 to 99, and it sells
     // bows for its axe. The rate is the XP over the ticks of the row.
     'wood-board': { rows: {

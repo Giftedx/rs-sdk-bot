@@ -6,10 +6,11 @@
 // Usage: bun scripts/route/herb-board.ts <account> <meats|coast>
 import { countById } from '../../packages/core/src/inventory-count';
 import { componentId } from '../../packages/core/src/logout';
+import { targetsMe } from '../../packages/core/src/randomevents';
 import { canStepLocal } from '../../packages/core/src/reach';
 import { KARAMJA_SHIP_FARE } from '../../packages/core/src/walk';
 import { inPurseCave } from '../../packages/workers/src/bank-artisan/purse';
-import { kiteGap, kiteMove, kiteShotSafe, type CanStep } from '../../packages/workers/src/quest/kite';
+import { kiteGap, kiteMove, kiteShotSafe, kiteTarget, type CanStep } from '../../packages/workers/src/quest/kite';
 import { openQuest } from '../generated/quest-lib';
 
 const BOW = 841, ARROWS = 882, COINS = 995, SCENE = 104;
@@ -60,7 +61,7 @@ async function hunt(q: Quest, prey: Prey): Promise<void> {
     await quiver();
     const ammo = () => (s.sdk.getEquipment?.() ?? []).filter(Boolean).find(i => i.id === ARROWS)?.count ?? 0;
     await q.walk(`to ${prey.drop}`, [{ ...prey.at, tol: 6 }]);
-    let target = -1, lastShot = -99, speed = BOW_TICKS, arrows = ammo(), minds = held(MIND), clicked = -99, shots = 0, hpMin = 99;
+    let target = -1, chosen = -99, lastShot = -99, speed = BOW_TICKS, arrows = ammo(), minds = held(MIND), clicked = -99, shots = 0, hpMin = 99;
     let moves = 0;
     while (!held(prey.drop)) {
         const now = s.tick();
@@ -78,13 +79,15 @@ async function hunt(q: Quest, prey: Prey): Promise<void> {
             continue;
         }
         const seen = npcs(), here = me();
-        const foe = seen.find(n => n.index === target) ?? seen.filter(n => !n.inCombat).sort((n, o) => n.distance - o.distance)[0];
+        const slot = (s.client as { selfSlot?: unknown } | undefined)?.selfSlot;
+        const foe = kiteTarget({ current: target, foes: seen, hunts: n => targetsMe(s.sdk.getState(), n, slot), sinceShot: now - Math.max(lastShot, chosen) })
+            ?? seen.filter(n => !n.inCombat).sort((n, o) => n.distance - o.distance)[0];
         if (!foe) {
             if (!q.near(prey.at.x, prey.at.z, 3) && now - clicked >= 3) { clicked = now; await s.direct({ type: 'walkTo', x: prey.at.x, z: prey.at.z, running: true, reason: 'SDK' }); }
             await q.waitTicks(1);
             continue;
         }
-        if (foe.index !== target) { target = foe.index; clicked = -99; }
+        if (foe.index !== target) { target = foe.index; chosen = now; clicked = -99; }
         const at = tile(foe), size = foe.size ?? 1, ready = Math.max(0, lastShot + speed - 1 - now);
         const pile = (s.sdk.getState()?.groundItems ?? []).filter(g => g.id === ARROWS && g.distance <= 10).sort((g, h) => g.distance - h.distance)[0];
         const strike = prey.cast && (held(MIND) > MINDS_FOR_BETTY || (a === 0 && !held(ARROWS) && !pile)) ? strikeFor(level('Magic'), held) : undefined;
@@ -118,7 +121,7 @@ async function hunt(q: Quest, prey: Prey): Promise<void> {
             if (to.x !== here.x || to.z !== here.z) await s.direct({ type: 'walkTo', x: to.x, z: to.z, running: true, reason: 'SDK' });
             moves++;
         }
-        if (process.env.HUNT_TRACE) console.log(`HUNT_T ${now} me=${here.x},${here.z} foe=${at.x},${at.z} gap=${kiteGap(here, at, size)} ready=${ready} hp=${level('Hitpoints')} foeHp=${foe.hp} ${strike?.spell ?? 'bow'} shots=${shots}`);
+        if (process.env.HUNT_TRACE) console.log(`HUNT_T ${now} me=${here.x},${here.z} foe=${foe.index}@${at.x},${at.z} gap=${kiteGap(here, at, size)} ready=${ready} hp=${level('Hitpoints')} foeHp=${foe.hp} ${strike?.spell ?? 'bow'} shots=${shots}`);
         await q.waitTicks(1);
     }
     // Four of five arrows lie where the animal stood. The next fight needs them, and the bear takes 10 to 25.

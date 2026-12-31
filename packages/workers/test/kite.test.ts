@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { kiteFoeStep, kiteGap, kiteMove, kiteShotSafe, kiteTouches, type CanStep } from '../src/quest/kite';
+import { kiteFoeStep, kiteGap, kiteMove, kiteShotSafe, kiteTouches, type CanStep, kiteTarget } from '../src/quest/kite';
 
 const open: CanStep = () => true;
 
@@ -38,4 +38,15 @@ test('beside the monster with a shot ready the player steps away first', () => {
     expect(kiteShotSafe({ me, foe, size: 1, canStep: open })).toBe(false);
     const to = kiteMove({ me, foe, size: 1, ready: 0, range: 6, canStep: open });
     expect(kiteGap(to, foe, 1)).toBe(3);
+});
+
+test('the monster that hunts the account is the target, and two of them take turns when no shot goes', () => {
+    const foes = [{ index: 1, distance: 5 }, { index: 2, distance: 1 }, { index: 3, distance: 3 }];
+    const pick = (current: number, hunters: number[], sinceShot = 0) => kiteTarget({ current, foes, hunts: f => hunters.includes(f.index), sinceShot })?.index;
+    expect(pick(1, [])).toBe(1);
+    expect(pick(-1, [])).toBeUndefined();
+    expect(pick(1, [2])).toBe(2);
+    expect(pick(1, [1], 50)).toBe(1);
+    expect(pick(1, [1, 3], 2)).toBe(1);
+    expect(pick(1, [1, 3], 6)).toBe(3);
 });
