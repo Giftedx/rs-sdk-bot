@@ -405,11 +405,15 @@ async function chopTo99(s: Session, stop: () => boolean, stats: ChopStats): Prom
 
         const knights = wood === WILLOW_WOOD ? st.nearbyNpcs.filter(n => /^black knight$/i.test(n.name) && n.hp !== 0).sort((a, b) => a.distance - b.distance) : [];
         const beside = knights.some(n => n.distance <= 2);
-        if (call && (beside && attacked || now - call.from > 40 || (call.cast > 0 && now - call.cast > 14))) { lastTag = now; call = undefined; }
+        if (call && (beside && attacked || now - call.from > 50 || (call.cast > 0 && now - call.cast > 14))) { lastTag = beside && attacked ? now : now - 10; call = undefined; }
         // A swing with no knight beside the player comes from a dark wizard. The prayer does not stop it.
         if (!call && knights[0] && !beside && tagRunes < 0 && now - lastTag > 14 && guarded && beat.delay < t && itemQty(s, OBJ_MIND_RUNE) > 0
             && (attacked || !knightComes(knights[0], pos, blockedTile))) {
-            const tile = callTile(knights[0], pos, blockedTile, (x, z) => { const path = s.sdk.findPath(x, z); return path.success && path.reachedDestination === true; });
+            const wizards = st.nearbyNpcs.filter(n => /^dark wizard$/i.test(n.name));
+            const open = (x: number, z: number) => { const path = s.sdk.findPath(x, z); return path.success && path.reachedDestination === true; };
+            // Only one monster can attack the player here, so a wizard in reach keeps the knight off.
+            const quiet = (x: number, z: number) => !wizards.some(n => Math.max(Math.abs(n.x - x), Math.abs(n.z - z)) < 10) && open(x, z);
+            const tile = callTile(knights[0], pos, blockedTile, quiet) ?? callTile(knights[0], pos, blockedTile, open);
             if (tile) { call = { ...tile, from: now, cast: 0 }; walkSent = -99; stats.moves++; }
         }
 
