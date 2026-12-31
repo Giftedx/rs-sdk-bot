@@ -13,6 +13,7 @@ import { depositPack } from '../packages/core/src/deposit';
 import type { Session } from '../packages/core/src/inprocess';
 import { countById } from '../packages/core/src/inventory-count';
 import { hasStopFile } from '../packages/core/src/practice-paths';
+import { warmRoutePlans } from '../packages/core/src/route-plan';
 import { formatStep } from '../packages/core/src/chain-step';
 import { runChild } from '../packages/core/src/run-child';
 import { waitTicks, waitUntil } from '../packages/core/src/ticks';
@@ -186,6 +187,7 @@ async function runLegs(account: string): Promise<void> {
     // The melee leg gets its own settings back in childOf; the other legs keep their defaults.
     for (const key of [...Object.keys(SLAYER_MELEE_ENV), 'CAP']) delete process.env[key];
     const done = readDone(account).slice(), until = process.env.SLAYER_UNTIL ?? 'slayer', held = holdAccount(account);
+    await warmRoutePlans();
     for (const leg of nextLegs(done)) {
         if (hasStopFile(account, ROOT)) return held.end(false, 'stop file');
         const { args, env } = childOf(leg, account);

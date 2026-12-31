@@ -14,6 +14,7 @@ import { depositPack } from '../packages/core/src/deposit';
 import type { Session } from '../packages/core/src/inprocess';
 import { countById } from '../packages/core/src/inventory-count';
 import { hasStopFile } from '../packages/core/src/practice-paths';
+import { warmRoutePlans } from '../packages/core/src/route-plan';
 import { waitTicks, waitUntil } from '../packages/core/src/ticks';
 import { DUEL_RANGED_ENV } from '../packages/planner/src/specialists';
 import { withdrawItemsBatchFast } from '../packages/workers/src/bank-artisan/burst';
@@ -137,7 +138,7 @@ const kit: Play = async (s, stop) => {
 const worker = (name: string, script: string, args: string[] = [], env: Record<string, string> = {}): Leg => ({ name, script, args, env });
 const quest = (name: string, env: Record<string, string> = {}) =>
     worker(name, 'scripts/aio-quester.ts', ['sweep', name], { QUEST_SWEEP_STRICT_SOURCES: '1', ...env });
-const opening = (step: OpeningStep): Leg => ({ name: step, cap: 2_500, play: (s, stop, cap) => bankOpening(s, stop, cap, OPENING, step) });
+const opening = (step: OpeningStep): Leg => ({ name: step, cap: 4_000, play: (s, stop, cap) => bankOpening(s, stop, cap, OPENING, step) });
 
 export const MAXED_LEGS: readonly Leg[] = [
     { name: 'start', cap: 2_000, play: start },
@@ -213,6 +214,7 @@ async function runLegs(account: string): Promise<void> {
     for (const key of ['CAP', 'TARGET']) delete process.env[key];
     const from = process.env.MAXED_FROM ?? MAXED_LEGS[0]!.name, until = process.env.MAXED_UNTIL ?? 'slayer';
     const done = readDone(account).slice(), held = holdAccount(account, { danger });
+    await warmRoutePlans();
     let total = 0;
     for (const leg of MAXED_LEGS.slice(MAXED_LEGS.findIndex(l => l.name === from)).filter(l => !done.includes(l.name))) {
         if (hasStopFile(account, ROOT)) return held.end(false, 'stop file');
