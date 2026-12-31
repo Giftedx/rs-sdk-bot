@@ -747,6 +747,8 @@ export interface FastExternalReceiveOpts {
  returnIds?: readonly number[];
  dropUnwanted?: ReadonlySet<number>;
  minFreeSlots?: number;
+ /** Send the first accept with the last own offer, before the partner's offer is complete. The confirm still needs all of it. */
+ acceptWithLastOffer?: boolean;
  allowSingleModal?: boolean;
  maxDistance?: number;
  cooldownTicks?: number;
@@ -949,12 +951,13 @@ export async function fastTradeExternalReceive(
   for (const offer of sOffers) {
    acts.push(spec.direct({ type: 'clickComponentWithOption', componentId: TRADE_OFFER_INV, optionIndex: offer.op, slot: offer.slot, reason: 'SDK' }));
   }
-  const canAccept = myOfferComplete && opts.acceptOffer(st.theirOffer);
+  const theirsComplete = opts.acceptOffer(st.theirOffer);
+  const canAccept = myOfferComplete && (theirsComplete || (!!opts.acceptWithLastOffer && sOffers.length > 0));
   if (canAccept && sOffers.length <= 4) {
    if (!st.myAccepted) {
     acts.push(spec.direct({ type: 'clickComponent', componentId: TRADE_MAIN_ACCEPT, reason: 'SDK' }));
    }
-   if (st.partnerAccepted && sOffers.length <= 3) {
+   if (theirsComplete && sOffers.length <= 3 && (st.partnerAccepted || (!!opts.acceptWithLastOffer && st.myAccepted))) {
     sawConfirm = true;
     acts.push(spec.direct({ type: 'clickComponent', componentId: TRADE_CONFIRM_ACCEPT, reason: 'SDK' }));
    }

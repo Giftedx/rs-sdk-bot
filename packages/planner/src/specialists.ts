@@ -414,12 +414,13 @@ export const SPECIALIST_SPECS: readonly SpecialistSpec[] = [
         requiredSupplies: [
             supply(1617, 'Uncut diamond', 10, 'Crafting'),
             supply(1619, 'Uncut ruby', 5, 'Crafting'),
-            supply(1621, 'Uncut emerald', 2, 'Crafting'),
-            supply(1623, 'Uncut sapphire', 3, 'Crafting'),
-            supply(1625, 'Uncut opal', 20, 'Crafting'),
+            supply(1621, 'Uncut emerald', 3, 'Crafting'),
+            supply(1623, 'Uncut sapphire', 2, 'Crafting'),
+            supply(1625, 'Uncut opal', 13, 'Crafting'),
             supply(1631, 'Uncut dragonstone', 278, 'Crafting'),
             supply(1712, 'Amulet of glory(4)', 1, 'Crafting'),
             supply(1755, 'Chisel', 1, 'Crafting'),
+            supply(3345, 'Blamish myre shell', 2, 'Crafting'),
         ],
     },
     {
@@ -438,12 +439,13 @@ export const SPECIALIST_SPECS: readonly SpecialistSpec[] = [
         requiredSupplies: [
             supply(1617, 'Uncut diamond', 10, 'Crafting'),
             supply(1619, 'Uncut ruby', 5, 'Crafting'),
-            supply(1621, 'Uncut emerald', 2, 'Crafting'),
-            supply(1623, 'Uncut sapphire', 3, 'Crafting'),
-            supply(1625, 'Uncut opal', 20, 'Crafting'),
+            supply(1621, 'Uncut emerald', 3, 'Crafting'),
+            supply(1623, 'Uncut sapphire', 2, 'Crafting'),
+            supply(1625, 'Uncut opal', 13, 'Crafting'),
             supply(1631, 'Uncut dragonstone', 278, 'Crafting'),
             supply(1712, 'Amulet of glory(4)', 1, 'Crafting'),
             supply(1755, 'Chisel', 1, 'Crafting'),
+            supply(3345, 'Blamish myre shell', 2, 'Crafting'),
         ],
     },
     {

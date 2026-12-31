@@ -28,7 +28,7 @@ import {
  type SupplyEntry,
 } from './fast-skills-lib';
 import { TUTORIAL_PACK_IDS } from '../packages/workers/src/logistics/specialist-supply';
-import { craftAtEdgevilleBank, cutOpals, EDGE_GEMS, EDGE_GIVE, EDGE_OPALS, EDGE_RESERVE_OPALS } from './crafting-edge-route';
+import { craftAtEdgevilleBank, cutOpals, EDGE_GEMS, EDGE_GIVE, EDGE_OPALS } from './crafting-edge-route';
 import { sumCounts } from '../packages/core/src/inventory-count';
 
 export interface CraftingGemTier {
@@ -292,12 +292,13 @@ export const CRAFTING_CW_DIAMOND_SUPPLY_BILL: readonly SupplyEntry[] = [
 export const CRAFTING_EDGE_SUPPLY_BILL: readonly SupplyEntry[] = [
  { itemId: ITEM_IDS.amulet_of_glory_4, item: 'Amulet of glory(4)', count: 1 },
  { itemId: ITEM_IDS.chisel, item: 'Chisel', count: 1 },
- { itemId: ITEM_IDS.uncut_opal, item: 'Uncut opal', count: EDGE_OPALS + EDGE_RESERVE_OPALS },
- { itemId: ITEM_IDS.uncut_sapphire, item: 'Uncut sapphire', count: EDGE_GEMS[0]!.count },
- { itemId: ITEM_IDS.uncut_emerald, item: 'Uncut emerald', count: EDGE_GEMS[1]!.count },
- { itemId: ITEM_IDS.uncut_ruby, item: 'Uncut ruby', count: EDGE_GEMS[2]!.count },
- { itemId: ITEM_IDS.uncut_diamond, item: 'Uncut diamond', count: EDGE_GEMS[3]!.count },
- { itemId: ITEM_IDS.uncut_dragonstone, item: 'Uncut dragonstone', count: EDGE_GEMS[4]!.count },
+ { itemId: ITEM_IDS.uncut_opal, item: 'Uncut opal', count: EDGE_OPALS },
+ { itemId: EDGE_GEMS[0]!.id, item: 'Blamish myre shell', count: EDGE_GEMS[0]!.count },
+ { itemId: ITEM_IDS.uncut_sapphire, item: 'Uncut sapphire', count: EDGE_GEMS[1]!.count },
+ { itemId: ITEM_IDS.uncut_emerald, item: 'Uncut emerald', count: EDGE_GEMS[2]!.count },
+ { itemId: ITEM_IDS.uncut_ruby, item: 'Uncut ruby', count: EDGE_GEMS[3]!.count },
+ { itemId: ITEM_IDS.uncut_diamond, item: 'Uncut diamond', count: EDGE_GEMS[4]!.count },
+ { itemId: ITEM_IDS.uncut_dragonstone, item: 'Uncut dragonstone', count: EDGE_GEMS[5]!.count },
 ];
 
 // Pack ordered { id, count } queues into fixed-size (27-gem) CW chest cycles cleanly.
@@ -1177,8 +1178,10 @@ async function runCraftingEdge(
  await skipTutorial2Ticks(spec, deadline);
  await fastTradeExternalReceive(spec, supplierNames, {
   acceptOffer: offer => EDGE_GIVE.every(g => countItem(offer, g.id) >= g.count),
-  // Four tutorial items are dropped with the request and ten go into the offer, five a tick. The runes left are dropped on the walk.
-  returnIds: TUTORIAL_PACK_IDS.slice(4, 14),
+  // Four tutorial items are dropped with the request and nine go into the offer. The accept goes with the last four, so the
+  // trade takes the same ticks whichever player the server handles first. The runes left are dropped on the walk.
+  returnIds: TUTORIAL_PACK_IDS.slice(4, 13),
+  acceptWithLastOffer: true,
   dropUnwanted: new Set<number>(),
   minFreeSlots: 14,
   deadlineTick: deadline,
