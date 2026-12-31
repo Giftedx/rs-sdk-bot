@@ -59,6 +59,7 @@ export const BLOCKED_AIO_KEYS: ReadonlySet<string> = new Set([
     'skiller:herblore:specialist',
     'skiller:runecraft:specialist',
     'skiller:magic:specialist',
+    'skiller:magic:specialist-arena',
     'skiller:magic:orbs-at-site',
     'skiller:prayer:specialist',
     'skiller:agility:specialist',
