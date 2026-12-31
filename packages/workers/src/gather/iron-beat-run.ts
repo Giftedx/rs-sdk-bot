@@ -1,6 +1,7 @@
 // Iron at the hobgoblin mine (Wilderness level 31) with a helper player that casts on the miner. The rule is in iron-beat.ts.
 // The miner sends a signal for each cast, because both must act on one server tick. The helper runs in the same process (bench) or in its own
 // process on the same PC (scripts/companion-caster.ts).
+import { endLoginHold, holdForLogin } from '../../../core/src/login-hold';
 import { createSocket } from 'node:dgram';
 import type { Session } from '../../../core/src/inprocess';
 import { componentId } from '../../../core/src/logout';
@@ -129,7 +130,6 @@ export class IronBeatCaster {
     private wake?: () => void;
     /** The tick of the last step without a signal. */
     private unheard = -1;
-    private logs = -1e9;
     /** The tick count of the helper minus the tick count of the miner. */
     private ahead?: number;
     /** Ticks without a signal since the last one. Infinity: the miner sent none. */
@@ -150,7 +150,6 @@ export class IronBeatCaster {
     }
 
     signal(tick: number, cast: boolean): void {
-        if (this.logs++ < 160) console.log(`SIG got=${tick} cast=${cast} n=${this.s.tick()} unheard=${this.unheard} wake=${!!this.wake} ahead=${this.ahead} quiet=${this.quiet} at=${performance.now().toFixed(1)}`);
         // A signal that waits keeps its cast: a late cast is better than none.
         this.inbox = { tick, cast: cast || !!this.inbox?.cast };
         // The step of this tick ended without a signal, so this one belongs to it. Kept for the next tick, it would make each later one a tick late.
@@ -172,13 +171,16 @@ export class IronBeatCaster {
     private async heard(): Promise<boolean> {
         const n = this.s.tick(), due = () => !!this.inbox && (this.ahead === undefined || this.inbox.tick + this.ahead >= n);
         this.unheard = -1;
-        if (this.logs++ < 160) console.log(`SIG step n=${n} due=${due()} inbox=${this.inbox?.tick} ahead=${this.ahead} quiet=${this.quiet} at=${performance.now().toFixed(1)}`);
         if (!due() && this.quiet < 3) {
+            // Practice only: the world waits for this program too. Without the hold the cast reaches the engine one tick late.
+            const hold = `signal:${this.miner}`;
+            holdForLogin(hold);
             await new Promise<void>(ok => {
                 const timer = setTimeout(ok, SIGNAL_MS);
                 this.wake = () => { if (due()) { clearTimeout(timer); ok(); } };
             });
             this.wake = undefined;
+            endLoginHold(hold);
         }
         const fresh = due(), got = this.answer();
         // Only old signals: the two tick counts moved apart, so learn the distance again.
@@ -192,7 +194,7 @@ export class IronBeatCaster {
     async step(): Promise<void> {
         const t = this.target(), at = pos(this.s), n = this.s.tick(), xp = this.s.sdk.getSkillXp('Magic') ?? 0;
         if (!at) return;
-        if (xp > this.xp) { this.xp = xp; if (!this.landed) this.logs = 0; this.landed = true; }
+        if (xp > this.xp) { this.xp = xp; this.landed = true; }
         await eat(this.s);
         // An open level message blocks a cast. The server then walks the helper to the miner and out of its squares. Two levels open two messages.
         const st = this.s.sdk.getState();
