@@ -2158,8 +2158,6 @@ const PAID_START: Readonly<Record<string, (spec: StepRow) => StepRow>> = {
         strictSweep('waterfall', 'Waterfall Quest'),
     ] }),
 };
-/** The cakes for the first hits of the rock crabs: from Defence 60 on one crab in ten hits, for one hitpoint. */
-const CRAB_CAKES = 12;
 /** What each cut of an order (ironman-schedule.ts ORDER_CUTS) changes in the steps of a row, after the quest moves. */
 const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) => StepRow>>>> = {
     'camp-99': {
@@ -2212,7 +2210,8 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
         waterfall: spec => {
             const paid = PAID_START.waterfall!(spec);
             return { ...paid, steps: [...paid.steps,
-                { text: `scripts/route/stall-cakes.ts ${CRAB_CAKES} BANK_PACK=1`, skipAtLevel: { skill: 'Defence', level: 60 }, skipIfOwnedIds: [1891], skipIfOwnedMin: CRAB_CAKES },
+                // No meals from the stall: with Defence as the trained skill the account never fell below 10 hitpoints in the east half
+                // (hosted runs 52928558764 and 52929857929). The bank trip cost 250 to 520 ticks and left the scimitar in the bank.
                 { text: 'scripts/iron-crabs.ts -- SKILL=defence CAP=10000', trains: { skill: 'Defence', level: 99 } },
             ] };
         },

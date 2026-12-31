@@ -6,6 +6,7 @@
 import { existsSync } from 'node:fs';
 import type { Session } from '../packages/core/src/inprocess';
 import { accountOf, finish, getWorld, openBot } from '../packages/core/src/bot';
+import { KEBAB } from './iron-thief-lib';
 import { goTo } from '../packages/core/src/walk';
 import { holdSessionEater } from '../packages/core/src/sustain';
 import { hpFloorOf } from '../packages/core/src/hp-floor';
@@ -14,7 +15,7 @@ import { setCombatStyleSeen } from '../packages/core/src/open-board-style';
 import { waitTicks, waitUntil } from '../packages/core/src/ticks';
 import { equipBatchFastOrBot } from '../packages/workers/src/combat/tick-combat';
 import { giantStyle } from '../packages/workers/src/combat/melee-gather';
-import { Areas, attackOp, bestWeapon, CRAB_EDGE, CRAB_FIELD, eatLine, inField, pickCrab, wakeTile, type CrabNpc } from './iron-crabs-lib';
+import { Areas, attackOp, bestWeapon, CRAB_EDGE, REST_SPOT, CRAB_FIELD, eatLine, inField, pickCrab, wakeTile, type CrabNpc } from './iron-crabs-lib';
 
 /** The walk to a new area starts here at the first gap between two crabs, and here in any case (the rule: 1,000). */
 const AREA_TICKS = 880, AREA_LAST = 960;
@@ -39,7 +40,8 @@ if (import.meta.main) {
     const maxHp = () => s.sdk.getSkill('Hitpoints')?.baseLevel ?? 10;
     const level = () => s.sdk.getSkill(skill)?.baseLevel ?? 1;
     const xp = () => s.sdk.getSkillXp(skill) ?? 0;
-    const foods = new Set(mealIds());
+    // The kebabs that the thief has left count as well.
+    const foods = new Set([...mealIds(), KEBAB]);
     const meals = () => s.sdk.getInventory().filter(i => foods.has(i.id));
     const stopRequested = () => existsSync(`.practice/stop-${account}`) || existsSync('.practice/stop-all');
     const over = () => !!ended || stopRequested() || elapsed() >= cap;
@@ -84,7 +86,7 @@ if (import.meta.main) {
             } else if (hp() <= eatLine(near, maxHp()) && hp() < (s.sdk.getSkill('Hitpoints')?.baseLevel ?? 10)) {
                 // No meal left: out of the reach of the crabs until some hitpoints are back.
                 rests++; target = -1;
-                await goTo(s, await getWorld(), { x: CRAB_EDGE.x, z: CRAB_EDGE.z - 24, level: 0 }, accountOf(s));
+                await goTo(s, await getWorld(), { ...REST_SPOT, level: 0 }, accountOf(s));
                 await waitUntil(s, () => over() || hp() >= Math.min(s.sdk.getSkill('Hitpoints')?.baseLevel ?? 10, eatLine(3, maxHp()) + 6), { timeoutTicks: 1_500 });
                 await goTo(s, await getWorld(), { ...CRAB_EDGE, level: 0 }, accountOf(s));
                 continue;

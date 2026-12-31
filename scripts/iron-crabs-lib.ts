@@ -11,8 +11,11 @@ type Spot = { x: number; z: number };
  */
 export const CRAB_FIELD = { minX: 2690, maxX: 2722, minZ: 3711, maxZ: 3736, stops: [{ x: 2704, z: 3724 }, { x: 2706, z: 3718 }, { x: 2714, z: 3722 }, { x: 2698, z: 3721 }] };
 const ZONE = 21;
-/** Spots outside the field for a new area: south, east and west of it, 15 tiles or so from the rocks. */
-export const AREA_SPOTS: readonly Spot[] = [{ x: 2706, z: 3700 }, { x: 2684, z: 3704 }, { x: 2726, z: 3704 }];
+/** Spots outside the field for a new area, 13 tiles or so from the rocks. Each has a route from the field: (2684,3704) has none
+ * (hosted run 52929857929). */
+export const AREA_SPOTS: readonly Spot[] = [{ x: 2706, z: 3700 }, { x: 2690, z: 3698 }, { x: 2726, z: 3704 }];
+/** Out of the reach of the crabs, to rest without a meal. */
+export const REST_SPOT: Spot = { x: 2690, z: 3698 };
 /**
  * A rock wakes only for a player who came into a new area in the last 1,000 ticks (engine Player.ts updateAfkZones): the two last areas
  * count, each 21 by 21 tiles round the tile where the player came in. This follows the same rule.
