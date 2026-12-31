@@ -1,0 +1,69 @@
+// The Duel Arena's own rules and texts (vendor content scripts/minigames/game_duelarena), with no session: the interface
+// ids, the end of a duel, the check of the two duel screens, and the fight options of a duel.
+import { playerNameForms } from '../../../../vendor/rs-sdk/sdk/action-quantity';
+import type { FightOptions } from './types';
+
+/** Interface ids (content pack/interface.pack) and the varp of the duel rules (pack/varp.pack). */
+export const DUEL_UI = {
+    select: 6575, selectOwn: 6669, selectOther: 6670, selectAccept: 6674,
+    confirm: 6412, confirmOwn: 6507, confirmOther: 6508, confirmOwnText: 6516, confirmOtherText: 6517, confirmAccept: 6520,
+    win: 6733,
+} as const;
+export const DUEL_OPTIONS_VARP = 286;
+/** Player option 1 in the challenge area; the fight option is 2, as in the Wilderness. */
+export const CHALLENGE_OP = 1;
+export const NOTHING_STAKED = 'Absolutely nothing!';
+/** Where a finished duel puts both players (duel_arena_finish.rs2 duel_reset_all). */
+const RETURN_AREA = { x1: 3355, x2: 3379, z1: 3267, z2: 3279 } as const;
+export const inReturnArea = (p: { x: number; z: number }): boolean =>
+    p.x >= RETURN_AREA.x1 && p.x <= RETURN_AREA.x2 && p.z >= RETURN_AREA.z1 && p.z <= RETURN_AREA.z2;
+/** The tile beside the bank chest at (3381, 3268), inside the challenge area. */
+export const DUEL_POST = { x: 3380, z: 3269 } as const;
+
+const plain = (text: string) => text.trim().toLowerCase().replace(/[_\u00a0]/g, ' ');
+
+/** The outcome that a game message gives a duel against `rival`, or null for any other text. */
+export function duelEnd(text: string, rival: string): 'kill' | 'died' | 'lost' | null {
+    const t = plain(text);
+    if (t === 'oh dear you are dead!') return 'died';
+    if (t === 'your opponent timed out, there was no winner!' || t === 'your duel ended in an honourable draw.') return 'lost';
+    for (const form of [rival, ...playerNameForms(rival)]) {
+        const name = plain(form);
+        if (t === `well done! you have defeated ${name}!` || t === `well done! ${name} resigned!`) return 'kill';
+    }
+    return null;
+}
+
+/** Fight options for a duel: no way out, no Protect Item (a duel death costs no item), and no skull rule. */
+export function arenaOptions(o: FightOptions): FightOptions {
+    return {
+        ...o, arena: true, protectItem: false, exitOnDanger: false, neverSkull: false, flee: false,
+        escapeAt: undefined, escapeOutnumbered: undefined, escapeSpell: undefined, escapeLatch: undefined,
+        escapeRoute: false, maxWild: undefined, maxDistance: undefined,
+    };
+}
+
+export type DuelScreen = {
+    /** Item ids of both stake panels; an unknown panel is null. */
+    own: readonly number[] | null; other: readonly number[] | null;
+    /** The bits of the duel rules; undefined when the client does not show them. */
+    rules: number | undefined;
+    /** The two stake texts of the second screen; undefined on the first screen. */
+    ownText?: string; otherText?: string;
+};
+/** Why a duel screen must not be accepted, or null when nobody staked and no rule is set. Unknown is a refusal. */
+export function duelRefusal(d: DuelScreen): string | null {
+    if (!d.own || !d.other) return 'a stake panel is not readable';
+    if (d.own.length || d.other.length) return `a stake is on the screen (${d.own.length} ours, ${d.other.length} theirs)`;
+    if (d.rules === undefined) return 'the duel rules are not readable';
+    if (d.rules !== 0) return `duel rules are set (${d.rules})`;
+    for (const text of [d.ownText, d.otherText]) if (text !== undefined && text !== NOTHING_STAKED) return `the stake text reads "${text}"`;
+    return null;
+}
+
+export type DuelVerdict = 'win' | 'loss' | 'draw';
+/** As sparScore: a win is 200 plus the damage margin, a loss -200 plus the margin, a draw the margin alone. */
+export function duelScore(verdict: DuelVerdict, dealt: number, taken: number): number {
+    const margin = Math.max(-99, Math.min(99, dealt - taken));
+    return (verdict === 'win' ? 200 : verdict === 'loss' ? -200 : 0) + margin;
+}

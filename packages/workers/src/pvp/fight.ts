@@ -6,6 +6,7 @@
 // against Protect from Magic and leaves 5 ticks of immunity (pvp_magic.rs2:11-36, 85-104, 156); the attackable
 // range is the lower Wilderness level (wilderness_levels.rs2:4-16, pvp_combat.rs2:32-48).
 // Usage: bun scripts/pk.ts <bot> <target name> [CAP ticks]; practice only until a live pilot is qualified.
+import { arenaOptions, duelEnd } from './duel-rules';
 import { loadGear } from '../../../knowledge/src/gear-query';
 import { gearByDebugname, itemsById } from '../../../knowledge/src/runtime-catalog';
 import { objPack } from '../../../core/src/obj-pack';
@@ -632,7 +633,7 @@ export const meleeWeaponDelay = (ids: readonly number[] | undefined, names = get
 };
 
 // Food best first by heal; any other item with an Eat option comes after these.
-export const FOOD_ORDER = [/^shark$/i, /^cooked karambwan$/i, /^swordfish$/i, /^lobster$/i, /^bass$/i, /^tuna$/i, /^salmon$/i, /^trout$/i, /^pike$/i];
+export const FOOD_ORDER = [/^manta ray$/i, /^sea turtle$/i, /^shark$/i, /^cooked karambwan$/i, /^swordfish$/i, /^lobster$/i, /^bass$/i, /^tuna$/i, /^salmon$/i, /^trout$/i, /^pike$/i];
 const EAT_OPT_RE = /^eat$/i;
 function hasEatOption(opts: readonly { text: string }[] | undefined): boolean {
     if (!opts) return false;
@@ -1093,7 +1094,8 @@ export async function fightPlayer(s: Session, targetName: string, o: FightOption
     const holdPrayers = () => { prayer.held ??= holdSessionPrayer(s.sdk); };
     // A gang or peace account (pk-names.ts) gets no first hit in any worker: the never-skull gate holds the attack until
     // it attacks this account.
-    const opts = !o.neverSkull && noFirstHit(targetName) ? { ...o, neverSkull: true, skullHeldOk: true } : o;
+    // A duel of the Duel Arena is agreed by both players and gives no skull, so it takes the arena's options instead.
+    const opts = o.arena ? arenaOptions(o) : !o.neverSkull && noFirstHit(targetName) ? { ...o, neverSkull: true, skullHeldOk: true } : o;
     try { return await fightLoop(s, targetName, opts, eater.ateAt + 3, holdPrayers); } finally { prayer.held?.release(); eater.release(); }
 }
 
@@ -1302,7 +1304,12 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
             const msgKey = `${id}:${m.text.trim().toLowerCase()}`;
             // A dead player stands at its respawn point, and an attack click that is still in hand would walk our account
             // after it: a walk to our own tile ends that click.
-            if (m.type === 0 && killMessage(m.text, targetName)) {
+            if (o.arena && isGameText(m)) {
+                const end = duelEnd(m.text, targetName);
+                // No kill receipt: a duel is no player kill, and the loser keeps its items.
+                if (end) { result.outcome = end; log(`PK duel ${end} against ${targetName} after ${result.ticks} ticks`); return result; }
+            }
+            if (m.type === 0 && !o.arena && killMessage(m.text, targetName)) {
                 if (o.seenKillKeys?.has(msgKey)) continue;
                 o.seenKillKeys?.add(msgKey);
                 if (typeof sdk.sendWalk === 'function') void sdk.sendWalk(at.x, at.z);
@@ -1761,7 +1768,7 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
             }
             continue;
         }
-        if (!attackable({ z: at.z, combatLevel: me.combatLevel }, target)) {
+        if (!o.arena && !attackable({ z: at.z, combatLevel: me.combatLevel }, target)) {
             if (wildernessLevel(target.z) === 0) { result.outcome = 'lost'; return result; }
             if (unattackableSince < 0) unattackableSince = now;
             else if (now - unattackableSince >= 6) { result.outcome = 'lost'; return result; }

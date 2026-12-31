@@ -1,0 +1,364 @@
+// Duel Arena: one account fights one named player again and again, with no stake.
+// Each round: refit at the bank chest, drink the boost potions there (a duel keeps a boost), read the fight options,
+// challenge, check both duel screens, fight, write one record. A stake or a duel rule on a screen ends the run.
+// The fight options are a JSON file that is read before each duel, so a change needs no restart and no release:
+//   .practice/duel/<account>.json    {"label":"v2","options":{"eatAt":55}}   (added to scripts/pk-champion.json)
+// The records go to .practice/duel/<account>.ndjson, one line for each duel.
+// Usage: bun scripts/aio-pvp.ts <account> duel <rival> [duels, default 10] [KEY=value ...]
+//   DUEL_KIT=<kit>        the kit (packages/core/src/pk-kits/kits.ts), default duel-plate-open
+//   DUEL_WAIT=<ticks>     how long the account waits for the rival's challenge or answer, default 1500
+//   DUEL_PARTNER=1        practice: the rival is an own account of this process, and it runs the same loop
+//   DUEL_CUT=1            practice: the partner loses its connection in the last duel
+import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { join } from 'node:path';
+import type { Session } from '../../../core/src/inprocess';
+import { depositAllFast, withdrawManyFast, type BankFastSession } from '../../../core/src/bank-fast';
+import { leaveBank, openBankOrChest, type ChestBankSession } from '../../../core/src/bank-trip';
+import { isGameText } from '../../../core/src/game-messages';
+import { kitItems, kitOf, kitOptions, kitSwitches } from '../../../core/src/pk-kits/kits';
+import { itemId } from '../../../core/src/pk-kits/model';
+import { PLANNED_WAIT_MAX_TICKS } from '../../../core/src/planned-wait';
+import { waitTicks, waitUntil } from '../../../core/src/ticks';
+import { declarePlannedWait } from '../../../core/src/status';
+import { isStopFilePresent } from '../stop';
+import { CHALLENGE_OP, DUEL_OPTIONS_VARP, DUEL_POST, DUEL_UI, duelEnd, duelRefusal, duelScore, inReturnArea, type DuelScreen, type DuelVerdict } from './duel-rules';
+import { fightPlayer, ITEMS, nextTick, type FightResult } from './fight';
+import { countRoll, sparOptions, type Rolls } from './pk-spar';
+import { REPO_ROOT } from './types';
+
+const FOODS = ['mantaray', 'seaturtle', 'shark'] as const;
+const VIAL = 229;
+/** Doses of a potion, fullest first (fight.ts ITEMS has them in that order). */
+const BOOSTS: readonly { name: string; skill?: string; ids: readonly number[] }[] = [
+    { name: 'super strength', skill: 'Strength', ids: ITEMS.superStrength },
+    { name: 'super attack', skill: 'Attack', ids: ITEMS.superAttack },
+    { name: 'super defence', skill: 'Defence', ids: ITEMS.superDefence },
+    { name: 'ranging potion', skill: 'Ranged', ids: ITEMS.rangingPotion },
+    { name: 'magic potion', skill: 'Magic', ids: ITEMS.magicPotion },
+    // It also stops a poisoned weapon for a time, so the pack needs no slot for it.
+    { name: 'antipoison', ids: ITEMS.antipoison },
+];
+/** The fight ends at the arena's own limit of 6,000 ticks. */
+const FIGHT_CAP = 6000;
+
+type Stack = { id: number; count: number };
+const countOf = (rows: readonly Stack[] | undefined, id: number) => (rows ?? []).reduce((n, r) => n + (r.id === id ? r.count : 0), 0);
+
+export type DuelPlan = {
+    worn: readonly { id: number; count: number; slot: number }[];
+    /** Non-food pack items with the count to start a duel with. */
+    carried: readonly Stack[];
+    food: number; foods: readonly number[];
+};
+export function duelPlan(kit: string): DuelPlan {
+    const { equipment, inventory } = kitItems(kit), spec = kitOf(kit), first = itemId(spec.foodItem ?? 'shark');
+    const carried = new Map<number, number>();
+    for (const i of inventory) if (i.id !== first) carried.set(i.id, (carried.get(i.id) ?? 0) + i.count);
+    return { worn: equipment, carried: [...carried].map(([id, count]) => ({ id, count })), food: spec.food, foods: [...new Set([first, ...FOODS.map(itemId)])] };
+}
+
+/** What a pack lacks for the next duel. A stack of runes or arrows is refilled when it is under a third. */
+export function duelNeeds(plan: DuelPlan, pack: readonly Stack[], worn: readonly Stack[], bank: readonly Stack[]): { id: number; amount: number }[] {
+    const need: { id: number; amount: number }[] = [];
+    const add = (id: number, amount: number) => { if (amount > 0) need.push({ id, amount }); };
+    const take = (id: number, amount: number) => add(id, Math.min(amount, countOf(bank, id)));
+    for (const w of plan.worn) {
+        const have = countOf(pack, w.id) + countOf(worn, w.id);
+        if (w.count > 1 ? have < w.count / 3 : have < 1) take(w.id, w.count - have);
+    }
+    for (const c of plan.carried) {
+        const have = countOf(pack, c.id) + countOf(worn, c.id);
+        if (c.count > 10 ? have < c.count / 3 : have < c.count) take(c.id, c.count - have);
+    }
+    let food = plan.food - plan.foods.reduce((n, id) => n + countOf(pack, id), 0);
+    for (const id of plan.foods) {
+        const got = Math.min(Math.max(0, food), countOf(bank, id));
+        add(id, got);
+        food -= got;
+    }
+    return need;
+}
+
+/** The items of the kit that an account no longer has: a duel must cost supplies only. */
+export function duelGearLost(plan: DuelPlan, had: ReadonlySet<number>, pack: readonly Stack[], worn: readonly Stack[]): number[] {
+    const recoil = itemId('ring_of_recoil');
+    const gear = [...plan.worn.filter(w => w.count === 1 && w.id !== recoil), ...plan.carried.filter(c => c.count === 1)].map(g => g.id);
+    return [...new Set(gear)].filter(id => had.has(id) && !countOf(pack, id) && !countOf(worn, id));
+}
+
+export type DuelProfile = { label: string; json: string };
+export const CHAMPION_PROFILE: DuelProfile = { label: 'champion', json: '{}' };
+/** The fight options for the next duel. A missing file is the champion; a broken file keeps the last good profile. */
+export function readDuelProfile(text: string | null, last: DuelProfile, check: (json: string) => unknown): { profile: DuelProfile; error?: string } {
+    if (text === null) return { profile: CHAMPION_PROFILE };
+    try {
+        const raw = JSON.parse(text) as { label?: unknown; options?: unknown };
+        if (!raw || typeof raw !== 'object' || !raw.options || typeof raw.options !== 'object' || Array.isArray(raw.options)) throw Error('no "options" object');
+        const json = JSON.stringify(raw.options);
+        check(json);
+        return { profile: { label: typeof raw.label === 'string' && raw.label ? raw.label : createHash('sha256').update(json).digest('hex').slice(0, 8), json } };
+    } catch (e) { return { profile: last, error: e instanceof Error ? e.message : String(e) }; }
+}
+
+export type DuelRecord = {
+    at: string; account: string; rival: string; kit: string; profile: string; verdict: DuelVerdict; score: number;
+    ticks: number; dealt: number; taken: number; eaten: number; specs: number; freezes: number; attacks: FightResult['attacks'];
+    /** Attacks of the rival that this client saw, and how many met the right protect prayer. */
+    rolls: Rolls;
+    foodLeft: number;
+    /** Ticks from the end of the last duel to "FIGHT!"; null for the first. */
+    gap: number | null;
+};
+export type DuelRun = { records: DuelRecord[]; stop: string | null };
+export type DuelConfig = {
+    rival: string; duels: number; kit: string; waitTicks: number; dir: string;
+    log: (line: string) => void; halt: () => boolean;
+    /** Called at the first tick of each fight. */
+    onFight?: (duel: number) => void;
+};
+
+type ClientView = {
+    var?: number[]; mainModalId?: number; localPlayer?: { chatMessage?: string | null } | null;
+    ifType?(id: number): { text?: string | null; linkObjType?: ArrayLike<number> | null } | undefined;
+};
+const viewOf = (s: Session) => s.client as unknown as ClientView;
+const modalOf = (s: Session) => viewOf(s).mainModalId ?? -1;
+/** The item ids of an interface inventory, or null when the client has none. */
+const panel = (c: ClientView, id: number): number[] | null => {
+    const slots = c.ifType?.(id)?.linkObjType;
+    return slots ? Array.from(slots).filter(raw => raw > 0).map(raw => raw - 1) : null;
+};
+export function readDuelScreen(c: ClientView, second: boolean): DuelScreen {
+    const text = (id: number) => c.ifType?.(id)?.text ?? '';
+    return {
+        own: panel(c, second ? DUEL_UI.confirmOwn : DUEL_UI.selectOwn), other: panel(c, second ? DUEL_UI.confirmOther : DUEL_UI.selectOther),
+        rules: c.var?.[DUEL_OPTIONS_VARP],
+        ...(second ? { ownText: text(DUEL_UI.confirmOwnText), otherText: text(DUEL_UI.confirmOtherText) } : {}),
+    };
+}
+const nameKey = (name: string) => name.trim().toLowerCase().replace(/[_\u00a0]/g, ' ');
+
+async function useAll(s: Session, items: () => { slot: number; op: number }[], turns: number): Promise<void> {
+    for (let turn = 0; turn < turns; turn++) {
+        const now = items().slice(0, 5);
+        if (!now.length) return;
+        for (const i of now) void s.sdk.sendUseItem(i.slot, i.op);
+        if (!await nextTick(s)) return;
+    }
+}
+const packOp = (s: Session, ids: readonly number[], verb: RegExp) => {
+    const item = s.sdk.getState()?.inventory.find(i => ids.includes(i.id));
+    const op = item?.optionsWithIndex.find(o => verb.test(o.text));
+    return item && op ? { slot: item.slot, op: op.opIndex } : null;
+};
+/** Wears each piece of the kit that lies in the pack: a duel puts the arrows that were shot back in the pack. */
+const wearKit = (s: Session, plan: DuelPlan) => useAll(s, () => {
+    const worn = s.sdk.getState()?.equipment ?? [];
+    return plan.worn.filter(w => !countOf(worn, w.id) || w.slot === 13).flatMap(w => packOp(s, [w.id], /^(Wield|Wear)$/i) ?? []);
+}, 6);
+
+async function openChest(s: Session): Promise<string | null> {
+    const me = s.sdk.getState()?.player;
+    if (me && Math.max(Math.abs(me.worldX - DUEL_POST.x), Math.abs(me.worldZ - DUEL_POST.z)) > 3) {
+        void s.sdk.sendWalk(DUEL_POST.x, DUEL_POST.z, true);
+        await waitUntil(s, st => Math.max(Math.abs(st.player.worldX - DUEL_POST.x), Math.abs(st.player.worldZ - DUEL_POST.z)) <= 3, { timeoutTicks: 45 });
+    }
+    const opened = await openBankOrChest(s as unknown as ChestBankSession);
+    return opened.success ? null : `bank not open: ${opened.message ?? 'no reason'}`;
+}
+
+/** Drinks the boosts from the bank and fills the pack. Returns why the account cannot fight, or null. */
+async function refit(s: Session, plan: DuelPlan, log: (line: string) => void): Promise<string | null> {
+    const bankS = s as unknown as BankFastSession;
+    if (modalOf(s) !== -1) { void s.sdk.sendCloseModal(); await waitTicks(s, 1); }
+    await wearKit(s, plan);
+    let shut = await openChest(s);
+    if (shut) return shut;
+    const state = () => s.sdk.getState()!;
+    const bank = () => state().bank?.items ?? [];
+    const low = (b: (typeof BOOSTS)[number]) => { const k = state().skills.find(x => x.name === b.skill); return !b.skill || !k || k.level < k.baseLevel + 3; };
+    // The emptiest potion first, so the bank keeps no pile of single doses.
+    const drinks = BOOSTS.filter(low).flatMap(b => { const id = [...b.ids].reverse().find(i => countOf(bank(), i) > 0); return id === undefined ? [] : [{ ...b, id }]; });
+    if (drinks.length) {
+        if (28 - state().inventory.length < drinks.length) await depositAllFast(bankS, plan.foods.map(id => ({ id })) as never);
+        await withdrawManyFast(bankS, drinks.map(d => ({ id: d.id, amount: 1 })));
+        await leaveBank(s as never);
+        for (const d of drinks) {
+            const op = packOp(s, d.ids, /^Drink$/i);
+            if (!op) { log(`DUEL no ${d.name} to drink`); continue; }
+            const before = JSON.stringify(state().inventory.find(i => i.slot === op.slot));
+            void s.sdk.sendUseItem(op.slot, op.op);
+            await waitUntil(s, st => JSON.stringify(st.inventory.find((i: { slot: number }) => i.slot === op.slot)) !== before, { timeoutTicks: 4 });
+            await waitTicks(s, 2);
+        }
+        shut = await openChest(s);
+        if (shut) return shut;
+    }
+    const keep = new Set([...plan.carried.map(c => c.id), ...plan.worn.map(w => w.id), ...plan.foods]);
+    const waste = [...new Set(state().inventory.map(i => i.id))].filter(id => !keep.has(id) || id === VIAL);
+    if (waste.length) await depositAllFast(bankS, waste.map(id => ({ id })) as never);
+    const need = duelNeeds(plan, state().inventory, state().equipment, bank());
+    if (need.length) await withdrawManyFast(bankS, need);
+    await leaveBank(s as never);
+    await wearKit(s, plan);
+    const food = plan.foods.reduce((n, id) => n + countOf(state().inventory, id), 0);
+    if (food < Math.ceil(plan.food / 2)) return `only ${food} food for a duel`;
+    const bare = plan.worn.filter(w => w.slot !== 12 && !countOf(state().equipment, w.id));
+    if (bare.length) log(`DUEL not worn: ${bare.map(b => b.id).join(',')}`);
+    return null;
+}
+
+/** Challenges the rival and accepts both screens. Returns null when the server took the duel, else the reason to stop. */
+async function agree(s: Session, cfg: DuelConfig): Promise<string | null> {
+    const start = s.tick(), want = nameKey(cfg.rival);
+    // The wait for a rival is no stall.
+    declarePlannedWait(s, 'duel rival', Math.min(cfg.waitTicks, PLANNED_WAIT_MAX_TICKS));
+    let challengeAt = start, acceptAt = start, shown = -1, badSince = -1;
+    for (;;) {
+        if (!await nextTick(s)) return 'session ended';
+        const now = s.tick(), state = s.sdk.getState(), modal = modalOf(s);
+        if (!state?.player) continue;
+        if (state.gameMessages.some(m => m.tick >= start && isGameText(m) && /^accepted stake and duel options\.$/i.test(m.text.trim()))) return null;
+        const second = modal === DUEL_UI.confirm;
+        if (modal === DUEL_UI.select || second) {
+            // The panels arrive with the screen: the check runs from the next tick on.
+            if (modal !== shown) { shown = modal; acceptAt = now + 1; badSince = -1; continue; }
+            const refusal = duelRefusal(readDuelScreen(viewOf(s), second));
+            if (refusal) {
+                if (badSince < 0) { badSince = now; cfg.log(`DUEL not accepted: ${refusal}`); }
+                // The rival can clear its stake or rule on the first screen. The second screen is final.
+                if (second || now - badSince > 25) { void s.sdk.sendCloseModal(); return refusal; }
+                continue;
+            }
+            badSince = -1;
+            if (now >= acceptAt) { void s.sdk.sendClickComponent(second ? DUEL_UI.confirmAccept : DUEL_UI.selectAccept); acceptAt = now + 5; }
+            continue;
+        }
+        shown = -1;
+        if (now - start > cfg.waitTicks) return `no duel with ${cfg.rival} in ${cfg.waitTicks} ticks`;
+        if (cfg.halt()) return 'stop requested';
+        if (modal !== -1) { void s.sdk.sendCloseModal(); continue; }
+        const rival = state.nearbyPlayers.find(p => nameKey(p.name) === want);
+        if (rival && now >= challengeAt) { void s.sdk.sendInteractPlayer(rival.index, CHALLENGE_OP); challengeAt = now + 6; }
+    }
+}
+
+/** Waits for "FIGHT!", fights to the end of the duel and returns to the challenge area. */
+async function fightDuel(s: Session, cfg: DuelConfig, profile: DuelProfile, duel: number): Promise<(Omit<DuelRecord, 'gap'> & { from: number; to: number }) | string> {
+    const agreed = s.tick();
+    // The countdown is 8 ticks after the jump into the arena (duel_arena_start.rs2). A missed text starts the fight late, not never.
+    if (!await waitUntil(s, () => /^fight!$/i.test(viewOf(s).localPlayer?.chatMessage ?? ''), { timeoutTicks: 14 })) cfg.log(`DUEL no "FIGHT!" seen by tick ${s.tick() - agreed}`);
+    const from = s.tick(), rolls: Rolls = { n: 0, met: 0 };
+    let verdict: DuelVerdict | undefined, seen = 0, taken = 0, hp = s.sdk.getState()?.player?.hp ?? 0;
+    cfg.onFight?.(duel);
+    const off = s.onTick(() => {
+        const state = s.sdk.getState();
+        if (!state?.player || verdict) return;
+        if (state.player.hp < hp) taken += hp - state.player.hp;
+        hp = state.player.hp;
+        const rival = state.nearbyPlayers.find(p => nameKey(p.name) === nameKey(cfg.rival));
+        if (rival) countRoll(rolls, s.client, rival.index, state.prayers.activePrayers);
+        for (const m of state.gameMessages) {
+            const id = m.observationId ?? m.tick;
+            if (id <= seen || m.tick < from) continue;
+            seen = id;
+            const end = isGameText(m) ? duelEnd(m.text, cfg.rival) : null;
+            if (end) verdict = end === 'kill' ? 'win' : end === 'died' ? 'loss' : 'draw';
+        }
+        // A rival that left the game gives no text, only the winner's window.
+        if (modalOf(s) === DUEL_UI.win) verdict = 'win';
+    });
+    const sum = { dealt: 0, eaten: 0, specs: 0, freezes: 0, attacks: { magic: 0, ranged: 0, melee: 0 } };
+    let foodLeft = 0;
+    try {
+        while (!verdict && s.tick() - from < FIGHT_CAP + 50) {
+            const options = sparOptions('champion', profile.json, kitSwitches(cfg.kit), FIGHT_CAP, kitOptions(cfg.kit));
+            const r = await fightPlayer(s, cfg.rival, { ...options, arena: true, stop: () => verdict !== undefined, log: cfg.log });
+            sum.dealt += r.dealt; sum.eaten += r.eaten; sum.specs += r.specs; sum.freezes += r.freezes;
+            for (const style of ['magic', 'ranged', 'melee'] as const) sum.attacks[style] += r.attacks[style];
+            if (r.outcome === 'session ended') return 'session ended';
+            if (r.outcome === 'died') verdict ??= 'loss';
+            if (!verdict && !await nextTick(s)) return 'session ended';
+        }
+        const foods = new Set(FOODS.map(itemId));
+        foodLeft = (s.sdk.getState()?.inventory ?? []).filter(i => foods.has(i.id)).length;
+    } finally { off(); }
+    const to = s.tick();
+    if (!verdict) return 'the duel did not end';
+    if (!await waitUntil(s, st => inReturnArea({ x: st.player.worldX, z: st.player.worldZ }) && st.player.hp > 0, { timeoutTicks: 20 })) return `not back in the challenge area after a ${verdict}`;
+    return { at: new Date().toISOString(), account: s.name, rival: cfg.rival, kit: cfg.kit, profile: profile.label, verdict, score: duelScore(verdict, sum.dealt, taken), ticks: to - from, taken, rolls, foodLeft, ...sum, from, to };
+}
+
+/** Fights up to `cfg.duels` duels. The reason for an early end is in `stop`. */
+export async function runDuels(s: Session, cfg: DuelConfig): Promise<DuelRun> {
+    const plan = duelPlan(cfg.kit), records: DuelRecord[] = [], file = join(cfg.dir, `${s.name.toLowerCase()}.json`);
+    let profile = CHAMPION_PROFILE, lastEnd: number | null = null;
+    const done = (stop: string | null): DuelRun => ({ records, stop });
+    while (records.length < cfg.duels) {
+        if (cfg.halt()) return done('stop requested');
+        const short = await refit(s, plan, cfg.log);
+        if (short) return done(short);
+        let text: string | null = null;
+        try { text = readFileSync(file, 'utf8'); } catch { /* no file: the champion */ }
+        const read = readDuelProfile(text, profile, json => sparOptions('champion', json, kitSwitches(cfg.kit), FIGHT_CAP, kitOptions(cfg.kit)));
+        if (read.error) cfg.log(`DUEL profile ${file} not used (${read.error}): the last good one stays`);
+        profile = read.profile;
+        const st = s.sdk.getState()!, had = new Set([...st.inventory, ...st.equipment].map(i => i.id));
+        const refused = await agree(s, cfg);
+        if (refused) return done(refused);
+        const fought = await fightDuel(s, cfg, profile, records.length + 1);
+        if (typeof fought === 'string') return done(fought);
+        const { from, to, ...row } = fought, record: DuelRecord = { ...row, gap: lastEnd === null ? null : from - lastEnd };
+        lastEnd = to;
+        records.push(record);
+        cfg.log(`DUEL ${JSON.stringify(record)}`);
+        mkdirSync(cfg.dir, { recursive: true });
+        appendFileSync(join(cfg.dir, `${s.name.toLowerCase()}.ndjson`), `${JSON.stringify(record)}\n`);
+        await wearKit(s, plan);
+        const now = s.sdk.getState(), lost = now ? duelGearLost(plan, had, now.inventory, now.equipment) : [];
+        if (lost.length) return done(`gear lost: ${lost.join(',')}`);
+    }
+    return done(null);
+}
+
+export async function runDuelCli(argv: readonly string[], env: Record<string, string | undefined> = process.env): Promise<number> {
+    const [account, rival, count] = argv;
+    if (!account || !rival) { console.log('RESULT fail usage: bun scripts/aio-pvp.ts <account> duel <rival> [duels] [DUEL_KIT=kit]'); return 2; }
+    const duels = Number(count ?? 10), kit = env.DUEL_KIT ?? 'duel-plate-open', waitFor = Number(env.DUEL_WAIT ?? 1500);
+    if (!Number.isSafeInteger(duels) || duels < 1 || !Number.isSafeInteger(waitFor) || waitFor < 1) { console.log('RESULT fail duel: the duels and DUEL_WAIT must be whole numbers from 1'); return 2; }
+    duelPlan(kit);
+    const { openBot, finish } = await import('../../../core/src/bot');
+    let halted: string | undefined;
+    // A lost duel is part of the plan: the account plays on, and it writes no death alert.
+    const open = (name: string) => openBot(name, {
+        continueAfterDeath: true, plannedDeath: at => at.x >= 3328 && at.x < 3392 && at.z >= 3200 && at.z < 3267,
+        onStop: async (_s, reason) => { halted ??= reason; }, stopLimit: false,
+    });
+    const s = await open(account), partner = env.DUEL_PARTNER === '1' ? await open(rival) : null;
+    const config = (me: Session, against: string): DuelConfig => ({
+        rival: against, duels, kit, waitTicks: waitFor, dir: env.DUEL_DIR ?? join(REPO_ROOT, '.practice', 'duel'),
+        log: line => console.log(partner ? `[${me.name}] ${line}` : line), halt: () => halted !== undefined || isStopFilePresent(me.name),
+    });
+    const cut = env.DUEL_CUT === '1';
+    const [run, other] = await Promise.all([
+        runDuels(s, config(s, rival)),
+        partner ? runDuels(partner, { ...config(partner, account), ...(cut ? { onFight: duel => { if (duel === duels) cutSession(partner); } } : {}) }) : null,
+    ]);
+    const { records, stop } = run, wins = records.filter(r => r.verdict === 'win').length, losses = records.filter(r => r.verdict === 'loss').length;
+    const gaps = records.flatMap(r => r.gap ?? []).sort((a, b) => a - b);
+    const otherOk = !other || other.stop === null || cut && other.records.length >= duels - 1;
+    const ok = stop === null && records.length === duels && otherOk;
+    await finish(partner && !cut ? [s, partner] : [s], ok, `duels=${records.length} of=${duels} wins=${wins} losses=${losses} draws=${records.length - wins - losses} kit=${kit} `
+        + `gapMedian=${gaps[gaps.length >> 1] ?? 'none'} gapMax=${gaps.at(-1) ?? 'none'} score=${records.length ? Math.round(records.reduce((n, r) => n + r.score, 0) / records.length) : 'none'}`
+        + `${stop ? ` stop=${JSON.stringify(stop)}` : ''}${other?.stop ? ` partnerStop=${JSON.stringify(other.stop)}` : ''}`);
+    return ok ? 0 : 1;
+}
+
+/** Practice only: closes the partner's connection with no logout, as a lost network does. */
+function cutSession(s: Session): void {
+    const stream = (s.client as unknown as { stream?: { close?: () => void } | null }).stream;
+    if (typeof stream?.close !== 'function') throw Error('duel: the connection of the partner is not in reach');
+    console.log(`DUEL_CUT ${s.name}`);
+    stream.close();
+}

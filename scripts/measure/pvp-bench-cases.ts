@@ -376,6 +376,17 @@ export function buildPvpCases(sparEngine: Record<string, string>): BenchCase[] {
     };
   };
 
+  // Two own accounts at the bank chest of the Duel Arena, each with the supplies of `count` duels in the bank.
+  const duelCase = (key: string, kit: string, count: number, args: string[] = []): BenchCase => {
+    const side = (x: number): SaveConfig => ({ ...kitFixture(kit, x, 3269), bank: [
+      { id: 391, count: 40 * count }, { id: 892, count: 2000 }, { id: 2434, count: 3 * count }, ...[2436, 2440, 2442, 2444, 3040, 2448].map(id => ({ id, count: count + 1 })),
+      { id: 557, count: 2000 }, { id: 555, count: 2000 }, { id: 561, count: 1000 }, { id: 2550, count: 2 * count },
+    ] });
+    return { key, engineEnv: sparEngine, script: 'scripts/aio-pvp.ts', preset: 'fresh_lumbridge', pass: ok, presetConfig: side(3378), output: /duels=(\d+)/,
+      scriptArgs: ['duel', '{bot:b}', String(count), `DUEL_KIT=${kit}`, 'DUEL_PARTNER=1', ...args], timeoutMs: 1_200_000,
+      companions: [{ suffix: 'b', preset: 'fresh_lumbridge', presetConfig: side(3376) }] };
+  };
+
   const sparCase = (key: string, a: SaveConfig, b: SaveConfig, args: string[] = []): BenchCase =>
     ({ key, engineEnv: sparEngine, script: 'scripts/aio-pvp.ts', preset: 'fresh_lumbridge', scriptArgs: ['spar', '{bot:b}', '900', ...args], pass: ok, presetConfig: a, companions: [{ suffix: 'b', preset: 'fresh_lumbridge', presetConfig: b }] });
 
@@ -392,6 +403,8 @@ export function buildPvpCases(sparEngine: Record<string, string>): BenchCase[] {
       companions: [{ suffix: 'b', preset: 'fresh_lumbridge', presetConfig: { position: { x: 3223, z: 3218, level: 0 }, skills: { Hitpoints: 99 }, varps: { 172: 1 } } }],
       jobFiles: { '.practice/sim/aio-bench/jobs/{bot}-pvp-plan.json': { cap: 60, hpFloor: 10, steps: [{ kind: 'tank' }] } } },
     sparCase('pvp:spar', sparFixture(3094), sparFixture(3096)),
+    duelCase('pvp:duel', 'duel-plate', 3),
+    duelCase('extra:duel-10', 'duel-plate', 10, ['DUEL_CUT=1']),
     gangCase('pvp:gang', 'tribrid-snare', 'ganker-dds', 1, GANKER_POST, ['SPAR_B=ganker']),
     gangCase('extra:kite-chase-x4', 'tribrid-snare', 'ganker-dds', 4, GANKER_POST, ['SPAR_B=ganker', 'SPAR_A=champion', 'SPAR_CAP=1500', 'SPAR_WAIT=60'], 1),
     gangCase('extra:kite-chase-mage-x4', 'mage', 'ganker-dds', 4, GANKER_POST, ['SPAR_B=ganker', 'SPAR_A=champion', 'SPAR_CAP=1500', 'SPAR_WAIT=60'], 1),
@@ -948,6 +961,8 @@ export function buildPvpCases(sparEngine: Record<string, string>): BenchCase[] {
     ...['late-whip-ice-blitz', 'late-whip-ice-barrage'].map(kit => sparMatrix(`extra:spar-gear-${kit}-x8`, Array.from({ length: 8 }, (_, i) => ((i >> 1) % 2 ? ['late-whip-dagger', kit] : [kit, 'late-whip-dagger']) as [string, string]))),
     // The ranger boots on the whip kit: no boots, rune boots, and the full kit against itself as the control.
     ...['late-whip-dagger-no-boots', 'late-whip-dagger-rune-boots', 'late-whip-dagger'].map(kit => sparMatrix(`extra:spar-boots-${kit}-x8`, Array.from({ length: 8 }, (_, i) => ((i >> 1) % 2 ? ['late-whip-dagger', kit] : [kit, 'late-whip-dagger']) as [string, string]))),
+    // The Duel Arena kits against the best whip kit of the army, on the champion options.
+    ...['duel-plate', 'duel-plate-nostaff', 'duel-karil', 'duel-dhide', 'duel-plate-open', 'duel-dhide-open', ARMY_TARGET_KIT].map(kit => sparMatrix(`extra:spar-duelkit-${kit}-x8`, Array.from({ length: 8 }, (_, i) => ((i >> 1) % 2 ? [ARMY_TARGET_KIT, kit] : [kit, ARMY_TARGET_KIT]) as [string, string]), ['SPAR_A=champion', 'SPAR_B=champion'])),
     // Ice Barrage as an attack: side A casts it at each chance, and not once before the target runs.
     sparMatrix('extra:spar-ice-barrage-often-x8', Array.from({ length: 8 }, () => ['late-whip-ice-barrage', 'late-whip-dagger'] as [string, string]),
       ['SPAR_A=champion', 'SPAR_B=champion', 'SPAR_CAP=900', 'SPAR_A_OPTS={"freeze":true,"freezeEarlyMax":null}']),

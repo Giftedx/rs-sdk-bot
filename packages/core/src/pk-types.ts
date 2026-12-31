@@ -19,6 +19,9 @@ export type FightOptions = {
     // The folder of the kill receipts when it is not the default one (packages/core/src/kill-receipt.ts). A session
     // with no lifecycle identity (a test double) writes a receipt only with this folder set.
     killReceiptRoot?: string;
+    // true: a duel of the Duel Arena. The fight runs outside the Wilderness, ends on the arena's own messages, writes no
+    // kill receipt and never tries to leave (packages/workers/src/pvp/duel-rules.ts arenaOptions).
+    arena?: boolean;
     // Style turns in order; a style with no kit is skipped. Melee walks to the target.
     rotation?: Style[];
     eatAt?: number;
