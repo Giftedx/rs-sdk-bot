@@ -211,6 +211,22 @@ export const SPECIALIST_GATHERING_EXTERNAL_CASES: BenchCase[] = [
         output: /\bticks=(\d+)/,
     },
     {
+        // The same run with the late clicks of the live line.
+        key: 'extra:specialist-mining-beat-late',
+        script: 'scripts/mining-specialist.ts',
+        preset: 'fresh_lumbridge',
+        presetConfig: FRESH_TUTORIAL_START,
+        scriptArgs: ['{bot:b}', 'IRON_BEAT=1', 'LIVE=1', 'CASTER={bot:c}', 'BEAT_TRACE=4000'],
+        companions: [
+            { suffix: 'b', preset: 'fresh_lumbridge', presetConfig: helperBesideLumbridge(MINING_BEAT_SUPPLIES) },
+            { suffix: 'c', preset: 'fresh_lumbridge', presetConfig: QUIET_CASTER },
+        ],
+        engineEnv: { SIM_LIVE_CROWD: '1', SIM_LATE_CLICKS: '1' },
+        pass: specialistPass,
+        timeoutMs: 600_000,
+        output: /\bticks=(\d+)/,
+    },
+    {
         key: 'extra:iron-caster-prepare',
         script: 'scripts/measure/specialist-bench.ts',
         preset: 'fresh_lumbridge',
