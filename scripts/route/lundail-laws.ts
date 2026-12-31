@@ -24,7 +24,7 @@
 // Practice: extra:early-order-lundail-first plays the trip before Imp Catcher and extra:early-order-live leaves it out;
 // extra:lundail-laws-after-slug is the same trip after Sea Slug; extra:lundail-pack-keep has the stops;
 // extra:early-order-dear-laws finds 95 laws on the shelf; extra:lundail-laws-cellar-teleport leaves the cellar by a cast;
-// extra:lundail-look only reads the shelf.
+// extra:lundail-look only reads the shelf; extra:lundail-laps-off walks out from the gap between the webs with LAPS_OFF=1.
 import { shelfClock } from '../../packages/core/src/shop-memory';
 import { parsePackKeep, withdrawPackKeep } from '../../packages/core/src/bank-fast';
 import {
