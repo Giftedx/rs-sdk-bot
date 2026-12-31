@@ -348,7 +348,8 @@ export async function serveJogreLoad(s: Session, mainName: string, n: number, st
         console.log(`NOTE load ${l.index} down at ${s.tick() - begin}`);
         k = 1;
     }
-    await goTo(s, JOGRE_WAIT_TILE, 3, stop);
+    // The player passes the end of loads 1 and 2. It can be gone from the first tile when they are down.
+    if (!early || n === 0) await goTo(s, JOGRE_WAIT_TILE, 3, stop);
     // The player logs in when the first tiles show to it.
     if (n === 0) {
         await until(() => s.tick() - begin >= -first.dropTick - TO_LINE_TICKS);
