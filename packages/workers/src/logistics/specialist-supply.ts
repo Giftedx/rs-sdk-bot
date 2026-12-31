@@ -293,6 +293,30 @@ export const WOODCUTTING_SPECIALIST_KIT: readonly KitSpecItem[] = [
     { id: 1891, name: 'Cake', count: 3, stackable: false },
 ] as const;
 
+/**
+ * The oaks of the low Wilderness with a helper that throws knives (scripts/woodcutting-oak-beat.ts): 24 slots in 9 kinds. The shortbow
+ * comes from the tutorial, and 9 dragon bones give Prayer 40.
+ */
+export const WOODCUTTING_OAK_KIT: readonly KitSpecItem[] = [
+    { id: 1359, name: 'Rune axe', count: 1, stackable: false },
+    { id: 946, name: 'Knife', count: 1, stackable: false },
+    { id: 1511, name: 'Logs', count: 1, stackable: false },
+    { id: 1712, name: 'Amulet of glory(4)', count: 1, stackable: false },
+    { id: 542, name: "Monk's robe", count: 1, stackable: false },
+    { id: 544, name: "Monk's robe", count: 1, stackable: false },
+    { id: 1059, name: 'Leather gloves', count: 2, stackable: false },
+    { id: 536, name: 'Dragon bones', count: 9, stackable: false },
+    { id: 2434, name: 'Prayer potion(4)', count: 7, stackable: false },
+] as const;
+
+/** The new account that throws (scripts/companion-thrower.ts). A run takes about 1,100 knives. */
+export const OAK_THROWER_KIT: readonly KitSpecItem[] = [
+    { id: 864, name: 'Bronze knife', count: 1400, stackable: true },
+    { id: 1059, name: 'Leather gloves', count: 2, stackable: false },
+    { id: 536, name: 'Dragon bones', count: 9, stackable: false },
+    { id: 1712, name: 'Amulet of glory(4)', count: 1, stackable: false },
+] as const;
+
 export const WOODCUTTING_SPECIALIST_LIVE_KIT: readonly KitSpecItem[] = WOODCUTTING_SPECIALIST_KIT;
 
 export const HP_SPECIALIST_KIT: readonly KitSpecItem[] = [
@@ -859,6 +883,8 @@ export const SPECIALIST_KITS = {
     'cooking-live': COOKING_SPECIALIST_LIVE_KIT,
     woodcutting: WOODCUTTING_SPECIALIST_KIT,
     'woodcutting-live': WOODCUTTING_SPECIALIST_LIVE_KIT,
+    'woodcutting-oaks': WOODCUTTING_OAK_KIT,
+    'oak-thrower': OAK_THROWER_KIT,
     firemaking: FIREMAKING_SPECIALIST_KIT,
     prayer: PRAYER_SPECIALIST_KIT,
     smithing: SMITHING_SPECIALIST_KIT,
@@ -1478,7 +1504,7 @@ export async function runSpecialistServe(args: readonly string[], env: Record<st
             }
         }
         const kitName = activePlan.name;
-        if (kitName !== 'prayer' && kitName !== 'smithing' && kitName !== 'runecraft' && kitName !== 'crafting' && kitName !== 'crafting-cw' && kitName !== 'magic-bank' && kitName !== 'magic-arena' && kitName !== 'herblore' && kitName !== 'magic' && kitName !== 'firemaking' && kitName !== 'agility') {
+        if (kitName !== 'prayer' && kitName !== 'smithing' && kitName !== 'runecraft' && kitName !== 'crafting' && kitName !== 'crafting-cw' && kitName !== 'magic-bank' && kitName !== 'magic-arena' && kitName !== 'woodcutting-oaks' && kitName !== 'herblore' && kitName !== 'magic' && kitName !== 'firemaking' && kitName !== 'agility') {
             const peerRe = exactNameRe(specialist);
             for (let legIdx = 0; legIdx < activePlan.legs.length; legIdx++) {
                 const leg = activePlan.legs[legIdx]!;
@@ -1656,7 +1682,7 @@ export async function runSpecialistServe(args: readonly string[], env: Record<st
             await moveGroundTo(s, LUMBRIDGE_HANDOFF, 2, stop);
             emitReady();
             allDone = (await serveFastBatch(s, specialist, batch, t0, CAP, stop, { primeOnArrival: true })) === 'ok';
-        } else if (kitName === 'magic-bank' || kitName === 'magic-arena') {
+        } else if (kitName === 'magic-bank' || kitName === 'magic-arena' || kitName === 'woodcutting-oaks') {
             const batch = activePlan.legs[0]!.kit;
             if (!hasExactKit(s.sdk.getInventory(), batch)) await withdrawExactKit(s, batch, bankTile, stop, false);
             await moveGroundTo(s, LUMBRIDGE_HANDOFF, 2, stop);

@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { createRequire } from 'node:module';
 import { join, relative, resolve } from 'node:path';
 import { SPECIALIST_BOARDS } from '../../packages/core/src/specialist-boards';
-import { ATTACK_QUESTS_ENV, DUEL_DEFENCE_ENV, DUEL_MELEE_ENV, DUEL_MELEE_WHIP_ENV, DUEL_RANGED_ENV, MAGIC_ARENA_ENV, MAGIC_BANK_ENV, MINING_BEAT_ENV } from '../../packages/planner/src/specialists';
+import { ATTACK_QUESTS_ENV, DUEL_DEFENCE_ENV, DUEL_MELEE_ENV, DUEL_MELEE_WHIP_ENV, DUEL_RANGED_ENV, MAGIC_ARENA_ENV, MAGIC_BANK_ENV, MINING_BEAT_ENV, OAK_BEAT_ENV } from '../../packages/planner/src/specialists';
 import { checkSpecialistSegment, type RehearsalReport, type Segment, type SupplierSpec } from '../../packages/practice/src/rehearse';
 import type { SaveConfig } from '../../packages/practice/src/presets';
 import { playerSavePath } from '../../packages/practice/src/save-library';
@@ -48,9 +48,9 @@ export const READY_SPECIALIST_ACCOUNTS = [
     'HaggisAttack',
     'HaggisMage',
     'HaggisMining',
-    'HaggisWood',
     'HaggisHerb',
     'HaggisSmith',
+    'HaggisWood',
 ] as const;
 
 export type ReadySpecialistAccount = (typeof READY_SPECIALIST_ACCOUNTS)[number];
@@ -126,7 +126,7 @@ export function aggregateKitBank(items: readonly { id: number; count: number }[]
 }
 
 interface SpecialistSupplierDef {
-    readonly script: 'scripts/aio-logistics.ts' | 'scripts/companion-caster.ts' | 'scripts/measure/specialist-combat-quests-cases.ts';
+    readonly script: 'scripts/aio-logistics.ts' | 'scripts/companion-caster.ts' | 'scripts/companion-thrower.ts' | 'scripts/measure/specialist-combat-quests-cases.ts';
     readonly args: readonly string[];
     readonly env?: Readonly<Record<string, string>>;
     readonly save: () => SaveConfig;
@@ -317,7 +317,7 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
         },
         crowd: true,
         planTicks: 2740,
-        planSource: 'hosted rehearse-specialist-cli HaggisWood 2752/2727/2749t, skiller:woodcutting:specialist mean 2698t at seeds 7 to 18 with 1,163 players online (<=2791t vs #1 2848t)',
+        planSource: 'hosted rehearsals of this route 2752/2727/2749t, skiller:woodcutting:specialist mean 2698t at seeds 7 to 18 with 1,163 players online (<=2791t vs #1 2848t)',
         targetCap: 2791,
     },
     {
@@ -695,18 +695,26 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
         account: 'HaggisWood',
         id: 'haggiswood-woodcutting',
         script: 'scripts/woodcutting-specialist.ts',
-        env: { CAP: '3500' },
-        suppliers: () => [{
-            script: 'scripts/aio-logistics.ts',
-            args: ['specialist-supplier', '{ACTOR}', '--kit=woodcutting-live', '3000'],
-            save: () => ({
-                position: { x: 3223, z: 3222, level: 0 },
-                inventory: expandKitToSave(getLogisticsKits().WOODCUTTING_SPECIALIST_LIVE_KIT),
-            }),
-        }],
+        env: OAK_BEAT_ENV,
+        suppliers: () => [
+            {
+                script: 'scripts/aio-logistics.ts',
+                args: ['specialist-supplier', '{ACTOR}', '--kit=woodcutting-oaks', '3000'],
+                save: () => ({
+                    position: { x: 3223, z: 3222, level: 0 },
+                    inventory: expandKitToSave(getLogisticsKits().resolveSupplierKitPlan('woodcutting-oaks').legs[0]!.kit),
+                }),
+            },
+            {
+                script: 'scripts/companion-thrower.ts',
+                args: ['--check'],
+                env: { HOLD_MS: '60000' },
+                save: () => loadMod<typeof import('./specialist-gathering-cases')>('./specialist-gathering-cases').OAK_THROWER,
+            },
+        ],
         crowd: true,
-        planTicks: 2740,
-        planSource: 'hosted rehearse-specialist-cli HaggisWood 2752/2727/2749t, skiller:woodcutting:specialist mean 2698t at seeds 7 to 18 with 1,163 players online (<=2791t vs #1 2848t)',
+        planTicks: 2650,
+        planSource: 'extra:specialist-woodcutting-oaks 2688/2624/2625t with the player count of the live server (<=2791t vs #1 2848t)',
         targetCap: 2791,
     },
     {

@@ -35,6 +35,7 @@ export const SPECIALIST_BOARDS: Readonly<Record<string, {name:string; category:n
     haggismining: {name:'Mining', category:15},
     haggiswood: {name:'Woodcutting', category:9},
     haggisherb: {name:'Herblore', category:16},
+    // The board of morningwood again, at the oaks with a helper that throws knives.
     haggissmith: {name:'Smithing', category:14},
 };
 
