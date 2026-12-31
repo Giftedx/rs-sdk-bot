@@ -263,6 +263,8 @@ export async function runArdougneStunRelogThieving(opts: {
     enough?: (s: Session) => boolean;
     /** No emergency theft at the Baker's stall: it closes his shop, where `refill` buys. A hurt thief refills too. */
     noStallFood?: boolean;
+    /** `refill` runs at this many bites or fewer. Default 2. */
+    refillBites?: number;
 }): Promise<StunRelogThievingResult> {
     let main = opts.main;
     const goalLevel = opts.goalLevel ?? 99;
@@ -384,7 +386,7 @@ export async function runArdougneStunRelogThieving(opts: {
         // A failed pick at 4/10 HP can put the player on the flee line before the relog.
         const minSafeHp = Math.floor(st.player.maxHp * FLEE_HP) + tier.stunDamage;
         const bites = foodBitesCount(main);
-        if (opts.refill && bites <= 2 && (opts.noStallFood || st.player.hp > minSafeHp) && !st.player.combat?.inCombat &&
+        if (opts.refill && bites <= (opts.refillBites ?? 2) && (opts.noStallFood || st.player.hp > minSafeHp) && !st.player.combat?.inCombat &&
             await opts.refill(main, () => opts.isStopped() || elapsedNow() >= opts.cap)) {
             lastPickTick = -99;
             pickPending = false;
