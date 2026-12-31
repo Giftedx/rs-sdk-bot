@@ -1,0 +1,479 @@
+// Pickpockets on knocked-out Menaphite Thugs and bandits: helpers with a blackjack keep two thugs asleep in a closed house of
+// Pollnivneach, and the thief empties their pockets (skill_thieving/scripts/pickpocketing/blackjack.rs2).
+// - The sleep is a variable of the npc, so the blow of a helper serves the thief. A pocket of a sleeper never fails and takes 2 ticks.
+// - A blow in tick k ends in the npc turn of tick k+5, which comes before the player turn (World.cycle). A blow in the player turn
+//   of k+5 starts the next sleep, so the thug does not get up. The pockets of ticks k+1 to k+4 are safe.
+// - Another awake thug within five tiles with a line of sight stops the blow. One that sleeps does not. The curtains and the
+//   walls of the house stop the sight, and they keep the two thugs beside each other.
+import type { Session } from '../packages/core/src/bot';
+import { plannedWait } from '../packages/core/src/session-stand';
+import { waitTicks } from '../packages/core/src/ticks';
+
+export const SLEEP_TICKS = 5;
+/** A failed blow costs two delays of one tick, and then ~npc_retaliate(8) wakes a sleeper. */
+export const ANGER_TICKS = 10;
+const ANIM_ASLEEP = 838, ANIM_UP = 808;
+const CURTAIN_SHUT = 1528, CURTAIN_OPEN = 1529;
+/** Sharks for the helpers and the thief, and the hitpoints under which a helper eats one. */
+export const SHARK = 385, EAT_UNDER = 40;
+export const BLACKJACK_OAK = 4599, BLACKJACK_WILLOW = 4600;
+
+export type Tile = { x: number; z: number };
+export interface Den {
+    npc: RegExp;
+    min: Tile; max: Tile;
+    /** The curtain to the street, and maybe one to a back room. */
+    curtain: Tile; inner?: Tile;
+    /** The back room behind the inner curtain. The curtain hangs on the room side of its tile, so that tile belongs to the back room. */
+    back?: { min: Tile; max: Tile };
+    /** The tile behind the curtain. */
+    within: Tile;
+    /**
+     * A thug steps straight at his leader and stops at a table or a plant, so the leader waits for him on each of these tiles:
+     * the first has a free way from both ends of the street, the last lies in front of the curtain.
+     */
+    approach: readonly Tile[];
+    /** A free tile down the street, for a thug that has to go. */
+    away: Tile;
+    /** Where the leader of the first and of the second thug stops. */
+    deep: readonly [Tile, Tile];
+    /** Where the leader of the first thug waits for him, straight behind the curtain. From there he leads him aside. */
+    straight: Tile;
+    /** Tiles that nobody sees through the open curtain. The first thug lies here while the second one comes in. */
+    hidden: readonly Tile[];
+    furniture: readonly Tile[];
+    reach: number;
+    /** The Thieving level that the pocket of an npc of this combat level needs. With more than one kind, the house gets one of each. */
+    pocketLevel: Readonly<Record<number, number>>;
+}
+const at = (x: number, z: number): Tile => ({ x, z });
+export const MENAPHITE_DEN: Den = {
+    npc: /^menaphite thug$/i,
+    min: at(3348, 2953), max: at(3351, 2956),
+    curtain: at(3350, 2957), inner: at(3350, 2952), back: { min: at(3349, 2947), max: at(3351, 2952) }, within: at(3350, 2956),
+    approach: [at(3351, 2958), at(3350, 2958), at(3350, 2957)],
+    away: at(3351, 2961),
+    deep: [at(3348, 2956), at(3350, 2953)], straight: at(3350, 2955),
+    hidden: [at(3348, 2955), at(3348, 2956), at(3349, 2956)],
+    furniture: [at(3348, 2953), at(3348, 2954), at(3349, 2953), at(3351, 2954), at(3351, 2955)],
+    reach: 16,
+    pocketLevel: { 55: 65 },
+};
+/** The house of the bandits. Its curtain hangs open, and it opens again 200 ticks after somebody shuts it. */
+export const BANDIT_DEN: Den = {
+    npc: /^bandit$/i,
+    min: at(3356, 3000), max: at(3359, 3004),
+    curtain: at(3358, 2999), within: at(3358, 3000),
+    approach: [at(3357, 2997), at(3358, 2998), at(3358, 2999)],
+    away: at(3359, 2995),
+    deep: [at(3356, 3004), at(3359, 3002)], straight: at(3357, 3001),
+    hidden: [at(3356, 3003), at(3356, 3004), at(3357, 3004), at(3358, 3004)],
+    furniture: [at(3356, 3000), at(3358, 3001), at(3357, 3002), at(3358, 3002), at(3357, 3003), at(3358, 3003)],
+    reach: 16,
+    pocketLevel: { 41: 45, 56: 55 },
+};
+
+type Npc = { index: number; name: string; x: number; z: number; tileX?: number; tileZ?: number; distance: number; animId: number; combatLevel: number; reachable?: boolean; optionsWithIndex: { text: string; opIndex: number }[] };
+export const npcTile = (n: Pick<Npc, 'x' | 'z' | 'tileX' | 'tileZ'>): Tile => ({ x: n.tileX ?? n.x, z: n.tileZ ?? n.z });
+const inBox = (t: Tile, min: Tile, max: Tile): boolean => t.x >= min.x && t.x <= max.x && t.z >= min.z && t.z <= max.z;
+export const inDen = (den: Den, t: Tile): boolean => inBox(t, den.min, den.max);
+const far = (a: Tile, b: Tile) => Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z));
+/** A click reaches an npc from the four tiles around it, and not from its own tile. */
+const beside = (a: Tile, b: Tile) => Math.abs(a.x - b.x) + Math.abs(a.z - b.z) === 1;
+/** The free tile beside `npc` that is nearest to `me`. */
+function spotBeside(den: Den, npc: Tile, me: Tile, thugs: readonly Tile[], entry = false): Tile | undefined {
+    return [at(npc.x, npc.z + 1), at(npc.x, npc.z - 1), at(npc.x + 1, npc.z), at(npc.x - 1, npc.z)]
+        .filter(q => inDen(den, q) && !(entry && q.x === den.curtain.x) && ![...den.furniture, ...thugs].some(f => far(f, q) === 0)).sort((x, y) => far(x, me) - far(y, me))[0];
+}
+
+/**
+ * Who sleeps in which tick. Each blow queues its own end (npc_queue 9), and a blow before that end does not take it back: a thug
+ * that woke early gets up at the end of the old sleep too. So each thug has a list of ends, and a blow counts only until the next one.
+ */
+export class Sleepers {
+    private readonly from = new Map<number, number>();
+    private readonly ends = new Map<number, Set<number>>();
+    private end(npc: number, tick: number): void { (this.ends.get(npc) ?? this.ends.set(npc, new Set()).get(npc)!).add(tick); }
+    /** Two sessions can report one blow a tick apart. The next blow comes five ticks later, so the first report counts, and `sure` corrects it. */
+    blow(npc: number, tick: number, sure = false): void {
+        const known = this.from.get(npc);
+        if (known !== undefined && Math.abs(known - tick) <= 1) {
+            if (!sure || known === tick) return;
+            this.ends.get(npc)!.delete(known + SLEEP_TICKS);
+        }
+        this.from.set(npc, tick);
+        const ends = this.ends.get(npc);
+        if (ends) for (const e of ends) if (e < tick) ends.delete(e);
+        this.end(npc, tick + SLEEP_TICKS);
+    }
+    glance(npc: number, tick: number): void { this.end(npc, tick + ANGER_TICKS); }
+    /** The npc stands up in `tick`. */
+    up(npc: number, tick: number): void { if ((this.from.get(npc) ?? tick) < tick) this.end(npc, tick); }
+    lastBlow(npc: number): number | undefined { return this.from.get(npc); }
+    endsIn(npc: number, tick: number): boolean { return !!this.ends.get(npc)?.has(tick); }
+    /** The first end after the last blow, or undefined for one that never got a blow. */
+    until(npc: number): number | undefined {
+        const k = this.from.get(npc);
+        return k === undefined ? undefined : Math.min(...[...this.ends.get(npc)!].filter(e => e > k));
+    }
+    /** True when a blow in `tick` finds him awake. */
+    awake(npc: number, tick: number): boolean { const e = this.until(npc); return e === undefined || tick >= e; }
+    /** True when a pocket in `tick` finds him asleep. */
+    safe(npc: number, tick: number): boolean { return tick > (this.from.get(npc) ?? Infinity) && !this.awake(npc, tick); }
+    /**
+     * True when a blow on `npc` should come in `tick`. Two thugs that get up in one tick see each other, and no blow is possible
+     * then, so a blow that would end together with a sleep of the other one waits a tick, if the other one still sleeps that long.
+     */
+    due(npc: number, other: number | undefined, tick: number): boolean {
+        if (!this.awake(npc, tick)) return false;
+        if (other === undefined || this.awake(other, tick) || this.awake(other, tick + 1)) return true;
+        return !this.endsIn(other, tick + SLEEP_TICKS);
+    }
+}
+
+/** KNOCKOUT_TRACE=1 prints the steps of the helpers and, for each tick, what the thief sees. */
+const TRACE = process.env.KNOCKOUT_TRACE === '1' || process.argv.includes('KNOCKOUT_TRACE=1');
+const TRACE_LINES = 4000;
+/** A thug beside his leader is in the house after about 5 ticks. */
+const LEAD_TICKS = 10;
+/** The curtain opens this many ticks before the end of a sleep: the next blow then comes while the second thug is still in the street. */
+const ENTRY_LEAD = 3;
+/** The page count of a talk that ends with a thug who follows. A refusal has two pages. */
+const LURE_PAGES = 3;
+
+export interface KnockoutStats { blows: number; glances: number; seen: number; lures: number; evicted: number; picks: number; stuns: number; meals: number }
+
+/** The helpers: 0 and 1 lure a thug each, 2 moves the curtain, 3 the inner one, the last one leads a thug too many out, and all of them strike. */
+export class KnockoutCrew {
+    readonly stats: KnockoutStats = { blows: 0, glances: 0, seen: 0, lures: 0, evicted: 0, picks: 0, stuns: 0, meals: 0 };
+    /** The two thugs, by npc index. The second comes in while the first sleeps. */
+    readonly thugs: [number | undefined, number | undefined] = [undefined, undefined];
+    readonly sleep = new Sleepers();
+    /** Helper 0 and 1 have their thug beside them and in front of the curtain. */
+    private readonly leading: [boolean, boolean] = [false, false];
+    /** Tick in which the curtain opens for the second thug. */
+    private go: number | undefined;
+    private evict: number | undefined;
+    /** The thief stands at the curtain and wants to pass. */
+    guest = false;
+    private evicting = false;
+    private leaving = false;
+    private closed = false;
+    private bothAwake = 0;
+    private lines = 0;
+    private readonly offs: (() => void)[] = [];
+    private readonly offset = new Map<Session, number>();
+    private readonly votes = new Map<Session, Map<number, number>>();
+    private readonly starts = new Map<number, { tick: number; seen: Map<Session, number> }>();
+    private readonly shown = new Map<Session, Set<number>>();
+
+    constructor(readonly den: Den, readonly helpers: readonly Session[]) {}
+
+    start(): void {
+        this.helpers.forEach((s, i) => {
+            const step = this.helper(s, i);
+            let failed = false;
+            this.offs.push(s.onTick(() => {
+                if (this.closed) return;
+                try { step(); } catch (e) { if (!failed) console.log(`WARN knock-out helper ${i}: ${String((e as Error)?.stack ?? e)}`); failed = true; }
+            }));
+        });
+    }
+    stop(): void { this.closed = true; for (const off of this.offs) off(); }
+
+    /** True for a second one of another kind, or of the only kind. */
+    private pairs(n: Npc, other: Npc | undefined): boolean {
+        return !other || Object.keys(this.den.pocketLevel).length < 2 || n.combatLevel !== other.combatLevel;
+    }
+    note(text: string): void { if (TRACE && this.lines++ < TRACE_LINES) console.log(`KO ${text}`); }
+    /** True while both thugs sleep. */
+    ready(tick: number): boolean { return this.thugs.every(x => x !== undefined && !this.sleep.awake(x, tick)); }
+
+    /**
+     * The tick of a session in the time of helper 0. Each session counts from its own login, and all of them see a sleep start in
+     * the same server tick, so those starts give the difference. Before the first one it can be one tick wrong.
+     */
+    now(s: Session): number {
+        const ref = this.helpers[0]!;
+        if (s === ref) return s.tick();
+        if (!this.offset.has(s)) this.offset.set(s, s.tick() - ref.tick());
+        return s.tick() - this.offset.get(s)!;
+    }
+    /** Reads the starts of sleeps, and thugs that stand up, from what one session sees. */
+    look(s: Session, npcs: readonly { index: number; animId: number }[]): void {
+        const before = this.shown.get(s), down = new Set<number>();
+        const tick = this.now(s);
+        for (const { index, animId } of npcs) {
+            if (animId === ANIM_ASLEEP) down.add(index);
+            else if (animId === ANIM_UP && this.thugs.includes(index)) this.sleep.up(index, tick);
+            if (animId !== ANIM_ASLEEP || !before || before.has(index)) continue;
+            const last = this.starts.get(index);
+            const start = last && !last.seen.has(s) && Math.abs(last.tick - tick) <= 2 ? last : { tick, seen: new Map<Session, number>() };
+            this.starts.set(index, start);
+            start.seen.set(s, s.tick());
+            const ref = this.helpers[0]!, at0 = start.seen.get(ref);
+            if (at0 !== undefined) for (const [one, seenAt] of s === ref ? start.seen : [[s, s.tick()] as const]) {
+                const v = this.votes.get(one) ?? this.votes.set(one, new Map()).get(one)!;
+                v.set(seenAt - at0, (v.get(seenAt - at0) ?? 0) + 1);
+                this.offset.set(one, [...v].sort((x, y) => y[1] - x[1])[0]![0]);
+            }
+            this.sleep.blow(index, this.now(s), s === ref);
+        }
+        this.shown.set(s, down);
+    }
+
+    private helper(s: Session, i: number): () => void {
+        const { den, sleep } = this, evictor = this.helpers.length - 1;
+        let lastMessage = -1, struck: number | undefined, following: number | undefined, lureAt = -99, pages = 0, lostAt = -1, moved = -99;
+        let stop = 0, waited = 0, ledAt = -99, ate = -99, stunned = -99, followed = -99, shown = '';
+        const st = () => s.sdk.getState() as any;
+        const thugsSeen = (): Npc[] => (st()?.nearbyNpcs ?? []).filter((n: Npc) => den.npc.test(n.name));
+        const me = (): Tile => ({ x: st().player.worldX, z: st().player.worldZ });
+        const click = (n: Npc, op: RegExp): boolean => {
+            const o = n.optionsWithIndex.find(p => op.test(p.text));
+            if (o) void s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: o.opIndex, reason: 'SDK' });
+            return !!o;
+        };
+        const walk = (t: Tile): void => {
+            if (far(me(), t) === 0 || s.tick() - moved < 2) return;
+            moved = s.tick();
+            void s.direct({ type: 'walkTo', x: t.x, z: t.z, running: true, reason: 'SDK' });
+        };
+        const curtain = (t: Tile = den.curtain) => (st()?.nearbyLocs ?? []).find((l: any) => l.x === t.x && l.z === t.z && (l.id === CURTAIN_SHUT || l.id === CURTAIN_OPEN));
+        const isShut = () => curtain()?.id === CURTAIN_SHUT;
+        const pull = (t: Tile, want: 'open' | 'shut'): boolean => {
+            const c = curtain(t), op = c?.optionsWithIndex.find((o: any) => /open|close/i.test(o.text));
+            if (!op || (c.id === CURTAIN_SHUT) === (want === 'shut')) return false;
+            void s.direct({ type: 'interactLoc', x: c.x, z: c.z, locId: c.id, optionIndex: op.opIndex, reason: 'SDK' });
+            return true;
+        };
+        /** The room, with the tile of the inner curtain while that one is open: a thug who gets up there can be struck from the room. */
+        const inRoom = (t: Tile): boolean => inDen(den, t) || (!!den.inner && far(t, den.inner) === 0 && curtain(den.inner)?.id === CURTAIN_OPEN);
+        const inBack = (t: Tile): boolean => !!den.back && inBox(t, den.back.min, den.back.max) && !inRoom(t);
+        const say = (text: string) => this.note(`t=${this.now(s)} h${i} ${text}`);
+
+        /** True while this thug follows. Else the talk goes on. */
+        const lured = (n: Npc): boolean => {
+            const dialog = s.sdk.getDialog() as any;
+            if (dialog?.isOpen) {
+                if (!dialog.isWaiting) { pages++; void s.direct({ type: 'clickDialogOption', optionIndex: 0, reason: 'SDK' }); }
+                return false;
+            }
+            if (pages > 0) {
+                following = pages >= LURE_PAGES ? n.index : undefined;
+                followed = this.now(s);
+                pages = 0; lureAt = -99; lostAt = -1;
+                say(`lure ${n.index} ${following === undefined ? 'refused' : 'follows'}`);
+            }
+            // A blow ends the walk behind the leader.
+            if (following === n.index && (sleep.lastBlow(n.index) ?? -99) > followed) following = undefined;
+            if (following === n.index) {
+                if (far(npcTile(n), me()) <= 6) lostAt = -1;
+                else if (lostAt < 0) lostAt = s.tick();
+                else if (s.tick() - lostAt > 14) { following = undefined; say(`lost ${n.index}`); }
+                if (following !== undefined) return true;
+            }
+            if (s.tick() - lureAt >= 8) { lureAt = s.tick(); this.stats.lures++; click(n, /^lure$/i); }
+            return false;
+        };
+
+        /** Leader `slot` finds a thug in the street and leads him into the house. */
+        const fetch = (slot: 0 | 1): void => {
+            const seen = thugsSeen(), other = this.thugs[1 - slot];
+            let mine = seen.find(n => n.index === this.thugs[slot] && !inBack(npcTile(n)));
+            if (!mine) {
+                mine = seen.filter(n => n.index !== other && n.index !== this.evict && n.reachable !== false && !inBack(npcTile(n)) && this.pairs(n, seen.find(x => x.index === other)) && far(npcTile(n), den.curtain) <= den.reach)
+                    .sort((a, b) => far(npcTile(a), me()) - far(npcTile(b), me()))[0];
+                this.leading[slot] = false;
+                if (!mine) { walk(den.approach[0]!); return; }
+                this.thugs[slot] = mine.index;
+            }
+            const outside = !inRoom(npcTile(mine));
+            if (this.leading[slot] && s.tick() - ledAt > LEAD_TICKS && (slot === 0 || this.go !== undefined) && outside) {
+                this.leading[slot] = false; stop = 0;
+                if (slot === 1) this.go = undefined;
+                say(`${mine.index} does not come`);
+            }
+            // His thug is still in the street: the leader goes back to him.
+            this.leaving = !this.leading[slot] && inDen(den, me()) && outside;
+            if (this.leaving) { if (!isShut()) walk(den.away); return; }
+            if (!lured(mine)) { this.leading[slot] = false; stop = 0; return; }
+            if (!this.leading[slot]) {
+                const spot = den.approach[stop]!;
+                if (far(me(), spot) > 0) { walk(spot); return; }
+                if (far(npcTile(mine), me()) > 1) {
+                    if (++waited > 5) { waited = 0; stop = stop === 0 ? 1 : 0; }
+                    return;
+                }
+                waited = 0;
+                if (++stop < den.approach.length) { walk(den.approach[stop]!); return; }
+                stop = 0;
+                this.leading[slot] = true; ledAt = s.tick();
+                say(`leads ${mine.index}`);
+            }
+            if (slot === 1 && this.go === undefined) { ledAt = s.tick(); return; }
+            if (!isShut() || inDen(den, me())) walk(slot === 0 ? den.straight : den.deep[1]);
+        };
+
+        return () => {
+            const state = st();
+            if (!state?.player) return;
+            this.look(s, thugsSeen());
+            const t = this.now(s), next = t + 1;
+            for (const m of (state.gameMessages ?? []).filter((x: any) => (x.observationId ?? 0) > lastMessage).sort((a: any, b: any) => a.observationId - b.observationId)) {
+                lastMessage = m.observationId;
+                if (/render them unconscious/i.test(m.text)) { this.stats.blows++; if (struck !== undefined) sleep.blow(struck, t); say(`blow on ${struck}`); }
+                else if (/only glances off/i.test(m.text)) { this.stats.glances++; stunned = t + ANGER_TICKS; if (struck !== undefined) sleep.glance(struck, t); say(`glance on ${struck}`); }
+                else if (/will see me/i.test(m.text)) { this.stats.seen++; say(`seen at ${struck}`); }
+            }
+            // A failed blow costs 4 hitpoints, and the thug then hits up to 7.
+            if ((state.player.hp ?? 99) < EAT_UNDER && s.tick() - ate >= 3) {
+                const meal = (state.inventory ?? []).find((x: any) => x?.id === SHARK);
+                if (meal) { ate = s.tick(); this.stats.meals++; void s.direct({ type: 'useInventoryItem', slot: meal.slot, optionIndex: 1, reason: 'SDK' }); }
+            }
+            const seen = thugsSeen();
+            const tileOf = (index: number | undefined) => { const n = index === undefined ? undefined : seen.find(x => x.index === index); return n && npcTile(n); };
+            const inside = (index: number | undefined) => { const p = tileOf(index); return !!p && inRoom(p); };
+            const [a, b] = this.thugs;
+            if (TRACE) {
+                const line = `at ${me().x},${me().z} thug ${this.thugs[i as 0 | 1]} lead=${this.leading} go=${this.go} evict=${this.evict} door=${curtain()?.id}`;
+                if (line !== shown) say(line);
+                shown = line;
+            }
+            if (i === 2) this.direct(t, a, b, seen, inside, tileOf);
+            if (i === 2 && inDen(den, me()) && pull(den.curtain, this.wanted(a, b, inside))) return;
+            // A curtain goes back to its first state after 200 ticks (misc_locs.rs2), and the inner one starts open.
+            if (i === 3 && den.inner && inDen(den, me()) && !seen.some(n => far(npcTile(n), den.inner!) === 0) && pull(den.inner, 'shut')) return;
+
+            // The second leader takes his own thug out again, the last helper any other one.
+            if (this.evict !== undefined && i === (this.evict === b ? 1 : evictor)) {
+                const n = seen.find(x => x.index === this.evict);
+                if (!n || !inDen(den, npcTile(n)) && far(npcTile(n), den.curtain) >= 2) {
+                    this.evict = undefined; this.evicting = false; this.stats.evicted++; this.leading[1] = false;
+                    if (i === evictor) following = undefined;
+                    return;
+                }
+                this.evicting = lured(n);
+                // He steps straight at his leader, so the leader waits in front of the curtain until the thug stands in the way out.
+                if (this.evicting) walk(npcTile(n).x === den.curtain.x || !inDen(den, npcTile(n)) ? den.away : den.approach[1]!);
+                return;
+            }
+            if (this.evict === undefined) {
+                if (i === 0 && !inside(a)) { fetch(0); return; }
+                if (i === 1 && !inside(b) && inside(a)) { fetch(1); return; }
+            }
+            // The first one has to lie where nobody in the street sees him before the second one comes in: his leader takes him back there.
+            const shift = this.evict === undefined && !inside(b) && this.leading[1] && this.go === undefined && inside(a) && !this.hides(tileOf(a)!);
+            if (i === 0 && inside(a) && !inside(b)) {
+                if (following === a && this.leading[0]) {
+                    if (far(me(), den.deep[0]) > 0) walk(den.deep[0]);
+                    else if (this.hides(tileOf(a)!) || s.tick() - ledAt > LEAD_TICKS) { this.leading[0] = false; following = undefined; }
+                    if (this.leading[0]) return;
+                } else if (shift && sleep.awake(a!, next)) {
+                    if (lured(seen.find(x => x.index === a)!)) { this.leading[0] = true; ledAt = s.tick(); walk(den.deep[0]); }
+                    return;
+                }
+            }
+            if (i === 1 && !inside(b)) return;
+            if (!inDen(den, me())) { if (!isShut()) walk(den.within); else if (i !== 2) pull(den.curtain, 'open'); return; }
+
+            // Each thug has strikers who stay beside him, because a late blow lets him see the next blow on the other one.
+            // Helper 2 takes the one who gets up first, and everybody helps with one who is awake.
+            const order = [a, b].filter((x): x is number => inside(x));
+            if (!order.length) { plannedWait(s); return; }
+            const own = i === 2 ? [...order].sort((x, y) => (sleep.until(x) ?? -1) - (sleep.until(y) ?? -1))[0]! : order.find(x => x === (i % 3 === 0 ? a : b)) ?? order[0]!;
+            const target = shift || t < stunned || (this.leading[0] && !inside(b)) ? undefined : [own, ...order.filter(x => x !== own)].find(x =>
+                sleep.due(x, order.find(o => o !== x), next) && (x === own || beside(tileOf(x)!, me()) || sleep.awake(x, t)));
+            const n = target === undefined ? undefined : seen.find(x => x.index === target);
+            if (n && click(n, /^knock-out$/i)) { struck = target; return; }
+            const p = tileOf(own)!;
+            // The second thug comes straight in, so nobody stands in his way.
+            const entry = !inside(b) && this.leading[1];
+            if (beside(p, me()) && !(entry && i !== 2 && me().x === den.curtain.x)) return;
+            const spot = spotBeside(den, p, me(), order.map(x => tileOf(x)!), entry);
+            if (spot) walk(spot);
+        };
+    }
+
+    private hides(t: Tile): boolean { return this.den.hidden.some(h => far(h, t) === 0); }
+
+    /** The plan of the room, once a tick: which thug has to go out, and when the curtain opens for the second one. */
+    private direct(t: number, a: number | undefined, b: number | undefined, seen: readonly Npc[], inside: (x: number | undefined) => boolean, tileOf: (x: number | undefined) => Tile | undefined): void {
+        if (this.evict !== undefined) return;
+        const extra = seen.find(n => n.index !== a && n.index !== b && inDen(this.den, npcTile(n)));
+        if (extra && !inside(a)) { this.thugs[0] = extra.index; this.leading[0] = false; this.note(`t=${t} ${extra.index} is the first`); return; }
+        if (extra && !inside(b) && this.pairs(extra, seen.find(n => n.index === a))) { this.thugs[1] = extra.index; this.leading[1] = false; this.go = undefined; this.note(`t=${t} ${extra.index} is the second`); return; }
+        if (extra) { this.evict = extra.index; this.note(`t=${t} ${extra.index} has to go`); return; }
+        this.bothAwake = inside(a) && inside(b) && this.sleep.awake(a!, t) && this.sleep.awake(b!, t) ? this.bothAwake + 1 : 0;
+        if (this.bothAwake > 2) { this.bothAwake = 0; this.evict = b; this.go = undefined; this.note(`t=${t} both awake, ${b} has to go`); return; }
+        if (inside(b)) { this.go = undefined; this.leading[1] = false; return; }
+        const end = a === undefined ? undefined : this.sleep.until(a);
+        if (this.go === undefined && this.leading[1] && inside(a) && !this.leading[0] && end !== undefined && end - t === ENTRY_LEAD && this.hides(tileOf(a)!)) {
+            this.go = t;
+            this.note(`t=${t} open for ${b}`);
+        }
+    }
+
+    private wanted(a: number | undefined, b: number | undefined, inside: (x: number | undefined) => boolean): 'open' | 'shut' {
+        if (this.guest) return 'open';
+        if (this.evict !== undefined) return this.evicting ? 'open' : 'shut';
+        if (!inside(a)) return this.leading[0] || this.leaving ? 'open' : 'shut';
+        return !inside(b) && (this.leaving || this.go !== undefined) ? 'open' : 'shut';
+    }
+}
+
+/** The thief: one pocket each two ticks, always from a thug that still sleeps when the server runs the click. */
+export function pickSleepers(s: Session, crew: KnockoutCrew, onPick: (tick: number) => void = () => {}): { stop: () => void } {
+    let lastMessage = -1, last = -99, sent = -99, ate = -99, target: number | undefined;
+    const off = s.onTick(() => {
+        const state = s.sdk.getState() as any;
+        if (!state?.player) return;
+        const near = (state.nearbyNpcs as Npc[]).filter(n => crew.thugs.includes(n.index));
+        crew.look(s, near);
+        const t = crew.now(s), next = t + 1;
+        for (const m of (state.gameMessages ?? []).filter((x: any) => (x.observationId ?? 0) > lastMessage).sort((a: any, b: any) => a.observationId - b.observationId)) {
+            lastMessage = m.observationId;
+            if (/^you attempt to pick/i.test(m.text)) { last = t; crew.stats.picks++; onPick(t); }
+            else if (/been stunned|you fail to pick/i.test(m.text)) { crew.stats.stuns++; crew.note(`t=${t} thief: ${m.text}`); }
+        }
+        const me = { x: state.player.worldX, z: state.player.worldZ };
+        if (near.some(n => inDen(crew.den, npcTile(n)))) crew.note(`t=${t} thief ${me.x},${me.z} last=${last} sent=${sent}:${target} ${near.map(n => `${n.index}@${npcTile(n).x},${npcTile(n).z}/${n.animId}/${crew.sleep.until(n.index) ?? '-'}`).join(' ')}`);
+        // A pocket from a thug who is awake can cost 5 hitpoints.
+        if (state.player.hp <= Math.max(6, state.player.maxHp * 0.6) && t - ate >= 3) {
+            const meal = (state.inventory ?? []).find((x: any) => x?.id === SHARK);
+            if (meal) { ate = t; void s.direct({ type: 'useInventoryItem', slot: meal.slot, optionIndex: 1, reason: 'SDK' }); }
+        }
+        if (t < last + 1 || (sent > last && t < sent + 2)) return;
+        const off0 = (n: Npc) => far(npcTile(n), me) === 0 ? 1 : 0;
+        const level = s.sdk.getSkill('Thieving')?.level ?? 1;
+        const open = near.filter(n => crew.sleep.safe(n.index, next) && level >= (crew.den.pocketLevel[n.combatLevel] ?? 1))
+            .sort((x, y) => off0(x) - off0(y) || y.combatLevel - x.combatLevel || far(npcTile(x), me) - far(npcTile(y), me) || crew.sleep.until(x.index)! - crew.sleep.until(y.index)!)[0];
+        const op = open?.optionsWithIndex.find(o => /^pickpocket$/i.test(o.text));
+        if (!open || !op) return;
+        if (far(npcTile(open), me) === 0) {
+            const spot = spotBeside(crew.den, me, me, near.map(npcTile));
+            if (spot) void s.direct({ type: 'walkTo', x: spot.x, z: spot.z, running: true, reason: 'SDK' });
+            return;
+        }
+        sent = t; target = open.index;
+        void s.direct({ type: 'interactNpc', npcIndex: open.index, optionIndex: op.opIndex, reason: 'SDK' });
+    });
+    return { stop: off };
+}
+
+/** Brings the thief through the curtain, in or out. Helper 2 opens it as soon as the thief stands near, and shuts it behind him. */
+export async function passCurtain(s: Session, crew: KnockoutCrew, way: 'in' | 'out', limit = 60): Promise<boolean> {
+    const { den } = crew;
+    const me = () => { const p = s.sdk.getState()!.player!; return at(p.worldX, p.worldZ); };
+    const done = () => inDen(den, me()) === (way === 'in');
+    const open = () => s.sdk.getState()!.nearbyLocs.some(l => l.x === den.curtain.x && l.z === den.curtain.z && l.id === CURTAIN_OPEN);
+    try {
+        for (let i = 0; i < limit && !done(); i++) {
+            crew.guest = far(me(), den.curtain) <= 4;
+            const goal = way === 'in' ? (open() ? den.within : den.curtain) : (open() ? den.approach[0]! : den.within);
+            if (far(me(), goal) > 0) await s.direct({ type: 'walkTo', x: goal.x, z: goal.z, running: true, reason: 'SDK' });
+            await waitTicks(s, 1);
+        }
+    } finally { crew.guest = false; }
+    return done();
+}
