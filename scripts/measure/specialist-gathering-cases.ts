@@ -78,6 +78,7 @@ export const IRON_FIRE_CASES: BenchCase[] = [
     ...([6, 7, 8] as const).map((logs): BenchCase => ({
         // Five rounds from Firemaking 50 with a logout between two rounds (yard-fire.ts).
         key: `extra:yard-fire-short-${logs}`,
+        offlineWait: true,
         script: 'scripts/iron-firemaking-solo.ts',
         preset: 'fresh_lumbridge',
         presetConfig: { position: { x: 3303, z: 3500, level: 0 }, skills: { Firemaking: 50 }, inventory: [{ id: 590, count: 1 }] },
