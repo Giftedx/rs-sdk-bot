@@ -103,7 +103,7 @@ export class KnockoutCrew {
     private helper(s: Session, i: number): () => void {
         const { den } = this, evictor = this.helpers.length - 1;
         const watch = new SleepWatch();
-        let lastMessage = -1, struck: number | undefined, following: number | undefined, lureAt = -99, pages = 0, lostAt = -1, moved = -99;
+        let lastMessage = -1, struck: number | undefined, following: number | undefined, lureAt = -99, pages = 0, lostAt = -1, moved = -99, shown = '';
         const st = () => s.sdk.getState() as any;
         const thugsSeen = (): Npc[] => (st()?.nearbyNpcs ?? []).filter((n: Npc) => den.npc.test(n.name));
         const me = (): Tile => ({ x: st().player.worldX, z: st().player.worldZ });
@@ -122,7 +122,8 @@ export class KnockoutCrew {
         const pull = (at: Tile, want: 'open' | 'shut'): boolean => {
             const c = curtain(at), op = c?.optionsWithIndex.find((o: any) => /open|close/i.test(o.text));
             if (!op || (c.id === CURTAIN_SHUT) === (want === 'shut')) return false;
-            void s.direct({ type: 'interactLoc', x: c.x, z: c.z, locId: c.id, optionIndex: op.opIndex, reason: 'SDK' });
+            const sent = s.direct({ type: 'interactLoc', x: c.x, z: c.z, locId: c.id, optionIndex: op.opIndex, reason: 'SDK' });
+            if (TRACE) void sent.then(r => this.note(`h${i} T${s.tick()} ${me().x},${me().z} ${want} ${at.z} ${JSON.stringify(c)} ${JSON.stringify(r)}`));
             return true;
         };
 
@@ -184,6 +185,11 @@ export class KnockoutCrew {
                 else if (/will see me/i.test(m.text)) { this.stats.seen++; this.note(`h${i} seen at ${struck}`); }
             }
             const seen = thugsSeen();
+            if (TRACE && i < 2) {
+                const line = `h${i} T${t} at ${me().x},${me().z} thug ${this.thugs[i]} follow=${following} lead=${this.leading[i]} go=${this.go} evict=${this.evict} door=${curtain()?.id}`;
+                if (line.replace(/T\d+/, '') !== shown) this.note(line);
+                shown = line.replace(/T\d+/, '');
+            }
             const inside = (index: number | undefined) => { const n = index === undefined ? undefined : seen.find(x => x.index === index); return !!n && inDen(den, npcTile(n)); };
             const down = (index: number | undefined) => index !== undefined && watch.since.has(index);
             const [a, b] = this.thugs;
