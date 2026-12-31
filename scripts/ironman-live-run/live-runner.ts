@@ -79,8 +79,6 @@ export function liveStageEnv(
         // The per-tick run record (tick-record.ts) of each live stage: each command and its result, for the stage review.
         TICK_RECORD: baseEnv.TICK_RECORD ?? '1',
         IRONMAN_LIVE_STAGE: '1',
-        // Practice plays each row with this value. A worker that sets it by itself fails the profile check of its login without it.
-        IRONMAN_ELIGIBLE: baseEnv.IRONMAN_ELIGIBLE ?? '1',
         SIM_LOCKSTEP: undefined,
         SIM_DET: undefined,
         WORKER_ENTRY: undefined,

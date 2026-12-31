@@ -1680,6 +1680,8 @@ describe('Track 2B: canShareLiveSession & ensureLiveRouteServiceAndPrewarm', () 
         // A worker that gates itself (iron-thief.ts, iron-crabs.ts) must pass the profile check of its login.
         const thief = planStageForRow('thieve-knights')!, liveEnv = liveStageEnv(thief, {}, 'rel-1', 'disc.jsonl');
         const workerEnv = { ...liveEnv }, alone: Record<string, string | undefined> = {};
+        // Without a value the stage reads the Iron Man status of the account before its login (markLegacyIronman).
+        expect(liveEnv.IRONMAN_ELIGIBLE).toBeUndefined();
         gateSoloWorker(workerEnv); gateSoloWorker(alone);
         expect(alone.IRONMAN_ELIGIBLE).toBe('1');
         expect(() => assertStageProfile(stageProfile(thief, liveEnv), workerEnv, 'iron-thief')).not.toThrow();
