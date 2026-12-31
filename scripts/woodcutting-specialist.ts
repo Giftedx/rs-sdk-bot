@@ -99,6 +99,17 @@ export function inKnightReach(x: number, z: number): boolean {
     return reach(x + 1, z) || reach(x - 1, z) || reach(x, z + 1) || reach(x, z - 1);
 }
 
+/** The ticks between two swings of a jail guard and of the black knight. */
+const SWING = 5;
+
+/** The server moves a running player 2 tiles in a tick, then tries the click again in the same tick. */
+const RUN_STEPS = 2;
+
+/** The swings of a known beat hit the prayer only in their own tick, so it is off in the others. It stays on for the tick before, against a late click. */
+export function wantsPrayer(attackers: readonly number[], t: number): boolean {
+    return attackers.length === 0 || attackers.some(hit => t - hit >= SWING - 1);
+}
+
 export function isBesideTree(px: number, pz: number, t: Tree): boolean {
     const size = KINDS[t.kind].size;
     const inX = px >= t.x && px <= t.x + size - 1, inZ = pz >= t.z && pz <= t.z + size - 1;
@@ -142,9 +153,10 @@ export function rankStands(up: readonly Tree[], me: { x: number; z: number }, le
                     return Math.max(1, far - 1);
                 }));
                 const rolls = (tree.kind === 'normal' ? 1 : 8) / p;
-                const walk = Math.ceil(Math.max(Math.abs(x - me.x), Math.abs(z - me.z)) / 2);
-                // After this tree falls, the next one needs 1 tick and the walk to it, about 4 ticks at most.
-                out.push({ tree, x, z, score: xp * p * rolls / (rolls * ticksPerRoll + walk + Math.min(4, 1 + Math.ceil(gap / 2))) });
+                const steps = Math.max(Math.abs(x - me.x), Math.abs(z - me.z));
+                // A click walks 2 tiles and chops in the same tick. The small part keeps the player still between equal stands.
+                const walk = steps <= RUN_STEPS ? steps / 10 : Math.ceil(steps / RUN_STEPS) + 1;
+                out.push({ tree, x, z, score: xp * p * rolls / (rolls * ticksPerRoll + walk + (gap <= RUN_STEPS ? gap / 10 : Math.min(4, 1 + Math.ceil(gap / RUN_STEPS)))) });
             }
         }
     }
@@ -153,7 +165,6 @@ export function rankStands(up: readonly Tree[], me: { x: number; z: number }, le
 
 const WIND_STRIKE = componentId('magic:wind_strike');
 const AUTO_RETALIATE_ON_COMP = 150;
-const SWING = 5;
 
 function equipActions(s: Session): Parameters<Session['direct']>[0][] {
     const acts: Parameters<Session['direct']>[0][] = [];
@@ -224,7 +235,7 @@ async function chopTo99(s: Session, stop: () => boolean, stats: ChopStats): Prom
     let applied = s.tick();
     let attackers: number[] = [];
     let target: TreeStand | undefined;
-    let walkSent = -99, lastTag = -99, buriedAt = -99, level = 0, levelAt = -99;
+    let walkSent = -99, lastTag = -99, buriedAt = -99, clickedAt = -99, level = 0, levelAt = -99;
     let tagged = -1, tagRunes = -1;
 
     const hitsUpTo = (): Set<number> => {
@@ -288,6 +299,8 @@ async function chopTo99(s: Session, stop: () => boolean, stats: ChopStats): Prom
         const same = (tree: Tree) => up.find(u => u.x === tree.x && u.z === tree.z);
         const better = level % 5 === 0;
         if (!target || !same(target.tree) || (levelAt === now && better)) {
+            // The server ends the interaction with a tree that fell.
+            if (target && !same(target.tree)) beat = { ...beat, chopping: false };
             target = rankStands(up, pos, level, attacked ? 2.5 : 3).find(c => {
                 if (!guarded && !outOfGuardReach(c.x, c.z)) return false;
                 if (wood === WILLOW_WOOD && !inKnightReach(c.x, c.z)) return false;
@@ -311,6 +324,7 @@ async function chopTo99(s: Session, stop: () => boolean, stats: ChopStats): Prom
             acts.push({ type: 'clickComponent', componentId: SKILL_MULTI3_MAKE1_A, reason: 'SDK' });
         };
         const tree = target && same(target.tree);
+        const steps = target ? Math.max(Math.abs(target.x - pos.x), Math.abs(target.z - pos.z)) : 0;
         const click = () => acts.push({ type: 'interactLoc', x: tree!.x, z: tree!.z, locId: tree!.id, optionIndex: tree!.op, reason: 'SDK' });
         const prayer = s.sdk.getSkill('Prayer');
         const bone = slotOfId(s, OBJ_DRAGON_BONES);
@@ -329,7 +343,9 @@ async function chopTo99(s: Session, stop: () => boolean, stats: ChopStats): Prom
             if (acts.length === 0) acts.push({ type: 'useItemOnItem', sourceSlot: slotOfId(s, OBJ_RUNE_AXE)!, targetSlot: slotOfId(s, OBJ_AIR_RUNE)!, reason: 'SDK' });
         };
 
-        if (!guarded && (prayer?.baseLevel ?? 1) >= PROTECT_LEVEL && (prayer?.level ?? 0) > 0) {
+        const hp = s.sdk.getSkill('Hitpoints')?.level ?? 1;
+        const wantOn = wood === JAIL_WOOD || hp <= 6 || wantsPrayer(attackers, t);
+        if (guarded !== wantOn && (prayer?.baseLevel ?? 1) >= PROTECT_LEVEL && (prayer?.level ?? 0) > 0) {
             acts.push({ type: 'togglePrayer', prayerIndex: PROTECT_FROM_MELEE_PRAYER, reason: 'SDK' });
         }
         const cast = tagRunes >= 0 && itemQty(s, OBJ_MIND_RUNE) < tagRunes;
@@ -340,8 +356,7 @@ async function chopTo99(s: Session, stop: () => boolean, stats: ChopStats): Prom
         } else if (!target || !tree) {
             stats.noTree++;
             if (attacked || beat.chopping) clear();
-        } else if (!isBesideTree(pos.x, pos.z, tree)) {
-            const steps = Math.max(Math.abs(target.x - pos.x), Math.abs(target.z - pos.z));
+        } else if (!isBesideTree(pos.x, pos.z, tree) && (steps > RUN_STEPS || (now - clickedAt > 1 && now - clickedAt < 8))) {
             busy = true;
             if (beat.delay === t) { click(); input = 'click'; } else if (now - walkSent > 6 || (hits.size > 0 && now > walkSent)) {
                 stats.moves++;
@@ -377,6 +392,7 @@ async function chopTo99(s: Session, stop: () => boolean, stats: ChopStats): Prom
                 stats.tags++;
             } else {
                 input = planHitBeat(beat, t, swings);
+                if (input === 'click' || input === 'knife') clickedAt = isBesideTree(pos.x, pos.z, tree) ? -99 : now;
                 if (input === 'knife' && (knife === undefined || log === undefined)) input = 'click';
                 if (input === 'clear') clear();
                 else if (input === 'click') { if (inv.length >= 22) drop(2); click(); }
