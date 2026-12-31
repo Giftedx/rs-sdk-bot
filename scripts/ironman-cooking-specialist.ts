@@ -227,11 +227,11 @@ if (import.meta.main) {
     if (!account) throw Error('usage: bun scripts/ironman-cooking-specialist.ts <account> [FROM=full|ardougne|cook] [CAP=7000]');
     const setting = (key: string, fallback: string) => args.find(a => a.startsWith(`${key}=`))?.slice(key.length + 1) ?? process.env[key] ?? fallback;
     const from = setting('FROM', 'full'), cap = Number(setting('CAP', '7000'));
-    let stopFlag = false, stopReason = '', token = 1, relogging = false, done = 0;
+    let stopFlag = false, stopReason = '', token = 1, relogging = false, dying = false, done = 0;
     const open = async (): Promise<Session> => {
         const mine = token;
         return openBot(account, {
-            onStop: async (_s, why) => { if (mine === token) { stopReason ||= why; stopFlag = true; } },
+            onStop: async (_s, why) => { if (mine === token && !(dying && why === 'died')) { stopReason ||= why; stopFlag = true; } },
             onSessionEnd: async (sess, detail) => { if (!relogging) await finish([sess], false, `unexpected end: ${detail}`); },
         });
     };
@@ -278,7 +278,13 @@ if (import.meta.main) {
             const need = Number(setting('COINS', String(sardineCoins(cookXp(main)))));
             await thieve(s => itemQty(s, COINS) >= need);
             phase('coins');
+            // The death ends the session (open.ts), so the route goes on in a new one.
+            dying = true;
             await bankAndRespawn(main, stop);
+            done = elapsed() + 1;
+            main = await relogSession(main);
+            start = main.tick();
+            dying = false;
             phase('respawn');
             await dismissModalsAndDialogs(main, stop);
             await walkWaypointsSafe(main, [[3225, 3240, 3], [3180, 3258, 3], [3108, 3288, 3], [3104, 3252, 3], [DRAYNOR_BANK.x, DRAYNOR_BANK.z, 2]], stop);
