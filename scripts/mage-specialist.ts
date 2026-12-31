@@ -451,6 +451,7 @@ async function fightForms(spec: Session, caster: Caster, deadline: number): Prom
   const boss = spec.sdk.getNearbyNpcs().find(n => FORM_IDS.includes(n.id));
   if (boss) form = FORM_IDS.indexOf(boss.id);
   const since = spec.tick() - lastWave;
+  console.log(`TRC ${spec.tick()} f${boss?.id ?? 0} d${boss?.distance} s${since} w${waves} free${caster.free() ? 1 : 0} hp${(boss as { hp?: number } | undefined)?.hp} c${boosted(spec)}`);
   const maxHold = shortOfCharge(skillXp(spec, 'Magic'), form) ? HIGH_ALCH.hold : HOLD;
   if (boss && since >= 4) {
    const wave = bestWave(boosted(spec), inv);
