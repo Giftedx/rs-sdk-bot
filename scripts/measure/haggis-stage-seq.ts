@@ -35,6 +35,9 @@ import { resolveBotEnvPath } from '../../packages/core/src/practice-paths';
 import { withdrawItemsBatchFast } from '../../packages/workers/src/bank-artisan/burst';
 import { equipBatchFastOrBot, unequipBatchFastOrBot } from '../../packages/workers/src/combat/tick-combat';
 import { castTeleport } from '../../packages/workers/src/runecraft/teleport-loop';
+import { rechargePrayerNearest } from '../../packages/core/src/altar';
+import { PRAYER_ALTARS } from '../../packages/core/src/altar-catalog';
+import { getWorld } from '../../packages/core/src/bot';
 import { openBankOrChest } from '../../packages/core/src/bank-trip';
 import { carrierAltar } from '../../packages/workers/src/runecraft/altars';
 import { enterBody, leaveBody } from '../../packages/workers/src/runecraft/carrier-bank';
@@ -94,7 +97,7 @@ import { buildStage3Plan, runHaggisStage3, type Stage3Phases } from './haggis-st
 import { buildStage4Plan, runHaggisStage4, type Stage4Phases } from './haggis-stage4';
 import { buildStage5Plan, completeDoricQuestStage5, DORIC_SPOT, runHaggisStage5, type Stage5Phases } from './haggis-stage5';
 import { runQuestBall } from '../generated/quest-ball';
-import { buildStage6Plan, OBJ_HAMMER, runHaggisStage6, runSmithingTo99, VARROCK_WEST_BANK_SPOT, type Stage6Phases } from './haggis-stage6';
+import { buildStage6Plan, OBJ_HAMMER, runHaggisStage6, runSmithingTo99, type SmithJob, VARROCK_WEST_BANK_SPOT, type Stage6Phases } from './haggis-stage6';
 import { buildStage7Plan, EDGEVILLE_BANK_SPOT, finishHerblore, gloryToDraynor, gloryToEdgeville, IMP_BEAD_IDS, impRewardReceived, runDruidicRitualLowCombat, runHaggisStage7, runImpCatcher, type Stage7Phases } from './haggis-stage7';
 
 export const SUPER_ENERGY_IDS = [3016, 3018, 3020, 3022] as const;
@@ -420,6 +423,9 @@ export async function runHaggisStageSeq(
 }
 
 /** A public Overall rehearsal has a fixed opponent. No fleet inventory or credentials enter practice. */
+/** Prayer potion(4), Super strength(4) and Super attack(3) for the Slayer leg. */
+export const SLAYER_POTIONS = [{ id: 2434, count: 60 }, { id: 2440, count: 18 }, { id: 145, count: 18 }] as const;
+
 export function buildStagingPlan(opener = false, sendCarriers = false, stageFires = false, drops = false) {
     const row = (board: string, level: number) => ({ board, rows: [{ name: 'leader', level, ticks: 99_854 }] });
     const boards = boardsFromSnapshot({ takenAt: '', boards: [row('Overall', 1980), row('Quest Points', 147)] });
@@ -435,6 +441,11 @@ export function buildStagingPlan(opener = false, sendCarriers = false, stageFire
         if (!item?.tradeable || !Number.isSafeInteger(r.count) || r.count < 1) throw Error(`Cannot stage ${r.item} x${r.count}`);
         return { id: item.id, count: r.count };
     }));
+    // The Slayer leg drinks these with both attack prayers on.
+    if (stageFires) for (const extra of SLAYER_POTIONS) {
+        const row = stock.find(i => i.id === extra.id);
+        if (row) row.count += extra.count; else stock.push({ ...extra });
+    }
     const player = stock.map(i => ({ ...i }));
     const fires = stageFires ? buildStage2Plan().helperChunks : [];
     for (const log of fires.flat()) {
@@ -581,7 +592,7 @@ export function kitchenPack(anvil: boolean) {
     return pack;
 }
 
-async function gemsAndKitchen(main: Session, jobs: Job[], stop: () => boolean, anvil: boolean) {
+async function gemsAndKitchen(main: Session, jobs: Job[], stop: () => boolean, anvil: boolean, smithing?: SmithJob[]) {
     const m = meter(main, 'Crafting');
     await clearDialogs(main, m);
     await rubTeleport(main, GLORY_IDS, /draynor/i,
@@ -612,7 +623,7 @@ async function gemsAndKitchen(main: Session, jobs: Job[], stop: () => boolean, a
     if (!await castTeleport(main, { spell: 'magic:varrock_teleport', x: 3212, z: 3424 }, stop)) throw Error('Anvil teleport');
     await walkWaypointsSafe(main, [[VARROCK_WEST_BANK_SPOT.x, VARROCK_WEST_BANK_SPOT.z, 1]], stop);
     const smith = meter(main, 'Smithing');
-    await runSmithingTo99(main, smith, stop);
+    await runSmithingTo99(main, smith, stop, smithing);
     console.log(`ANVIL travel=${smith.t0 - travel} ticks=${main.tick() - smith.t0} actions=${smith.actions} trips=${smith.bankCycles} xp=${main.sdk.getSkillXp('Smithing')}`);
 }
 
@@ -645,7 +656,7 @@ async function faladorQuests(main: Session, pack: ReturnType<typeof buildStaging
     console.log(`WITCH ticks=${main.tick() - witch} hp=${main.sdk.getSkillXp('Hitpoints')}`);
 }
 
-async function druidAndHerblore(main: Session, stop: () => boolean, woods: boolean, drops: boolean) {
+async function druidAndHerblore(main: Session, stop: () => boolean, woods: boolean, drops: boolean, herbs?: Job[]) {
     const m = meter(main, 'Herblore');
     await runDruidicRitualLowCombat(main, m, 800, stop, 'taverley');
     const back = main.tick();
@@ -656,7 +667,7 @@ async function druidAndHerblore(main: Session, stop: () => boolean, woods: boole
     await walkWaypointsSafe(main, [[bank.x, bank.z, 1]], stop);
     await depositAllOpenBank(main, m, stop);
     const start = main.tick();
-    await finishHerblore(main, m, drops);
+    await finishHerblore(main, m, drops, herbs);
     console.log(`HERB travel=${start - back} ticks=${main.tick() - start} xp=${main.sdk.getSkillXp('Herblore')}`);
     if (!woods) return;
     await depositAllOpenBank(main, m, stop);
@@ -717,16 +728,8 @@ async function impFromTrees(name: string) {
     const start = main.tick();
     const stop = () => stopped || main.tick() - start >= 500;
     try {
-        const m = meter(main, 'Magic');
         await tick(main, 2);
-        await walkWaypointsSafe(main, [[DRAYNOR_BANK.x, DRAYNOR_BANK.z, 1]], stop);
-        await depositAllOpenBank(main, m, stop);
-        const beads = IMP_BEAD_IDS.map(id => ({ id, amount: 1 }));
-        const take = await withdrawItemsBatchFast(main, beads, { stop });
-        if (!take.ok || !beads.every(i => countId(main, i.id) === 1)) throw Error('Bead pack ' + JSON.stringify(take));
-        await send(main, m, { type: 'closeModal' });
-        await waitUntil(main, () => !bankOpen(main), { timeoutTicks: 8 });
-        await runImpCatcher(main, 500 - (main.tick() - start));
+        await impLeg(main, stop, 500 - (main.tick() - start));
         pass = true;
     } finally {
         if (!await settle([main], pass, 'Imp Catcher handoff') && pass) throw Error('Imp Catcher logout failed');
@@ -763,30 +766,7 @@ async function chargeFromKnights(name: string) {
     const stop = () => stopped || main.tick() >= deadline;
     try {
         await tick(main, 2);
-        await walkWaypointsSafe(main, [[2654, 3283, 2]], stop);
-        const worn = main.sdk.getEquipment().filter(item => item.id !== 1387);
-        const occupied = inv(main).length;
-        if (mageBankFirst(occupied, worn.length)) {
-            await depositAllOpenBank(main, meter(main, 'Magic'), stop);
-            await main.bot.closeBank();
-        }
-        if (!await unequipBatchFastOrBot(main, worn, { stop })) throw Error('Mage Arena equipment still worn');
-        console.log(`MAGE_BANK occupied=${occupied} removed=${worn.map(i => i.id)}`);
-        await depositAllOpenBank(main, meter(main, 'Magic'), stop);
-        const take = await withdrawItemsBatchFast(main, magePack, { stop });
-        const missing = magePack.filter(i => countId(main, i.id) !== i.amount);
-        if (!take.ok || missing.length) throw Error('Mage pack ' + JSON.stringify({ take, missing }));
-        await main.bot.closeBank();
-        const bank = main.tick();
-        await reachMageArena(main, start, deadline);
-        if (stop()) throw Error('Mage Arena cellar unreachable');
-        await runQuestMageArena({ session: main, stop, keepAlive: true, stopAtStaff: true, god: 'zamorak', mode: 'pray' });
-        const arena = main.tick();
-        if (stop() || !main.sdk.getEquipment().some(i => i.id === 2417)) throw Error('Mage Arena did not award the staff');
-        await spamChargeTo99(main, 99, deadline);
-        if (stop() || (main.sdk.getSkillXp('Magic') ?? 0) < xpForLevel(99)) throw Error('Charge short of 99');
-        console.log(`CHARGE bank=${bank - start} arena=${arena - bank} charge=${main.tick() - arena}`);
-        if (!await castTeleport(main, { spell: 'magic:lumbridge_teleport', x: 3222, z: 3218 }, stop)) throw Error('Mage Arena exit');
+        await chargeLeg(main, stop, deadline);
         pass = true;
     } finally {
         if (!await settle([main], pass, 'Charge') && pass) throw Error('Charge logout failed');
@@ -806,14 +786,7 @@ async function knightsFromArena(name: string) {
     const stop = () => stopped || main.tick() - start >= 320;
     try {
         await tick(main, 2);
-        await walkWaypointsSafe(main, [[2654, 3283, 2]], stop);
-        await depositAllOpenBank(main, meter(main, 'Thieving'), stop);
-        const kit = [{ id: 561, amount: 49 }, { id: 379, amount: 4 }];
-        if (!main.sdk.getEquipment().some(i => i.id === 1387)) kit.push({ id: 1387, amount: 1 });
-        const take = await withdrawItemsBatchFast(main, kit, { stop });
-        if (!take.ok || !kit.every(i => countId(main, i.id) === i.amount)) throw Error('Knight pack ' + JSON.stringify(take));
-        await main.bot.closeBank();
-        if (countId(main, 1387) && !(await equipBatchFastOrBot(main, [1387], { stop })).ok) throw Error('Missing fire staff');
+        await knightPackLeg(main, stop);
         pass = true;
     } finally {
         if (!await settle([main], pass, 'Ardougne bank') && pass) throw Error('Knight bank logout failed');
@@ -1005,18 +978,7 @@ async function spidersFromRiver(name: string) {
     const t = main.tick(), stop = () => stopped || main.tick() - t >= 8000;
     try {
         await tick(main, 2);
-        await walkWaypointsSafe(main, [[3094, 3491, 2]], stop);
-        await depositAllOpenBank(main, meter(main, 'Ranged'), stop);
-        const take = await withdrawItemsBatchFast(main, wildPack, { stop });
-        const missing = wildPack.filter(i => countId(main, i.id) !== i.amount);
-        if (!take.ok || missing.length) throw Error('Spider pack ' + JSON.stringify({ take, missing }));
-        await main.bot.closeBank();
-        if (!(await equipBatchFastOrBot(main, [1333, 892], { stop })).ok) throw Error('Missing spider gear');
-        await walkEdgevilleToSpiders(main, SPIDERS_CENTRE, stop);
-        const grind = await runSpiderGrind(main, 'msb', SPIDERS_CENTRE, stop);
-        if (!await pickupCannon(main, grind.cannon)) throw Error('Failed to recover cannon');
-        if (stop() || (main.sdk.getSkillXp('Ranged') ?? 0) < xpForLevel(99)) throw Error('Incomplete spider trip');
-        await walkWaypointsSafe(main, toRidge, stop);
+        await spidersLeg(main, stop);
         pass = true;
     } finally {
         if (!await settle([main], pass, 'Wilderness ridge') && pass) throw Error('Spider logout failed');
@@ -1045,16 +1007,7 @@ async function leaveRidge(name: string) {
     const t = main.tick(), stop = () => stopped || main.tick() - t >= 650;
     try {
         await tick(main, 2);
-        if (needsRidgeExit(main.sdk.getState()?.player)) {
-            await walkWaypointsSafe(main, [[2998, 3931, 2]], stop);
-            const gate = main.sdk.getState()?.nearbyLocs.find(l => l.id === 2307 || l.id === 2308);
-            if (!gate || !(await main.sdk.sendInteractLoc(gate.x, gate.z, gate.id, 1)).success ||
-                !await waitUntil(main, st => {
-                    const p = st?.player;
-                    return !!p && !onCourse('wilderness', p) && (p.worldZ <= 3917 || p.worldX !== 2998);
-                }, { timeoutTicks: 32 })) throw Error('Wilderness gate exit unconfirmed');
-        }
-        await walkWaypointsSafe(main, [[3040, 3820, 5], [3100, 3690, 6], [3100, 3559, 4], [3094, 3491, 2]], stop);
+        await ridgeExitLeg(main, stop);
         pass = true;
     } finally {
         if (!await settle([main], pass, 'Edgeville') && pass) throw Error('Wilderness logout failed');
@@ -1098,9 +1051,7 @@ async function slayerFromShed(name: string) {
     const start = main.tick(), stop = () => stopped || main.tick() - start >= 400;
     try {
         await tick(main, 2);
-        await walkWaypointsSafe(main, [[3092, 3243, 2]], stop);
-        await depositAllOpenBank(main, meter(main, 'Slayer'), stop);
-        await takeSlayerPack(main, true, stop);
+        await slayerPackLeg(main, stop);
         pass = !stop();
         if (!pass) throw Error('Slayer preparation stopped');
     } finally {
@@ -1114,6 +1065,133 @@ async function slayerFromShed(name: string) {
     const result = await runChild(['scripts/route/slayer-training.ts', name, '99', 'CAP=150000'], env);
     if (!/^RESULT ok Slayer\b/.test(result)) throw Error(result);
     console.log('SLAYER ' + JSON.stringify(slayerReceipt(bank, readHandoffClock(path), readPracticeSave(path).skills)));
+}
+
+/** The beads of the imps from Draynor to the Wizards' Tower. */
+export async function impLeg(main: Session, stop: () => boolean, left: number): Promise<void> {
+    const start = main.tick(), m = meter(main, 'Magic');
+    await walkWaypointsSafe(main, [[DRAYNOR_BANK.x, DRAYNOR_BANK.z, 1]], stop);
+    await depositAllOpenBank(main, m, stop);
+    const beads = IMP_BEAD_IDS.map(id => ({ id, amount: 1 }));
+    const take = await withdrawItemsBatchFast(main, beads, { stop });
+    if (!take.ok || !beads.every(i => countId(main, i.id) === 1)) throw Error('Bead pack ' + JSON.stringify(take));
+    await send(main, m, { type: 'closeModal' });
+    await waitUntil(main, () => !bankOpen(main), { timeoutTicks: 8 });
+    await runImpCatcher(main, left - (main.tick() - start));
+}
+
+/** Ardougne bank, the Mage Arena, Charge to 99 and the altar of Lumbridge. */
+export async function chargeLeg(main: Session, stop: () => boolean, deadline: number,
+    wanted: readonly { id: number; amount: number }[] | ((banked: (id: number) => number) => readonly { id: number; amount: number }[]) = magePack): Promise<void> {
+    const start = main.tick();
+    await walkWaypointsSafe(main, [[2654, 3283, 2]], stop);
+    const worn = main.sdk.getEquipment().filter(item => item.id !== 1387);
+    const occupied = inv(main).length;
+    if (mageBankFirst(occupied, worn.length)) {
+        await depositAllOpenBank(main, meter(main, 'Magic'), stop);
+        await main.bot.closeBank();
+    }
+    if (!await unequipBatchFastOrBot(main, worn, { stop })) throw Error('Mage Arena equipment still worn');
+    console.log(`MAGE_BANK occupied=${occupied} removed=${worn.map(i => i.id)}`);
+    await depositAllOpenBank(main, meter(main, 'Magic'), stop);
+    const pack = typeof wanted === 'function' ? wanted(id => main.sdk.getState()?.bank?.items.find(b => b.id === id)?.count ?? 0) : wanted;
+    const take = await withdrawItemsBatchFast(main, pack, { stop });
+    const missing = pack.filter(i => countId(main, i.id) !== i.amount);
+    if (!take.ok || missing.length) throw Error('Mage pack ' + JSON.stringify({ take, missing }));
+    await main.bot.closeBank();
+    const bank = main.tick();
+    await reachMageArena(main, start, deadline);
+    if (stop()) throw Error('Mage Arena cellar unreachable');
+    await runQuestMageArena({ session: main, stop, keepAlive: true, stopAtStaff: true, god: 'zamorak', mode: 'pray' });
+    const arena = main.tick();
+    if (stop() || !main.sdk.getEquipment().some(i => i.id === 2417)) throw Error('Mage Arena did not award the staff');
+    await spamChargeTo99(main, 99, deadline);
+    if (stop() || (main.sdk.getSkillXp('Magic') ?? 0) < xpForLevel(99)) throw Error('Charge short of 99');
+    console.log(`CHARGE bank=${bank - start} arena=${arena - bank} charge=${main.tick() - arena}`);
+    if (!await castTeleport(main, { spell: 'magic:lumbridge_teleport', x: 3222, z: 3218 }, stop)) throw Error('Mage Arena exit');
+    // Kolodion leaves about 22 points. The guard spares them, and the captain of The Tourist Trap wins (hosted run 52912840985).
+    const prayed = main.tick(), altar = await rechargePrayerNearest(main, await getWorld(), { altars: PRAYER_ALTARS.filter(a => a.name === 'Lumbridge Church Altar') });
+    console.log(`CHURCH ok=${altar.ok} ticks=${main.tick() - prayed} ${altar.detail}`);
+    if (!altar.ok) throw Error('Lumbridge altar ' + altar.detail);
+}
+
+export async function knightPackLeg(main: Session, stop: () => boolean): Promise<void> {
+    await walkWaypointsSafe(main, [[2654, 3283, 2]], stop);
+    await depositAllOpenBank(main, meter(main, 'Thieving'), stop);
+    const kit = [{ id: 561, amount: 49 }, { id: 379, amount: 4 }];
+    if (!main.sdk.getEquipment().some(i => i.id === 1387)) kit.push({ id: 1387, amount: 1 });
+    const take = await withdrawItemsBatchFast(main, kit, { stop });
+    if (!take.ok || !kit.every(i => countId(main, i.id) === i.amount)) throw Error('Knight pack ' + JSON.stringify(take));
+    await main.bot.closeBank();
+    if (countId(main, 1387) && !(await equipBatchFastOrBot(main, [1387], { stop })).ok) throw Error('Missing fire staff');
+}
+
+export async function spidersLeg(main: Session, stop: () => boolean, wild = wildPack): Promise<void> {
+    await walkWaypointsSafe(main, [[3094, 3491, 2]], stop);
+    await depositAllOpenBank(main, meter(main, 'Ranged'), stop);
+    const take = await withdrawItemsBatchFast(main, wild, { stop });
+    const missing = wild.filter(i => countId(main, i.id) !== i.amount);
+    if (!take.ok || missing.length) throw Error('Spider pack ' + JSON.stringify({ take, missing }));
+    await main.bot.closeBank();
+    if (!(await equipBatchFastOrBot(main, [1333, 892], { stop })).ok) throw Error('Missing spider gear');
+    await walkEdgevilleToSpiders(main, SPIDERS_CENTRE, stop);
+    const grind = await runSpiderGrind(main, 'msb', SPIDERS_CENTRE, stop);
+    if (!await pickupCannon(main, grind.cannon)) throw Error('Failed to recover cannon');
+    if (stop() || (main.sdk.getSkillXp('Ranged') ?? 0) < xpForLevel(99)) throw Error('Incomplete spider trip');
+    await walkWaypointsSafe(main, toRidge, stop);
+}
+
+export async function ridgeExitLeg(main: Session, stop: () => boolean): Promise<void> {
+    if (needsRidgeExit(main.sdk.getState()?.player)) {
+        await walkWaypointsSafe(main, [[2998, 3931, 2]], stop);
+        const gate = main.sdk.getState()?.nearbyLocs.find(l => l.id === 2307 || l.id === 2308);
+        if (!gate || !(await main.sdk.sendInteractLoc(gate.x, gate.z, gate.id, 1)).success ||
+            !await waitUntil(main, st => {
+                const p = st?.player;
+                return !!p && !onCourse('wilderness', p) && (p.worldZ <= 3917 || p.worldX !== 2998);
+            }, { timeoutTicks: 32 })) throw Error('Wilderness gate exit unconfirmed');
+    }
+    await walkWaypointsSafe(main, [[3040, 3820, 5], [3100, 3690, 6], [3100, 3559, 4], [3094, 3491, 2]], stop);
+}
+
+export async function slayerPackLeg(main: Session, stop: () => boolean): Promise<void> {
+    await walkWaypointsSafe(main, [[3092, 3243, 2]], stop);
+    await depositAllOpenBank(main, meter(main, 'Slayer'), stop);
+    await takeSlayerPack(main, true, stop);
+}
+
+export interface BankOpening extends Pick<ReturnType<typeof buildStagingPlan>, 'stock' | 'vampire' | 'falador' | 'druid'> {
+    prayerGoal: number; quest: boolean; kitchen: boolean; anvil: boolean; west: boolean; herb: boolean; woods: boolean; drops: boolean;
+    /** Jobs from other stock than the bill of the practice run. */
+    prep?: (main: Session) => Promise<string>; gems?: Job[]; smithing?: SmithJob[]; herbs?: Job[];
+}
+
+/** From the delivered items at the bank of Draynor to Herblore 99. */
+export const OPENING_STEPS = ['prep', 'prayer', 'vampire', 'gems', 'falador', 'herb'] as const;
+export type OpeningStep = (typeof OPENING_STEPS)[number];
+export async function bankOpening(main: Session, isStopped: () => boolean, prayerCap: number, o: BankOpening, only?: OpeningStep): Promise<void> {
+    const m = meter(main, 'Runecraft'), plays = (step: OpeningStep) => !only || only === step;
+    if (plays('prep')) console.log('DELIVERED ' + await (o.prep ?? runDeliveredBankPrep)(main));
+    // The route needs protection now and buries the rest at the trees. The bank-only control uses the same session budget.
+    if (plays('prayer')) {
+    const prayer = await runPrayer(main, { target: o.prayerGoal, cap: prayerCap, maximum: 560, bone: DRAGON_BONES, held: true, reserve: 0, stop: isStopped });
+    if (!prayer.targetMet) throw Error('Prayer incomplete ' + JSON.stringify(prayer));
+    console.log(`PRAYER target=${o.prayerGoal} buried=${prayer.buried} xp=${prayer.finalXp} ticks=${prayer.ticks}`);
+    }
+    if (!o.quest) return;
+    if (plays('vampire')) {
+        await depositAllOpenBank(main, m, isStopped);
+        const take = await withdrawItemsBatchFast(main, o.vampire, { stop: isStopped });
+        if (!take.ok || !o.vampire.every(i => countId(main, i.id) === i.amount)) throw Error('Vampire pack ' + JSON.stringify(take));
+        await send(main, m, { type: 'closeModal' });
+        await waitUntil(main, () => !bankOpen(main), { timeoutTicks: 8 });
+        await walkWaypointsSafe(main, [[3097, 3268, 2]], isStopped);
+        const result = await measureVampire10hp(main, 'magic:fire_bolt', isStopped);
+        console.log('VAMPIRE ' + JSON.stringify(result));
+    }
+    if (o.kitchen && plays('gems')) await gemsAndKitchen(main, o.gems ?? gemJobs(o.stock), isStopped, o.anvil, o.smithing);
+    if (o.west && plays('falador')) await faladorQuests(main, o.falador, isStopped, o.herb ? o.druid : undefined);
+    if (o.herb && plays('herb')) await druidAndHerblore(main, isStopped, o.woods, o.drops, o.herbs);
 }
 
 type BillMode = 'bill' | 'opening' | 'bank-prayer' | 'vampire' | 'kitchen' | 'anvil' | 'falador' | 'herb' | 'woods' | 'imp' | 'desert' | 'altars' | 'western' | 'slayer' | 'ardougne' | 'charge' | 'wild' | 'overall';
@@ -1319,24 +1397,7 @@ async function stageBill(mode: BillMode, option?: 'journal' | 'drops') {
                 const from = opener ? 1 : 0;
                 await bankDeliveries(main, mainName, helpers.slice(from), batches.slice(from), m, isStopped, stop);
                 if (opener) {
-                    console.log('DELIVERED ' + await runDeliveredBankPrep(main));
-                    // The route needs protection now and buries the rest at the trees. The bank-only control uses the same session budget.
-                    const prayer = await runPrayer(main, { target: prayerGoal, cap: 2000 - (main.tick() - start), maximum: 560, bone: DRAGON_BONES, held: true, reserve: 0, stop: isStopped });
-                    if (!prayer.targetMet) throw Error('Prayer incomplete ' + JSON.stringify(prayer));
-                    console.log(`PRAYER target=${prayerGoal} buried=${prayer.buried} xp=${prayer.finalXp} ticks=${prayer.ticks}`);
-                    if (quest) {
-                        await depositAllOpenBank(main, m, isStopped);
-                        const take = await withdrawItemsBatchFast(main, vampire, { stop: isStopped });
-                        if (!take.ok || !vampire.every(i => countId(main, i.id) === i.amount)) throw Error('Vampire pack ' + JSON.stringify(take));
-                        await send(main, m, { type: 'closeModal' });
-                        await waitUntil(main, () => !bankOpen(main), { timeoutTicks: 8 });
-                        await walkWaypointsSafe(main, [[3097, 3268, 2]], isStopped);
-                        const result = await measureVampire10hp(main, 'magic:fire_bolt', isStopped);
-                        console.log('VAMPIRE ' + JSON.stringify(result));
-                        if (kitchen) await gemsAndKitchen(main, gemJobs(stock), isStopped, anvil);
-                        if (west) await faladorQuests(main, falador, isStopped, herb ? druid : undefined);
-                        if (herb) await druidAndHerblore(main, isStopped, woods, drops);
-                    }
+                    await bankOpening(main, isStopped, 2000 - (main.tick() - start), { prayerGoal: prayerGoal!, quest, kitchen, anvil, west, herb, woods, drops, vampire, falador, druid, stock });
                 }
                 pass = true;
             } finally {

@@ -549,6 +549,12 @@ export const RANGED_30_ARROW_STEP: RowStep = {
     text: `scripts/aio-market.ts ITEMS=^Bronze.arrow$ STOCK_TARGET=${RANGED_30_ARROWS} STOP_AT_TARGET=1 MAX_ITEMS=${RANGED_30_ARROWS} MAX_SPEND=150 FLOAT=150 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy data:archeryshop 600`,
     skipIfOwnedIds: [882], skipIfOwnedMin: RANGED_30_ARROWS, skipAtLevel: { skill: 'Ranged', level: 30 },
 };
+/** The cakes and the arrows of a new account at the rock crabs (cut `ranged-board`). Hickton in Catherby sells both kinds of arrow. */
+const CRAB_CAKES = 3, COW_ARROWS = 150, CRAB_IRON_ARROWS = 120, CRAB_BRONZE_ARROWS = 400;
+const crabArrows = (id: number, count: number, shop = 'hicktons-archery-emporium'): RowStep => ({
+    text: `scripts/route/shelf-buy.ts SHELF_SHOP=${shop} SHELF_ITEM=${id} SHELF_COUNT=${count}`,
+    trains: { skill: 'Ranged', level: 99 }, skipIfOwnedIds: [id], skipIfOwnedMin: count,
+});
 /**
  * Superheat bars from Smithing 87 (434,374 XP; HaggisIron's live status reads 447,422 before its Superheat row) to 99
  * with the 119 bars kept and the arrows-own tips made: planSmithFurnaceLoop gives 684 bars, one nature rune each.
@@ -1937,6 +1943,8 @@ export function assertStageProfile(expected: ReturnType<typeof stageProfile>, ac
     }
 }
 
+/** The coins for the staff, the set, the runes and the two ships of the Magic board, and what a first visit at the rune shop leaves of them. */
+const MAGIC_BOARD_COINS = 35_000, MAGIC_BOARD_COINS_LEFT = 31_000, STAFF_OF_EARTH = 1385;
 type StepRow = Extract<RowSpec, { steps: RowStep[] }>;
 /** The air runes of the teleports of the Fremennik Trials and Throne of Miscellania after the Slayer row. */
 export const LATE_TRIALS_AIRS = 40;
@@ -2253,6 +2261,25 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
         ] }),
         'fight-arena': spec => stepSetting(spec, ' sweep arena', `ARENA_ATTACK_XP=${ARENA_LAST_XP}`),
     },
+    // A new account that plays for Ranged 99 alone. Hazeel Cult pays 2,005 coins and Thieving 5 for the cake
+    // stall. The coins buy the arrows that the crabs break, and the starting bow is enough for them.
+    'ranged-board': {
+        'ranged-dragons': spec => ({ ...spec, stockBank: undefined, steps: [
+            // Betty pays the two boats for the runes of the start. The evil side has no fight for the 10 Hitpoints of a new account, and
+            // its Thieving XP opens the cake stall.
+            { text: 'scripts/route/sell-goods.ts betty', quest: 'Hazeel Cult', skipIfOwnedIds: [557], skipIfOwnedMin: 6, fundsRest: true },
+            sweep('hazeelcult', 'Hazeel Cult', ['HAZEEL_SIDE=evil']),
+            { text: `scripts/route/stall-cakes.ts ${CRAB_CAKES}`, trains: { skill: 'Ranged', level: 99 }, skipIfOwnedIds: [1891, 1901], skipIfOwnedMin: CRAB_CAKES },
+            // The wolf on the road to the crabs is deadly below Hitpoints 43: the cows beside the market give them.
+            { text: 'scripts/aio-logistics.ts walk-to 2614 3293 0', trains: { skill: 'Hitpoints', level: 43 }, skipIfOwnedIds: [882], skipIfOwnedMin: COW_ARROWS },
+            { ...crabArrows(882, COW_ARROWS, 'aemads-adventuring-supplies'), trains: { skill: 'Hitpoints', level: 43 } },
+            { text: 'scripts/iron-ranged-crabs.ts COWS=43 CRABS=0', trains: { skill: 'Hitpoints', level: 43 } },
+            // One visit to Hickton with the coins in the pack: the shop buyer goes to the bank after each 50 arrows.
+            { text: 'scripts/aio-logistics.ts walk-to 2822 3442 0', trains: { skill: 'Ranged', level: 99 }, skipIfOwnedIds: [882], skipIfOwnedMin: CRAB_BRONZE_ARROWS },
+            crabArrows(884, CRAB_IRON_ARROWS), crabArrows(882, CRAB_BRONZE_ARROWS),
+            { text: 'scripts/iron-ranged-crabs.ts DEFENCE=30 CAP=12000', trains: { skill: 'Ranged', level: 99 } },
+        ], evidence: 'extra:iron-ranged-crabs-full-def30-cows' }),
+    },
     // A new account that plays for Prayer 99 alone: four quests, then the bone yard (extra:solo-prayer-yard). The men give
     // Thieving 5 for the cake stall, Betty the coins and the earth runes of Waterfall Quest, and Aemad the coins of Holy Grail.
     // The steel armour cuts the hits of the yard from 261 to about 165, so 15 cakes carry 30 Hitpoints through it.
@@ -2278,6 +2305,15 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
     // connection repeats no part, and its CAP counts the ticks of all tries.
     'fishing-board': {
         'fish-3t-shilo': spec => ({ ...spec, steps: [{ text: 'scripts/iron-fishing-specialist.ts CAP=4067', trains: { skill: 'Fishing', level: 99 }, tries: 4, mustPass: true }], evidence: 'extra:specialist-iron-fishing' }),
+    },
+    // A new account that plays for Magic 99 alone. The knights pay for the runes, and the last script goes on from what the
+    // account holds. DONE_TICKS is the most that the two steps before it take, so that its CAP covers the whole board.
+    'magic-board': {
+        'magic-curse-99': spec => ({ ...spec, steps: [
+            { text: 'scripts/aio-skiller.ts thieving bootstrap55 TARGET=55 CAP=2500 SELL_KIT=1', trains: { skill: 'Thieving', level: 55 } },
+            { text: `scripts/aio-skiller.ts thieving knights TARGET_COINS=${MAGIC_BOARD_COINS} TICKS=4000`, trains: { skill: 'Magic', level: 19 }, skipIfCoins: MAGIC_BOARD_COINS_LEFT, skipIfOwnedIds: [STAFF_OF_EARTH] },
+            { text: 'scripts/iron-magic-specialist.ts CAP=14795 DONE_TICKS=4700', trains: { skill: 'Magic', level: 99 }, tries: 4, mustPass: true },
+        ], evidence: 'extra:iron-magic-coins, then extra:specialist-iron-magic' }),
     },
     // A new account that plays for Mining 99 alone. The script skips the tutorial itself, so the start stage plays the whole run in one login.
     // The row plays the same script for an account that lost its connection: it goes on from the place and the items of the account.
@@ -2509,6 +2545,19 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
             // This order has no visit to Lundail before the row: player killers stand on that way, and other accounts empty his law shelf.
             // Without laws the loop makes batches from the bank, which cost about 5,000 ticks more in all (hosted run 52932027346).
             ...spec.steps.filter(s => !s.text.includes('guild-runes.ts')).map(s => ({ ...s, text: s.text.replace(/KEEP_LAWS=\d+/, `KEEP_LAWS=${FAVOUR_LAWS} BODY_BATCH=1`) })),
+        ] }),
+    },
+    // An account for the Herblore board alone (ORDER_CUTS herb-board). It ends at the wall on the tick of Herblore 99.
+    // The quest stops at the purse stage, where the wall opens, so the row does not promise the quest.
+    'herb-board': {
+        'druidic-ritual': spec => ({ ...spec, steps: [
+            { text: 'scripts/route/herb-board.ts meats', quest: 'Druidic Ritual' },
+            { text: 'scripts/generated/quest-druid.ts DRUID_CABBAGES=8', quest: 'Druidic Ritual' },
+        ] }),
+        'herb-druids': spec => ({ ...spec, steps: [
+            { text: 'scripts/route/herb-board.ts coast', skipIfQuest: 'Jungle Potion' },
+            { text: 'scripts/generated/quest-junglepotion.ts JP_LOW_COMBAT=1 JP_STOP=purse', skipIfQuest: 'Jungle Potion' },
+            { text: `${HERB_PURSE_STEP} EXIT=stay`, trains: { skill: 'Herblore', level: 99 } },
         ] }),
     },
     // An account for the Woodcutting board alone (ORDER_CUTS wood-board), from its first login after the tutorial. It banks no logs.

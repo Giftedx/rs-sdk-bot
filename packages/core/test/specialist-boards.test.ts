@@ -11,9 +11,9 @@ test('the launch gate reads the same specialist registry', () => {
 test('each skill board has a specialist, and each specialist a name from the name lists', () => {
     const names = Object.values(NAMES).flat().map(n => n.toLowerCase());
     const boards = Object.values(SPECIALIST_BOARDS);
-    expect(new Set(boards.map(b => b.name)).size).toBe(19);
+    expect(new Set(boards.map(b => b.name)).size).toBe(21);
     // One board has one category, whatever account plays it.
-    expect(new Set(boards.map(b => `${b.name}:${b.category}`)).size).toBe(19);
+    expect(new Set(boards.map(b => `${b.name}:${b.category}`)).size).toBe(21);
     for (const account of Object.keys(SPECIALIST_BOARDS)) {
         expect(account).toBe(account.toLowerCase());
         expect(names).toContain(account);
@@ -24,7 +24,7 @@ test('each skill board has a specialist, and each specialist a name from the nam
 test('the reserved list is the main account and every specialist that has never logged in', () => {
     expect([...RESERVED_ACCOUNTS].sort()).toEqual([
         'bigboner', 'bigswinger', 'castmyload', 'cutmyjewels', 'fullblooded',
-        'grindmyherb', 'haggis', 'haggisagile', 'haggiscraft', 'haggisfire', 'haggisflame', 'haggisgems', 'haggisherb', 'haggismage', 'haggisminer', 'haggispick', 'haggisrunner', 'haggissmith', 'haggistimber', 'haggiswood',
+        'grindmyherb', 'haggis', 'haggisagile', 'haggiscraft', 'haggisfire', 'haggisflame', 'haggisgems', 'haggisherb', 'haggismage', 'haggismaxed', 'haggismaxxed', 'haggisminer', 'haggispick', 'haggisrunner', 'haggisslayer', 'haggisslays', 'haggissmith', 'haggisswipe', 'haggisthief', 'haggistimber', 'haggiswood',
         'morningwood', 'polevaulter', 'pouchstuffed', 'rocksolid',
         'saltysausage', 'steelrod', 'stickyfinger', 'tipmyshaft',
     ]);

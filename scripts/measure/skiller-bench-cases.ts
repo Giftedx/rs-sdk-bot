@@ -2237,6 +2237,13 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { position: { x, z, level: 0 }, skills: { ...PURSE_SKILLS, Herblore: 70 }, varps: { 80: 4, 175: stage }, inventory: [...inventory],
         bank: [{ id: 995, count: 25_000 }, ...PURSE_EXIT_RUNES] },
     })),
+    // The Iron Man Herblore board: an account with combat 3 and 10 Hitpoints after Jungle Potion. The first case is the
+    // loop at the wall alone to 99, the second one is the way through the cave of the jogres.
+    ...([['new-wall', 2850, 9478, 43, 99], ['new-way', 2824, 3120, 43, 45]] as const).map(([name, x, z, herblore, level]): BenchCase => ({
+      key: `extra:herb-purse-${name}`, script: 'scripts/route/herb-purse.ts', preset: 'fresh_lumbridge', scriptArgs: [`TARGET_LEVEL=${level}`, 'CAP=19000', 'EXIT=stay'], timeoutMs: 900_000, solo: true,
+      pass: (s: string) => ok(s) && /"stop":"target"/.test(s), output: /RESULT .*"ticks":(\d+)/,
+      presetConfig: { position: { x, z, level: 0 }, skills: { Herblore: herblore }, varps: { 80: 4, 175: 12 }, inventory: [{ id: 995, count: 60 }] },
+    })),
     // A troll task from Chaeldar with no law runes, as live NotHaggis had it: the camp is reached on foot from Burthorpe.
     // The target is above the XP of the task, so the way back to a master is part of the ticks.
     ...([['', 57, 57], ['-short', 5, 26], ['-arena', 5, 26]] as const).map(([name, left, target]): BenchCase => ({
@@ -2891,6 +2898,16 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Ranged: 92, Magic: 90, Prayer: 81, Agility: 85 },
         equipment: [{ id: 74, count: 1, slot: 0 }, { id: 1731, count: 1, slot: 2 }, { id: 861, count: 1, slot: 3 }, { id: 884, count: arrows, slot: 13 }],
         inventory: [{ id: 385, count: 4 }] },
+    })),
+    // Ranged from level 1 at the rock crabs with the bow of a new account and iron arrows (scripts/iron-ranged-crabs.ts): 1,500 ticks at
+    // three levels, and the whole way to 99 (-full), which also gives the arrows and the food that it takes. -cows starts at the arrow shop
+    // in Ardougne with 10 Hitpoints.
+    ...([[1, 10, 1500, ''], [40, 35, 1500, ''], [75, 65, 1500, ''], [1, 10, 0, ''], [1, 10, 0, '-def30'], [1, 10, 0, '-def30-cows']] as const).map(([level, hp, ticks, how]): BenchCase => ({
+      key: `extra:iron-ranged-crabs-${ticks ? level : 'full'}${how}`, script: 'scripts/iron-ranged-crabs.ts', preset: 'fresh_lumbridge',
+      scriptArgs: [...(ticks ? [`TICKS=${ticks}`] : []), ...(/def(\d+)/.exec(how)?.slice(1).map(d => `DEFENCE=${d}`) ?? []), ...(how.includes('cows') ? ['COWS=43'] : []), 'CAP=12000'], pass: (s: string) => ok(s) && /iron-ranged-crabs level=\d+/.test(s) && /^CRABS_COWS /m.test(s) === how.includes('cows'),
+      timeoutMs: ticks ? 600_000 : 1_800_000, output: ticks ? /xpPerTick=([\d.]+)/ : / ticks=(\d+)/,
+      presetConfig: { position: how.includes('cows') ? { x: 2614, z: 3293, level: 0 } : { x: 2704, z: 3727, level: 0 }, skills: { Ranged: level, Hitpoints: hp },
+        equipment: [{ id: 841, count: 1, slot: 3 }, { id: 884, count: ticks ? 600 : 120, slot: 13 }], inventory: [...(ticks ? [] : [{ id: 882, count: 500 }]), ...Array.from({ length: how.includes('cows') ? 3 : how ? 4 : 26 }, () => ({ id: 1891, count: 1 }))] },
     })),
     // The other half of extra:ranged-dragons-whole-babies at the Edgeville giants: 223,000 XP from the Falador bank and back.
     ...(['', '-now'] as const).map((now): BenchCase => ({
@@ -3915,6 +3932,13 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         equipment: [...(staff ? [{ id: 1385, count: 1, slot: 3 }] : []), ...(vambs ? [{ id: 2487, count: 1, slot: 9 }] : []), { id: helm, count: 1, slot: 0 }, { id: body, count: 1, slot: 4 }, { id: shield, count: 1, slot: 5 }, { id: legs, count: 1, slot: 7 }],
         bank: [{ id: 559, count: 70 }, { id: 557, count: 210 }, { id: 555, count: 140 }] } }),
       key: `extra:magic-curse-splash-${metal}${tag}`, timeoutMs: 900_000 })),
+    // Curse at caged targets from the pack, with the staff of earth, as the Magic order of an Iron Man account casts it: 10
+    // hitpoints and no bank. `-set` wears the bronze set of the shops, which makes about half of the casts splash.
+    ...[false, true].map(set => ({
+      ...skiller('magic', 'splash', 'fresh_lumbridge', ['99', '1000', 'SPLASH_SITE=zoo'], { presetConfig: { position: { x: 2610, z: 3271, level: 0 }, skills: { Magic: 85, Hitpoints: 10, Thieving: 99 },
+        equipment: [{ id: 1385, count: 1, slot: 3 }, ...(set ? [{ id: 1155, count: 1, slot: 0 }, { id: 1117, count: 1, slot: 4 }, { id: 1189, count: 1, slot: 5 }, { id: 1075, count: 1, slot: 7 }] : [])],
+        inventory: [{ id: 559, count: 220 }, { id: 555, count: 600 }] } }),
+      key: `extra:magic-curse-zoo${set ? '-set' : ''}`, timeoutMs: 900_000 })),
     // The same door by combat bolts on the Ardougne cows (8 HP, respawn 90, never aggressive) inside the field: a bolt
     // gives its base XP and 2 XP a damage point at xpRate 25. Earth Bolt from Magic 31, Fire Bolt from 35. From the fence
     // tile the walker marks the cows unreachable and the worker finds no target.

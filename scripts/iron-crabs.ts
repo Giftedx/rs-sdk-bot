@@ -9,6 +9,7 @@ import type { Session } from '../packages/core/src/inprocess';
 import { accountOf, finish, getWorld, openBot } from '../packages/core/src/bot';
 import { KEBAB } from './iron-thief-lib';
 import { goTo } from '../packages/core/src/walk';
+import { gateSoloWorker } from '../packages/core/src/ironman-ground';
 import { holdSessionEater } from '../packages/core/src/sustain';
 import { hpFloorOf } from '../packages/core/src/hp-floor';
 import { mealIds } from '../packages/core/src/meals';
@@ -27,8 +28,7 @@ const STALL_TICKS = 25;
 const SEERS_ALTAR = { id: 409, x: 2694, z: 3462, level: 0, label: "altar of Seers' Village" }, ROAD_PRAYER = 8;
 
 if (import.meta.main) {
-    // The gate of the client that refuses each packet that ends Iron Man status (ironman-loss-gate.ts), on practice as well.
-    process.env.IRONMAN_ELIGIBLE ??= '1';
+    gateSoloWorker();
     const argv = process.argv.slice(2), opt = (key: string) => argv.find(a => a.startsWith(`${key}=`))?.slice(key.length + 1);
     const account = argv.find(a => !a.includes('=') && !a.startsWith('-')) ?? '';
     const skill = ({ strength: 'Strength', defence: 'Defence' } as Record<string, string>)[opt('SKILL') ?? ''];

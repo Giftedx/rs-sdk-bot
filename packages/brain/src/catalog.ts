@@ -79,6 +79,7 @@ export const BLOCKED_AIO_KEYS: ReadonlySet<string> = new Set([
     'fighter:specialist-hp',
     'fighter:specialist-strength',
     'fighter:specialist-defence',
+    'fighter:specialist-slayer',
     'fighter:chompy-at-site',
     'boss:trawler-at-site',
     'quester:mode:hero-owned',

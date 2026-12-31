@@ -23,6 +23,14 @@ export function ironmanGroundRules(env: Readonly<Record<string, string | undefin
 }
 
 /**
+ * A worker that plays alone (a bench case) turns on the client gate that refuses each packet that ends Iron Man status. Inside a
+ * route stage the runner decides: a value of the worker's own fails the profile check of its login (assertStageProfile).
+ */
+export function gateSoloWorker(env: Record<string, string | undefined> = process.env): void {
+    if (env.IRONMAN_LIVE_STAGE !== '1') env.IRONMAN_ELIGIBLE ??= '1';
+}
+
+/**
  * Ticks after a kill, a drop or a shot in which a new pile there counts as the account's own. Another player's drop
  * stays hidden from the account for the server's reveal delay (`objRevealTicks`, 100 ticks by default), so a pile that
  * appears this soon is the account's own unless another player's pile turned public on that spot in the same window.

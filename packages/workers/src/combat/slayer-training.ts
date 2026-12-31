@@ -2,12 +2,15 @@
 // The master and gem dialogues expose the assignment. The two permanent Slayer varps do not transmit.
 import { shelfClock } from '../../../core/src/shop-memory';
 import { accountOf, finish, getWorld, isRelogEnded, openBot, relogAllowed, relogSession, sessionDied } from '../../../core/src/bot';
+import { PRAYER_ALTARS } from '../../../core/src/altar-catalog';
 import { ensureBankOpen, findNearestBank } from '../../../core/src/bank-trip';
 import { inWilderness } from '../../../core/src/danger';
 import { depositPack } from '../../../core/src/deposit';
 import { PLAIN_FOOD } from '../../../core/src/eat-guard';
 import { hpFloorOf } from '../../../core/src/hp-floor';
 import type { Session } from '../../../core/src/inprocess';
+import { accountForSdk } from '../../../core/src/door-policy';
+import { planTripOffThreadOutcome } from '../../../core/src/route-plan';
 import { countById } from '../../../core/src/inventory-count';
 import { canSessionLootGroundItem } from '../../../core/src/loot';
 import { componentId } from '../../../core/src/logout';
@@ -23,14 +26,14 @@ import { splatReader } from '../../../core/src/own-hitsplats';
 import { npcAttackStyles } from '../../../knowledge/src/npc-attack-styles';
 import { npcThreat } from '../../../knowledge/src/npc-threat';
 import { questFlags } from '../../../core/src/quest-status';
-import { inShiloVillage, isMorytaniaSurfaceTile } from '../../../core/src/trip';
+import { bankStock, inShiloVillage, isMorytaniaSurfaceTile } from '../../../core/src/trip';
 import { isInputDelayed, observeSpecialAttackInputDelay } from '../../../core/src/sustain';
 import { inferWeaponSpeedTicks } from '../../../core/src/weapon-speed';
 import { isLevelUpDialog } from '../../../core/src/tick-burst';
 import { locWhenShown, waitTicks, waitUntil } from '../../../core/src/ticks';
 import { clearWaits, growingWait, nextWait, offlineClock, waitOfflineText, waitRestockText } from '../../../core/src/wait-offline';
 import { isLiveWorld } from '../../../core/src/websocket-proxy';
-import { eatBeforeWalk, expandPath, goTo, sessionWalker, walkPath, type PathDeps } from '../../../core/src/walk';
+import { canBankStop, eatBeforeWalk, expandPath, goTo, sessionWalker, walkerServer, walkPath, type PathDeps } from '../../../core/src/walk';
 import { xpForLevel } from '../../../core/src/xp-curve';
 import type { CombatEvent, NearbyNpc } from '../../../../vendor/rs-sdk/sdk/types';
 import { isStopFilePresent, watchWorkerStop } from '../stop';
@@ -80,7 +83,7 @@ const MASTERS: Record<MasterKey, { id: number; name: string; pos: Point }> = {
     vannaka: { id: 1597, name: 'Vannaka', pos: VANNAKA },
     chaeldar: { id: 1598, name: 'Chaeldar', pos: CHAELDAR_TILE },
 };
-const ULTIMATE_STRENGTH = 10;
+const ULTIMATE_STRENGTH = 10, INCREDIBLE_REFLEXES = 11;
 const GEM = 4155, EARMUFFS = 4166, NOSE_PEG = 4168, MIRROR_SHIELD = 4156, LEAF_BLADED_SPEAR = 4158, ROPE = 954, PASS = 1854, ANTIDOTE = 175;
 const LEAF_BLADED_SPEAR_MIN_COINS = 31_100;
 const MIRROR_SHIELD_MIN_COINS = 5_100;
@@ -245,6 +248,7 @@ const HIGH_HP_TASKS: ReadonlySet<string> = new Set([
 const BOOST_TASKS: ReadonlySet<string> = new Set([
     ...HIGH_HP_TASKS, 'blue dragons', 'kalphite', 'pyrefiends', 'cockatrice',
 ]);
+const POTION_KIT_BOOST_TASKS: ReadonlySet<string> = new Set(['jellies', 'spiders', 'dogs', 'cave crawlers', 'bats']);
 export const SUPER_ATTACK_IDS = [2436, 145, 147, 149] as const; // (4),(3),(2),(1)
 export const SUPER_STRENGTH_IDS = [2440, 157, 159, 161] as const; // (4),(3),(2),(1)
 const SUPER_ATTACK_DRINK_ORDER = [149, 147, 145, 2436] as const;
@@ -254,6 +258,27 @@ const BOOST_POTION_NEXT: Record<number, number> = {
     2436: 145, 145: 147, 147: 149, 149: 229,
     2440: 157, 157: 159, 159: 161, 161: 229,
 };
+/** (4),(3),(2),(1), and the drink order from the smallest. */
+export const PRAYER_POTION_IDS = [2434, 139, 141, 143] as const;
+const PRAYER_POTION_DRINK_ORDER = [143, 141, 139, 2434] as const;
+const PRAYER_POTION_NEXT: Record<number, number> = { 2434: 139, 139: 141, 141: 143, 143: 229 };
+/** Prayer potions pay from this XP to the goal: one bank stop takes about 80 ticks. */
+const SLAYER_POTION_MIN_XP = 60_000;
+/** A pack with fewer doses goes to the bank before the next assignment. A long task takes about 12. */
+const SLAYER_LOW_PRAYER_DOSES = 8;
+const SLAYER_PRAYER_VIALS = 7, SLAYER_POTION_PACK = 26;
+/** The kit of quests can fill the pack, and then one vial or none goes in: two of five Maxed rows played half their tasks with no dose,
+ *  6,000 ticks slower. With SLAYER_VIALS_FIRST=1 the vials go in before the boosts, up to this many slots. The new Slayer row keeps the pack that it was measured with. */
+const VIALS_FIRST_PACK = 26, VIALS_FIRST = 5, vialsFirst = () => process.env.SLAYER_VIALS_FIRST === '1';
+/** Points of one dose (consume_effects.dbrow prayer_potion_effect: 7 and 25%). */
+export const prayerDosePoints = (base: number): number => 7 + Math.floor(base / 4);
+export const prayerDoses = (rows: Stock): number => PRAYER_POTION_IDS.reduce((n, id, i) => n + countById(rows, id) * (4 - i), 0);
+/** With potions the hunt drinks between two kills when a whole dose fits, and in a fight only when the points are nearly out. */
+export const slayerPrayerDrinkDue = (points: number, base: number, fighting: boolean): boolean =>
+    points < (fighting ? 10 : base - prayerDosePoints(base) + 1);
+/** The pack is short of Prayer doses and the bank has vials: worth a bank stop before the next assignment. */
+export const slayerPotionStopDue = (pack: Stock, bank: Stock, remainingXp: number): boolean =>
+    remainingXp >= SLAYER_POTION_MIN_XP && prayerDoses(pack) < SLAYER_LOW_PRAYER_DOSES && prayerDoses(bank) >= SLAYER_LOW_PRAYER_DOSES;
 const SLAYER_BOOST_REDRINK_DELTA = 6;
 const SLAYER_MAX_AIR_RUNES = 450;
 const SLAYER_MAX_WATER_RUNES = 60;
@@ -521,7 +546,8 @@ export function pickSlayerBoostPotion(
     strength: { level: number; baseLevel: number } | null | undefined,
     inv: readonly { slot: number; id: number }[],
 ): { slot: number; id: number; next: number } | null {
-    if (!BOOST_TASKS.has(taskName)) return null;
+    // An account with Prayer potions has super potions for the smaller monsters too.
+    if (!BOOST_TASKS.has(taskName) && !(POTION_KIT_BOOST_TASKS.has(taskName) && inv.some(i => (PRAYER_POTION_IDS as readonly number[]).includes(i.id)))) return null;
     if (attack && attack.level <= attack.baseLevel + SLAYER_BOOST_REDRINK_DELTA) {
         for (const id of SUPER_ATTACK_DRINK_ORDER) {
             const item = inv.find(i => i.id === id);
@@ -1844,11 +1870,65 @@ async function topUpSlayerPrayer(s: Session, walk: Walk, stop: () => boolean): P
     const p = s.sdk.getState()?.player;
     if (!p || inZanarisRealm(p) || !slayerTopUpDue(s.sdk.getState()?.prayers?.prayerPoints ?? 0, s.sdk.getSkill('Prayer')?.baseLevel ?? 1)) return;
     await rechargeSlayerPrayer(s, walk, stop, 'Slayer way to Chaeldar', {
-        recharge: (session, o) => rechargeCombatAltarIfLow(session, { ...o, maxCost: SLAYER_TOP_UP_COST }),
+        recharge: (session, o) => rechargeCombatAltarIfLow(session, { ...o, maxCost: SLAYER_TOP_UP_COST, altars: PRAYER_ALTARS.filter(a => a.name === 'Lumbridge Church Altar') }),
     });
 }
 
+/** The budgets of a plan that is made in parts, one part a tick. The worker keeps the measured legs, so each part goes on where the last one ended. */
+export const PLAN_PARTS_MS: readonly number[] = [100, 100, 100, 100, 100, 100, 150, 200, 250, 300];
+
+/**
+ * Plans the walks that can follow a task of Turael while the account goes to him and talks. The first plan to the jungle of Karamja measures
+ * 400 legs in 1.0 to 1.3 s, 3 ticks in which the account stands. No warm-up before the login can make it: the finished quests open the legs.
+ * It plans from the tile of the account until `done`, and it plans again only from a new tile.
+ */
+export async function planAhead(o: {
+    at: () => Point | undefined; to: readonly Point[]; done: () => boolean;
+    plan: (from: Point, to: Point, budgetMs: number) => Promise<'budget' | string>; tick: () => Promise<unknown>;
+}): Promise<number> {
+    let parts = 0;
+    const ready = o.to.map(() => ''), part = o.to.map(() => 0);
+    while (!o.done()) {
+        const from = o.at(), key = from ? `${from.x},${from.z},${from.level ?? 0}` : '';
+        const i = from ? ready.findIndex((k, n) => k !== key && part[n]! < PLAN_PARTS_MS.length) : -1;
+        if (from && i >= 0) {
+            parts++;
+            if (await o.plan(from, o.to[i]!, PLAN_PARTS_MS[part[i]!]!) === 'budget') part[i]!++;
+            else { ready[i] = key; part[i] = 0; }
+        }
+        await o.tick();
+    }
+    return parts;
+}
+
+/** The tasks of Turael whose first plan is slow: the jungle of Karamja twice, and the skeletons below Edgeville. */
+const TURAEL_WALKS: readonly Point[] = [ALL_SLAYER_CAMPS.monkeys, ALL_SLAYER_CAMPS.spiders, { x: 3095, z: 3469, level: 0 }];
+
+type PlanWalk = Parameters<typeof planAhead>[0]['plan'];
+const planWithBank = (s: Session): PlanWalk => async (from, to, ms) => {
+    // The walk itself also plans a stop at a bank, so the bank belongs to the plan. A plan that used its whole budget is not complete.
+    const stock = canBankStop(s) && s.name ? bankStock(s.name, { server: walkerServer(s) }) : undefined;
+    const out = await planTripOffThreadOutcome({ ...from, level: 0 }, { ...to, level: 0 }, accountForSdk(s.sdk), stock, ms, 0, { priority: 'low' });
+    return (out.timing?.searchMs ?? 0) >= ms ? 'budget' : out.status;
+};
+
+/** Plans the walks of TURAEL_WALKS until the returned function is called. Only the runs with SLAYER_PLAN_AHEAD=1 do this: the plans cost time of the route service that all accounts share. */
+export function startPlanAhead(s: Session, stop: () => boolean, plan: PlanWalk = planWithBank(s)): () => void {
+    if (process.env.SLAYER_PLAN_AHEAD !== '1') return () => {};
+    let done = false;
+    const beside = () => { const p = s.sdk.getState()?.player; return p && p.level === 0 && Math.max(Math.abs(p.worldX - TURAEL.x), Math.abs(p.worldZ - TURAEL.z)) <= 8 ? { x: p.worldX, z: p.worldZ, level: 0 } : TURAEL; };
+    void planAhead({ at: beside, to: TURAEL_WALKS, done: () => done || stop(), tick: () => waitTicks(s, 1), plan })
+        .then(parts => console.log(`SLAYER_PLAN_AHEAD parts=${parts}`), e => console.log('SLAYER_PLAN_AHEAD ' + String(e).slice(0, 120)));
+    return () => { done = true; };
+}
+
 async function talkToMaster(s: Session, masterKey: MasterKey, walk: Walk, stop: () => boolean, skip = false): Promise<Task> {
+    if (masterKey !== 'turael') return await askMaster(s, masterKey, walk, stop, skip);
+    const end = startPlanAhead(s, stop);
+    try { return await askMaster(s, masterKey, walk, stop, skip); } finally { end(); }
+}
+
+async function askMaster(s: Session, masterKey: MasterKey, walk: Walk, stop: () => boolean, skip = false): Promise<Task> {
     const spec = MASTERS[masterKey];
     if (masterKey === 'chaeldar') {
         await topUpSlayerPrayer(s, walk, stop);
@@ -1994,7 +2074,7 @@ const KIT_OF_TASK: Partial<Record<SlayerTaskName, readonly number[]>> = {
 };
 /** A pack item that task `name` does not need: the kit of other tasks, a boost or an empty vial. */
 export const spareForTask = (name: SlayerTaskName, id: number): boolean =>
-    id === 229 || BOOST_POTION_IDS.has(id) || (TASK_KIT.includes(id) && !KIT_OF_TASK[name]?.includes(id));
+    id === 229 || BOOST_POTION_IDS.has(id) || (PRAYER_POTION_IDS as readonly number[]).includes(id) || (TASK_KIT.includes(id) && !KIT_OF_TASK[name]?.includes(id));
 
 /** Makes room for a purchase: banks the boosts, the empty vials, the food above six and the kit that task `name` does not use. */
 async function bankSpareKit(s: Session, name: SlayerTaskName, walk: Walk, stop: () => boolean) {
@@ -2729,10 +2809,20 @@ async function maybeBuyLaws(s: Session, remainingXp: number, walk: Walk, stop: (
     return true;
 }
 
+async function maybeDrinkSlayerPrayer(s: Session, fighting: boolean): Promise<boolean> {
+    const base = s.sdk.getSkill('Prayer')?.baseLevel ?? 1, inv = s.sdk.getInventory();
+    if (!slayerPrayerDrinkDue(s.sdk.getState()?.prayers?.prayerPoints ?? 0, base, fighting)) return false;
+    const id = PRAYER_POTION_DRINK_ORDER.find(p => inv.some(i => i.id === p));
+    return id !== undefined && drinkSlayerPotion(s, { slot: inv.find(i => i.id === id)!.slot, id, next: PRAYER_POTION_NEXT[id]! });
+}
+
 async function maybeDrinkSlayerBoost(s: Session, taskName: string): Promise<boolean> {
+    const pick = pickSlayerBoostPotion(taskName, s.sdk.getSkill('Attack'), s.sdk.getSkill('Strength'), s.sdk.getInventory());
+    return !!pick && drinkSlayerPotion(s, pick);
+}
+
+async function drinkSlayerPotion(s: Session, pick: { slot: number; id: number; next: number }): Promise<boolean> {
     const inv = s.sdk.getInventory();
-    const pick = pickSlayerBoostPotion(taskName, s.sdk.getSkill('Attack'), s.sdk.getSkill('Strength'), inv);
-    if (!pick) return false;
     const item = inv.find(i => i.slot === pick.slot && i.id === pick.id);
     const drink = item?.optionsWithIndex?.find(o => /^drink$/i.test(o.text));
     if (!item || !drink) return false;
@@ -2921,7 +3011,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
     // Ultimate Strength takes the max hit of the dragon dagger from 20 to 22 and drains a point in 5 swings. An altar trip
     // takes about 200 ticks, the gain of all its points, so the boost gets only the points that the protection does not need.
     // The pulse holds the guard: each trip and walk releases it first.
-    let pulse: ReturnType<typeof createProtectPulse> | undefined, maxHit = 0;
+    let pulse: ReturnType<typeof createProtectPulse> | undefined, maxHit = 0, potionDoses = 0;
     const endPulse = () => pulse?.release(prayer !== null);
     const noTarget: Partial<Record<NoTargetReason, number>> = {};
     let others: number | undefined;
@@ -2950,7 +3040,14 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                 prayer: ULTIMATE_STRENGTH,
                 speed: () => inferWeaponSpeedTicks(weaponNow()?.id, weaponNow()?.name),
                 spare: points => (s.sdk.getSkill('Prayer')?.baseLevel ?? 0) >= prayerLevelOf(ULTIMATE_STRENGTH)
-                    && points > slayerProtectNeed(slayerKillTicks(site, 0), task.left - credited, pulsed, { onTicks: pulse?.stats().onTicks ?? 0, kills: credited }),
+                    && (points > 6 && prayerDoses(s.sdk.getInventory()) > 0 || points > slayerProtectNeed(slayerKillTicks(site, 0), task.left - credited, pulsed, { onTicks: pulse?.stats().onTicks ?? 0, kills: credited })),
+                // Only with potions: the points of an altar trip pay for one of the two.
+                second: {
+                    prayer: INCREDIBLE_REFLEXES,
+                    on: () => !!s.sdk.getState()?.prayers?.activePrayers?.[INCREDIBLE_REFLEXES],
+                    spare: points => points > 6 && prayerDoses(s.sdk.getInventory()) > 0
+                        && (s.sdk.getSkill('Prayer')?.baseLevel ?? 0) >= prayerLevelOf(INCREDIBLE_REFLEXES),
+                },
                 view: () => {
                     const st = s.sdk.getState(), fight = st?.player?.combat;
                     const own = (st?.combatEvents ?? []).filter(e => e.tick > swingSeen && e.type === 'damage_dealt' && e.sourceType === 'player' && e.targetType === 'npc');
@@ -3068,9 +3165,17 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                 continue;
             }
             if (credited < task.left && foodTrip(!near(s, site, 60))) return credited;
+            if (!state.dialog?.isOpen && !isInputDelayed(s, s.tick()) && await maybeDrinkSlayerPrayer(s, victim !== undefined)) {
+                potionDoses++;
+                // The drink ends the attack.
+                const fought = victim === undefined ? undefined : s.sdk.getState()?.nearbyNpcs.find(n => n.index === victim && n.hp !== 0);
+                const op = fought && findAttackOp(fought);
+                if (fought && op !== undefined) void s.direct?.({ type: 'interactNpc', npcIndex: fought.index, optionIndex: op, reason: 'SDK' });
+                continue;
+            }
             // Not only after a kill: the points also fall on the walks and waits between two kills.
             const footOf = canTeleportOutOfMorytania(s.sdk.getInventory(), s.sdk.getSkill('Magic')?.level ?? 1) ? 0 : state.prayers?.prayerLevel ?? 0;
-            if (slayerAltarDue(state.prayers?.prayerPoints ?? 0, victim !== undefined, footOf, inHellhoundChambers(player) ? HOUND_PRAYER.exit : undefined)) {
+            if (!prayerDoses(s.sdk.getInventory()) && slayerAltarDue(state.prayers?.prayerPoints ?? 0, victim !== undefined, footOf, inHellhoundChambers(player) ? HOUND_PRAYER.exit : undefined)) {
                 endPulse();
                 if (deferProtect) { prayer?.release(); prayer = null; }
                 await rechargeSlayerPrayer(s, walk, stop, 'Slayer');
@@ -3325,7 +3430,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
         eater.eatAtHp = undefined;
         endPulse();
         prayer?.release();
-        if (pulse) console.log('SLAYER_PROTECT ' + JSON.stringify({ task: task.name, pulsed, ...pulse.stats(), maxHit }));
+        if (pulse) console.log('SLAYER_PROTECT ' + JSON.stringify({ task: task.name, pulsed, ...pulse.stats(), maxHit, potionDoses }));
         if (bones.buried()) console.log('SLAYER_BONES ' + JSON.stringify({ buried: bones.buried(), prayer: s.sdk.getSkill('Prayer')?.experience }));
         respawns?.dispose();
         if (fightTicks) {
@@ -3400,7 +3505,12 @@ export function slayerWithdrawals(pack: Stock, bank: Stock, magic = 1, maxCasts 
         if (magic >= 31) take(557, elemTarget - have(557));
         if (magic >= 37) take(555, elemTarget - have(555));
     }
-    let need = 6 - countById(pack, PLAIN_FOOD);
+    // Prayer potions keep the protection and both boosts on for the whole task, so fewer meals and a fuller pack.
+    const potions = prayerDoses(pack) + prayerDoses(bank) >= SLAYER_LOW_PRAYER_DOSES;
+    const first = potions && vialsFirst();
+    // The key, the shield and the gem come last, so the pack keeps a slot for each of them that it lacks.
+    const packRoom = first ? VIALS_FIRST_PACK - [DUSTY_KEY, ANTI_DRAGON_SHIELD, GEM].filter(id => !have(id) && !countById(equipment, id)).length : potions ? SLAYER_POTION_PACK - 3 : 20;
+    let need = (first ? 3 : potions ? 4 : 6) - countById(pack, PLAIN_FOOD);
     for (const id of [385, 373, 379, 365, 361, 329, ...PLAIN_FOOD.filter(n => ![385, 373, 379, 365, 361, 329].includes(n))]) {
         if (need <= 0) break;
         need -= take(id, need);
@@ -3408,18 +3518,20 @@ export function slayerWithdrawals(pack: Stock, bank: Stock, magic = 1, maxCasts 
     // Withdraw already-banked Super Attack / Super Strength vials into spare slots (<= 20 total slots) for free combat DPS.
     const takeBoosts = (ids: readonly number[], maxVials: number) => {
         const heldVials = countById(pack, ids);
-        let want = Math.min(maxVials - heldVials, Math.max(0, 20 - usedSlots));
+        let want = Math.min(maxVials - heldVials, Math.max(0, packRoom - usedSlots));
         for (const id of ids) {
             if (want <= 0) break;
             want -= take(id, want);
         }
     };
+    if (first) takeBoosts(PRAYER_POTION_IDS, VIALS_FIRST);
     // Attack alone can fill the remaining slots. Keep one of each when both fit, then favour max hit.
     const strength = countById(pack, SUPER_STRENGTH_IDS);
-    const room = 20 - usedSlots;
+    const room = packRoom - usedSlots;
     const reserveAttack = (room >= 2 || strength > 0) && !countById(pack, SUPER_ATTACK_IDS) && countById(bank, SUPER_ATTACK_IDS) > 0;
-    takeBoosts(SUPER_STRENGTH_IDS, Math.min(4, strength + room - Number(reserveAttack)));
-    takeBoosts(SUPER_ATTACK_IDS, 4);
+    takeBoosts(SUPER_STRENGTH_IDS, Math.min(potions ? 2 : 4, strength + room - Number(reserveAttack)));
+    takeBoosts(SUPER_ATTACK_IDS, potions ? 2 : 4);
+    if (potions && !first) takeBoosts(PRAYER_POTION_IDS, SLAYER_PRAYER_VIALS);
     // A Taverley task needs both items. Use spare room on this visit without displacing food or boosts
     // or forcing a bank trip when the master hands over the gem. A crowded pack gets the kit on assignment.
     // The bank-to-credit cases are extra:slayer-bank-taverley-blue-dragons, extra:slayer-bank-taverley-black-demons
@@ -3427,7 +3539,7 @@ export function slayerWithdrawals(pack: Stock, bank: Stock, magic = 1, maxCasts 
     const needShield = !have(ANTI_DRAGON_SHIELD) && !countById(equipment, ANTI_DRAGON_SHIELD);
     const slots = Number(!have(DUSTY_KEY)) + Number(needShield) + Number(!owned(GEM));
     if (owned(DUSTY_KEY) && (!needShield || owned(ANTI_DRAGON_SHIELD)) &&
-        usedSlots + slots <= slayerPackLimit(holdsGamesNecklace(pack) || necklace !== undefined)) {
+        usedSlots + slots <= (first ? VIALS_FIRST_PACK : potions ? SLAYER_POTION_PACK : slayerPackLimit(holdsGamesNecklace(pack) || necklace !== undefined))) {
         if (!have(DUSTY_KEY)) take(DUSTY_KEY, 1);
         if (needShield) take(ANTI_DRAGON_SHIELD, 1);
     }
@@ -3467,7 +3579,7 @@ async function provision(s: Session, walk: Walk, stop: () => boolean, forceBank 
     const packOutOfTele = magic >= 25 && countById(inv(), 563) === 0 && countById(bankSnap, 563) >= 4
         && countById(inv(), 556) + countById(bankSnap, 556) >= 12;
     const lowFoodOrPoisoned = !!poison?.poisoned || foodCount === 0 || (foodCount < 2 && hp < 60);
-    const packLimit = slayerPackLimit(holdsGamesNecklace(inv()));
+    const packLimit = prayerDoses(inv()) > 0 ? vialsFirst() ? VIALS_FIRST_PACK : SLAYER_POTION_PACK : slayerPackLimit(holdsGamesNecklace(inv()));
     if (!forceBank && !lowFoodOrPoisoned && !packOutOfTele && armed(s) && inv().length <= packLimit && countById(inv(), 995) >= slayerMinCoinReserve(ownedIds())) return;
     const cavernTeleport = inLighthouseCavern(s.sdk.getState()?.player) && canCastCamelot(inv(), magic);
     if (!cavernTeleport) await leaveCamp(s, walk, stop);
@@ -3478,7 +3590,7 @@ async function provision(s: Session, walk: Walk, stop: () => boolean, forceBank 
     if (!(await ensureBankOpen(s, { requireObservation: true, stop })).ok || stop()) throw Error('Slayer bank unavailable');
     let observedBank: Stock = s.bankView?.() ?? [];
     try {
-        await depositPack(s, i => [995, GEM, EARMUFFS, MIRROR_SHIELD, LEAF_BLADED_SPEAR, GLARIAL_AMULET, DRAMEN_STAFF, DUSTY_KEY, ROPE, PASS, 554, 555, 556, 557, 563].includes(i.id) || BOOST_POTION_IDS.has(i.id) || (GAMES_NECKLACE_IDS as readonly number[]).includes(i.id));
+        await depositPack(s, i => [995, GEM, EARMUFFS, MIRROR_SHIELD, LEAF_BLADED_SPEAR, GLARIAL_AMULET, DRAMEN_STAFF, DUSTY_KEY, ROPE, PASS, 554, 555, 556, 557, 563].includes(i.id) || BOOST_POTION_IDS.has(i.id) || (PRAYER_POTION_IDS as readonly number[]).includes(i.id) || (GAMES_NECKLACE_IDS as readonly number[]).includes(i.id));
         const trainSkill = slayerTrainSkill(skill => s.sdk.getSkill(skill)?.baseLevel ?? 1);
         await reconcileCombatLoadout(s, { style: 'melee', trainSkill, bankOpen: true,
             leaveBankOpen: true, strict: true, label: 'Slayer', stop, pin: slayerRobes(s), loadout: { requireWeapon: true, allowSharedXp: true } });
@@ -3616,7 +3728,7 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
             ['Attack', 'Strength'].some(k => (s.sdk.getSkill(k)?.baseLevel ?? 0) < 60)) {
             throw Error('Slayer needs combat 70, Attack and Strength 60, Prayer 43 with guard');
         }
-        if (points() < 12) {
+        if (points() < 12 && !await maybeDrinkSlayerPrayer(s, false)) {
             await rechargeSlayerPrayer(s, walk, stop, 'Slayer');
         }
         if (stop() || points() < 12) throw Error('Slayer needs at least 12 Prayer points before the next assignment');
@@ -3636,7 +3748,8 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
         const bankUnknown = !atCamp && remainingXp >= 150_000 && !(s.bankView?.()?.length);
         const weaponCoins = () => weaponCoinsOf(weaponUpgradeOf(s, remainingXp));
         if (tasks === 0 && !bankUnknown && atGuildStore(s.sdk.getState()?.player)) runesBought = await maybeBuyTeleportRunes(s, remainingXp, walk, stop, weaponCoins());
-        await provision(s, walk, stop, bankUnknown || kitBanked, maxCasts, poison);
+        const potionStop = !atCamp && slayerPotionStopDue(s.sdk.getInventory(), s.bankView?.() ?? [], remainingXp);
+        await provision(s, walk, stop, bankUnknown || kitBanked || potionStop, maxCasts, poison);
         kitBanked = false;
         if (!countById(s.sdk.getInventory(), PLAIN_FOOD)) {
             // The knights pay the meals of an account with too few coins. Case extra:slayer-no-food-no-coins.
@@ -3761,7 +3874,7 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
         if (activeName === 'cave crawlers' && points() < crawlerPrayer(task.left)) {
             await rechargeSlayerPrayer(s, walk, stop, 'Slayer crawlers');
             if (stop() || points() < crawlerPrayer(task.left)) throw Error('Slayer crawler Prayer reserve unavailable');
-        } else if (HIGH_HP_TASKS.has(activeName) && points() < Math.min(25, (s.sdk.getSkill('Prayer')?.baseLevel ?? 43) - 2)) {
+        } else if (HIGH_HP_TASKS.has(activeName) && !prayerDoses(s.sdk.getInventory()) && points() < Math.min(25, (s.sdk.getSkill('Prayer')?.baseLevel ?? 43) - 2)) {
             await rechargeSlayerPrayer(s, walk, stop, 'Slayer ' + activeName);
         }
         const before = skill()!.experience;

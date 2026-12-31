@@ -46,7 +46,8 @@ export async function completeCook(q: CookIO): Promise<{ ok: true; detail: strin
         // quest-lib.walk/openDoor -> this consumer: reuse, then require interior arrival.
         await q.walk('cook kitchen door approach', [{ x: 3207, z: 3218, tol: 0 }]);
         await q.openDoor('cook kitchen north door', 3207, 3217);
-        await q.walk('cook kitchen entry', [{ x: 3207, z: 3216, tol: 0 }, { x: 3208, z: 3214, tol: 0 }]);
+        // The last tile can refuse the step (hosted run 52911807057). The check below takes a tile beside it, as cook-job.ts does.
+        await q.walk('cook kitchen entry', [{ x: 3207, z: 3216, tol: 0 }, { x: 3208, z: 3214, tol: 1 }]);
         if (!inside() || !q.near(3208, 3214, 1)) throw Error('Cook kitchen arrival unobserved');
     }
 

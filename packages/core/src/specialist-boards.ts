@@ -40,7 +40,10 @@ const FIRST_NAMES: Readonly<Record<string, {name:string; category:number}>> = {
     // The board of morningwood again, at the oaks with a helper that throws knives.
     haggiswood: {name:'Woodcutting', category:9},
     haggisherb: {name:'Herblore', category:16},
+    haggisslayer: {name:'Slayer', category:19},
     haggissmith: {name:'Smithing', category:14},
+    haggisthief: {name:'Thieving', category:18},
+    haggismaxed: {name:'Overall', category:0},
     // The board and the route of polevaulter, with Haggis in the name.
     haggisagile: {name:'Agility', category:17},
 };
@@ -50,7 +53,7 @@ const FIRST_NAMES: Readonly<Record<string, {name:string; category:number}>> = {
  * release. The plan (packages/planner/src/specialists.ts) and the rehearsal (scripts/measure/rehearse-specialist-cli.ts) copy the row of the
  * first account.
  */
-export const SECOND_NAMES = { haggistimber: 'haggiswood', haggispick: 'haggisminer', haggisrunner: 'haggisagile', haggisgems: 'haggiscraft' } as const;
+export const SECOND_NAMES = { haggistimber: 'haggiswood', haggispick: 'haggisminer', haggisrunner: 'haggisagile', haggisgems: 'haggiscraft', haggisslays: 'haggisslayer', haggisswipe: 'haggisthief', haggismaxxed: 'haggismaxed' } as const;
 
 /** Adds a copy of the row of each first account under its second name. */
 export function withSecondNames<T extends { readonly account: string }>(rows: readonly T[], rename: (row: T, second: string) => T): T[] {
@@ -65,6 +68,13 @@ export const SPECIALIST_BOARDS: Readonly<Record<string, {name:string; category:n
     ...FIRST_NAMES,
     ...Object.fromEntries(Object.entries(SECOND_NAMES).map(([second, first]) => [second, FIRST_NAMES[first]!])),
 };
+
+/** The skills that the board Overall counts. */
+export const BOARD_SKILLS: readonly string[] = [...new Set(Object.values(SPECIALIST_BOARDS).map(b => b.name))].filter(name => name !== 'Overall');
+/** The total level of an account with level 99 in all 20 skills: the best value of the board Overall. */
+export const MAXED_TOTAL = BOARD_SKILLS.length * 99;
+/** The best level that a board can show. */
+export const topLevel = (board: string): number => board === 'Overall' ? MAXED_TOTAL : 99;
 
 /**
  * The kits of the Crafting run, by their dragonstones. CRAFTING_STONES names the kit for a rehearsal, the receipt carries it to the live

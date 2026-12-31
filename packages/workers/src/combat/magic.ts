@@ -657,17 +657,34 @@ export const COWS = [81, 397] as const;
 export const COW_SIZE = 2;
 export const CAST_RANGE = 9;
 
+/** The caged animals of the Ardougne zoo with an attack option: monkey, snake, scorpion, pit scorpion and wolf (all.npc). */
+const ZOO_CAGED: readonly number[] = [132, 128, 107, 109, 95];
+
 export interface SplashSite {
     tile: { x: number; z: number };
     target: (n: { id: number; name: string }) => boolean;
     size: number;
     bank: boolean;
     hpFloor?: number;
+    /** Takes the second-best debuff on a target that the best one still holds. A site with a bank always does. */
+    debuffs?: boolean;
+    /**
+     * The tiles in range, "x,z", that a tree or a wall hides from the casting tile. The collision map of the client does not
+     * hold what stops a spell, so castReaches sees through it, and the server never answers a cast at such a tile. The list
+     * comes from the LOC section of the map file and `blockrange` of each loc config.
+     */
+    hidden?: ReadonlySet<string>;
 }
 
 export const SPLASH_SITES: Readonly<Record<string, SplashSite>> = {
     ardougne: { tile: SPLASH_TILE, target: n => (COWS as readonly number[]).includes(n.id), size: COW_SIZE, bank: true },
     coop: { tile: { x: 3229, z: 3292 }, target: n => /^chicken$/i.test(n.name), size: 1, bank: false, hpFloor: 5 },
+    // Between the cages of the Ardougne zoo: the scorpions, the pit scorpions and the snakes stay in sight. Most of the
+    // monkeys only talk.
+    zoo: {
+        tile: { x: 2610, z: 3271 }, target: n => ZOO_CAGED.includes(n.id), size: 1, bank: false, hpFloor: 5, debuffs: true,
+        hidden: new Set(['2601,3277', '2601,3278', '2601,3279', '2601,3280', '2602,3279', '2602,3280', '2603,3278', '2603,3279', '2603,3280', '2604,3277', '2604,3280']),
+    },
 };
 
 export function splashSite(name = 'ardougne'): SplashSite {
@@ -704,7 +721,7 @@ export const bankedSplashSpells = (level: number, pack: readonly ItemCount[], fr
 
 /** The spells of the next cast at a site, best first. None when the pack pays for no spell. */
 export const siteSpells = (site: SplashSite, level: number, pack: readonly ItemCount[], freeRunes?: ReadonlySet<number>): readonly (typeof SPLASH_SPELLS)[number][] => {
-    if (site.bank) return bankedSplashSpells(level, pack, freeRunes);
+    if (site.bank || site.debuffs) return bankedSplashSpells(level, pack, freeRunes);
     const spell = packSpell(level, pack, freeRunes);
     return hasSpellRunes(spell, pack, freeRunes) ? [spell] : [];
 };
@@ -712,32 +729,51 @@ export const siteSpells = (site: SplashSite, level: number, pack: readonly ItemC
 /**
  * Which targets a lowering spell still holds. The server refuses a spell while its stat is lowered, and an NPC gets a
  * point of all its stats back at one tick in each REGEN_TICKS (engine Npc.ts regenClock), a tick that no view shows. So the
- * chance that a stat is back grows with the ticks since it was last known to be lowered.
+ * chance that a stat is back grows with the ticks since it was last known to be lowered. A spell takes 1 point and 5% of
+ * the stat, so a strong NPC needs two or more such ticks. A refusal after a full period shows that, and the target keeps it.
  */
 export class LoweredTargets {
     /** By target and spell: the cast that lowered the stat, and the last tick at which it was still lowered. */
     private readonly held = new Map<number, Map<string, { cast: number; seen: number }>>();
     private readonly missedUntil = new Map<number, number>();
+    private readonly misses = new Map<number, number>();
+    /** By target and spell: the points that one cast takes, as far as refusals have shown. */
+    private readonly points = new Map<string, number>();
 
     /** The spell worked. A stat that it lowered before is back, and so is each stat that was lowered before that moment. */
     lowered(index: number, spell: string, tick: number): void {
         const own = this.held.get(index) ?? new Map<string, { cast: number; seen: number }>();
         const before = own.get(spell);
         if (before) for (const [k, h] of own) if (h.cast <= before.seen) own.delete(k);
-        own.set(spell, { cast: tick, seen: tick });
+        const wait = ((this.points.get(`${index} ${spell}`) ?? 1) - 1) * REGEN_TICKS;
+        own.set(spell, { cast: tick + wait, seen: tick + wait });
         this.held.set(index, own);
+        this.misses.delete(index);
     }
 
     /** The server refused the spell: no stat lowered since that cast is back. */
     refused(index: number, spell: string, tick: number): void {
         const own = this.held.get(index) ?? new Map<string, { cast: number; seen: number }>();
-        const first = own.get(spell)?.cast ?? tick;
-        own.set(spell, { cast: first, seen: tick });
+        let first = own.get(spell)?.cast ?? tick;
+        while (tick >= first + REGEN_TICKS) {
+            first += REGEN_TICKS;
+            const key = `${index} ${spell}`;
+            this.points.set(key, (this.points.get(key) ?? 1) + 1);
+        }
+        own.set(spell, { cast: first, seen: Math.max(first, tick) });
         for (const h of own.values()) if (h.cast >= first) h.seen = Math.max(h.seen, tick);
         this.held.set(index, own);
     }
 
-    missed(index: number, tick: number): void { this.missedUntil.set(index, tick + MISS_TICKS); }
+    /** The server gave no answer. A target that misses again and again rests twice as long each time. */
+    missed(index: number, tick: number): void {
+        const n = this.misses.get(index) ?? 0;
+        this.misses.set(index, n + 1);
+        this.missedUntil.set(index, tick + MISS_TICKS * 2 ** Math.min(n, 6));
+    }
+
+    /** The server took a cast that lowered nothing. */
+    splashed(index: number): void { this.misses.delete(index); }
 
     /** The chance, 0 to 1, that the server takes the spell on this target. */
     ready(index: number, spell: string, tick: number): number {
@@ -881,6 +917,20 @@ export async function prepareSplashStaffAtBank(
 export function castReaches(from: { x: number; z: number }, sw: { x: number; z: number }, range: number = CAST_RANGE, size: number = COW_SIZE): boolean {
     loadPathfinding().initPathfinding();
     return Math.max(Math.abs(sw.x - from.x), Math.abs(sw.z - from.z)) <= range && loadRsmod().hasLineOfSight(0, from.x, from.z, sw.x, sw.z, 1, 1, size, size, 0);
+}
+
+/**
+ * True when a creature of size 1 stays in reach after each step that it can take. The creature moves before the server
+ * handles the click, so a target at the edge can step out of reach, and the player then walks after it.
+ */
+export function castHolds(from: { x: number; z: number }, sw: { x: number; z: number }, range: number = CAST_RANGE, hidden?: ReadonlySet<string>): boolean {
+    const sees = (x: number, z: number) => !hidden?.has(`${x},${z}`) && castReaches(from, { x, z }, range, 1);
+    if (!sees(sw.x, sw.z)) return false;
+    const grid = loadRsmod();
+    for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
+        if ((dx || dz) && grid.canTravel(0, sw.x, sw.z, dx, dz, 1, 0, grid.CollisionType.NORMAL) && !sees(sw.x + dx, sw.z + dz)) return false;
+    }
+    return true;
 }
 
 export const QUIET_TICKS = 300;
@@ -1034,7 +1084,7 @@ export async function runSplash(
         return !!p && p.worldX === TILE.x && p.worldZ === TILE.z;
     };
     const reach = (n: { tileX?: number; tileZ?: number; x: number; z: number }) =>
-        castReaches(TILE, { x: n.tileX ?? n.x, z: n.tileZ ?? n.z }, CAST_RANGE, site.size);
+        !site.hidden?.has(`${n.tileX ?? n.x},${n.tileZ ?? n.z}`) && castReaches(TILE, { x: n.tileX ?? n.x, z: n.tileZ ?? n.z }, CAST_RANGE, site.size);
     const refusals = () => Math.max(-1, ...(st()?.gameMessages ?? []).filter(m => isGameText(m) && /already been (weakened|lowered)/i.test(m.text)).map(m => m.tick));
     let skippedBank = false;
     if (site.bank) {
@@ -1211,7 +1261,9 @@ export async function runSplash(
                 throw Error(`splash: fence tile ${TILE.x},${TILE.z} not reached`);
             }
             const inReach = (st()?.nearbyNpcs ?? []).filter(n => site.target(n) && n.hp !== 0 && reach(n));
-            const pick = pickSplashTarget(inReach, spellsNow(), held, s.tick());
+            const steady = site.size === 1 ? inReach.filter(n => castHolds(TILE, { x: n.tileX ?? n.x, z: n.tileZ ?? n.z }, CAST_RANGE, site.hidden)) : [];
+            const sure = pickSplashTarget(steady, spellsNow(), held, s.tick());
+            const pick = sure ?? pickSplashTarget(inReach, spellsNow(), held, s.tick());
             if (!pick) {
                 waited++;
                 await waitTicks(s, 1);
@@ -1240,7 +1292,8 @@ export async function runSplash(
                     await waitTicks(s, 1);
                     look();
                 }
-                if (!splashed && spell.component !== 'magic:wind_strike') held.lowered(cow.index, spell.component, castTick);
+                if (splashed) held.splashed(cow.index);
+                else if (spell.component !== 'magic:wind_strike') held.lowered(cow.index, spell.component, castTick);
             } else if (refusals() > said) {
                 refused++;
                 held.refused(cow.index, spell.component, s.tick());

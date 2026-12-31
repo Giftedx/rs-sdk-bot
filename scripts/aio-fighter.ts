@@ -199,6 +199,16 @@ export const FIGHTER_PROFILES: readonly FighterProfileSpec[] = [
         script: 'scripts/defence-specialist.ts',
         description: 'Fresh-clock Defence 99 quest-XP and Wildy PvP specialist',
     },
+    {
+        target: 'specialist-slayer',
+        script: 'scripts/slayer-specialist.ts',
+        description: 'Fresh-clock Slayer 99 specialist: duels, one kit, Lost City, the dusty key and the Slayer row on one login',
+    },
+    {
+        target: 'specialist-maxed',
+        script: 'scripts/maxed-specialist.ts',
+        description: 'Fresh-clock specialist for all skills at 99: the altars, the bank jobs, quests, gathering and Slayer on one login',
+    },
 ];
 
 export function resolveFighterStep(targetInput: string, rest: readonly string[] = []): Step {

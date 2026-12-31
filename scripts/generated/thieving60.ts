@@ -18,6 +18,8 @@ import { walkPath, sessionWalker } from '../../packages/core/src/walk';
 import { approach } from '../../packages/workers/src/logistics';
 import { isSafePickpocketLowHp } from '../../packages/workers/src/gather/thieving';
 import { countById } from '../../packages/core/src/inventory-count';
+import { hasIronmanLossGate } from '../../packages/core/src/ironman-loss-gate';
+import { attachIronmanShopGuard } from '../../packages/workers/src/market/ironman-shop-guard';
 
 const LUMBRIDGE = { x: 3222, z: 3218 };
 const MARKET = { x: 2654, z: 3304 };
@@ -37,6 +39,9 @@ const EAT_AT = 5;
 const HP_RESERVE = Number(process.env.HP_RESERVE ?? 2);
 const EXIT_BANK = { x: 2654, z: 3283 };
 const BANK_ITEMS = /^(coins|bread|cake|2\/3 cake|slice of cake|chocolate slice)$/i;
+// SELL_KIT=1: the starter items pay the two boats, sold at the general store of Lumbridge. A thief with 10 Hitpoints lost most of
+// them among the men there, and then stood up to 700 ticks until they were back.
+const SELL_KIT = process.env.SELL_KIT === '1', STORE = { x: 3211, z: 3245 };
 if (!Number.isInteger(TARGET) || TARGET < 1 || TARGET > 99 || !Number.isInteger(CAP) || CAP < 240) await finish([], false, 'TARGET must be1..99 and CAP at least240ticks');
 if (!Number.isInteger(HP_RESERVE) || HP_RESERVE < 0 || HP_RESERVE > 6) await finish([], false, 'HP_RESERVE must be 0..6');
 if (process.env.RELOG === '1') await finish([], false, 'RELOG is unsupported: train through ordinary stuns');
@@ -54,6 +59,8 @@ const KNIGHTS: Target = { name: 'knight', re: /^knight of ardougne$/i, dmg: 3, s
 // A login failure must still print one RESULT line, or the proof sees no output at all.
 console.log(`ERR-TRACE opening ${process.argv[2]}`);
 const s = await openBot(process.argv[2]!).catch(e => finish([], false, `login: ${String(e)}`));
+// Without the guard's approval the loss gate of a solo run refuses each purchase at the baker.
+if (hasIronmanLossGate(s.client)) attachIronmanShopGuard(s, { account: s.name });
 const now = () => s.tick();
 try {
     // A new live account starts on Tutorial Island (seen: START 3094 3106 0 on the demo server). Skip it first.
@@ -267,8 +274,18 @@ try {
         return true;
     };
 
-    // Waits for Hitpoints to regenerate when no food and no coins: pickpocketing could kill the bot.
-    const rest = async () => { waits++; await waitTicks(s, 10); };
+    // Eats the food of the tutorial, or waits for Hitpoints to regenerate: pickpocketing could kill the bot.
+    const STARTER_FOOD = /^(bread|shrimps)$/i;
+    const rest = async () => {
+        if (hp() <= (s.sdk.getSkill('Hitpoints')?.baseLevel ?? 10) - 3 && countItems(s, STARTER_FOOD) > 0 && (await s.bot.eatFood(STARTER_FOOD)).success) {
+            eaten++;
+            lastEatTick = now();
+            await waitTicks(s, 3);
+            return;
+        }
+        waits++;
+        await waitTicks(s, 10);
+    };
 
     // A resumed live account is already in Ardougne (seen: it started the walk to Port Sarim from there).
     const p1 = pos();
@@ -283,6 +300,22 @@ try {
         console.log(`MILESTONE approach ${now() - t0} at=${pos()?.worldX},${pos()?.worldZ},${pos()?.level}`);
         if (!down.ok) await end(false, `walk to the market from level ${p1.level}: ${down.reason} ${down.detail}`);
     }
+    // The store takes 5 clicks a tick, and a click of 10 sells all units of one kind that it pays for.
+    const sellKit = async (): Promise<void> => {
+        const isOpen = () => !!s.sdk.getState()?.shop?.isOpen;
+        await s.bot.walkTo(STORE.x, STORE.z, 2);
+        for (let i = 0; i < 3 && !isOpen() && !died; i++) await s.bot.openShop(/^shop\s?(keeper|assistant)$/i);
+        if (!isOpen()) { console.log('WARN the general store did not open'); return; }
+        const kinds = [...new Map(s.sdk.getInventory().filter(i => !COINS.test(i.name) && !STARTER_FOOD.test(i.name)).map(i => [i.id, i] as const)).values()];
+        for (let k = 0; k < kinds.length; k += 5) {
+            for (const i of kinds.slice(k, k + 5)) void s.direct({ type: 'shopSell', slot: i.slot, amount: i.count > 1 || countById(s.sdk.getInventory(), i.id) > 1 ? 10 : 1, reason: 'SDK' }).catch(() => undefined);
+            await waitTicks(s, 1);
+        }
+        await waitUntil(s, () => coins() >= 60, { timeoutTicks: 2 });
+        await s.direct({ type: 'closeShop', reason: 'SDK' });
+        mark(`sold-${coins()}`);
+    };
+    if (SELL_KIT && !inArdougne && !karamjaStart && coins() < 60) await sellKit();
     // ---- Step 1: Lumbridge men until 60 coins (the two boat fares, 30 each).
     const LUMB_MEN: Target = { name: 'man', re: /^man$/i, dmg: 1, spot: LUMBRIDGE, range: 15 };
     for (let i = 0; i < 600 && !inArdougne && !karamjaStart && coins() < 60 && !died && left() > 0; i++) {
@@ -348,7 +381,9 @@ try {
     // The boat route carries no food, and Karamja has aggressive NPCs (scorpions). The bot leaves the mainland only with
     // Hitpoints near full, so that it can walk out of reach of an attack. A Karamja start does not rest there: it leaves
     // at once.
-    const boatHp = () => (s.sdk.getSkill('Hitpoints')?.baseLevel ?? 10) - 2;
+    // Below 10 Hitpoints the danger guard (danger/threat.ts deadly) closes the Musa Point road, where Scorpions (combat 14)
+    // stand: the walker then has no route to Brimhaven. So a start at 10 Hitpoints rests to full.
+    const boatHp = () => Math.max(10, (s.sdk.getSkill('Hitpoints')?.baseLevel ?? 10) - 2);
     if (!inArdougne && !karamjaStart) {
         while (hp() < boatHp() && !died && left() > 0) await rest();
         if (hp() < boatHp()) await end(false, `hitpoints ${hp()} too low for the boat route`);
@@ -358,7 +393,13 @@ try {
     // The Brimhaven leg uses the shared danger-aware walker: the client rejects the fixed waypoint 2850,3175 from Musa
     // Point (2854,3178).
     const toBrimhaven = async (): Promise<void> => {
-        const r = await approach(s, { ...BRIMHAVEN_DOCK, level: 0 }, () => died || left() <= 0);
+        let r = await approach(s, { ...BRIMHAVEN_DOCK, level: 0 }, () => died || left() <= 0);
+        // A hit on the way closes the road too. One Hitpoint comes back each 100 ticks.
+        for (let rests = 0; !r.ok && /no route/.test(r.detail) && hp() < boatHp() && rests < 9 && !died && left() > 0; rests++) {
+            const low = hp();
+            while (hp() <= low && !died && left() > 0) await rest();
+            r = await approach(s, { ...BRIMHAVEN_DOCK, level: 0 }, () => died || left() <= 0);
+        }
         if (!r.ok) await end(false, `walk to Brimhaven: ${r.reason} ${r.detail}`);
     };
     if (karamjaStart) {

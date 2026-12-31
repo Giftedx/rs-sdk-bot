@@ -18,7 +18,7 @@ test('Slayer banks from the monkey camp only through open gates', () => {
     expect(slayerBank(here, () => ({ ...actor, unlocks: ['complete:zombiequeen'] }))).toMatchObject({ x: 2852, z: 2955 });
     expect(slayerBank({ worldX: 2840, worldZ: 2960, level: 0 }, () => actor)).toMatchObject({ x: 2852, z: 2955 });
 });
-import { SHIELD_TRIP_XP, regainDragonShield, shieldTripDue, fareHeld, SHELF_RESTOCK_TICKS, SHELF_WAITS, shelfEnd, SlayerShelfEmpty, chaseEnded, crawlerTripDue, killWalkDue, crawlerFoodNeed, mealCoinsShort, trollGuardDue, purseTripDue, slayerCoinDrop, crawlersOnFood, buySlayerMeals, HOUND_PRAYER, houndTripPrayer, refillForHounds, buySlayerGem, trollheimRunes, FIRE_GIANT_ROOMS, planGamesNecklace, slayerCoinReserve, dagannothEatAt, dagannothExitWatch, dagannothFoodEnough, inBlackDemonRoom, slayerHandOver, slayerHpSpent, slayerSiteBox, slayerAltarDue, lostUnhitVictim, daggerCoins, lighthouseGuardDue, slayerLawOrder, canCastCamelot, affordableBottles, antidoteWithdrawals, spareForTask, taskKitBanked, dagannothSpare, daggerPoisonSlots, wantsDroppedScimitar, aggressiveFallbackStyle, ALL_SLAYER_CAMPS, dagannothFood, dagannothRestockDue, inLighthouseCavern, slayerFoodHeal, slayerCamp, STRONG_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, amuletPackOver, chooseSlayerAmulet, chooseSlayerWeaponUpgrade, crawlerPrayer, HELLHOUND_CHAMBERS, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, nextSlayerPatrolPoint, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, pickSlayerBoostPotion, readSlayerDialogue, readSlayerTask, rechargeSlayerPrayer, runSlayerTraining, runSlayerTrainingCli, sawPoisonMessage, sawTargetRefusalMessage, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldDropStalledSlayerTarget, shouldFireSlayerSpec, shouldLootSlayerLawRunes, shouldSkipSlayerTask, slayerPulses, SLAYER_CAMPS, slayerCreditStalled, slayerHuntEnded, slayerGoal, slayerMinCoinReserve, slayerSpecBar, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, taverleyAntipoisonBudget, VANNAKA_CAMPS, wantsAmuletParts, dagannothFoodShort, maybeCurePoison } from '../src/combat/slayer-training';
+import { prayerDoses, slayerPotionStopDue, planAhead, startPlanAhead, slayerPrayerDrinkDue, SHIELD_TRIP_XP, regainDragonShield, shieldTripDue, fareHeld, SHELF_RESTOCK_TICKS, SHELF_WAITS, shelfEnd, SlayerShelfEmpty, chaseEnded, crawlerTripDue, killWalkDue, crawlerFoodNeed, mealCoinsShort, trollGuardDue, purseTripDue, slayerCoinDrop, crawlersOnFood, buySlayerMeals, HOUND_PRAYER, houndTripPrayer, refillForHounds, buySlayerGem, trollheimRunes, FIRE_GIANT_ROOMS, planGamesNecklace, slayerCoinReserve, dagannothEatAt, dagannothExitWatch, dagannothFoodEnough, inBlackDemonRoom, slayerHandOver, slayerHpSpent, slayerSiteBox, slayerAltarDue, lostUnhitVictim, daggerCoins, lighthouseGuardDue, slayerLawOrder, canCastCamelot, affordableBottles, antidoteWithdrawals, spareForTask, taskKitBanked, dagannothSpare, daggerPoisonSlots, wantsDroppedScimitar, aggressiveFallbackStyle, ALL_SLAYER_CAMPS, dagannothFood, dagannothRestockDue, inLighthouseCavern, slayerFoodHeal, slayerCamp, STRONG_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, amuletPackOver, chooseSlayerAmulet, chooseSlayerWeaponUpgrade, crawlerPrayer, HELLHOUND_CHAMBERS, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, nextSlayerPatrolPoint, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, pickSlayerBoostPotion, readSlayerDialogue, readSlayerTask, rechargeSlayerPrayer, runSlayerTraining, runSlayerTrainingCli, sawPoisonMessage, sawTargetRefusalMessage, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldDropStalledSlayerTarget, shouldFireSlayerSpec, shouldLootSlayerLawRunes, shouldSkipSlayerTask, slayerPulses, SLAYER_CAMPS, slayerCreditStalled, slayerHuntEnded, slayerGoal, slayerMinCoinReserve, slayerSpecBar, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, taverleyAntipoisonBudget, VANNAKA_CAMPS, wantsAmuletParts, dagannothFoodShort, maybeCurePoison } from '../src/combat/slayer-training';
 import { pickBestAltar } from '../../core/src/altar-catalog';
 import { createWorld, type PathLength } from '../../core/src/world';
 import { amuletMenu } from '../src/bank-artisan/amulet-trip';
@@ -762,6 +762,26 @@ test('Taverley supplies travel together from the existing bank stop, after food,
     expect(slayerWithdrawals(crowded, [...bank, gem])).toEqual([{ id: 4155, amount: 1 }, ...both]);
     expect(slayerWithdrawals([...crowded, gem], [...bank, { id: 995, count: 900 }])).toEqual([{ id: 995, amount: 900 }]);
     expect(slayerWithdrawals(crowded, [...bank, { id: 157, count: 2 }])).toEqual([{ id: 157, amount: 1 }]);
+});
+
+test('Prayer potions: the pack takes seven vials, a drink never wastes points, and a short pack goes to the bank', () => {
+    expect(prayerDoses([{ id: 2434, count: 2 }, { id: 139, count: 1 }, { id: 143, count: 1 }])).toBe(12);
+    const bank = [{ id: 2434, count: 40 }, { id: 2440, count: 9 }, { id: 145, count: 9 }, { id: 385, count: 50 }];
+    expect(slayerWithdrawals([], bank)).toEqual([{ id: 385, amount: 4 }, { id: 2440, amount: 2 }, { id: 145, amount: 2 }, { id: 2434, amount: 7 }]);
+    const crowded = Array.from({ length: 16 }, () => ({ id: 1, count: 1 }));
+    expect(slayerWithdrawals(crowded, bank).reduce((n, r) => n + r.amount, crowded.length)).toBe(23);
+    // The kit of quests fills 16 slots and leaves no vial. With the setting, five vials go in before the boosts.
+    const quests = [1590, 1540, 4155, ...Array(13).fill(1)].map(id => ({ id, count: 1 }));
+    process.env.SLAYER_VIALS_FIRST = '1';
+    try { expect(slayerWithdrawals(quests, bank)).toEqual([{ id: 385, amount: 3 }, { id: 2434, amount: 5 }, { id: 2440, amount: 1 }, { id: 145, amount: 1 }]); } finally { delete process.env.SLAYER_VIALS_FIRST; }
+    expect(slayerWithdrawals(quests, bank)).toEqual([{ id: 385, amount: 4 }, { id: 2440, amount: 2 }, { id: 145, amount: 1 }]);
+    expect([71, 70].map(p => slayerPrayerDrinkDue(p, 90, false))).toEqual([false, false]);
+    expect([62, 61].map(p => slayerPrayerDrinkDue(p, 90, false))).toEqual([false, true]);
+    expect([10, 9].map(p => slayerPrayerDrinkDue(p, 90, true))).toEqual([false, true]);
+    expect(slayerPotionStopDue([{ id: 2434, count: 1 }], bank, 500_000)).toBe(true);
+    expect(slayerPotionStopDue([{ id: 2434, count: 2 }], bank, 500_000)).toBe(false);
+    expect(slayerPotionStopDue([], bank, 50_000)).toBe(false);
+    expect(slayerPotionStopDue([], [], 500_000)).toBe(false);
 });
 
 test('extra:slayer-bats-carried and extra:slayer-bats-banked compare the third teleport after two Camelot casts', () => {
@@ -2285,4 +2305,42 @@ test('the way to the Duke leaves the camp first, and a failed trip gives false a
         pack.push({ id: 1540, count: 1, slot: 0 });
     } })).toBe(true);
     expect(calls).toEqual(['leave', 'leave', 'walk 3209,3221 2']);
+});
+
+test('the walks after Turael are planned in parts, one a tick, and again from a new tile', async () => {
+    const asked: string[] = [], left = new Map([[1, 2], [2, 0]]);
+    let x = 5, ticks = 0;
+    const parts = await planAhead({
+        at: () => ({ x, z: 0, level: 0 }), to: [{ x: 1, z: 9, level: 0 }, { x: 2, z: 9, level: 0 }],
+        done: () => ticks === 8,
+        plan: async (from, to, ms) => {
+            asked.push(`${from.x}>${to.x}:${ms}`);
+            const n = left.get(to.x)!;
+            left.set(to.x, n - 1);
+            return n > 0 ? 'budget' : 'ok';
+        },
+        tick: async () => { if (++ticks === 5) x = 6; },
+    });
+    // The first walk needs three parts, the second one part. The account stands on another tile from tick 5.
+    expect(asked).toEqual(['5>1:100', '5>1:100', '5>1:100', '5>2:100', '6>1:100', '6>2:100']);
+    expect(parts).toBe(6);
+});
+
+test('only a run with SLAYER_PLAN_AHEAD=1 plans the walks after Turael early', async () => {
+    const before = process.env.SLAYER_PLAN_AHEAD;
+    const asked = async () => {
+        let plans = 0;
+        const s = { tick: () => 0, onTick: () => () => {}, sdk: { getState: () => ({ player: { worldX: 2931, worldZ: 3536, level: 0 } }) } } as never;
+        startPlanAhead(s, () => plans > 0, async () => { plans++; return 'ok'; })();
+        await Promise.resolve();
+        return plans;
+    };
+    try {
+        delete process.env.SLAYER_PLAN_AHEAD;
+        expect(await asked()).toBe(0);
+        process.env.SLAYER_PLAN_AHEAD = '1';
+        expect(await asked()).toBe(1);
+    } finally {
+        if (before === undefined) delete process.env.SLAYER_PLAN_AHEAD; else process.env.SLAYER_PLAN_AHEAD = before;
+    }
 });

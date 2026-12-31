@@ -13,8 +13,8 @@ import {cutReason, listAttempts, ownerMachine, readLogoutProof, resolveLifecycle
 
 const jobAccounts = (job: any): string[] => (job?.accounts ?? [job?.account]).filter((n: unknown): n is string => typeof n === 'string');
 
-import {isActiveSpecialist, SPECIALIST_BOARDS} from './specialist-boards';
-export {isActiveSpecialist, SPECIALIST_BOARDS};
+import {BOARD_SKILLS, isActiveSpecialist, SPECIALIST_BOARDS, topLevel} from './specialist-boards';
+export {isActiveSpecialist, SPECIALIST_BOARDS, topLevel};
 const HOUR = 3_600_000;
 const FIRST_LOGIN_MS = 600_000;
 export const MAX_SPECIALIST_RUN_MS = 86_400_000;
@@ -47,7 +47,7 @@ export function evaluateSpecialist(root:string, account:string, runId:string, so
     const rows=boards?.[0]?.rows;
     const leader=rows?.[0];
     if(boards?.length!==1 || !Array.isArray(rows) || leader?.rank!==1 || !positiveTicks(leader.ticks) || !positiveTicks(leader.level)
-        || leader.level>99 || typeof leader.name!=='string' || !leader.name)
+        || leader.level>topLevel(board.name) || typeof leader.name!=='string' || !leader.name)
         throw Error('missing or invalid specialist record');
     if(rows.some(row=>typeof row?.name==='string' && row.name.toLowerCase()===name))throw Error('specialist already appears on the board');
     const profiles=Array.isArray(snapshot.profiles)?snapshot.profiles.filter((profile:any)=>profile?.name===name):[];
@@ -59,7 +59,7 @@ export function evaluateSpecialist(root:string, account:string, runId:string, so
         {count:1,excludedActor:name,externalSupplies:plan.requirements,requireArtifacts:true,maxLogoutTailTicks:MAX_LOGOUT_DRAIN_TICKS});
     const margin=Math.ceil(leader.ticks*.02);
     const boardTicks=rehearsal.boardTicks[board.name];
-    if(leader.level===99 && leader.ticks-Math.max(plan.planTicks,boardTicks)<margin)
+    if(leader.level===topLevel(board.name) && leader.ticks-Math.max(plan.planTicks,boardTicks)<margin)
         throw Error(`need a ${margin}-tick margin against the record`);
     let expiresAt=Math.min(now+FIRST_LOGIN_MS,at+HOUR,profile.at+HOUR,expiry);
     if(plan.requirements.length){
@@ -123,7 +123,9 @@ function returnRefusal(o:{account:string; server:string; ticket:string; runId:st
         return 'the worker of the lost session can still run';
     const row=o.rows.find(r=>r?.server===o.server && r.coordinatorRunId===o.runId && r.sessionAttemptId===latest.attemptId);
     if(!row || row.sessionCut!==cutReason(latest))return 'the status row of the lost session is missing';
-    const levels=o.goals().map(board=>row.skills?.find(k=>k?.name===board)?.level);
+    const levels=o.goals().flatMap(board=>board==='Overall'
+        ? BOARD_SKILLS.map(name=>row.skills?.find(k=>k?.name===name)?.level)
+        : [row.skills?.find(k=>k?.name===board)?.level]);
     if(levels.some(level=>!Number.isSafeInteger(level) || level!<1))return 'the level of a goal board is unknown';
     if(levels.every(level=>level!>=99))return 'the goal boards are at 99';
     const back=specialistReturnOf(o.account,o.server,o.ticket,o.options);

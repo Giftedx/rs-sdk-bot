@@ -1,3 +1,4 @@
+import { BOARD_SKILLS } from '../../core/src/specialist-boards';
 import { levelForXp } from '../../planner/src/curve';
 import { SKILLS, type SaveSummary } from './save-library';
 
@@ -19,9 +20,10 @@ export function checkExpect(s: SaveSummary, expect: ExpectSpec): Record<string, 
     if (unknown.length) throw new Error(`unknown expectation keys: ${unknown.join(', ')}`);
     const out: Record<string, boolean> = {};
     for (const [skill, min] of Object.entries(expect.skills ?? {})) {
-        if (!SKILLS.includes(skill as never)) throw new Error(`unknown skill ${skill}`);
-        const info = s.skills[skill];
-        out[`skill.${skill}>=${min}`] = Math.max(info?.level ?? 1, levelForXp(info?.xp ?? 0)) >= min;
+        // Overall is the board of all skills.
+        if (skill !== 'Overall' && !SKILLS.includes(skill as never)) throw new Error(`unknown skill ${skill}`);
+        out[`skill.${skill}>=${min}`] = (skill === 'Overall' ? BOARD_SKILLS : [skill])
+            .every(name => Math.max(s.skills[name]?.level ?? 1, levelForXp(s.skills[name]?.xp ?? 0)) >= min);
     }
     for (const [id, e] of Object.entries(expect.items ?? {})) {
         if (e.in !== undefined && e.in !== 'inventory' && e.in !== 'bank' && e.in !== 'worn' && e.in !== 'any') {

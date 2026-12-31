@@ -243,4 +243,27 @@ describe('the boost of the own swings', () => {
         const none = swings({ ticks: 60, spare: () => false });
         expect([none.boosted, none.sent, none.spent]).toEqual([0, 0, 0]);
     });
+
+    test('a second prayer follows the same swings by its own rule, and the release ends both', () => {
+        let now = 0, rich = true;
+        const shown = new Map([[10, false], [11, false]]);
+        const pulse = createProtectPulse({
+            tick: () => now, rate: () => 4, hold: () => ({ release() {} }),
+            view: () => ({ attackers: [], hits: [], protectOn: false, points: 99, dialogOpen: false }),
+            toggle: i => { shown.set(i, !shown.get(i)); },
+            boost: { prayer: 10, speed: () => 4, spare: () => true, view: () => ({ on: shown.get(10)!, engaged: true, swung: now % 4 === 0 }),
+                second: { prayer: 11, on: () => shown.get(11)!, spare: () => rich } },
+        });
+        const run = (to: number) => { const on: number[] = []; for (; now < to; now++) { pulse.tick(); if (shown.get(11)) on.push(now); } return on; };
+        const first = run(41);
+        expect(first.length).toBeGreaterThanOrEqual(9);
+        expect(shown.get(10)).toBe(shown.get(11));
+        rich = false;
+        run(43);
+        expect(run(83)).toEqual([]);
+        rich = true;
+        while (!shown.get(11)) { pulse.tick(); now++; }
+        expect(pulse.release()).toBe(true);
+        expect([...shown.values()]).toEqual([false, false]);
+    });
 });

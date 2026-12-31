@@ -859,7 +859,7 @@ describe('the cuts of an account order', () => {
         // 16 casts before Monkey Madness, 3 in its pack, and 2 for each of two entries after a death.
         expect(TUTAB_CUT_LAW_FLOOR).toBe(16 + 3 + 2 + 2);
     });
-    test('gnome-mine moves the nails and the axe to the mine under the Grand Tree, for NextSafe and its copies SmithOnly, PrayOnly, CookOnly and FishOnly', () => {
+    test('gnome-mine moves the nails and the axe to the mine under the Grand Tree, for NextSafe and its copies SmithOnly, PrayOnly, CookOnly, FishOnly and MagicOnly', () => {
         const cuts = ['early-lundail', 'gnome-mine'], sweep = texts('grand-tree', cuts).find(t => t.includes(' sweep grandtree '))!;
         expect(texts('knights-sword', cuts).some(t => t.includes('steel-nails.ts'))).toBe(false);
         // The bank stop keeps the kit of Druidic Ritual and Witch's House.
@@ -871,7 +871,7 @@ describe('the cuts of an account order', () => {
         expect(texts('wc-3t-draynor', cuts)[0]).toContain('gnome-mine.ts smith');
         expect(texts('wc-3t-draynor', cuts).slice(1)).toEqual(texts('wc-3t-draynor', ['early-lundail']));
         expect(() => texts('knights-sword', ['gnome-mine'])).toThrow('needs the kit of early-lundail');
-        expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('gnome-mine')).map(([name]) => name)).toEqual(['NextSafe', 'SmithOnly', 'SmithLamps', 'SlayOnly', 'RuneOnly', 'PrayOnly', 'CookOnly', 'FishOnly', 'MineOnly', 'AttackOnly', 'SneakOnly', 'DefenceOnly', 'WoodOnly']);
+        expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('gnome-mine')).map(([name]) => name)).toEqual(['NextSafe', 'SmithOnly', 'SmithLamps', 'SlayOnly', 'RuneOnly', 'PrayOnly', 'CookOnly', 'MagicOnly', 'FishOnly', 'MineOnly', 'AttackOnly', 'SneakOnly', 'DefenceOnly', 'WoodOnly', 'RangeOnly', 'HerbOnly']);
     });
     test('wood-board plays the first row from level 1 with no kit, coins or quest', () => {
         const cuts = loadIronmanAccountCuts('HaggisFeWood');
@@ -892,6 +892,16 @@ describe('the cuts of an account order', () => {
         expect(at('LAMP_SKILL=slayer')).toBeLessThan(at('slayer-training.ts 99'));
         expect(['knights-sword', 'grand-tree'].flatMap(row => texts(row, cuts)).filter(t => t.includes('gnome-mine.ts'))).toEqual([]);
         expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('slay-board')).map(([name]) => name)).toEqual(['SlayOnly']);
+    });
+    test('herb-board plays two quests, then the wall to 99, and ends there', () => {
+        const rows = loadIronmanAccountOrder('HerbOnly')!.slice(0, 2), cuts = loadIronmanAccountCuts('HerbOnly');
+        expect(rows).toEqual(['druidic-ritual', 'herb-druids']);
+        const steps = rows.flatMap(row => texts(row, cuts));
+        expect(['herb-board.ts meats', 'quest-druid.ts', 'herb-board.ts coast', 'quest-junglepotion.ts', 'herb-purse.ts 99'].map(part => steps.findIndex(t => t.includes(part)))).toEqual([0, 1, 2, 3, 4]);
+        // The quest stops where the wall opens: one way past the jogres, not three.
+        expect(steps[3]).toContain('JP_STOP=purse');
+        expect(parseStep(steps.at(-1)!).env.EXIT ?? steps.at(-1)).toContain('stay');
+        expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('herb-board')).map(([name]) => name)).toEqual(['HerbOnly']);
     });
     test('rune-board fishes for its fights, and repeats the guard fight with fish until it owns the talisman', () => {
         const cuts = loadIronmanAccountCuts('RuneOnly'), steps = (planRowSpec('body-talisman', loadIronmanAccountOrder('RuneOnly')!, cuts) as { steps: RowStep[] }).steps;
@@ -936,6 +946,14 @@ describe('the cuts of an account order', () => {
         expect(loadIronmanAccountOrder('SmithLamps')).toEqual(loadIronmanAccountOrder('SmithOnly')!);
         expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('smith-lamps')).map(([name]) => name)).toEqual(['SmithLamps']);
     });
+    test('ranged-board plays Hazeel Cult for the coins of its arrows and goes to the rock crabs with them, for RangeOnly', () => {
+        const cuts = loadIronmanAccountCuts('RangeOnly'), row = loadIronmanAccountOrder('RangeOnly')![0]!, steps = texts(row, cuts);
+        expect(row).toBe('ranged-dragons');
+        expect(orderRefusal('RangeOnly', false)).toBeNull();
+        expect(steps.map(step => step.match(/hazeelcult|sell-goods|stall-cakes|walk-to|SHELF_ITEM=\d+|iron-ranged-crabs/)?.[0])).toEqual(['sell-goods', 'hazeelcult', 'stall-cakes', 'walk-to', 'SHELF_ITEM=882', 'iron-ranged-crabs', 'walk-to', 'SHELF_ITEM=884', 'SHELF_ITEM=882', 'iron-ranged-crabs']);
+        expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('ranged-board')).map(([name]) => name)).toEqual(['RangeOnly']);
+    });
+
     test('attack-board plays four quests, and Fight Arena fights until its reward makes level 99', () => {
         const rows = loadIronmanAccountOrder('AttackOnly')!.slice(0, 4), cuts = loadIronmanAccountCuts('AttackOnly'), steps = rows.flatMap(row => texts(row, cuts));
         expect(rows).toEqual(['restless-ghost', 'waterfall', 'tree-gnome-village', 'fight-arena']);
@@ -967,6 +985,12 @@ describe('the cuts of an account order', () => {
         expect(row).toBe('cook-catherby');
         expect(steps.map(t => t.split(' ')[0])).toEqual(['scripts/ironman-cooking-specialist.ts']);
         expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('cooking-board')).map(([name]) => name)).toEqual(['CookOnly']);
+    });
+    test('magic-board earns the coins of the runes and casts to Magic 99, for MagicOnly alone', () => {
+        const row = loadIronmanAccountOrder('MagicOnly')![0]!, steps = texts(row, loadIronmanAccountCuts('MagicOnly'));
+        expect(row).toBe('magic-curse-99');
+        expect(steps.map(t => t.split(' ').slice(0, 3).join(' '))).toEqual(['scripts/aio-skiller.ts thieving bootstrap55', 'scripts/aio-skiller.ts thieving knights', 'scripts/iron-magic-specialist.ts CAP=14795 DONE_TICKS=4700']);
+        expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('magic-board')).map(([name]) => name)).toEqual(['MagicOnly']);
     });
     test('fishing-board plays one script to Fishing 99, for FishOnly alone', () => {
         const row = loadIronmanAccountOrder('FishOnly')![0]!, steps = texts(row, loadIronmanAccountCuts('FishOnly'));

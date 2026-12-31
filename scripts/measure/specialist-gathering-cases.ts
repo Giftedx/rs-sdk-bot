@@ -9,6 +9,7 @@ import { FLETCHING_SPECIALIST_SUPPLIES } from '../fletching-specialist';
 import { FISHING_SPECIALIST_SUPPLIES } from '../fishing-specialist';
 import { MINING_BEAT_SUPPLIES, MINING_SPECIALIST_SUPPLIES, MINING_SPECIALIST_LIVE_SUPPLIES } from '../mining-specialist';
 import { THIEVING_SPECIALIST_SUPPLIES, THIEVING_SPECIALIST_LIVE_SUPPLIES } from '../thieving-specialist';
+import { KNOCKOUT_THIEF_KIT } from '../thieving-knockout-specialist';
 import { WOODCUTTING_SPECIALIST_SUPPLIES } from '../woodcutting-specialist';
 import { OAK_BEAT_SUPPLIES } from '../woodcutting-oak-beat';
 import { OAK_THROWER_POST } from '../../packages/workers/src/gather/oak-plan';
@@ -380,6 +381,55 @@ export const SPECIALIST_GATHERING_EXTERNAL_CASES: BenchCase[] = [
         output: /\bticks=(\d+)/,
     },
     {
+        // The coins of the Magic order from the tutorial: Thieving 55, then the knights.
+        key: 'extra:iron-magic-coins',
+        script: 'scripts/chain.ts',
+        preset: 'fresh_lumbridge',
+        presetConfig: FRESH_TUTORIAL_START,
+        scriptArgs: ['scripts/aio-skiller.ts thieving bootstrap55 TARGET=55 CAP=2500 SELL_KIT=1', 'scripts/aio-skiller.ts thieving knights TARGET_COINS=35000 TICKS=4000'],
+        solo: true,
+        offlineWait: true,
+        pass: stdout => /ok=2 failed=0/.test(stdout),
+        timeoutMs: 900_000,
+        output: /\bticks=(\d+)/,
+    },
+    {
+        // Magic 1 to 99 from the coins of the knights: the ships, the staff, the rune shelves and the zoo.
+        key: 'extra:specialist-iron-magic',
+        script: 'scripts/iron-magic-specialist.ts',
+        preset: 'fresh_lumbridge',
+        presetConfig: {
+            position: { x: 2654, z: 3283, level: 0 }, skills: { Thieving: 99, Hitpoints: 10 },
+            inventory: [{ id: 556, count: 25 }, { id: 558, count: 15 }], bank: [{ id: 995, count: 35_000 }],
+        },
+        scriptArgs: [],
+        solo: true,
+        offlineWait: true,
+        pass: specialistPass,
+        timeoutMs: 1_200_000,
+        output: /\bticks=(\d+)/,
+    },
+    {
+        // The same after two other players bought all runes at Betty and both staves of earth at Zaff.
+        key: 'extra:specialist-iron-magic-rival',
+        script: 'scripts/measure/iron-magic-rival.ts',
+        preset: 'fresh_lumbridge',
+        presetConfig: {
+            position: { x: 2654, z: 3283, level: 0 }, skills: { Thieving: 99, Hitpoints: 10 },
+            inventory: [{ id: 556, count: 25 }, { id: 558, count: 15 }], bank: [{ id: 995, count: 35_000 }],
+        },
+        scriptArgs: ['{bot:b}', '{bot:z}'],
+        companions: [
+            { suffix: 'b', preset: 'fresh_lumbridge', presetConfig: { position: { x: 3013, z: 3258, level: 0 }, inventory: [{ id: 995, count: 1_000_000 }] } },
+            { suffix: 'z', preset: 'fresh_lumbridge', presetConfig: { position: { x: 3203, z: 3432, level: 0 }, inventory: [{ id: 995, count: 1_000_000 }] } },
+        ],
+        solo: true,
+        offlineWait: true,
+        pass: stdout => specialistPass(stdout) && /IRON_MAGIC_RIVAL runes=[1-9]\d{2,}\/[1-9]\d{2,}/.test(stdout) && /IRON_MAGIC_RIVAL staves=2/.test(stdout),
+        timeoutMs: 1_200_000,
+        output: /\bticks=(\d+)/,
+    },
+    {
         // Fishing 99 of a new Iron Man account from the tutorial, without any helper.
         key: 'extra:specialist-iron-fishing',
         script: 'scripts/iron-fishing-specialist.ts',
@@ -460,4 +510,65 @@ export const IRON_THIEF_CASES: BenchCase[] = [
         scriptArgs: ['scripts/ironman-live-run/run-module.ts --script scripts/ironman-live-run/plan-row-live.ts --row thieve-knights IRONMAN_PLAN_ACCOUNT=SneakOnly IRONMAN_ELIGIBLE=1'],
         pass: stdout => /\bRESULT ok level=99 /.test(stdout) && /^\s*\|?\s*PLAN_ROW_DONE /m.test(stdout),
     },
+];
+// A thief of level 65 between the second pocket and the blackjack of The Feud (varp 435: stage 9, options 2), and helpers of
+// level 99 in the same state with the blackjack in hand and auto-retaliate off (varp 172).
+const FEUD_POCKETS = { 435: 9 + (2 << 11) };
+const blackjackHelper = (x: number, z: number, feud: Record<number, number>, blackjack: number): SaveConfig => ({
+    position: { x, z, level: 0 }, skills: { Thieving: 99, Hitpoints: 99 }, varps: { ...feud, 172: 1, 173: 1 },
+    equipment: [{ id: blackjack, count: 1, slot: 3 }], inventory: Array.from({ length: 15 }, () => ({ id: 385, count: 1 })),
+});
+const KNOCKOUT_HELPERS: [number, number][] = [[3350, 2961], [3351, 2960], [3350, 2955], [3350, 2954], [3351, 2955]];
+const BANDIT_HELPERS: [number, number][] = [[3358, 2997], [3359, 2997], [3358, 3000], [3359, 3001]];
+const knockoutCase = (key: string, feud = FEUD_POCKETS, blackjack = 4599): BenchCase => ({
+    key,
+    script: 'scripts/measure/knockout-picks.ts',
+    preset: 'fresh_lumbridge',
+    presetConfig: { position: { x: 3349, z: 2956, level: 0 }, skills: { Thieving: 65, Hitpoints: 30 }, varps: { ...FEUD_POCKETS, 173: 1 } },
+    scriptArgs: [...KNOCKOUT_HELPERS.map((_, i) => `{bot:${'bcdef'[i]}}`), 'TICKS=550', 'KNOCKOUT_TRACE=1'],
+    companions: KNOCKOUT_HELPERS.map(([x, z], i) => ({ suffix: 'bcdef'[i]!, preset: 'fresh_lumbridge', presetConfig: blackjackHelper(x, z, feud, blackjack) })),
+    pass: stdout => /^RESULT ok /m.test(stdout),
+    timeoutMs: 600_000,
+    output: /\bperTick=([\d.]+)/,
+});
+const marketFighter = (i: number): SaveConfig => ({
+    position: { x: 2660 + 4 * i, z: 3307, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99 }, varps: { 173: 1 },
+    equipment: [{ id: 1333, count: 1, slot: 3 }], inventory: Array.from({ length: 5 }, () => ({ id: 385, count: 1 })),
+});
+/** The supplier, the four fighters of the market and the four helpers of Pollnivneach, each where he logs in. */
+export const knockoutHelperSaves = (): SaveConfig[] => [
+    helperBesideLumbridge(KNOCKOUT_THIEF_KIT),
+    ...[0, 1, 2, 3].map(marketFighter),
+    // All four stand in the street by the house of the Menaphites.
+    ...Array.from({ length: 4 }, (_, i) => blackjackHelper(3351 + (i & 1), 2961 + ((i >> 1) & 1), FEUD_POCKETS, 4599)),
+];
+/** The whole route: four fighters in the market (k to n), the thief, the supplier in Lumbridge (b) and four helpers for the bandits and the thugs (c to f). */
+const routeCase = (key: string, presetConfig: SaveConfig, extra: string[] = []): BenchCase => ({
+    key, script: 'scripts/thieving-knockout-specialist.ts', preset: 'fresh_lumbridge', presetConfig,
+    scriptArgs: ['{bot:b}', 'GUARDS={bot:k},{bot:l},{bot:m},{bot:n}', 'CREW={bot:c},{bot:d},{bot:e},{bot:f}', 'KNOCKOUT_TRACE=1', ...extra],
+    companions: [
+        ...knockoutHelperSaves().map((presetConfig, i) => ({ suffix: 'bklmncdef'[i]!, preset: 'fresh_lumbridge' as const, presetConfig })),
+    ],
+    pass: specialistPass, timeoutMs: 1_200_000, output: /\bscored=(\d+)/,
+});
+export const KNOCKOUT_CASES: BenchCase[] = [
+    knockoutCase('extra:thieving-knockout-picks'),
+    // A thief of level 45 with the hitpoints of a new account, from two sleeping bandits to level 65.
+    {
+        ...knockoutCase('extra:thieving-knockout-bandits'), scriptArgs: ['{bot:b}', '{bot:c}', '{bot:d}', '{bot:e}', 'DEN=bandits', 'GOAL=65', 'TICKS=300', 'KNOCKOUT_TRACE=1'],
+        presetConfig: { position: { x: 3358, z: 3000, level: 0 }, skills: { Thieving: 45, Hitpoints: 10 }, varps: { 173: 1 }, inventory: expandSupplyInventory({ 385: 3 }) },
+        companions: BANDIT_HELPERS.map(([x, z], i) => ({ suffix: 'bcde'[i]!, preset: 'fresh_lumbridge', presetConfig: blackjackHelper(x, z, FEUD_POCKETS, 4599) })),
+        output: /\bticks=(\d+)/,
+    },
+    // The stalls of East Ardougne from level 5 to 21 beside four fighters (scripts/thieving-market-lib.ts).
+    {
+        key: 'extra:thieving-market', script: 'scripts/measure/market-steals.ts', preset: 'fresh_lumbridge',
+        presetConfig: { position: { x: 2662, z: 3306, level: 0 }, skills: { Thieving: 5, Hitpoints: 10 }, varps: { 173: 1 }, inventory: expandSupplyInventory(KNOCKOUT_THIEF_KIT) },
+        scriptArgs: ['{bot:b}', '{bot:c}', '{bot:d}', '{bot:e}', 'GOAL=21', 'TRACE=1'],
+        companions: ['b', 'c', 'd', 'e'].map((suffix, i) => ({ suffix, preset: 'fresh_lumbridge', presetConfig: marketFighter(i) })),
+        pass: stdout => /^RESULT ok /m.test(stdout), timeoutMs: 600_000, output: /\bticks=(\d+)/,
+    },
+    routeCase('extra:thieving-knockout-route', FRESH_TUTORIAL_START),
+    routeCase('extra:thieving-knockout-from-quest', { position: { x: 3315, z: 3235, level: 0 }, skills: { Thieving: 55, Hitpoints: 10 }, varps: { 173: 1 },
+        inventory: expandSupplyInventory(KNOCKOUT_THIEF_KIT) }, ['FROM=quest']),
 ];
