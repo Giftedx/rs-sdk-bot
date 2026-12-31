@@ -1,4 +1,4 @@
-// Pickpockets on knocked-out Menaphite Thugs: helpers with a blackjack keep two thugs asleep in a closed house of
+// Pickpockets on knocked-out Menaphite Thugs and bandits: helpers with a blackjack keep two thugs asleep in a closed house of
 // Pollnivneach, and the thief empties their pockets (skill_thieving/scripts/pickpocketing/blackjack.rs2).
 // - The sleep is a variable of the npc, so the blow of a helper serves the thief. A pocket of a sleeper never fails and takes 2 ticks.
 // - A blow in tick k ends in the npc turn of tick k+5, which comes before the player turn (World.cycle). A blow in the player turn
@@ -42,6 +42,8 @@ export interface Den {
     hidden: readonly Tile[];
     furniture: readonly Tile[];
     reach: number;
+    /** The Thieving level that the pocket of an npc of this combat level needs. With more than one kind, the house gets one of each. */
+    pocketLevel: Readonly<Record<number, number>>;
 }
 const at = (x: number, z: number): Tile => ({ x, z });
 export const MENAPHITE_DEN: Den = {
@@ -54,9 +56,23 @@ export const MENAPHITE_DEN: Den = {
     hidden: [at(3348, 2955), at(3348, 2956), at(3349, 2956)],
     furniture: [at(3348, 2953), at(3348, 2954), at(3349, 2953), at(3351, 2954), at(3351, 2955)],
     reach: 16,
+    pocketLevel: { 55: 65 },
+};
+/** The house of the bandits. Its curtain hangs open, and it opens again 200 ticks after somebody shuts it. */
+export const BANDIT_DEN: Den = {
+    npc: /^bandit$/i,
+    min: at(3356, 3000), max: at(3359, 3004),
+    curtain: at(3358, 2999), within: at(3358, 3000),
+    approach: [at(3357, 2997), at(3358, 2998), at(3358, 2999)],
+    away: at(3359, 2995),
+    deep: [at(3356, 3004), at(3359, 3002)], straight: at(3357, 3001),
+    hidden: [at(3356, 3003), at(3356, 3004), at(3357, 3004), at(3358, 3004)],
+    furniture: [at(3356, 3000), at(3358, 3001), at(3357, 3002), at(3358, 3002), at(3357, 3003), at(3358, 3003)],
+    reach: 16,
+    pocketLevel: { 41: 45, 56: 55 },
 };
 
-type Npc = { index: number; name: string; x: number; z: number; tileX?: number; tileZ?: number; distance: number; animId: number; reachable?: boolean; optionsWithIndex: { text: string; opIndex: number }[] };
+type Npc = { index: number; name: string; x: number; z: number; tileX?: number; tileZ?: number; distance: number; animId: number; combatLevel: number; reachable?: boolean; optionsWithIndex: { text: string; opIndex: number }[] };
 export const npcTile = (n: Pick<Npc, 'x' | 'z' | 'tileX' | 'tileZ'>): Tile => ({ x: n.tileX ?? n.x, z: n.tileZ ?? n.z });
 const inBox = (t: Tile, min: Tile, max: Tile): boolean => t.x >= min.x && t.x <= max.x && t.z >= min.z && t.z <= max.z;
 export const inDen = (den: Den, t: Tile): boolean => inBox(t, den.min, den.max);
@@ -162,6 +178,10 @@ export class KnockoutCrew {
     }
     stop(): void { this.closed = true; for (const off of this.offs) off(); }
 
+    /** True for a second one of another kind, or of the only kind. */
+    private pairs(n: Npc, other: Npc | undefined): boolean {
+        return !other || Object.keys(this.den.pocketLevel).length < 2 || n.combatLevel !== other.combatLevel;
+    }
     note(text: string): void { if (TRACE && this.lines++ < TRACE_LINES) console.log(`KO ${text}`); }
     /** True while both thugs sleep. */
     ready(tick: number): boolean { return this.thugs.every(x => x !== undefined && !this.sleep.awake(x, tick)); }
@@ -259,7 +279,7 @@ export class KnockoutCrew {
             const seen = thugsSeen(), other = this.thugs[1 - slot];
             let mine = seen.find(n => n.index === this.thugs[slot] && !inBack(npcTile(n)));
             if (!mine) {
-                mine = seen.filter(n => n.index !== other && n.index !== this.evict && n.reachable !== false && !inBack(npcTile(n)) && far(npcTile(n), den.curtain) <= den.reach)
+                mine = seen.filter(n => n.index !== other && n.index !== this.evict && n.reachable !== false && !inBack(npcTile(n)) && this.pairs(n, seen.find(x => x.index === other)) && far(npcTile(n), den.curtain) <= den.reach)
                     .sort((a, b) => far(npcTile(a), me()) - far(npcTile(b), me()))[0];
                 this.leading[slot] = false;
                 if (!mine) { walk(den.approach[0]!); return; }
@@ -379,7 +399,7 @@ export class KnockoutCrew {
         if (this.evict !== undefined) return;
         const extra = seen.find(n => n.index !== a && n.index !== b && inDen(this.den, npcTile(n)));
         if (extra && !inside(a)) { this.thugs[0] = extra.index; this.leading[0] = false; this.note(`t=${t} ${extra.index} is the first`); return; }
-        if (extra && !inside(b)) { this.thugs[1] = extra.index; this.leading[1] = false; this.go = undefined; this.note(`t=${t} ${extra.index} is the second`); return; }
+        if (extra && !inside(b) && this.pairs(extra, seen.find(n => n.index === a))) { this.thugs[1] = extra.index; this.leading[1] = false; this.go = undefined; this.note(`t=${t} ${extra.index} is the second`); return; }
         if (extra) { this.evict = extra.index; this.note(`t=${t} ${extra.index} has to go`); return; }
         this.bothAwake = inside(a) && inside(b) && this.sleep.awake(a!, t) && this.sleep.awake(b!, t) ? this.bothAwake + 1 : 0;
         if (this.bothAwake > 2) { this.bothAwake = 0; this.evict = b; this.go = undefined; this.note(`t=${t} both awake, ${b} has to go`); return; }
@@ -421,8 +441,9 @@ export function pickSleepers(s: Session, crew: KnockoutCrew, onPick: (tick: numb
         }
         if (t < last + 1 || (sent > last && t < sent + 2)) return;
         const off0 = (n: Npc) => far(npcTile(n), me) === 0 ? 1 : 0;
-        const open = near.filter(n => crew.sleep.safe(n.index, next))
-            .sort((x, y) => off0(x) - off0(y) || far(npcTile(x), me) - far(npcTile(y), me) || crew.sleep.until(x.index)! - crew.sleep.until(y.index)!)[0];
+        const level = s.sdk.getSkill('Thieving')?.level ?? 1;
+        const open = near.filter(n => crew.sleep.safe(n.index, next) && level >= (crew.den.pocketLevel[n.combatLevel] ?? 1))
+            .sort((x, y) => off0(x) - off0(y) || y.combatLevel - x.combatLevel || far(npcTile(x), me) - far(npcTile(y), me) || crew.sleep.until(x.index)! - crew.sleep.until(y.index)!)[0];
         const op = open?.optionsWithIndex.find(o => /^pickpocket$/i.test(o.text));
         if (!open || !op) return;
         if (far(npcTile(open), me) === 0) {

@@ -175,6 +175,7 @@ const blackjackHelper = (x: number, z: number, feud: Record<number, number>, bla
     equipment: [{ id: blackjack, count: 1, slot: 3 }], inventory: Array.from({ length: 5 }, () => ({ id: 385, count: 1 })),
 });
 const KNOCKOUT_HELPERS: [number, number][] = [[3350, 2961], [3351, 2960], [3350, 2955], [3350, 2954], [3351, 2955]];
+const BANDIT_HELPERS: [number, number][] = [[3358, 2997], [3359, 2997], [3358, 3000], [3359, 3001]];
 const knockoutCase = (key: string, feud = FEUD_POCKETS, blackjack = 4599): BenchCase => ({
     key,
     script: 'scripts/measure/knockout-picks.ts',
@@ -190,10 +191,14 @@ export const KNOCKOUT_CASES: BenchCase[] = [
     knockoutCase('extra:thieving-knockout-picks'),
     // Helpers that finished The Feud (stage 28), with the blackjack of the market seller.
     knockoutCase('extra:thieving-knockout-veterans', { 435: 28 + (2 << 11) }, 4600),
-    // One helper account from Lumbridge to the blackjack of the Operator.
+    // Four helpers do the work of five.
+    { ...knockoutCase('extra:thieving-knockout-four'), scriptArgs: ['{bot:b}', '{bot:c}', '{bot:d}', '{bot:e}', 'TICKS=550', 'KNOCKOUT_TRACE=1'],
+        companions: knockoutCase('').companions!.slice(0, 4) },
+    // A thief of level 45 with the hitpoints of a new account, from two sleeping bandits to level 65.
     {
-        key: 'extra:feud-until-blackjack', script: 'scripts/generated/quest-feud.ts', scriptArgs: ['UNTIL=blackjack'], preset: 'fresh_lumbridge',
-        presetConfig: { position: { x: 3222, z: 3218, level: 0 }, skills: { Thieving: 99, Hitpoints: 60, Attack: 40, Strength: 40, Defence: 40 }, inventory: [{ id: 995, count: 2000 }] },
-        pass: stdout => /^RESULT ok The Feud 9 blackjack=true/m.test(stdout), timeoutMs: 900_000,
+        ...knockoutCase('extra:thieving-knockout-bandits'), scriptArgs: ['{bot:b}', '{bot:c}', '{bot:d}', '{bot:e}', 'DEN=bandits', 'GOAL=65', 'TICKS=300', 'KNOCKOUT_TRACE=1'],
+        presetConfig: { position: { x: 3358, z: 3000, level: 0 }, skills: { Thieving: 45, Hitpoints: 10 }, varps: { 173: 1 } },
+        companions: BANDIT_HELPERS.map(([x, z], i) => ({ suffix: 'bcde'[i]!, preset: 'fresh_lumbridge', presetConfig: blackjackHelper(x, z, FEUD_POCKETS, 4599) })),
+        output: /\bticks=(\d+)/,
     },
 ];
