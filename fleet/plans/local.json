@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1798709523937,
+ "at": 1798710143702,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -574,16 +574,16 @@
    "script": "scripts/aio-logistics.ts",
    "args": [
     "specialist-supplier",
-    "haggismining",
+    "haggisminer",
     "--kit=mining-beat"
    ],
    "env": {
-    "FLEET_RUN_ID": "specialist-haggismining-1798697769",
+    "FLEET_RUN_ID": "specialist-haggisminer-1798709235",
     "STALL_TICKS": "3000"
    },
-   "enabled": false,
+   "enabled": true,
    "repeat": false,
-   "goal": "Mining specialist haggismining: hand over the mining-beat kit",
+   "goal": "Mining specialist haggisminer: hand over the mining-beat kit",
    "role": "specialist-supplier"
   },
   {
@@ -598,7 +598,7 @@
     "FLEET_RUN_ID": "specialist-haggisminer-1798709235",
     "STALL_TICKS": "3000"
    },
-   "enabled": true,
+   "enabled": false,
    "repeat": false,
    "goal": "Mining specialist haggisminer: hand over the mining-beat kit",
    "role": "specialist-supplier"
@@ -621,19 +621,40 @@
    "role": "specialist-supplier"
   },
   {
-   "account": "Woodpecker",
-   "script": "scripts/chain.ts",
+   "account": "TackleBox",
+   "script": "scripts/aio-quester.ts",
    "args": [
-    "scripts/aio-skiller.ts CAP=1000 TARGET_COUNT=94 PRODUCT_TARGET=94 -- fishing cage cage",
-    "scripts/aio-skiller.ts DEMAND_ID=campaign:haggis:item:379 BATCH_UNITS=94 MAX_MAKE=94 CAP=1500 STALL_TICKS=255 -- cooking food"
+    "sweep",
+    "cook"
    ],
    "env": {
-    "ROUNDS": "1"
+    "DEMAND_ID": "goal:quest_board:cook",
+    "BATCH_UNITS": "1"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "campaign:haggis:item:379",
-   "role": "army"
+   "goal": "goal:quest_board:cook",
+   "role": "helper"
+  },
+  {
+   "account": "chaosinpants",
+   "script": "scripts/aio-skiller.ts",
+   "args": [
+    "mining",
+    "ore"
+   ],
+   "env": {
+    "DEMAND_ID": "campaign:haggis:item:440",
+    "BATCH_UNITS": "55",
+    "MAX_ORE": "55"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "campaign:haggis:item:440",
+   "role": "auto",
+   "resources": [
+    "varrock-se-mine"
+   ]
   }
  ],
  "army": [
@@ -655,6 +676,7 @@
   "fingerblastr",
   "fingersmith",
   "hocuspokeus",
+  "knightrider",
   "mineyourbiz",
   "mmtha0205",
   "mmthv2350",
@@ -669,6 +691,7 @@
   "sporrandip",
   "swordinhand",
   "thefullmonty",
+  "woodpecker",
   "yewfirst"
  ],
  "builds": {
