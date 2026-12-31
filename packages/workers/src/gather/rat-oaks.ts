@@ -229,19 +229,19 @@ function phaseWorth(runs: boolean): Float64Array {
     return v;
 }
 
-/** The input that gives the most XP in the next `depth` ticks and leaves the best phase of the beat. `worth` is the mean XP of a roll at each tree of FARM_TREES, 0 when it is down. */
-export function planRatBeat(s: RatBeat, worth: readonly number[], runs: boolean, depth = 8): RatInput {
+/** The input that gives the most XP in the next `depth` ticks and leaves the best phase of the beat. `worth` is the mean XP of a roll at each tree of FARM_TREES, 0 when it is down. `eta` is the ticks until a fallen tree is back. */
+export function planRatBeat(s: RatBeat, worth: readonly number[], runs: boolean, depth = 8, eta: readonly number[] = []): RatInput {
     const phase = phaseWorth(runs), { near, run, beside } = theFarm(), top = Math.max(1, ...worth), T = FARM_TREES.length + 1;
-    const best = (i: number): number => beside[i]!.reduce((b, k) => (worth[k]! > (b < 0 ? 0 : worth[b]!) ? k : b), -1);
-    const stand = (i: number) => best(i) >= 0 && keepsRat(...tileOf(i));
+    const best = (i: number, d: number): number => beside[i]!.reduce((b, k) => ((eta[k] ?? 0) <= d && worth[k]! > (b < 0 ? 0 : worth[b]!) ? k : b), -1);
+    const stand = (i: number) => best(i, depth) >= 0 && keepsRat(...tileOf(i));
     const memo: Map<number, number>[] = Array.from({ length: depth }, () => new Map()), moves = new Map<number, number[]>();
     const movesOf = (i: number): number[] => {
         let to = moves.get(i);
         if (!to) moves.set(i, to = (runs ? run[i]! : near[i]!).filter(n => n !== i && stand(n)));
         return to;
     };
-    const options = (b: RatBeat): RatInput[] => {
-        const out: RatInput[] = [{}], at = best(b.me), late = b.delay < 0;
+    const options = (b: RatBeat, d: number): RatInput[] => {
+        const out: RatInput[] = [{}], at = best(b.me, d), late = b.delay < 0;
         if (b.chop >= 0) out.push({ clear: true });
         if (at >= 0 && b.chop !== at) out.push({ click: at });
         if (late) out.push(at >= 0 ? { knife: true, click: at } : { knife: true });
@@ -250,7 +250,7 @@ export function planRatBeat(s: RatBeat, worth: readonly number[], runs: boolean,
     };
     const value = (b: RatBeat, d: number): number => {
         if (d >= depth) {
-            const at = best(b.me);
+            const at = best(b.me, depth);
             let gap = 0;
             if (b.due === NO_RAT) gap = PHASES - 1;
             else for (let r = b.rat; gap < PHASES - 1 && !next(r, b.me); gap++) r = ratStep(r, b.me);
@@ -259,7 +259,7 @@ export function planRatBeat(s: RatBeat, worth: readonly number[], runs: boolean,
         const key = (((b.me * N + b.rat) * 5 + Math.min(4, b.due)) * 5 + b.delay + 1) * T + b.chop + 1, old = memo[d]!.get(key);
         if (old !== undefined) return old;
         let v = -1e9;
-        for (const o of options(b)) v = Math.max(v, gain(b, o, d));
+        for (const o of options(b, d)) v = Math.max(v, gain(b, o, d));
         memo[d]!.set(key, v);
         return v;
     };
@@ -270,24 +270,36 @@ export function planRatBeat(s: RatBeat, worth: readonly number[], runs: boolean,
         return (n.roll ? worth[n.chop]! * (1 - d * 0.004) : 0) - cost + value(n, d + 1);
     };
     let pick: RatInput = {}, most = -1e9;
-    for (const o of options(s)) { const v = gain(s, o, 0); if (v > most) { most = v; pick = o; } }
+    for (const o of options(s, 0)) { const v = gain(s, o, 0); if (v > most) { most = v; pick = o; } }
     return pick;
 }
 
-/** The first step to the nearest tile beside a tree that is up, for a player who stands beside none. */
-export function stepToTree(me: number, worth: readonly number[], runs: boolean): number | undefined {
-    const { near, run, beside } = theFarm(), dist = new Map<number, number>([[me, 0]]), from = new Map<number, number>(), queue = [me];
+/**
+ * The way to the next tree for a player who can reach none in one step. The knife is cut 2 ticks before the first chop there:
+ * a cut at the start of a walk of 3 steps is over too soon, and a second one costs 3 ticks more.
+ */
+export function planWalk(s: RatBeat, worth: readonly number[], runs: boolean, eta: readonly number[] = []): RatInput | undefined {
+    const { near, beside } = theFarm(), speed = runs ? 2 : 1, dist = new Map<number, number>([[s.me, 0]]), from = new Map<number, number>(), queue = [s.me];
+    let goal = -1, wait = 0, least = 1e9;
     for (const at of queue) {
-        if (at !== me && beside[at]!.some(k => worth[k]! > 0) && keepsRat(...tileOf(at))) {
-            let k = at;
-            const path = [k];
-            while (from.get(k) !== undefined && from.get(k) !== me) path.unshift(k = from.get(k)!);
-            return path[runs ? Math.min(1, path.length - 1) : 0];
+        const steps = Math.ceil(dist.get(at)! / speed);
+        if (steps < least && keepsRat(...tileOf(at))) for (const k of beside[at]!) {
+            const ready = Math.max(steps, eta[k] ?? 0), cost = ready + steps * 0.01 + (FARM_TREES[k]!.oak ? 0 : LONE_TREE);
+            if (worth[k]! > 0 && cost < least) { least = cost; goal = at; wait = ready; }
         }
-        if (dist.get(at)! >= 20) continue;
-        for (const n of near[at]!) if (!dist.has(n)) { dist.set(n, dist.get(at)! + 1); from.set(n, at); queue.push(n); }
+        if (dist.get(at)! < 24) for (const n of near[at]!) if (!dist.has(n)) { dist.set(n, dist.get(at)! + 1); from.set(n, at); queue.push(n); }
     }
-    return run[me]!.length ? undefined : me;
+    if (goal < 0) return undefined;
+    const path: number[] = [];
+    for (let k = goal; k !== s.me; k = from.get(k)!) path.unshift(k);
+    return { ...(s.delay < 0 && wait <= 2 ? { knife: true } : {}), ...(path.length ? { move: path[Math.min(speed, path.length) - 1]! } : {}) };
+}
+/** A normal tree falls with its first log, so an oak that is this many ticks farther is as good. */
+const LONE_TREE = 2;
+/** Beside the player, or one step away, is a tree that is up or back `soon`. Else planWalk finds the way. */
+export function nearTree(me: number, worth: readonly number[], runs: boolean, eta: readonly number[] = [], soon = 4): boolean {
+    const { near, run, beside } = theFarm();
+    return [me, ...(runs ? run[me]! : near[me]!)].some(n => keepsRat(...tileOf(n)) && beside[n]!.some(k => worth[k]! > 0 && (eta[k] ?? 0) <= soon));
 }
 
 const curve = (level: number, low: number, high: number): number => Math.min(1, (Math.floor(low * (99 - level) / 98) + Math.floor(high * (level - 1) / 98) + 1) / 256);

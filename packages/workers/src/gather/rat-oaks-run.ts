@@ -6,8 +6,8 @@ import { RETALIATE_ON } from '../../../core/src/retaliate';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { KNIFE, NORMAL_LOGS, OAK_LOGS } from './knife-reset';
 import {
-    FARM_TREES, FIELD_DOOR, FIELD_GATE, firstGuess, follow, idOf, inMap, LURE_GOAL, NO_RAT, oneStep, OPEN_LEAVES, PEN_DOORS, planLure, planRatBeat, RAT_DOOR, RAT_SPAWN, RAT_SWING,
-    SHOT_STAND, steelChance, steelWorth, stepToTree, tileOf, type Guess, type RatBeat, type RatInput, type Seen, type Tile,
+    FARM_TREES, FIELD_DOOR, FIELD_GATE, firstGuess, follow, idOf, inMap, LURE_GOAL, nearTree, NO_RAT, oneStep, OPEN_LEAVES, PEN_DOORS, planLure, planRatBeat, planWalk, RAT_DOOR, RAT_SPAWN, RAT_SWING,
+    SHOT_STAND, steelChance, steelWorth, tileOf, type Guess, type RatBeat, type RatInput, type Seen, type Tile,
 } from './rat-oaks';
 
 const SHORTBOW = 841, ARROWS = 882;
@@ -170,6 +170,9 @@ export async function runRatOaks(s: Session, ratIndex: number, o: { readonly sto
     initPathfinding();
     const begin = s.tick(), makeOne = componentId('skill_multi3:make1_a'), xpNow = () => s.sdk.getSkillXp('Woodcutting') ?? 0;
     const res = { rolls: 0, hits: 0, damage: 0, logs: 0, expected: 0, oaks: 0, moves: 0, noTree: 0, lost: false, gaps: {} as Record<number, number> };
+    // An oak is back a fixed time after it fell, which the server scales by its player count (woodcut.rs2, scale_by_playercount).
+    const fell: (number | undefined)[] = [];
+    let oakBack = 20;
     const seen = new Set<number>(), refused: string[] = [];
     for (const e of (s.sdk.getState()?.combatEvents ?? [])) if (e.observationId !== undefined) seen.add(e.observationId);
     let guesses: readonly (Guess & { roll?: number })[] = firstGuess(), sent: { t: number; from: number; input: RatInput } | undefined, held = -9, swing: number | undefined, ratSeen = begin, lastRoll = begin, xp = xpNow(), level = 0, levelAt = -99, off = 0;
@@ -205,13 +208,18 @@ export async function runRatOaks(s: Session, ratIndex: number, o: { readonly sto
         if (now - ratSeen > 12) { res.lost = true; }
         const due = !rat || (swing !== undefined && now - swing > 25) ? NO_RAT : swing === undefined ? 0 : Math.max(0, swing + RAT_SWING - (now + 1));
         const beat: RatBeat = { me: idOf(...at), rat: rat ? idOf(...rat.at) : idOf(...at), due, delay, chop };
-        const worth = FARM_TREES.map((t, i) => (up[i] ? steelWorth(t.oak, lvl) : 0)), runs = st.player!.runEnergy >= 4;
-        let input = planRatBeat(beat, worth, runs);
-        if (chop < 0 && input.click === undefined && input.move === undefined) {
-            const step = stepToTree(beat.me, worth, runs);
-            if (step !== undefined && step !== beat.me) input = { move: step, ...(delay < 0 ? { knife: true } : {}) };
-            else if (!worth.some(w => w > 0)) res.noTree++;
-        }
+        up.forEach((l, i) => {
+            if (!l && fell[i] === undefined) fell[i] = now;
+            else if (l && fell[i] !== undefined) {
+                // Only the first oaks of the run were down before the player saw them, so a time that is too short is no measure.
+                if (FARM_TREES[i]!.oak && now - fell[i]! >= 10) oakBack = now - fell[i]!;
+                fell[i] = undefined;
+            }
+        });
+        const eta = FARM_TREES.map((t, i) => (up[i] ? 0 : t.oak ? Math.max(1, fell[i]! + oakBack - now) : Infinity));
+        const worth = FARM_TREES.map((t, i) => (eta[i] === Infinity ? 0 : steelWorth(t.oak, lvl))), runs = st.player!.runEnergy >= 4;
+        let input = nearTree(beat.me, worth, runs, eta) ? planRatBeat(beat, worth, runs, 8, eta) : planWalk(beat, worth, runs, eta) ?? {};
+        if (!up.some(Boolean)) res.noTree++;
         const inv = s.sdk.getInventory(), acts: Record<string, unknown>[] = [], slot = (id: number) => inv.find(i => i.id === id)?.slot;
         const knife = slot(KNIFE), log = slot(NORMAL_LOGS);
         if (input.knife && (knife === undefined || log === undefined)) input = input.move === undefined ? { click: input.click } : { move: input.move };

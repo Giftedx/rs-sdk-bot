@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, test } from 'bun:test';
 import { initPathfinding } from '../../../vendor/rs-sdk/sdk/pathfinding';
 import { longbowsFor, storePays, treeSteps } from '../src/gather/bow-money';
-import { FARM_TREES, firstGuess, follow, idOf, keepsRat, NO_RAT, oneStep, OPEN_LEAVES, planLure, planRatBeat, ratStep, ratTick, RAT_SPAWN, SHOT_STAND, steelChance, steelWorth, tileOf, type Gate, type Guess, type RatBeat, type RatInput, type Tile } from '../src/gather/rat-oaks';
+import { FARM_TREES, firstGuess, follow, idOf, keepsRat, nearTree, NO_RAT, oneStep, OPEN_LEAVES, planLure, planRatBeat, planWalk, ratStep, ratTick, RAT_SPAWN, SHOT_STAND, steelChance, steelWorth, tileOf, type Gate, type Guess, type RatBeat, type RatInput, type Tile } from '../src/gather/rat-oaks';
 
 beforeAll(() => { initPathfinding(); });
 const steps = (path: readonly Tile[]) => path.slice(1).map((p, i) => Math.max(Math.abs(p[0] - path[i]![0]), Math.abs(p[1] - path[i]![1])));
@@ -92,6 +92,28 @@ describe('clicks that arrive one tick late', () => {
         expect(late.rate).toBeLessThan(2.8);
         expect(late.wrong).toBeGreaterThan(0);
         expect(late.wrong).toBeLessThan(45);
+    });
+});
+
+describe('the way to the next tree', () => {
+    const down = FARM_TREES.map(() => 0), worth = down.map((_, i) => (i === 10 ? 500 : 0));
+    test('the cut comes 2 ticks before the first chop, not at the start of a walk of 3 steps', () => {
+        let s: RatBeat = { me: idOf(3002, 3312), rat: idOf(3003, 3312), due: 9, delay: -1, chop: -1 };
+        const inputs: RatInput[] = [];
+        for (let t = 0; t < 8 && !inputs.some(i => i.click !== undefined); t++) {
+            const input = nearTree(s.me, worth, true) ? planRatBeat(s, worth, true) : planWalk(s, worth, true)!;
+            inputs.push(input);
+            s = ratTick(s, input);
+        }
+        expect(inputs.map(i => i.knife ?? false)).toEqual([false, true, false, false]);
+        expect(inputs[3]!.click).toBe(10);
+        expect(ratTick({ ...s, delay: 0 }, inputs[3]!).roll).toBe(true);
+    });
+    test('an oak that is back soon is worth the wait, and a tree out of reach of the rat is not', () => {
+        const oak = FARM_TREES.map((_, i) => (i === 1 ? 700 : 0)), me = idOf(3003, 3312), eta = oak.map(() => 3);
+        expect(nearTree(me, oak, true, eta)).toBe(true);
+        expect(nearTree(me, oak, true, oak.map(() => 9))).toBe(false);
+        expect(planWalk({ me, rat: me, due: 9, delay: -1, chop: -1 }, down, true)).toBeUndefined();
     });
 });
 
