@@ -162,7 +162,7 @@ export const starterWear = (short: number, pack: readonly { id: number }[], worn
     short > 0 ? STARTER_WEAR.filter(w => pack.some(i => i.id === w.id) && !worn.some(e => e.slot === w.slot)).map(w => w.id).slice(0, short) : [];
 
 // Clear east-west road beside LUMBRIDGE_WEST_TREES (3192,3234); burning 1 held log here frees a slot while advancing Firemaking.
-export const LUMBRIDGE_WEST_SITE: FiremakingSite = {
+const LUMBRIDGE_WEST_SITE: FiremakingSite = {
     name: 'Lumbridge west',
     bank: DRAYNOR_BANK,
     rows: [{ z: 3235, sx: 3196, ex: 3188 }, { z: 3236, sx: 3196, ex: 3188 }],
