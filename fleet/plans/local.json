@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1798697359479,
+ "at": 1798697979371,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -564,7 +564,7 @@
     "FLEET_RUN_ID": "specialist-haggisherb-1798694518",
     "STALL_TICKS": "3000"
    },
-   "enabled": true,
+   "enabled": false,
    "repeat": false,
    "goal": "Herblore specialist haggisherb: hand over the herblore kit",
    "role": "specialist-supplier"
@@ -574,17 +574,32 @@
    "script": "scripts/aio-logistics.ts",
    "args": [
     "specialist-supplier",
-    "haggismage",
-    "--kit=magic-arena"
+    "haggismining",
+    "--kit=mining-beat"
    ],
    "env": {
-    "FLEET_RUN_ID": "specialist-haggismage-1798695137",
+    "FLEET_RUN_ID": "specialist-haggismining-1798697769",
     "STALL_TICKS": "3000"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "Magic specialist haggismage: hand over the magic-arena kit",
+   "goal": "Mining specialist haggismining: hand over the mining-beat kit",
    "role": "specialist-supplier"
+  },
+  {
+   "account": "Woodpecker",
+   "script": "scripts/chain.ts",
+   "args": [
+    "scripts/aio-skiller.ts CAP=1000 TARGET_COUNT=94 PRODUCT_TARGET=94 -- fishing cage cage",
+    "scripts/aio-skiller.ts DEMAND_ID=campaign:haggis:item:379 BATCH_UNITS=94 MAX_MAKE=94 CAP=1500 STALL_TICKS=255 -- cooking food"
+   ],
+   "env": {
+    "ROUNDS": "1"
+   },
+   "enabled": true,
+   "repeat": false,
+   "goal": "campaign:haggis:item:379",
+   "role": "army"
   }
  ],
  "army": [
@@ -621,7 +636,6 @@
   "sporrandip",
   "swordinhand",
   "thefullmonty",
-  "woodpecker",
   "yewfirst"
  ],
  "builds": {
