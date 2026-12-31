@@ -3,12 +3,14 @@
 // the Menaphite Thugs to level 99, one at a time in a closed house (scripts/iron-thief-lib.ts).
 // Usage: bun scripts/iron-thief.ts <account> [CAP=2700] [FROM=quest|bandits|thugs] [GOAL=99] [TICKS=<limit of a bench stage>] [CLOCK=<practice account>] [THIEF_TRACE=1]
 // BUY=scimitar: no quest. The coins of the warriors buy Zeke's mithril scimitar, and the thief stops there (the first step of DefenceOnly and StrengthOnly).
+// Bench: extra:iron-thief-route plays all of it, extra:iron-thief-row as the row of the live order, and extra:iron-thief-quest,
+// extra:iron-thief-bandits, extra:iron-thief-thugs and extra:iron-thief-scimitar one stage each.
 // CLOCK: an idle account of the practice server. Its world stands still while nobody is logged in, and the thief stays out after a failed blow.
 import { existsSync } from 'node:fs';
 import type { Session } from '../packages/core/src/inprocess';
 import { finish, logoutSession, OBJ_COINS, openBot, skipTutorialFast } from './gathering-specialist-lib';
 import { BREAD, buyKebabs, buyScimitar, buyTownKebabs, KEBAB, knockOutAlone, mealsLeft, passTollGate, pickAwake, SHRIMPS, Table, thiefStats, walkCorners, type ThiefOwner } from './iron-thief-lib';
-import { RELOG_GATE_WAIT, RELOG_REOPEN, relogSession } from '../packages/core/src/bot/relog';
+import { RELOG_GATE_WAIT, RELOG_REOPEN, relogSession } from '../packages/core/src/bot';
 import { setLoginWait } from '../packages/core/src/relog-chain';
 import { holdSessionEater } from '../packages/core/src/sustain';
 import { hpFloorOf } from '../packages/core/src/hp-floor';
@@ -32,6 +34,8 @@ const FAIL_COVER_TICKS = 9;
 const TO_GATE = [[3222, 3219], [3235, 3225], [3254, 3226], [3267, 3227]] as const, TO_KARIM = [[3274, 3227], [3277, 3205], [3275, 3190], [3274, 3183]] as const, TO_PALACE = [[3276, 3181], [3291, 3180], [3293, 3174]] as const;
 /** About 20 picks of a warrior fail on the way to level 45, 2 hitpoints each, and a kebab gives 4 or 5. The desert takes some more. */
 const KEBABS = 16, DESERT_MEALS = 7, TOWN_MEALS = 11, THUG_MEALS = 20;
+/** The starter sword, the bow and its arrows, and the runes that Waterfall Quest takes: these stay in the pack. */
+const QUEST_KIT: readonly number[] = [1277, 841, 882, 555, 556, 557];
 /** Zeke takes 1,040, the gate 10 on the way back, and the rest buys the small things of Waterfall Quest. */
 const SCIMITAR_COINS = 1_100;
 const WARRIOR_DAMAGE = 2;
@@ -173,7 +177,7 @@ if (import.meta.main) {
             leaving = starved();
             phase('men');
             for (let i = 0; i < 6; i++) {
-                const junk = main.sdk.getInventory().filter(x => ![OBJ_COINS, BREAD, SHRIMPS, KEBAB].includes(x.id)).slice(0, 5);
+                const junk = main.sdk.getInventory().filter(x => ![OBJ_COINS, BREAD, SHRIMPS, KEBAB, ...(buy ? QUEST_KIT : [])].includes(x.id)).slice(0, 5);
                 if (!junk.length) break;
                 await Promise.all(junk.map(x => main.direct({ type: 'dropItem', slot: x.slot, reason: 'SDK' })));
                 await waitTicks(main, 1);
@@ -199,8 +203,11 @@ if (import.meta.main) {
             planned = true;
             const toKarim = () => walkCorners(main, [...[...TO_PALACE].reverse(), [3274, 3183]], 2, stopped);
             while (!await pickAwake(owner, /^al-kharid warrior$/i, WARRIOR_DAMAGE, () => buy ? coins() >= SCIMITAR_COINS : level() >= LEVEL_BANDITS && coins() >= FEUD_COINS, stats.warriors)) {
+                // Nobody attacks him on the way to the kebabs, and without them he cannot go on.
+                leaving = true;
                 await toKarim();
                 await buyKebabs(main, Math.min(TOWN_MEALS, coins()), check);
+                leaving = false;
                 if (!mealsLeft(main)) throw Error('no coins for a meal');
                 await walkCorners(main, TO_PALACE, 2, stopped);
             }

@@ -5,11 +5,14 @@ export interface CrabNpc {
 }
 type Spot = { x: number; z: number };
 
-/** The 34 spawns lie in x 2663 to 2719, z 3713 to 3733 (server maps). The stops lead along them when the view holds no rock. */
-export const CRAB_FIELD = { minX: 2660, maxX: 2722, minZ: 3711, maxZ: 3736, stops: [{ x: 2675, z: 3718 }, { x: 2675, z: 3728 }, { x: 2704, z: 3724 }, { x: 2706, z: 3718 }] };
-/** The two halves of the field, 30 tiles apart. */
-export const CRAB_SIDES: readonly Spot[] = [{ x: 2675, z: 3720 }, { x: 2705, z: 3720 }];
+/**
+ * The east half of the field: 14 of the 34 rocks (server maps m42_58). Five hobgoblins walk about in the west half (m41_58, x 2656 to 2675),
+ * and they dealt 261 of the 301 hitpoints that an account with Defence 1 lost there in 1,000 ticks (hosted run 52927706342).
+ */
+export const CRAB_FIELD = { minX: 2690, maxX: 2722, minZ: 3711, maxZ: 3736, stops: [{ x: 2704, z: 3724 }, { x: 2706, z: 3718 }, { x: 2714, z: 3722 }, { x: 2698, z: 3721 }] };
 const ZONE = 21;
+/** Spots outside the field for a new area: south, east and west of it, 15 tiles or so from the rocks. */
+export const AREA_SPOTS: readonly Spot[] = [{ x: 2706, z: 3700 }, { x: 2684, z: 3704 }, { x: 2726, z: 3704 }];
 /**
  * A rock wakes only for a player who came into a new area in the last 1,000 ticks (engine Player.ts updateAfkZones): the two last areas
  * count, each 21 by 21 tiles round the tile where the player came in. This follows the same rule.
@@ -17,20 +20,24 @@ const ZONE = 21;
 export class Areas {
     private corners: Spot[] = [];
     private since = -Infinity;
+    private known(p: Spot): boolean { return this.corners.some(c => p.x >= c.x && p.x < c.x + ZONE && p.z >= c.z && p.z < c.z + ZONE); }
     /** Reads the tile of the player in this tick. Gives the ticks since he came into a new area. */
     age(me: Spot, tick: number): number {
-        if (!this.corners.some(c => me.x >= c.x && me.x < c.x + ZONE && me.z >= c.z && me.z < c.z + ZONE)) {
+        if (!this.known(me)) {
             this.corners = [{ x: me.x - 10, z: me.z - 10 }, ...this.corners].slice(0, 2);
             this.since = tick;
         }
         return tick - this.since;
     }
+    /** The nearest spot that is a new area. Two areas count, so one of the three spots always is. */
+    fresh(me: Spot): Spot {
+        const far = (p: Spot) => Math.max(Math.abs(p.x - me.x), Math.abs(p.z - me.z));
+        return AREA_SPOTS.filter(p => !this.known(p)).sort((a, b) => far(a) - far(b))[0] ?? AREA_SPOTS[0]!;
+    }
 }
-/** The half of the field that the player is not in. */
-export const otherSide = (me: Spot): Spot => Math.abs(me.x - CRAB_SIDES[0]!.x) > Math.abs(me.x - CRAB_SIDES[1]!.x) ? CRAB_SIDES[0]! : CRAB_SIDES[1]!;
 
 /** The south edge of the field, more than one tile from each spawn. */
-export const CRAB_EDGE: Spot = { x: 2673, z: 3712 };
+export const CRAB_EDGE: Spot = { x: 2698, z: 3713 };
 export const inField = (p: Spot, slack = 0): boolean => p.x >= CRAB_FIELD.minX - slack && p.x <= CRAB_FIELD.maxX + slack && p.z >= CRAB_FIELD.minZ - slack && p.z <= CRAB_FIELD.maxZ + slack;
 
 const tile = (n: CrabNpc): Spot => ({ x: n.tileX ?? n.x, z: n.tileZ ?? n.z });

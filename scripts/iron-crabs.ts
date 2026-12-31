@@ -2,6 +2,7 @@
 // A crab has 50 hitpoints, Defence 1 and hits 1 at most. It sleeps as "Rocks" without an Attack option until a player stands
 // one tile away (horror_rockcrab.npc huntrange=1), and then stays awake for 1,000 ticks. The field is a multi-combat area.
 // Usage: bun scripts/iron-crabs.ts <account> SKILL=strength|defence [GOAL=99] [CAP=9000] [TICKS=<limit of a bench stage>]
+// Bench: extra:iron-crabs-new (Defence 1 after Waterfall Quest), extra:iron-crabs-defence, extra:iron-crabs-strength, extra:iron-crabs-walk.
 import { existsSync } from 'node:fs';
 import type { Session } from '../packages/core/src/inprocess';
 import { accountOf, finish, getWorld, openBot } from '../packages/core/src/bot';
@@ -13,10 +14,10 @@ import { setCombatStyleSeen } from '../packages/core/src/open-board-style';
 import { waitTicks, waitUntil } from '../packages/core/src/ticks';
 import { equipBatchFastOrBot } from '../packages/workers/src/combat/tick-combat';
 import { giantStyle } from '../packages/workers/src/combat/melee-gather';
-import { Areas, attackOp, bestWeapon, CRAB_EDGE, CRAB_FIELD, eatLine, inField, otherSide, pickCrab, wakeTile, type CrabNpc } from './iron-crabs-lib';
+import { Areas, attackOp, bestWeapon, CRAB_EDGE, CRAB_FIELD, eatLine, inField, pickCrab, wakeTile, type CrabNpc } from './iron-crabs-lib';
 
-/** The walk to the other half of the field starts here at the first gap between two crabs, and here in any case (the rule: 1,000). */
-const AREA_TICKS = 880, AREA_LAST = 970;
+/** The walk to a new area starts here at the first gap between two crabs, and here in any case (the rule: 1,000). */
+const AREA_TICKS = 880, AREA_LAST = 960;
 
 if (import.meta.main) {
     // The gate of the client that refuses each packet that ends Iron Man status (ironman-loss-gate.ts), on practice as well.
@@ -64,7 +65,7 @@ if (import.meta.main) {
         phase('field');
         stageStart = elapsed(); stageXp = xp();
         let target = -1, clickedAt = -99, struckAt = s.tick(), lastXp = xp(), nextLog = 500;
-        const areas = new Areas();
+        const areas = new Areas(), offAreas = s.onTick(() => { areas.age(at(), s.tick()); });
         let moves = 0;
         const done = () => level() >= goal || elapsed() - stageStart >= limit;
         while (!over() && !done()) {
@@ -88,17 +89,14 @@ if (import.meta.main) {
                 await goTo(s, await getWorld(), { ...CRAB_EDGE, level: 0 }, accountOf(s));
                 continue;
             }
-            // The rocks go back to sleep for a player who stays, so he crosses the field between two crabs, or at the latest in time.
+            // No rock wakes for a player who stays, so he takes a short walk out of the field between two crabs, or at the latest in time.
             if (age >= AREA_TICKS && (!current || age >= AREA_LAST)) {
-                const there = otherSide(me);
+                const spot = areas.fresh(me);
                 moves++; target = -1;
-                for (let i = 0; i < 40 && !over() && Math.abs(at().x - there.x) > 6; i++) {
-                    if (i % 4 === 0) await run(there.x, there.z);
-                    await waitTicks(s, 1);
-                    areas.age(at(), s.tick());
-                }
+                await goTo(s, await getWorld(), { ...spot, level: 0 }, accountOf(s));
                 clickedAt = -99;
-                console.log(`CRAB_MOVE ${moves} at=${at().x},${at().z} age=${areas.age(at(), s.tick())} hp=${hp()}`);
+                console.log(`CRAB_MOVE ${moves} at=${at().x},${at().z} age=${areas.age(at(), s.tick())} ticks=${s.tick() - now} hp=${hp()}`);
+                if (areas.age(at(), s.tick()) >= AREA_TICKS) throw Error('the walk to a new area went nowhere');
                 continue;
             }
             const prey = current ?? pickCrab(npcs);
@@ -117,6 +115,7 @@ if (import.meta.main) {
             if (elapsed() - stageStart >= nextLog) { nextLog += 500; phase('fight'); }
             await waitTicks(s, 1);
         }
+        offAreas();
         ok = done();
         phase('end');
     } catch (error) { detail = `${String((error as Error)?.stack ?? error).slice(0, 500)} `; }

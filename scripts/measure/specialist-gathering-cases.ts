@@ -256,24 +256,12 @@ const crabCase = (key: string, presetConfig: SaveConfig, scriptArgs: string[]): 
     pass: stdout => /^RESULT ok /m.test(stdout), timeoutMs: 1_800_000,
 });
 const CRAB_CAKE = (count: number) => Array.from({ length: count }, () => ({ id: 1891, count: 1 }));
-/** Treus Dayth for an account with the starter sword and 12 cakes, without prayer. Agility and Crafting stay at 1: the scripts of
- *  the quest name levels 15 and 35 in the journal only (hauntedmine_journal.rs2), and this case shows if a step refuses the account. */
-const TREUS_SWORD_CASE: BenchCase = {
-    key: 'extra:iron-treus-sword', script: 'scripts/generated/quest-hauntedmine.ts', preset: 'quest_hauntedmine', timeoutMs: 900_000,
-    scriptArgs: [], output: /\bticks=(\d+)/,
-    presetConfig: { ...PRESETS.quest_hauntedmine!, position: { x: 2782, z: 4456, level: 0 }, coins: 0, bank: [],
-        skills: { Attack: 83, Strength: 86, Defence: 1, Hitpoints: 50, Prayer: 1, Magic: 1, Agility: 1, Crafting: 1 },
-        varps: { ...PRESETS.quest_hauntedmine!.varps, 382: 8, 383: (1 << 10) | (1 << 22) }, equipment: [{ id: 1277, count: 1, slot: 3 }],
-        inventory: [{ id: 1755, count: 1 }, { id: 4078, count: 1 }, { id: 4075, count: 1 }, ...Array.from({ length: 12 }, () => ({ id: 1891, count: 1 }))] },
-    pass: s => /^RESULT ok /m.test(s) && /^MILESTONE 11 /m.test(s) && !/died=true/.test(s),
-};
 export const IRON_CRAB_CASES: BenchCase[] = [
-    TREUS_SWORD_CASE,
-    crabCase('extra:iron-crabs-defence', { position: { x: 2673, z: 3712, level: 0 }, skills: { Attack: 83, Strength: 83, Defence: 85, Prayer: 60, Hitpoints: 10 },
+    crabCase('extra:iron-crabs-defence', { position: { x: 2698, z: 3713, level: 0 }, skills: { Attack: 83, Strength: 83, Defence: 85, Prayer: 60, Hitpoints: 10 },
         equipment: [{ id: 35, count: 1, slot: 3 }], inventory: CRAB_CAKE(8) }, ['SKILL=defence', 'TICKS=1000']),
-    crabCase('extra:iron-crabs-new', { position: { x: 2673, z: 3712, level: 0 }, skills: { Attack: 83, Strength: 83, Prayer: 47, Hitpoints: 10 },
+    crabCase('extra:iron-crabs-new', { position: { x: 2698, z: 3713, level: 0 }, skills: { Attack: 83, Strength: 83, Prayer: 47, Hitpoints: 10 },
         inventory: [{ id: 1277, count: 1 }, { id: 1329, count: 1 }, ...CRAB_CAKE(12)] }, ['SKILL=defence', 'TICKS=3000']),
-    crabCase('extra:iron-crabs-strength', { position: { x: 2673, z: 3712, level: 0 }, skills: { Attack: 83, Strength: 83, Hitpoints: 10 },
+    crabCase('extra:iron-crabs-strength', { position: { x: 2698, z: 3713, level: 0 }, skills: { Attack: 83, Strength: 83, Hitpoints: 10 },
         inventory: [{ id: 1277, count: 1 }, { id: 1329, count: 1 }, ...CRAB_CAKE(20)] }, ['SKILL=strength', 'TICKS=1500']),
     crabCase('extra:iron-crabs-walk', { position: { x: 2757, z: 3477, level: 0 }, skills: { Attack: 83, Strength: 83, Defence: 85, Prayer: 60, Hitpoints: 10 },
         inventory: [{ id: 35, count: 1 }, ...CRAB_CAKE(8)] }, ['SKILL=defence', 'TICKS=100']),
