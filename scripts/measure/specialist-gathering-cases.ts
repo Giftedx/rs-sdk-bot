@@ -262,6 +262,19 @@ export const SPECIALIST_GATHERING_EXTERNAL_CASES: BenchCase[] = [
         output: /\brate=([\d.]+)/,
     })),
     {
+        // The whole mine part of a new account alone: from Mining 15 to 99 at the Ardougne mine.
+        key: 'extra:iron-solo-zoo-99',
+        solo: true,
+        script: 'scripts/measure/iron-solo-beat.ts',
+        preset: 'fresh_lumbridge',
+        presetConfig: { position: { x: 2603, z: 3235, level: 0 }, skills: { Mining: 15 }, inventory: expandSupplyInventory({ 1265: 1, 946: 1, 1511: 1 }) },
+        scriptArgs: ['SITE=zoo', 'ORES=5000', 'CAP=4400', 'BEAT_TRACE=4400'],
+        engineEnv: { SIM_LIVE_CROWD: '1' },
+        pass: stdout => /^RESULT ok /m.test(stdout),
+        timeoutMs: 600_000,
+        output: /"ticks":(\d+)/,
+    },
+    {
         // The whole Mining run of a new account with the helper of the hobgoblin mine in the same process.
         key: 'extra:specialist-mining-beat',
         script: 'scripts/mining-specialist.ts',
