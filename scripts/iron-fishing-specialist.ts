@@ -1,0 +1,260 @@
+// Fishing 1 to 99 of a new Iron Man account that nobody helps: no trade, no helper account, no Grand Exchange.
+// 1. Nine normal logs west of Lumbridge give Firemaking 30, and a lump of swamp tar comes from the swamp on the way.
+// 2. Port Sarim: the tutorial runes pay for the fly rod, the flour and two ships. The tar and the flour, warmed on the last
+//    fire, are the swamp paste that Sea Slug takes.
+// 3. A knife lies on the way through Karamja. Sea Slug gives 179,375 Fishing XP: level 74, which opens the Fishing Guild.
+// 4. A harpoon lies in the guild. Its tuna and swordfish pay for the feathers in the guild shop.
+// 5. Fly fishing with the knife reset at the river beside the guild, one roll each 3 ticks, to 99.
+// Usage: bun scripts/iron-fishing-specialist.ts <account>   Env: CAP (default 4600 ticks)
+import { existsSync } from 'node:fs';
+import { finish, getWorld, openBot, accountOf } from '../packages/core/src/bot';
+import { disembark, sail } from '../packages/core/src/boat';
+import { countById } from '../packages/core/src/inventory-count';
+import type { Session } from '../packages/core/src/inprocess';
+import { waitTicks, waitUntil } from '../packages/core/src/ticks';
+import { goTo } from '../packages/core/src/walk';
+import { xpForLevel } from '../packages/core/src/xp-curve';
+import { DRAYNOR_ENTRY } from '../packages/workers/src/agility/entry';
+import { openShopNpc } from '../packages/workers/src/bank-artisan/amulet-trip';
+import { firemakingOptions, runFiremaking } from '../packages/workers/src/bank-artisan/firemaking';
+import { createFishingDriver, runStagedFishing } from '../packages/workers/src/gather/fishing';
+import { dropSlotsBurst } from '../packages/workers/src/gather/knife-reset';
+import { attachIronmanShopGuard } from '../packages/workers/src/market/ironman-shop-guard';
+import { runSeaSlugQuest } from './generated/quest-seaslug';
+import { SKILL_MULTI3_MAKE1_A, skipTutorialFast, walkWaypointsSafe } from './gathering-specialist-lib';
+import { chop, LUMBRIDGE_WEST_SITE, LUMBRIDGE_WEST_TREES } from './route/fm-unlock';
+
+const ID = {
+    coins: 995, axe: 1351, tinderbox: 590, logs: 1511, knife: 946, tar: 1939, flour: 1933, rawPaste: 1940, paste: 1941,
+    rod: 309, feather: 314, harpoon: 311, bread: 2309, net: 303, rawTuna: 359, rawSwordfish: 371, pot: 1931,
+} as const;
+const RUNES = [556, 558, 555, 557, 559] as const;
+const TAR = { x: 3193, z: 3181 };
+const ROAD_LOGS = { x: 3089, z: 3266 };
+const BETTY = { x: 3013, z: 3258 }, GERRANT = { x: 3013, z: 3225 }, WYDIN = { x: 3014, z: 3207 };
+const KNIFE_SPAWN = { x: 2903, z: 3148 };
+const HARPOON_SPAWN = { x: 2605, z: 3396 }, ROACHEY = { x: 2597, z: 3400 }, DOCK = { x: 2604, z: 3416 };
+const RIVER = { x: 2566, z: 3370 };
+/** Logs that Firemaking 30 burns, and those that stay for the knife. */
+export const BURN_LOGS = 8, KNIFE_LOGS = 2;
+/** The fly fishing XP that one feather gives, a little below the mean of levels 75 to 99 (trout 1,250 and salmon 1,750). */
+export const XP_PER_FEATHER = 1_430;
+
+/** What the shop asks for the next `count` feathers with `stock` on the shelf (shop.rs2 calc_shop_value, base 2, delta 1%). */
+export function featherCost(count: number, stock: number, base = 1_500): number {
+    let sum = 0;
+    for (let i = 0; i < count; i++) sum += Math.floor(2 * Math.max(100, 1000 + 10 * Math.max(-1000, Math.min(5000, base - (stock - i)))) / 1000);
+    return sum;
+}
+/** The feathers that `coins` buy. */
+export function feathersFor(coins: number, stock: number): number {
+    let n = 0;
+    while (n < stock && featherCost(n + 1, stock) <= coins) n++;
+    return n;
+}
+/** The feathers still to buy for 99 from `xp` with `held` in the pack. */
+export const feathersShort = (xp: number, held: number): number => Math.max(0, Math.ceil((xpForLevel(99) - xp) / XP_PER_FEATHER) + 6 - held);
+
+export async function runIronFishing(s: Session, stop: () => boolean, cap: number): Promise<string> {
+    const t0 = s.tick();
+    const inv = () => s.sdk.getInventory();
+    const held = (id: number) => countById(inv(), id);
+    const slot = (id: number) => inv().find(i => i.id === id)?.slot;
+    const xp = () => s.sdk.getSkillXp('Fishing') ?? 0;
+    const level = (name: string) => s.sdk.getSkill(name)?.baseLevel ?? 1;
+    const pos = () => s.sdk.getState()!.player!;
+    const mark = (step: string) => console.log(`IRON_FISH ${JSON.stringify({ step, tick: s.tick() - t0, at: `${pos().worldX},${pos().worldZ}`, energy: pos().runEnergy, coins: held(ID.coins), fishing: level('Fishing'), xp: xp() })}`);
+    const live = () => { if (stop()) throw Error('stopped'); };
+    const go = async (to: { x: number; z: number }, what: string) => {
+        live();
+        const r = await goTo(s, await getWorld(), { ...to, level: 0 }, accountOf(s), { legTimeoutTicks: 150 });
+        if (!r.ok) throw Error(`${what}: ${r.detail ?? r.reason}`);
+    };
+    const via = (points: readonly { x: number; z: number; tol: number }[]) => walkWaypointsSafe(s, points.map(p => [p.x, p.z, p.tol] as [number, number, number]), stop);
+    const take = async (id: number, at: { x: number; z: number }, need = true) => {
+        const before = held(id);
+        for (let i = 0; i < 12 && held(id) <= before; i++) {
+            live();
+            const g = (s.sdk.getState()?.groundItems ?? []).find((o: { id: number; x: number; z: number }) => o.id === id && Math.abs(o.x - at.x) <= 2 && Math.abs(o.z - at.z) <= 2);
+            if (!g) { if (!need && i > 1) return false; await waitTicks(s, 1); continue; }
+            await s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: id, reason: 'SDK' });
+            await waitUntil(s, () => held(id) > before, { timeoutTicks: 6 });
+        }
+        if (held(id) <= before && need) throw Error(`no item ${id} at ${at.x},${at.z}`);
+        return held(id) > before;
+    };
+    const dropAll = async (keep: ReadonlySet<number>) => {
+        const slots = inv().filter(i => !keep.has(i.id)).map(i => i.slot);
+        await dropSlotsBurst(a => s.direct(a), slots, { perTick: 5, step: () => waitTicks(s, 1).then(() => undefined) });
+    };
+    const shelf = (id: number) => (s.sdk.getState()?.shop?.shopItems ?? []).find((i: { id: number }) => i.id === id);
+    const sell = async (ids: readonly number[]) => {
+        for (let round = 0; round < 12 && ids.some(id => held(id) > 0); round++) {
+            live();
+            const before = inv().length + ids.reduce((n, id) => n + held(id), 0);
+            const rows = ids.filter(id => held(id) > 0);
+            await Promise.all(rows.slice(0, 5).map(id => s.direct({ type: 'shopSell', slot: slot(id)!, amount: 10, reason: 'SDK' })));
+            await waitUntil(s, () => inv().length + ids.reduce((n, id) => n + held(id), 0) !== before, { timeoutTicks: 3 });
+        }
+    };
+    const buy = async (id: number, count: number, what: string) => {
+        const goal = held(id) + count;
+        for (let tries = 0; tries < 6 && held(id) < goal; tries++) {
+            live();
+            const row = shelf(id);
+            if (!row) throw Error(`${what}: not on the shelf`);
+            const had = held(id);
+            await s.direct({ type: 'shopBuy', slot: row.slot, amount: 1, reason: 'SDK' });
+            await waitUntil(s, () => held(id) > had, { timeoutTicks: 3 });
+        }
+        if (held(id) < goal) throw Error(`${what}: not bought, coins ${held(ID.coins)}`);
+    };
+
+    // 1. Firemaking 30 and the tar.
+    await skipTutorialFast(s, stop);
+    await dropAll(new Set([ID.axe, ID.tinderbox, ID.bread, ...RUNES]));
+    mark('start');
+    await go(TAR, 'swamp tar');
+    await take(ID.tar, TAR);
+    mark('tar');
+    await go(LUMBRIDGE_WEST_TREES, 'trees');
+    // The last burned log lights the fire of the paste in Port Sarim, and two lie on the road.
+    await chop(s, BURN_LOGS + KNIFE_LOGS - 1);
+    mark('chopped');
+    const burn = async (n: number) => {
+        const o = firemakingOptions({ TARGET_LEVEL: '30', LOG: 'normal', TOOL_BUDGET: '0', PACK_ONLY: '1', CAP: '200', MAX_LOGS: String(n), KEEP_LOGS: '1' });
+        const r = await runFiremaking(s, o, LUMBRIDGE_WEST_SITE);
+        if (!r.ok) throw Error(`burn: ${r.failure ?? r.refused ?? r.stop}`);
+    };
+    await burn(BURN_LOGS - 1);
+    mark('burned');
+
+    // 2. Port Sarim.
+    await via([{ x: 3128, z: 3264, tol: 3 }, { x: 3104, z: 3262, tol: 2 }, { x: ROAD_LOGS.x, z: ROAD_LOGS.z, tol: 1 }]);
+    while (held(ID.logs) < 1 + KNIFE_LOGS && await take(ID.logs, ROAD_LOGS, false)) { /* two spawns, side by side */ }
+    await go(BETTY, 'Betty');
+    await openShopNpc(s, /^betty$/i, 'Betty');
+    await sell(RUNES);
+    await s.direct({ type: 'closeShop', reason: 'SDK' });
+    mark('runes sold');
+    await go(GERRANT, 'Gerrant');
+    await openShopNpc(s, /^gerrant$/i, 'Gerrant');
+    await buy(ID.rod, 1, 'fly rod');
+    await s.direct({ type: 'closeShop', reason: 'SDK' });
+    await go(WYDIN, 'Wydin');
+    await openShopNpc(s, /^wydin$/i, 'Wydin');
+    await sell([ID.bread]);
+    await buy(ID.flour, 1, 'flour');
+    await s.direct({ type: 'closeShop', reason: 'SDK' });
+    mark('flour');
+    await s.direct({ type: 'useItemOnItem', sourceSlot: slot(ID.tar)!, targetSlot: slot(ID.flour)!, reason: 'SDK' });
+    if (!await waitUntil(s, () => held(ID.rawPaste) > 0, { timeoutTicks: 4 })) throw Error('no raw paste');
+    await via([{ x: 3027, z: 3217, tol: 0 }]);
+    const fire = () => (s.sdk.getState()?.nearbyLocs ?? []).filter(l => /^fire$/i.test(l.name) && l.distance <= 6)[0];
+    for (let tries = 0; tries < 4 && !fire(); tries++) {
+        live();
+        if (slot(ID.logs) === undefined) throw Error('no log for the paste');
+        const n = held(ID.logs);
+        await s.direct({ type: 'useItemOnItem', sourceSlot: slot(ID.tinderbox)!, targetSlot: slot(ID.logs)!, reason: 'SDK' });
+        await waitUntil(s, () => !!fire(), { timeoutTicks: 24 });
+        if (!fire() && held(ID.logs) === n) await via([{ x: pos().worldX - 2, z: pos().worldZ, tol: 0 }]);
+    }
+    for (let tries = 0; tries < 4 && !held(ID.paste); tries++) {
+        const f = fire();
+        if (!f) throw Error('no fire for the paste');
+        await s.direct({ type: 'useItemOnLoc', itemSlot: slot(ID.rawPaste)!, x: f.x, z: f.z, locId: f.id, reason: 'SDK' });
+        await waitUntil(s, () => held(ID.paste) > 0, { timeoutTicks: 8 });
+    }
+    if (!held(ID.paste)) throw Error('no swamp paste');
+    if (level('Firemaking') < 30) throw Error(`Firemaking ${level('Firemaking')}`);
+    mark('paste');
+
+    // 3. The ships, the knife and Sea Slug.
+    const ship = async (npc: RegExp, choices: RegExp[], deck: { x: number; z: number }, what: string) => {
+        const r = await sail(s, { npc, choices, deck, stop, retryTicks: 1 });
+        if (!r.ok) throw Error(`${what}: ${r.detail}`);
+        const g = await disembark(s, { stop, attempts: 6, missTicks: 1 });
+        if (!g.ok) throw Error(`${what} gangplank: ${g.detail}`);
+        mark(what);
+    };
+    await via([DRAYNOR_ENTRY.dock]);
+    await ship(/^(seaman|captain tobias)/i, [/^yes please/i], DRAYNOR_ENTRY.musaDeck, 'Karamja');
+    await go(KNIFE_SPAWN, 'knife');
+    await take(ID.knife, KNIFE_SPAWN);
+    mark('knife');
+    await via([{ x: 2850, z: 3175, tol: 5 }, { x: 2800, z: 3200, tol: 5 }, { x: 2774, z: 3228, tol: 3 }]);
+    await ship(/^customs officer$/i, [/journey on this ship/i, /search away/i, /^ok\.?$/i], DRAYNOR_ENTRY.ardougneDeck, 'Ardougne');
+    await via([{ x: 2716, z: 3302, tol: 2 }]);
+    mark('Caroline');
+    if (!await runSeaSlugQuest(s, { keepAlive: true, eatAt: 0, stop, cap: 900 })) throw Error('Sea Slug did not finish');
+    mark('Sea Slug');
+
+    // 4. Feathers from the harpoon catch.
+    const keep = new Set<number>([ID.coins, ID.knife, ID.logs, ID.rod, ID.feather, ID.harpoon]);
+    await dropAll(keep);
+    await go(HARPOON_SPAWN, 'guild harpoon');
+    await take(ID.harpoon, HARPOON_SPAWN);
+    mark('harpoon');
+    const driver = createFishingDriver(s, stop);
+    const fish = [ID.rawSwordfish, ID.rawTuna];
+    const left = () => cap - (s.tick() - t0);
+    for (let trip = 1; feathersShort(xp(), held(ID.feather)) > 0; trip++) {
+        if (trip > 8) throw Error('eight loads of fish did not pay the feathers');
+        await go(DOCK, 'guild dock');
+        // The first load fills the pack. The next one holds what the last feathers cost, at about 80 coins a fish.
+        const want = trip === 1 ? 28 : Math.ceil(featherCost(feathersShort(xp(), held(ID.feather)), 1_500 - 150) / 80) + 1;
+        await runStagedFishing(driver, {
+            method: 'harpoon', amount: Math.max(1, Math.min(want, 28 - inv().length)), cap: Math.max(50, left()), maxAttempts: 1500,
+            progressTicks: 200, xpRate: 25, knife: { make1: SKILL_MULTI3_MAKE1_A },
+        });
+        mark(`load ${trip}`);
+        await go(ROACHEY, 'Roachey');
+        await openShopNpc(s, /^roachey$/i, 'Roachey');
+        await sell(fish);
+        for (let round = 0; round < 40; round++) {
+            live();
+            const row = shelf(ID.feather);
+            const n = Math.min(feathersShort(xp(), held(ID.feather)), feathersFor(held(ID.coins), row?.count ?? 0));
+            if (!row || n < 1) break;
+            const had = held(ID.feather), clicks: number[] = [];
+            for (let rest = n; rest > 0 && clicks.length < 5;) { const c = rest >= 10 ? 10 : rest >= 5 ? 5 : 1; clicks.push(c); rest -= c; }
+            await Promise.all(clicks.map(amount => s.direct({ type: 'shopBuy', slot: row.slot, amount, reason: 'SDK' })));
+            await waitUntil(s, () => held(ID.feather) > had, { timeoutTicks: 3 });
+        }
+        await s.direct({ type: 'closeShop', reason: 'SDK' });
+        mark(`feathers ${held(ID.feather)}`);
+    }
+
+    // 5. The river.
+    await go(RIVER, 'river');
+    mark('river');
+    await dropAll(new Set([ID.coins, ID.knife, ID.logs, ID.rod, ID.feather]));
+    await runStagedFishing(driver, {
+        method: 'fly', amount: 3000, untilLevel: 99, cap: Math.max(200, left()), maxAttempts: 2500, progressTicks: 420, xpRate: 25,
+        knife: { make1: SKILL_MULTI3_MAKE1_A, drop: true },
+    });
+    mark('99');
+    return `level=${level('Fishing')} xp=${xp()} ticks=${s.tick() - t0} feathersLeft=${held(ID.feather)}`;
+}
+
+if (import.meta.main) {
+    const account = process.argv[2];
+    if (!account) throw Error('usage: bun scripts/iron-fishing-specialist.ts <account>');
+    const cap = Number(process.env.CAP ?? 4600);
+    let stopFlag = false;
+    const s = await openBot(account, { onStop: async () => { stopFlag = true; } });
+    const offShop = attachIronmanShopGuard(s, { account: s.name });
+    const start = s.tick();
+    const stop = () => stopFlag || existsSync(`.practice/stop-${account}`) || existsSync('.practice/stop-all') || s.tick() - start >= cap;
+    let ok = false, detail = '';
+    try {
+        detail = await runIronFishing(s, stop, cap);
+        ok = /^level=99\b/.test(detail);
+    } catch (error) {
+        const p = s.sdk.getState()?.player;
+        detail = `${String(error)} at=${p?.worldX},${p?.worldZ},${p?.level} ticks=${s.tick() - start}`;
+    } finally {
+        offShop();
+    }
+    await finish([s], ok, detail);
+}

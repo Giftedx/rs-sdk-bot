@@ -227,6 +227,18 @@ export const SPECIALIST_GATHERING_EXTERNAL_CASES: BenchCase[] = [
         output: /\bticks=(\d+)/,
     },
     {
+        // Fishing 99 of a new Iron Man account from the tutorial, without any helper.
+        key: 'extra:specialist-iron-fishing',
+        script: 'scripts/iron-fishing-specialist.ts',
+        preset: 'fresh_lumbridge',
+        presetConfig: FRESH_TUTORIAL_START,
+        scriptArgs: [],
+        solo: true,
+        pass: specialistPass,
+        timeoutMs: 900_000,
+        output: /\bticks=(\d+)/,
+    },
+    {
         key: 'extra:iron-caster-prepare',
         script: 'scripts/measure/specialist-bench.ts',
         preset: 'fresh_lumbridge',
