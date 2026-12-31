@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { createRequire } from 'node:module';
 import { join, relative, resolve } from 'node:path';
 import { SPECIALIST_BOARDS } from '../../packages/core/src/specialist-boards';
-import { ATTACK_QUESTS_ENV, DUEL_DEFENCE_ENV, DUEL_MELEE_ENV, DUEL_MELEE_WHIP_ENV, DUEL_RANGED_ENV, MAGIC_ARENA_ENV, MAGIC_BANK_ENV } from '../../packages/planner/src/specialists';
+import { ATTACK_QUESTS_ENV, DUEL_DEFENCE_ENV, DUEL_MELEE_ENV, DUEL_MELEE_WHIP_ENV, DUEL_RANGED_ENV, MAGIC_ARENA_ENV, MAGIC_BANK_ENV, MINING_BEAT_ENV } from '../../packages/planner/src/specialists';
 import { checkSpecialistSegment, type RehearsalReport, type Segment, type SupplierSpec } from '../../packages/practice/src/rehearse';
 import type { SaveConfig } from '../../packages/practice/src/presets';
 import { playerSavePath } from '../../packages/practice/src/save-library';
@@ -47,7 +47,9 @@ export const READY_SPECIALIST_ACCOUNTS = [
     'HaggisMagic',
     'HaggisAttack',
     'HaggisMage',
+    'HaggisMining',
     'HaggisHerb',
+    'HaggisSmith',
 ] as const;
 
 export type ReadySpecialistAccount = (typeof READY_SPECIALIST_ACCOUNTS)[number];
@@ -122,20 +124,8 @@ export function aggregateKitBank(items: readonly { id: number; count: number }[]
     return [...totals.entries()].map(([id, count]) => ({ id, count }));
 }
 
-const SMITHING_EXTERNAL_RUNNER_COUNT = 3;
-
-function smithingRunnerQueueSlice(runnerIdx: number, runnerCount: number): Pick<SaveConfig, 'inventory' | 'bank'> {
-    const { SMITHING_RUNNER_QUEUE } = loadMod<typeof import('../smithing-specialist')>('../smithing-specialist');
-    const deliveries = SMITHING_RUNNER_QUEUE.filter((_, i) => i % runnerCount === runnerIdx);
-    const [first, ...rest] = deliveries;
-    return {
-        inventory: first ? expandKitToSave([{ id: first.barId, count: first.count }]) : [],
-        bank: aggregateKitBank(rest.map(d => ({ id: d.barId, count: d.count }))),
-    };
-}
-
 interface SpecialistSupplierDef {
-    readonly script: 'scripts/aio-logistics.ts' | 'scripts/measure/specialist-combat-quests-cases.ts';
+    readonly script: 'scripts/aio-logistics.ts' | 'scripts/companion-caster.ts' | 'scripts/measure/specialist-combat-quests-cases.ts';
     readonly args: readonly string[];
     readonly env?: Readonly<Record<string, string>>;
     readonly save: () => SaveConfig;
@@ -210,8 +200,10 @@ interface SpecialistSpecDefinition {
     readonly args?: readonly string[];
     readonly env: Readonly<Record<string, string>>;
     readonly supplier?: SpecialistSupplierDef;
-    readonly suppliers?: () => readonly SpecialistSupplierDef[];
+    readonly suppliers?: (env?: Readonly<Record<string, string>>) => readonly SpecialistSupplierDef[];
     readonly defaultSeed?: number;
+    /** The practice server counts the players of the live server. That count sets the time in which a rock comes back (player_count.rs2). */
+    readonly crowd?: true;
     readonly planTicks: number;
     readonly planSource: string;
     readonly targetCap: number;
@@ -221,6 +213,14 @@ interface SpecialistSpecDefinition {
         readonly planSource: string;
     };
 }
+
+// Helper 0 brings the odd loads. Helper 1 casts Teleother and brings the even loads.
+// SMITH_STOCK=steel,mithril,adamantite rehearses the plan for other bar counts.
+const smithingSuppliers = (env: Readonly<Record<string, string>> = {}): readonly SpecialistSupplierDef[] => [0, 1].map((i): SpecialistSupplierDef => ({
+    script: 'scripts/aio-logistics.ts',
+    args: ['specialist-supplier', '{ACTOR}', '--kit=smithing', `--runner=${i}/2`, ...(env.SMITH_STOCK ? [`--stock=${env.SMITH_STOCK}`] : []), '2000'],
+    save: () => loadMod<typeof import('./specialist-fast-skills-cases')>('./specialist-fast-skills-cases').smithingHelperSave(i, env.SMITH_STOCK),
+}));
 
 const herbloreSuppliers = (): readonly SpecialistSupplierDef[] => [{
     script: 'scripts/aio-logistics.ts',
@@ -447,37 +447,11 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
         account: 'SteelRod',
         id: 'steelrod-smithing',
         script: 'scripts/smithing-specialist.ts',
-        env: { CAP: '1500' },
-        suppliers: () => {
-            const ITEM_IDS = getItemIds();
-            const { VARROCK_WEST_BANK } = loadMod<typeof import('../smithing-specialist')>('../smithing-specialist');
-            return [
-                {
-                    script: 'scripts/aio-logistics.ts',
-                    args: ['specialist-supplier', '{ACTOR}', '--kit=smithing', '--role=starter', '2000'],
-                    save: () => ({
-                        position: { x: 3223, z: 3222, level: 0 },
-                        inventory: expandKitToSave([
-                            { id: ITEM_IDS.hammer, count: 1 },
-                            { id: ITEM_IDS.amulet_of_glory_4, count: 1 },
-                            { id: ITEM_IDS.bronze_bar, count: 9 },
-                            { id: ITEM_IDS.iron_bar, count: 17 },
-                        ]),
-                    }),
-                },
-                ...Array.from({ length: SMITHING_EXTERNAL_RUNNER_COUNT }, (_, i): SpecialistSupplierDef => ({
-                    script: 'scripts/aio-logistics.ts',
-                    args: ['specialist-supplier', '{ACTOR}', '--kit=smithing', '--role=runner', `--runner=${i}/${SMITHING_EXTERNAL_RUNNER_COUNT}`, '2000'],
-                    save: () => ({
-                        position: { x: VARROCK_WEST_BANK.x, z: VARROCK_WEST_BANK.z, level: 0 },
-                        ...smithingRunnerQueueSlice(i, SMITHING_EXTERNAL_RUNNER_COUNT),
-                    }),
-                })),
-            ];
-        },
-        planTicks: 1230,
-        planSource: 'hosted-bench skiller:smithing:specialist 1197-1244t (<=1255t vs #1 1281t)',
-        targetCap: 1255,
+        env: { CAP: '1350' },
+        suppliers: smithingSuppliers,
+        planTicks: 1015,
+        planSource: 'hosted rehearse-specialist-cli HaggisSmith board 1005/1005/1019t, logout 1010/1010/1024t (<=1056t vs #1 1078t)',
+        targetCap: 1056,
     },
     {
         account: 'Mineshafted',
@@ -690,6 +664,32 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
         targetCap: 862,
     },
     {
+        account: 'HaggisMining',
+        id: 'haggismining-mining',
+        script: 'scripts/mining-specialist.ts',
+        env: MINING_BEAT_ENV,
+        suppliers: () => [
+            {
+                script: 'scripts/aio-logistics.ts',
+                args: ['specialist-supplier', '{ACTOR}', '--kit=mining-beat', '3000'],
+                save: () => ({
+                    position: { x: 3223, z: 3222, level: 0 },
+                    inventory: expandKitToSave(getLogisticsKits().resolveSupplierKitPlan('mining-beat').legs[0]!.kit),
+                }),
+            },
+            {
+                script: 'scripts/companion-caster.ts',
+                args: ['{ACTOR}', '0', '6000'],
+                env: { STALL_TICKS: '3000' },
+                save: () => loadMod<typeof import('./specialist-gathering-cases')>('./specialist-gathering-cases').QUIET_CASTER,
+            },
+        ],
+        crowd: true,
+        planTicks: 3500,
+        planSource: 'hosted rehearse-specialist-cli HaggisMining 3497/3516t, extra:specialist-mining-beat 3489-3518t at six seeds with 1,163 players online (<=3557t vs #1 3630t)',
+        targetCap: 3557,
+    },
+    {
         account: 'HaggisHerb',
         id: 'haggisherb-herblore',
         script: 'scripts/herblore-specialist.ts',
@@ -698,6 +698,16 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
         planTicks: 367,
         planSource: 'hosted rehearse-specialist-cli HaggisHerb board 364/363/363t, logout 366/365/365t (<=372t vs #1 380t)',
         targetCap: 372,
+    },
+    {
+        account: 'HaggisSmith',
+        id: 'haggissmith-smithing',
+        script: 'scripts/smithing-specialist.ts',
+        env: { CAP: '1350' },
+        suppliers: smithingSuppliers,
+        planTicks: 1015,
+        planSource: 'hosted rehearse-specialist-cli HaggisSmith board 1005/1005/1019t, logout 1010/1010/1024t (<=1056t vs #1 1078t)',
+        targetCap: 1056,
     },
 ];
 
@@ -745,7 +755,7 @@ export function resolveSpecialistSegment(
     const supplierDefs = scim
         ? combatPvpSuppliers(scim.mode)
         : def.suppliers
-          ? def.suppliers()
+          ? def.suppliers(opts?.env)
           : undefined;
     const seg: SpecialistSegmentSpec = {
         id: def.id,
@@ -773,6 +783,8 @@ export function resolveSpecialistSegment(
 export interface ParsedCliArgs {
     readonly account: string;
     readonly dryRun: boolean;
+    /** The server writes what each player sent and why each monster takes or leaves a player: <out>.actions. */
+    readonly trace?: true;
     readonly out?: string;
     readonly planTicks?: number;
     readonly seeds?: readonly number[];
@@ -797,6 +809,7 @@ function parseEnvEntry(raw: string, out: Record<string, string>): void {
 export function parseCliArgs(argv: readonly string[]): ParsedCliArgs {
     let account = '';
     let dryRun = false;
+    let trace = false;
     let out: string | undefined;
     let planTicks: number | undefined;
     let seeds: number[] | undefined;
@@ -806,9 +819,11 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliArgs {
         const arg = argv[i]!;
         if (arg === '--dry-run' || arg === '--print') {
             dryRun = true;
+        } else if (arg === '--trace') {
+            trace = true;
         } else if (arg === '--out') {
             out = argv[++i];
-            if (!out) throw Error('usage: rehearse-specialist-cli.ts <specialistAccount> [--out <dir>] [--plan-ticks <n>] [--seeds <7,8,9>] [--weapon <1319|1333>] [--env KEY=VALUE] [--dry-run]');
+            if (!out) throw Error('usage: rehearse-specialist-cli.ts <specialistAccount> [--out <dir>] [--plan-ticks <n>] [--seeds <7,8,9>] [--weapon <1319|1333>] [--env KEY=VALUE] [--trace] [--dry-run]');
         } else if (arg.startsWith('--out=')) {
             out = arg.slice(6);
             if (!out) throw Error('usage: --out=<dir> requires a path');
@@ -845,11 +860,12 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliArgs {
         }
     }
     if (!account) {
-        throw Error(`usage: rehearse-specialist-cli.ts <${READY_SPECIALIST_ACCOUNTS.join('|')}> [--out <dir>] [--plan-ticks <n>] [--seeds <7,8,9>] [--weapon <1319|1333>] [--env KEY=VALUE] [--dry-run]`);
+        throw Error(`usage: rehearse-specialist-cli.ts <${READY_SPECIALIST_ACCOUNTS.join('|')}> [--out <dir>] [--plan-ticks <n>] [--seeds <7,8,9>] [--weapon <1319|1333>] [--env KEY=VALUE] [--trace] [--dry-run]`);
     }
     return {
         account,
         dryRun,
+        ...(trace ? { trace: true as const } : {}),
         out,
         planTicks,
         ...(seeds ? { seeds } : {}),
@@ -944,15 +960,17 @@ async function runSingleSeedRehearsal(
     spawn: RehearseSpawnFn,
     log: (line: string) => void,
     seed?: number,
+    trace = false,
 ): Promise<{ exitCode: number; summary: RehearsalSummary }> {
     const outAbs = resolve(root, normOut);
     if (existsSync(outAbs)) {
         throw Error(`rehearse-specialist-cli: output directory already exists: ${normOut}`);
     }
+    const crowd = BY_ACCOUNT.get(seg.specialist.toLowerCase())?.crowd === true;
     const exitCode = await spawn(
         ['bun', 'packages/practice/src/rehearse.ts', '--specialist', segFile, '--start', '--out', normOut],
         root,
-        seed !== undefined ? { SIM_SEED: String(seed), SIM_SEED_ANCHOR: '^$' } : undefined,
+        seed !== undefined || crowd || trace ? { ...(trace ? { SIM_ACTION_FILE: `${outAbs}.actions` } : {}), ...(crowd ? { SIM_LIVE_CROWD: '1' } : {}), ...(seed !== undefined ? { SIM_SEED: String(seed), SIM_SEED_ANCHOR: '^$' } : {}) } : undefined,
     );
     const summary = collectRehearsalSummary(outAbs, seg);
     const boardKey = Object.keys(seg.expect.skills ?? {})[0] ?? '';
@@ -1009,14 +1027,14 @@ export async function runHostedRehearsal(
     const spawn = opts.spawn ?? defaultSpawn;
     if (!parsed.seeds?.length) {
         const defaultSeed = BY_ACCOUNT.get(seg.specialist.toLowerCase())?.defaultSeed;
-        const res = await runSingleSeedRehearsal(root, seg, segFile, normOut, spawn, log, defaultSeed);
+        const res = await runSingleSeedRehearsal(root, seg, segFile, normOut, spawn, log, defaultSeed, parsed.trace);
         return { exitCode: res.exitCode, seg, summary: res.summary };
     }
 
     const summaries: RehearsalSummary[] = [];
     let allExit = 0;
     for (const seed of parsed.seeds) {
-        const res = await runSingleSeedRehearsal(root, seg, segFile, `${normOut}-s${seed}`, spawn, log, seed);
+        const res = await runSingleSeedRehearsal(root, seg, segFile, `${normOut}-s${seed}`, spawn, log, seed, parsed.trace);
         summaries.push(res.summary);
         if (res.exitCode !== 0 && allExit === 0) allExit = res.exitCode;
     }

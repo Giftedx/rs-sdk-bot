@@ -7,7 +7,7 @@
 //   walls of the house stop the sight, and they keep the two thugs beside each other.
 import type { Session } from '../packages/core/src/bot';
 import { plannedWait } from '../packages/core/src/session-stand';
-import { waitTicks } from '../packages/core/src/ticks';
+import { waitTicks, waitUntil } from '../packages/core/src/ticks';
 
 export const SLEEP_TICKS = 5;
 /** A failed blow costs two delays of one tick, and then ~npc_retaliate(8) wakes a sleeper. */

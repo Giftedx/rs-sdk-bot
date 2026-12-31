@@ -25,6 +25,7 @@ import {
  skipTutorialFast,
  skillLevel,
  skillXp,
+ waitCraftDelay,
  waitTicks,
  waitUntil,
  withSingleSpecialist,
@@ -184,7 +185,7 @@ async function runBodyEssenceRunner(
  }
 }
 
-async function craftAtAltar(spec: Session, altarId: number, deadline: number, preSentCraft = false): Promise<void> {
+async function craftAtAltar(spec: Session, altarId: number, deadline: number): Promise<void> {
  const drainDelayAndDialogs = async (minTicks: number) => {
   for (let i = 0; i < minTicks && spec.tick() < deadline; i++) {
    if (spec.sdk.getState()?.dialog?.isOpen) {
@@ -198,11 +199,6 @@ async function craftAtAltar(spec: Session, altarId: number, deadline: number, pr
   }
  };
 
- if (preSentCraft && countItem(spec.sdk.getInventory(), ITEM_IDS.blankrune) === 0) {
-  // Trade-confirm tick T already executed runecraft.rs2 (p_delay(3) -> delayedUntil = T+4); burstTradeHost returns at T+1, so drain 3 ticks.
-  await drainDelayAndDialogs(3);
-  return;
- }
  while (spec.tick() < deadline) {
   if (countItem(spec.sdk.getInventory(), ITEM_IDS.blankrune) === 0) {
    await drainDelayAndDialogs(0);
@@ -381,20 +377,29 @@ export async function runRunecraftSpecialist(
     if (!next) throw Error('runecraft Body altar runners exhausted');
     next.claimed = true;
     next.ready = false;
+    let clickTick = spec.tick();
+    const clickAltar = () => {
+     clickTick = spec.tick();
+     return spec.direct({ type: 'interactLoc', x: bodyAltar.x, z: bodyAltar.z, locId: bodyAltar.id, optionIndex: 1, reason: 'SDK' });
+    };
     try {
      await burstTradeHost(spec, next.session, {
       giveIds: [ITEM_IDS.blankrune],
       deadlineTick: deadline,
       allowHelperOnSingleModal: true,
-      onConfirmSend: () =>
-       spec.direct({ type: 'interactLoc', x: bodyAltar.x, z: bodyAltar.z, locId: bodyAltar.id, optionIndex: 1, reason: 'SDK' }),
+      onConfirmSend: clickAltar,
      });
     } finally {
      next.lastUsedTick = spec.tick();
      next.claimed = false;
      next.gate.release();
     }
-    await craftAtAltar(spec, 2483, deadline, true);
+    if (countItem(spec.sdk.getInventory(), ITEM_IDS.blankrune) > 0) {
+     await clickAltar();
+     await waitUntil(spec, () => countItem(spec.sdk.getInventory(), ITEM_IDS.blankrune) === 0, { timeoutTicks: 3 });
+     if (countItem(spec.sdk.getInventory(), ITEM_IDS.blankrune) > 0) await craftAtAltar(spec, 2483, deadline);
+    }
+    if (skillLevel(spec, 'Runecraft') < target) await waitCraftDelay(spec, clickTick);
    }
 
   const level = skillLevel(spec, 'Runecraft');

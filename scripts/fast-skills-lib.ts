@@ -379,6 +379,15 @@ export async function waitNearPlayer(
  throw Error(`helper ${mover.name} failed to reach ${target.name}`);
 }
 
+const CRAFT_DELAY_TICKS = 4;
+
+/** Waits until a trade request counts again after an altar click at `clickTick`. The server crafts one tick after the
+ * click and refuses input for 4 ticks. A level window stays open: the next trade request closes it. */
+export async function waitCraftDelay(s: Session, clickTick: number): Promise<void> {
+ const left = clickTick + 1 + CRAFT_DELAY_TICKS - s.tick();
+ if (left > 0) await waitTicks(s, left);
+}
+
 export type ClaimGate = { wait(): Promise<void>; release(): void };
 
 export function createClaimGate(): ClaimGate {
@@ -451,10 +460,21 @@ export async function burstTradeInner(spec: Session, helper: Session, opts: Burs
  let lastHelperObsId = startHObsId;
  let pendingHelperReply = false;
  let pendingSpecReply = false;
+ let caughtUp = false;
 
  while (spec.tick() < opts.deadlineTick) {
   const st = spec.sdk.getTradeState();
   const ht = helper.sdk.getTradeState();
+
+  // The server opens and closes a trade for both players in one tick. If only one client shows it, the other client has
+  // not read that tick yet: let it catch up once, or each later step acts on a state that is one tick old.
+  if (st.isOpen === ht.isOpen) caughtUp = false;
+  else if (!caughtUp) {
+   caughtUp = true;
+   const behind = sawConfirm === st.isOpen ? spec : helper;
+   await waitTicks(behind, 1);
+   continue;
+  }
 
   if (!st.isOpen && !ht.isOpen) {
    if (tradeAccepted()) return;
@@ -532,7 +552,7 @@ export async function burstTradeInner(spec: Session, helper: Session, opts: Burs
 
   lastOpenReqTick = -10;
 
-  if (st.isOpen !== ht.isOpen && spec.sdk.getState()?.dialog?.isOpen) {
+  if (!st.isOpen && ht.isOpen && spec.sdk.getState()?.dialog?.isOpen) {
    await spec.direct({ type: 'closeModal', reason: 'SDK' });
   }
 
@@ -541,8 +561,10 @@ export async function burstTradeInner(spec: Session, helper: Session, opts: Burs
    sawConfirm = true;
    const helperConfirmingNow = ht.isOpen && ht.screen === 'confirm' && !ht.myAccepted;
    const specNeedsConfirm = st.isOpen && st.screen === 'confirm' && !st.myAccepted;
-   if (opts.confirmOverlapOnHelper && !specNeedsConfirm && st.myAccepted && helperConfirmingNow && opts.onConfirmSend) {
-    // Helper entered World.playerLoop first: send helper's confirm synchronously before spec's post-trade op.
+   if (!specNeedsConfirm && st.myAccepted && helperConfirmingNow && opts.onConfirmSend) {
+    // The accept and the confirm of the spec both counted in one tick, so the server reads the helper first. The
+    // helper confirms in this tick, and the spec's click after it finds the goods in the pack. If the order changes
+    // in this tick, the click closes the trade and the loop asks again.
     await helper.direct({ type: 'clickComponent', componentId: TRADE_CONFIRM_ACCEPT, reason: 'SDK' });
     await opts.onConfirmSend();
    } else {
@@ -585,7 +607,8 @@ export async function burstTradeInner(spec: Session, helper: Session, opts: Burs
   if (hCanAccept && !ht.myAccepted && hOffers.length <= 4) {
    hMainActs.push(helper.direct({ type: 'clickComponent', componentId: TRADE_MAIN_ACCEPT, reason: 'SDK' }));
   }
-  const helperConfirmInMain = hCanAccept && (ht.myAccepted || (!multiTickOffer && hOffers.length <= 3 && sOffers.length <= 3));
+  // An accept after the partner's accept opens the confirm screen at once, so the confirm can go in the same tick.
+  const helperConfirmInMain = hCanAccept && (ht.myAccepted || st.myAccepted || (!multiTickOffer && hOffers.length <= 3 && sOffers.length <= 3));
   if (helperConfirmInMain) {
    hMainActs.push(helper.direct({ type: 'clickComponent', componentId: TRADE_CONFIRM_ACCEPT, reason: 'SDK' }));
   }
@@ -597,7 +620,7 @@ export async function burstTradeInner(spec: Session, helper: Session, opts: Burs
   if (specCanAccept && !st.myAccepted && sOffers.length <= 4) {
    sMainActs.push(spec.direct({ type: 'clickComponent', componentId: TRADE_MAIN_ACCEPT, reason: 'SDK' }));
   }
-  const specConfirmInMain = specCanAccept && (st.myAccepted || (!multiTickOffer && sOffers.length <= 3 && hOffers.length <= 3));
+  const specConfirmInMain = specCanAccept && (st.myAccepted || ht.myAccepted || (!multiTickOffer && sOffers.length <= 3 && hOffers.length <= 3));
   if (specConfirmInMain) {
    sMainActs.push(spec.direct({ type: 'clickComponent', componentId: TRADE_CONFIRM_ACCEPT, reason: 'SDK' }));
    if (opts.onConfirmSend && (!ht.isOpen || (!!opts.confirmOverlapOnHelper && helperConfirmInMain)) && sMainActs.length < 5) {

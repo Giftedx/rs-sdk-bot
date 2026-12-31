@@ -11,7 +11,7 @@ import { SPECIALIST_BOARDS } from './specialist-boards';
 export const NAMES = {
     thieving: ['Pocketrocket', 'Pocketpython', 'Quickhandjob', 'TrouserSnake', 'TheFullMonty', 'UnderMyKilt', 'Fingerblastr', 'Kiltlifter', 'Knightstick', 'PocketPool', 'SporranDip', 'FullSporran', 'Fingersmith', 'Dipstick', 'KnightRider', 'DipYourWick', 'HalfInch', 'StickyFinger'],
     runecraft: ['Wandwaver', 'Woodenstaff', 'Magicwanda', 'Rubmyrunes', 'ChaosInPants', 'Staffstiffy', 'PouchStuffed'],
-    mining: ['Shaftsinker', 'HardRockCafe', 'Stonedboner', 'Mineshafted'],
+    mining: ['Shaftsinker', 'HardRockCafe', 'Stonedboner', 'Mineshafted', 'HaggisMining'],
     woodcutting: ['Woodpecker', 'Bigchopper', 'Morningwood', 'YewGotWood', 'WoodInMyKilt'],
     fishing: ['Mightyrod', 'Masterbaiter', 'LochNessRod', 'Fishfingerer'],
     cooking: ['Porksword', 'MeatNTwoVeg', 'Spitroaster', 'Sausagefest', 'Saltysausage'],
@@ -23,7 +23,7 @@ export const NAMES = {
     agility: ['Polevaulter', 'PoleDancer', 'Tightsqueeze'],
     firemaking: ['Firecrotch', 'Lightmylog', 'Tinderballs'],
     fletching: ['Shaftmaker', 'Nockitoff', 'JustTheTip', 'NockAndLoad', 'TipMyShaft'],
-    smithing: ['Hammeredhard', 'Ironrod', 'Steelrod'],
+    smithing: ['Hammeredhard', 'Ironrod', 'Steelrod', 'HaggisSmith'],
     herblore: ['Stirmypot', 'Grindmyherb', 'Vialvirile', 'HaggisHerb'],
     bank: ['Moneyshot', 'SporranBulge', 'Fatstack', 'Deeppockets', 'Coinpurse'],
     runite: ['Runeboner', 'Hotrocks', 'Moltenrod'],
