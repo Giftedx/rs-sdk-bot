@@ -17,7 +17,7 @@ const CHALLENGE: readonly PlanToken[] = ['R', 2471, 'R', 'R', 2462, 'R', 'R', 24
 export async function challengeCaptain(s: Session, q: Quest, helper: CaptainHelper): Promise<number> {
     const key = () => q.has(METAL_KEY);
     const lastPage = () => !!s.sdk.getDialog()?.isOpen && /guards gather around to watch/i.test(JSON.stringify(s.sdk.getDialog()));
-    let talks = 0;
+    let talks = 0, lost = 0;
     while (!key() && talks < 6) {
         talks++;
         for (let t = 0; t < 40 && !q.dialogOpen(); t++) {
@@ -26,14 +26,13 @@ export async function challengeCaptain(s: Session, q: Quest, helper: CaptainHelp
             if (n && t % 6 === 0) await q.talkTo(n);
             await waitTicks(s, 1);
         }
-        await q.converse([/wow! a real captain/i, /love to work for a tough guy/i, /can't i do something for a strong captain/i, /sorry sir, i don't think/i, /funny captain who can't fight/i], lastPage, 40, true, CHALLENGE);
+        if (!lastPage()) await q.converse([/wow! a real captain/i, /love to work for a tough guy/i, /can't i do something for a strong captain/i, /sorry sir, i don't think/i, /funny captain who can't fight/i], lastPage, 40, true, CHALLENGE);
         if (!lastPage()) continue;
         await waitUntil(s, () => helper.holds(), { timeoutTicks: 30 });
-        const flew = helper.finish();
-        await waitTicks(s, 1);
+        // The page stays open until the server took the spell. After that click the captain fights the player, not the helper.
+        if (!await helper.finish()) { talks--; if (++lost > 8) break; continue; }
         await s.direct({ type: 'clickDialogOption', optionIndex: 0, reason: 'SDK' });
-        await flew;
-        await waitUntil(s, key, { timeoutTicks: 10 });
+        await waitUntil(s, key, { timeoutTicks: 7 });
     }
     if (!key()) await q.fail('no metal key');
     if (q.dialogOpen()) await s.direct({ type: 'closeModal', reason: 'SDK' });
@@ -92,7 +91,7 @@ export async function freeSlave(s: Session, q: Quest): Promise<number> {
             await waitTicks(s, q.sendPlan(TO_LOCK));
         }
         let shut = 0;
-        for (let t = 0; t < 150 && !wearsSlaveClothes(s) && shut < 3 && !(waits > 0 && waits % 25 === 0); t++) {
+        for (let t = 0; t < 150 && !wearsSlaveClothes(s) && shut < 3; t++) {
             await q.guard('slave lock');
             shut = q.dialogOpen() ? 0 : shut + 1;
             if (q.dialogOpen()) {

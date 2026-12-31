@@ -27,7 +27,7 @@ export const CAMP_TRADE_1: readonly SupplyEntry[] = [
     entry(ID.bones, 'Dragon bones', 11), entry(ID.heads, 'Headless arrow', 50), entry(ID.tips, 'Bronze arrowtips', 50),
     entry(ID.shirt, 'Desert shirt', 1), entry(ID.robe, 'Desert robe', 1), entry(ID.boots, 'Desert boots', 1),
     entry(1712, 'Amulet of glory(4)', 1), entry(3853, 'Games necklace(8)', 1), entry(3016, 'Super energy(4)', 1),
-    entry(2434, 'Prayer potion(4)', 1), entry(385, 'Shark', 3),
+    entry(2434, 'Prayer potion(4)', 1), entry(1897, 'Chocolate cake', 3),
 ];
 /** 10 bars for Smithing 20 and 9 for the dart tip: each try at the tip works 37.9% of the time (quest_desertrescue.rs2:627). */
 export const CAMP_TRADE_2: readonly SupplyEntry[] = [
@@ -164,9 +164,21 @@ export async function runCampRoute(s: Session, crew: CampCrew, tools: Tools, cap
         void tools.ensureRunOn(s);
         if ((st()?.player?.runEnergy ?? 100) < 25 && s.tick() - drank > 5) {
             const energy = find(3016, 3018, 3020, 3022);
-            if (energy) { drank = s.tick(); send({ type: 'useInventoryItem', slot: energy.slot, optionIndex: 1, reason: 'SDK' }); }
+            if (energy && !q.dialogOpen()) { drank = s.tick(); send({ type: 'useInventoryItem', slot: energy.slot, optionIndex: 1, reason: 'SDK' }); }
         }
     });
+    // The camp takes about 100 prayer points. A drink stops the clicks for 3 ticks, but not a walk that already runs.
+    let sipped = -99;
+    const sip = () => {
+        const potion = find(2434, 139, 141, 143), p = me();
+        const walks = p.x !== lastTile.x || p.z !== lastTile.z;
+        lastTile = p;
+        if (potion && walks && !q.dialogOpen() && lvl('Prayer') >= 43 && (st()?.prayers?.prayerPoints ?? 99) <= 25 && s.tick() - sipped > 4) {
+            sipped = s.tick();
+            send({ type: 'useInventoryItem', slot: potion.slot, optionIndex: 1, reason: 'SDK' });
+        }
+    };
+    let lastTile: Tile = me();
     const act = async (label: string, o: Act): Promise<void> => {
         const wait = o.wait ?? 3, max = o.max ?? 60;
         let sent = -1, planned = false, before = '', shut = false, still = 0, last = '', opened = false, near = false, retried = false;
@@ -205,7 +217,8 @@ export async function runCampRoute(s: Session, crew: CampCrew, tools: Tools, cap
     };
     const run = async (x: number, z: number, tol: number, max = 120, seen?: () => boolean): Promise<void> => {
         await q.guard('run');
-        try { await tools.walkNear(s, { x, z }, tol, max, { ignoreHunters: true, quick: true, stop: seen }); } catch (e) { if (!seen?.()) throw e; }
+        const offSip = max >= 60 ? s.onTick(sip) : () => {};
+        try { await tools.walkNear(s, { x, z }, tol, max, { ignoreHunters: true, quick: true, stop: seen }); } catch (e) { if (!seen?.()) throw e; } finally { offSip(); }
     };
     const talk = (re: RegExp) => () => { const n = q.npc(re); if (n) void q.talkTo(n); };
 
@@ -264,7 +277,7 @@ export async function runCampRoute(s: Session, crew: CampCrew, tools: Tools, cap
         if (lvl('Smithing') < 20) await q.fail(`smithing ${lvl('Smithing')}`);
         step('smithing');
         await teleport('al kharid', ID.glory, 2497, AL_KHARID);
-        const keep = new Set<number>([...ID.glory, ID.hammer, ID.bar, ID.feather, ID.pass, 1823, 1825, 1827, 1829, 3016, 3018, 3020, 3022, 2434, 139, 141, 143, 385]);
+        const keep = new Set<number>([...ID.glory, ID.hammer, ID.bar, ID.feather, ID.pass, 1823, 1825, 1827, 1829, 3016, 3018, 3020, 3022, 2434, 139, 141, 143, 1897, 1899, 1901]);
         const rubbish = () => inv().map(i => i.id).filter(id => !keep.has(id));
         drop(rubbish(), 5);
 
@@ -283,9 +296,10 @@ export async function runCampRoute(s: Session, crew: CampCrew, tools: Tools, cap
         const CAPTAIN = /^mercenary captain$/i, GATE = { id: 2673, x: 3273, z: 3029 };
         await run(3268, 3034, 2, 90, () => !!q.npc(CAPTAIN) && cheb(me(), { x: 3270, z: 3029 }) <= 9);
         step('run to the captain');
-        crew.guards.startKills();
         console.log(`CAPTAIN_TALKS ${await challengeCaptain(s, q, crew.captain)}`);
         step('metal key');
+        // Each guard comes back 100 ticks after its death. The kills take about as long as the way to the slave.
+        crew.guards.startKills();
         q.milestone(4);
         const gateIn = () => act('gate in', { send: () => opLoc(GATE, 1), ok: () => me().x >= 3274, at: GATE });
         const gateOut = async () => {

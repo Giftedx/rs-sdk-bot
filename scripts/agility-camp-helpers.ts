@@ -38,6 +38,22 @@ export function woundSpell(hp: number | null, pending = 0): Spell | null {
     return (Object.keys(SPELL_MAX) as Spell[]).find(spell => hp - pending - SPELL_MAX[spell] >= 1) ?? null;
 }
 
+const REGEN_TICKS = 100;
+/**
+ * The hitpoints of a target. The client learns them only from a hit, and an NPC heals 1 each 100 ticks (NpcType.ts
+ * regenrate). So `low` is the fewest that the target can have now.
+ */
+export class TargetHp {
+    hp: number | null = null;
+    private at = 0;
+    see(hp: number | null, tick: number, lastHit: number): void {
+        if (hp !== null && hp !== this.hp) { this.hp = hp; this.at = tick; }
+        else if (lastHit > this.at) this.at = lastHit;
+    }
+    low(tick: number): number | null { return this.hp === null ? null : this.hp + Math.max(0, Math.floor((tick - this.at) / REGEN_TICKS)); }
+    reset(): void { this.hp = null; }
+}
+
 abstract class CampHelper {
     protected session: Session | null = null;
     protected stopFlag = false;
@@ -96,6 +112,9 @@ abstract class CampHelper {
         return npcIndex === this.lastTarget && s.tick() - this.lastCast < SETTLE_TICKS ? this.lastMax : 0;
     }
 
+    /** The tick in which the last spell on this target was sure to have hit. */
+    protected lastHit(npcIndex: number): number { return npcIndex === this.lastTarget ? this.lastCast + 4 : 0; }
+
     protected async cast(s: Session, npcIndex: number, spell: Spell): Promise<void> {
         this.lastCast = s.tick();
         this.lastTarget = npcIndex;
@@ -123,8 +142,7 @@ const npcAt = (s: Session, re: RegExp, near: { x: number; z: number }, r: number
 export const CAPTAIN_SPAWN = { x: 3270, z: 3029 };
 
 export class CaptainHelper extends CampHelper {
-    /** The hitpoints of the captain as the helper sees them, or null. */
-    hp: number | null = null;
+    private readonly target = new TargetHp();
     private hits = 0;
     private fireAt: number | null = null;
 
@@ -133,25 +151,30 @@ export class CaptainHelper extends CampHelper {
     /** The captain stands next to the helper with 2 hitpoints or fewer, and the helper can cast. */
     holds(): boolean {
         const s = this.session;
-        return !!s && !this.stopFlag && this.hp !== null && this.hp > 0 && this.hp <= 2 && this.castReady(s);
+        const hp = this.hp;
+        return !!s && !this.stopFlag && hp !== null && hp > 0 && hp <= 2 && this.castReady(s);
     }
 
-    /** Casts the last spell now. False when the captain is not in sight. */
+    /** The fewest hitpoints that the captain can have, or null before the first hit. */
+    get hp(): number | null { return this.session ? this.target.low(this.session.tick()) : null; }
+
+    /** Casts the last spell now. True when the server took it: the blood rune is gone. */
     async finish(): Promise<boolean> {
         const s = this.session;
         const n = s && npcAt(s, /^mercenary captain$/i, CAPTAIN_SPAWN, 10);
         if (!s || !n) return false;
         this.fireAt = s.tick();
+        const runes = count(s, BLOOD_RUNE);
         await this.cast(s, n.index, 'magic:fire_wave');
-        return true;
+        return await waitUntil(s, () => count(s, BLOOD_RUNE) < runes, { timeoutTicks: 3 });
     }
 
     protected async work(s: Session): Promise<void> {
         await retaliateOff(s);
         while (!this.stopFlag) {
             const n = npcAt(s, /^mercenary captain$/i, CAPTAIN_SPAWN, 10);
-            if (!n) { this.hp = null; this.hits = 0; }
-            else if (n.hp !== null && this.hits > 0) this.hp = n.hp;
+            if (!n) { this.target.reset(); this.hits = 0; }
+            else if (this.hits > 0) this.target.see(n.hp, s.tick(), this.lastHit(n.index));
             // After the last spell the captain fights the player for up to 8 ticks (player_combat.rs2:122).
             if (await this.ready(s) && n && this.castReady(s) && !(this.fireAt !== null && s.tick() - this.fireAt < 9)) {
                 const spell = woundSpell(this.hp, this.pending(s, n.index));
@@ -176,7 +199,7 @@ export const GUARDS_POST = { x: 3295, z: 3024 };
 
 export class MercenaryKiller extends CampHelper {
     private readonly index: (number | null)[] = SLAVE_GUARDS.map(() => null);
-    private readonly hp: (number | null)[] = SLAVE_GUARDS.map(() => null);
+    private readonly targets = SLAVE_GUARDS.map(() => new TargetHp());
     private readonly deadAt = SLAVE_GUARDS.map(() => -9999);
     private kill = false;
 
@@ -185,6 +208,7 @@ export class MercenaryKiller extends CampHelper {
     /** Before this the helper only wounds the three mercenaries, so that the kills are quick. */
     startKills(): void { this.kill = true; }
     stopKills(): void { this.kill = false; }
+    private get hp(): (number | null)[] { return this.targets.map(v => this.session ? v.low(this.session.tick()) : null); }
     /** Each has 2 hitpoints or fewer (one spell kills) or is dead. */
     wounded(): boolean { return this.hp.every((hp, i) => this.gone(i) || hp !== null && hp <= 2); }
     /** All are dead; each comes back after 100 ticks. */
@@ -201,15 +225,15 @@ export class MercenaryKiller extends CampHelper {
                 // The wander squares overlap, so the helper takes a mercenary only when no other one is in the square.
                 if (this.index[i] === null && near.length === 1) this.index[i] = near[0]!.index;
                 const n = all.find(m => m.index === this.index[i]);
-                if (n) this.hp[i] = n.hp;
-                else if (this.hp[i] !== null) {
-                    this.hp[i] = null;
+                if (n) this.targets[i]!.see(n.hp, s.tick(), this.lastHit(n.index));
+                else if (this.targets[i]!.hp !== null) {
+                    this.targets[i]!.reset();
                     this.deadAt[i] = s.tick();
                     console.log(`MERC_DEAD ${i} t=${s.tick()}`);
                 }
             });
             if (await this.ready(s) && this.castReady(s)) {
-                const spellFor = (k: number): Spell | null => !all.some(m => m.index === this.index[k]) || this.hp[k] === 0 ? null
+                const spellFor = (k: number): Spell | null => !all.some(m => m.index === this.index[k]) || this.targets[k]!.hp === 0 ? null
                     : this.kill ? 'magic:fire_wave' : woundSpell(this.hp[k]!, this.pending(s, this.index[k]!));
                 const i = SLAVE_GUARDS.findIndex((_, k) => spellFor(k) !== null);
                 const far = this.kill && i < 0 ? all.find(m => !this.index.includes(m.index) && cheb({ x: m.tileX ?? m.x, z: m.tileZ ?? m.z }, FAR_GUARD) <= 3) : undefined;
