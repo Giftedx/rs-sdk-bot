@@ -6,7 +6,7 @@ import { RETALIATE_ON } from '../../../core/src/retaliate';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { KNIFE, NORMAL_LOGS, OAK_LOGS } from './knife-reset';
 import {
-    FARM_TREES, FIELD_DOOR, FIELD_GATE, firstGuess, follow, idOf, inMap, NO_RAT, oneStep, OPEN_LEAVES, PEN_DOORS, planLure, planRatBeat, RAT_DOOR, RAT_SPAWN, RAT_SWING,
+    FARM_TREES, FIELD_DOOR, FIELD_GATE, firstGuess, follow, idOf, inMap, LURE_GOAL, NO_RAT, oneStep, OPEN_LEAVES, PEN_DOORS, planLure, planRatBeat, RAT_DOOR, RAT_SPAWN, RAT_SWING,
     SHOT_STAND, steelChance, steelWorth, stepToTree, tileOf, type Guess, type RatBeat, type RatInput, type Seen, type Tile,
 } from './rat-oaks';
 
@@ -57,13 +57,17 @@ async function goTo(s: Session, to: Tile, stop: Stop, within = 0): Promise<void>
     if (!stop()) throw Error(`no way to ${to.join(',')} from ${here(s)?.join(',')}`);
 }
 
-/** Wields the bow and the arrows, and sets the rapid style and auto-retaliate. */
-export async function readyBow(s: Session): Promise<void> {
-    await Promise.all([SHORTBOW, ARROWS].map(id => {
+async function wield(s: Session, ...ids: number[]): Promise<void> {
+    await Promise.all(ids.map(id => {
         const item = s.sdk.getInventory().find(i => i.id === id), op = item?.optionsWithIndex?.find(o => /^wield$/i.test(o.text))?.opIndex;
         return item && op !== undefined ? send(s, { type: 'useInventoryItem', slot: item.slot, optionIndex: op }) : undefined;
     }));
     await waitTicks(s, 1);
+}
+
+/** Wields the bow and the arrows, and sets the rapid style and auto-retaliate. */
+export async function readyBow(s: Session): Promise<void> {
+    await wield(s, SHORTBOW, ARROWS);
     for (let i = 0; i < 5; i++) {
         await send(s, { type: 'setCombatStyle', style: 1 });
         if (await waitUntil(s, () => s.sdk.getState()?.combatStyle?.currentStyle === 1, { timeoutTicks: 2 })) break;
@@ -89,7 +93,10 @@ async function wakeRat(s: Session, stop: Stop, log: (l: string) => void): Promis
         const pen = rats(s).filter(r => far(r.at, RAT_SPAWN) <= 16).sort((a, b) => b.npc.index - a.npc.index);
         const rat = pen[0];
         log(`rats ${pen.map(r => `${r.npc.index}@${r.at.join(',')}`).join(' ')}`);
+        // A rat that another player killed is back after 4 ticks.
         if (!rat) { await waitTicks(s, 2); continue; }
+        if (!wornArrows(s)) await wield(s, ARROWS);
+        const slot = (s.client as { selfSlot?: unknown } | undefined)?.selfSlot, mine = (face: number) => (typeof slot === 'number' && slot >= 0 ? face === 32768 + slot : face >= 32768);
         const before = wornArrows(s)?.count ?? 0, index = rat.npc.index;
         const op = rat.npc.optionsWithIndex.find(o => /^attack$/i.test(o.text))?.opIndex ?? 2;
         await send(s, { type: 'interactNpc', npcIndex: index, optionIndex: op });
@@ -99,20 +106,20 @@ async function wakeRat(s: Session, stop: Stop, log: (l: string) => void): Promis
         if (at) void walk(s, at);
         const worn = wornArrows(s);
         if (worn) void send(s, { type: 'useEquipmentItem', slot: worn.slot, optionIndex: 1 });
-        if (shot && await waitUntil(s, () => stop() || rats(s).some(r => r.npc.index === index && r.npc.targetIndex >= 32768), { timeoutTicks: 4 })) return index;
+        if (shot && await waitUntil(s, () => stop() || rats(s).some(r => r.npc.index === index && mine(r.npc.targetIndex)), { timeoutTicks: 4 })) return index;
         log(`no answer from rat ${index}, arrows ${before} -> ${wornArrows(s)?.count ?? 0}`);
     }
     throw Error('the rat did not come');
 }
 
-async function lure(s: Session, index: number, stop: Stop, trace: (l: string) => void): Promise<number> {
+async function lure(s: Session, index: number, stop: Stop, trace: (l: string) => void, limit: number): Promise<number> {
     const begin = s.tick(), leaf = OPEN_LEAVES[0]!;
     // The way to the oaks goes south of the leaf again, so the pass through the gate is kept.
     let past = false;
     for (let blind = 0; !stop();) {
         const at = here(s), rat = rats(s).find(r => r.npc.index === index), t = s.tick() - begin;
-        if (!at || !rat || t > 200) {
-            if (++blind > 6 || t > 200) throw Error(`lost the rat on the way at ${at?.join(',')} after ${t} ticks`);
+        if (!at || !rat || t > limit) {
+            if (++blind > 6 || t > limit) throw Error(`lost the rat on the way at ${at?.join(',')} after ${t} ticks`);
             await waitTicks(s, 1);
             continue;
         }
@@ -138,11 +145,25 @@ export interface RatOaksResult {
     lure: number; rolls: number; hits: number; damage: number; logs: number; expected: number; oaks: number; moves: number; ticks: number; noTree: number; lost: boolean; gaps: Record<number, number>;
 }
 
-export async function takeRat(s: Session, stop: Stop, trace: (l: string) => void = () => {}): Promise<{ index: number; lure: number }> {
+/**
+ * Brings the rat of the pen to the oaks. `limits` holds the ticks of each try: another player can kill the rat on the way.
+ * After the last try the player goes to the oaks alone (index -1), where the knife alone sets the rolls.
+ */
+export async function takeRat(s: Session, stop: Stop, trace: (l: string) => void = () => {}, limits: readonly number[] = [200, 200]): Promise<{ index: number; lure: number }> {
     initPathfinding();
-    await enterFarm(s, stop);
-    const index = await wakeRat(s, stop, trace);
-    return { index, lure: await lure(s, index, stop, trace) };
+    const begin = s.tick();
+    for (const [i, limit] of limits.entries()) {
+        if (stop()) break;
+        try {
+            if (i) await s.bot.walkTo(SHOT_STAND[0], SHOT_STAND[1], 2);
+            await enterFarm(s, stop);
+            const index = await wakeRat(s, stop, trace);
+            await lure(s, index, stop, trace, limit);
+            return { index, lure: s.tick() - begin };
+        } catch (e) { console.log(`NO_RAT try=${i + 1} t=${s.tick() - begin} ${e instanceof Error ? e.message : String(e)}`); }
+    }
+    if (!stop()) await s.bot.walkTo(LURE_GOAL[0], LURE_GOAL[1], 1);
+    return { index: -1, lure: s.tick() - begin };
 }
 
 export async function runRatOaks(s: Session, ratIndex: number, o: { readonly stop: Stop; readonly done: (rolls: number, xp: number) => boolean; readonly trace?: number }): Promise<Omit<RatOaksResult, 'lure'>> {
