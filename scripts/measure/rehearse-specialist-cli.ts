@@ -1054,7 +1054,6 @@ async function runSingleSeedRehearsal(
     const workerLog = join(outAbs, `${seg.id}.log`);
     // The clock of each leg of a long route.
     if (existsSync(workerLog)) for (const line of readFileSync(workerLog, 'utf8').split(/\r?\n/)) if (/^(?:[A-Z]+_LEG|HELD_RETURN) /.test(line)) log(line);
-||||||| c712c12a98
     // A receipt needs each held tick at or under 400 ms, so the slowest ones show what held them.
     const acks = join(outAbs, `${seg.id}.ack.log`), held = (line: string) => Number(/\bheld=([\d.]+)ms/.exec(line)?.[1] ?? 0);
     if (existsSync(acks)) for (const line of readFileSync(acks, 'utf8').split(/\r?\n/).filter(l => held(l) > 250).sort((a, b) => held(b) - held(a)).slice(0, 8)) log(`SLOW_${line.slice(0, 400)}`);
