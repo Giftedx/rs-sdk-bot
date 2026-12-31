@@ -5,6 +5,7 @@ import { existsSync } from 'node:fs';
 import { initPathfinding } from '../vendor/rs-sdk/sdk/pathfinding';
 import { finish, openBot } from '../packages/core/src/bot';
 import { attachOwnKillLootGuard } from '../packages/core/src/loot/own-kill';
+import { RETALIATE_OFF } from '../packages/core/src/retaliate';
 import { waitTicks, waitUntil } from '../packages/core/src/ticks';
 import { xpForLevel } from '../packages/core/src/xp-curve';
 import {
@@ -41,6 +42,8 @@ try {
     await skipTutorialFast(s, stop);
     mark('tutorial');
     clearPack(s);
+    // A spider or a goblin beside the castle must not pull the player off the trees. The rat needs it on again (readyBow).
+    void s.direct({ type: 'clickComponent', componentId: RETALIATE_OFF, reason: 'SDK' }).catch(() => undefined);
     await walkWaypointsSafe(s, [[KNIFE_AT.x, KNIFE_AT.z, 1]], stop);
     for (let i = 0; i < 40 && !held(s, KNIFE) && !stop(); i++) {
         const g = s.sdk.findGroundItem(/^knife$/i);
@@ -52,9 +55,10 @@ try {
     for (let round = 0; round < 4 && !stop(); round++) {
         await chopLogs(s, want, STORE, stop, log);
         mark(`logs${round}`);
+        // The bows are cut in the store, away from the spiders at the castle wall.
+        await walkWaypointsSafe(s, [[STORE.x, STORE.z, 2]], stop);
         await cutBows(s, 1, stop, log);
         mark(`bows${round}`);
-        await walkWaypointsSafe(s, [[STORE.x, STORE.z, 2]], stop);
         await openShop(s, STORE_KEEPER, stop);
         const shelf = s.sdk.getState()?.shop?.shopItems.find(i => i.id === LONGBOW_U)?.count ?? 0;
         log(`STORE longbows on the shelf ${shelf}, this pack pays ${storePays(60, held(s, LONGBOW_U), shelf)}`);

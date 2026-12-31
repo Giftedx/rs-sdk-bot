@@ -14,6 +14,8 @@ type Stop = () => boolean;
 type Tile = { readonly x: number; readonly z: number };
 export const STEEL_AXE = 1353, BRONZE_AXE = 1351, SHORTBOW_U = 50, LONGBOW_U = 48, STEEL_AXE_PRICE = 200;
 export const STORE_KEEPER = /^shop\s?(keeper|assistant)$/i;
+/** Aggressive to a low level within one tile (giantspider1, huntmode cowardly). It wanders 10 tiles round 3200,3238. */
+const SPIDER = /^giant spider$/i;
 const COINS = 995, COST: Readonly<Record<number, number>> = { [SHORTBOW_U]: 23, [LONGBOW_U]: 60 };
 /** The logs that become shafts and shortbows before the first longbow, and the longbows that pay for the axe with the starter items. */
 export const SHAFT_LOGS = 2, SHORTBOW_LOGS = 5, LONGBOW_LOGS = 6;
@@ -62,11 +64,13 @@ export async function chopLogs(s: Session, want: number, toward: Tile, stop: Sto
     while (!stop() && held(s, NORMAL_LOGS) < want) {
         const now = s.tick(), t = now + 1, st = s.sdk.getState(), at = here(s);
         if (!st || !at) { await waitTicks(s, 1); continue; }
+        eatLow(s);
         const up = st.nearbyLocs.filter(l => /^tree$/i.test(l.name) && l.optionsWithIndex.some(o => /chop/i.test(o.text)));
         const got = held(s, NORMAL_LOGS);
         if (got !== logs) { logs = got; target = undefined; }
         if (!target || !up.some(l => l.x === target!.x && l.z === target!.z)) {
-            const ranked = treeSteps(at, up.filter(l => cheb(l, at) <= 26), (x, z) => isTileWalkable(0, x, z)).sort((a, b) => a.steps + cheb(a, toward) * 0.35 - b.steps - cheb(b, toward) * 0.35);
+            const spiders = st.nearbyNpcs.filter(n => SPIDER.test(n.name)), cost = (q: Tile & { steps: number }) => q.steps + cheb(q, toward) * 0.35 + (spiders.some(n => cheb({ x: n.tileX ?? n.x, z: n.tileZ ?? n.z }, q) <= 4) ? 15 : 0);
+            const ranked = treeSteps(at, up.filter(l => cheb(l, at) <= 26), (x, z) => isTileWalkable(0, x, z)).sort((a, b) => cost(a) - cost(b));
             target = ranked[0];
             clickedAt = -99;
         }
@@ -95,6 +99,7 @@ export async function cutBows(s: Session, keep: number, stop: Stop, trace: (l: s
     while (!stop() && held(s, NORMAL_LOGS) > keep) {
         const level = s.sdk.getSkill('Fletching')?.baseLevel ?? 1, st = s.sdk.getState();
         const kind = level >= 10 ? 'c' : level >= 5 ? 'b' : 'a';
+        eatLow(s);
         // Each cut gives a level, and its dialog ends the queued cut. The timer of the cut stays (process_fletch_logs), so a new click in each
         // tick queues the cut again for the same tick.
         const inv = s.sdk.getInventory(), knife = inv.find(i => i.id === KNIFE)?.slot, log = inv.find(i => i.id === NORMAL_LOGS)?.slot;
@@ -130,6 +135,19 @@ export function clearPack(s: Session): void {
         const wear = i.id === ARROWS ? i.optionsWithIndex.find(o => /^(wield|wear)$/i.test(o.text))?.opIndex : undefined;
         if (wear !== undefined) void send(s, { type: 'useInventoryItem', slot: i.slot, optionIndex: wear }).catch(() => undefined);
         else if (WORTHLESS.includes(i.id)) void send(s, { type: 'dropItem', slot: i.slot }).catch(() => undefined);
+    }
+}
+
+/** Food of the starter pack, the cheaper one first. The bread pays 4 gp of the axe. */
+const FOOD: readonly { readonly id: number; readonly below: number }[] = [{ id: 315, below: 7 }, { id: 2309, below: 5 }];
+/** Eat before the spiders beside the castle can kill a new account with 10 Hitpoints. */
+export function eatLow(s: Session): void {
+    const hp = s.sdk.getSkill('Hitpoints')?.level ?? 10;
+    for (const f of FOOD) {
+        const slot = s.sdk.getInventory().find(i => i.id === f.id);
+        if (!slot || hp >= f.below) continue;
+        void send(s, { type: 'useInventoryItem', slot: slot.slot, optionIndex: slot.optionsWithIndex.find(o => /^eat$/i.test(o.text))?.opIndex ?? 1 }).catch(() => undefined);
+        return;
     }
 }
 

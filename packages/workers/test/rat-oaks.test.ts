@@ -22,6 +22,13 @@ describe('the lure of the rat', () => {
         expect(Math.max(Math.abs(end[0] - 3003), Math.abs(end[1] - 3312))).toBeLessThanOrEqual(2);
         expect(out.length + west.length).toBeLessThan(80);
     });
+    test('another monster in the gate stops the rat, and the player plans another way', () => {
+        const rat = idOf(3031, 3313), me = idOf(3033, 3314);
+        expect(tileOf(ratStep(rat, me, 'open'))).toEqual([3032, 3314]);
+        expect(tileOf(ratStep(rat, me, 'open', new Set([idOf(3032, 3313)])))).toEqual([3031, 3314]);
+        expect(ratStep(rat, me, 'open', new Set([idOf(3032, 3313), idOf(3031, 3314)]))).toBe(rat);
+        expect(planLure([3033, 3314], [3031, 3313], 'open', false, new Set([idOf(3032, 3313)]))).toBeDefined();
+    });
     test('the open leaf stops a step to the west', () => {
         expect(tileOf(ratStep(idOf(3031, 3314), idOf(3026, 3314), 'open'))).toEqual([3031, 3314]);
         expect(tileOf(ratStep(idOf(3031, 3314), idOf(3026, 3314), 'shut'))).toEqual([3030, 3314]);

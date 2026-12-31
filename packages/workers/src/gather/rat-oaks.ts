@@ -77,16 +77,17 @@ function theFarm(gate: Gate = 'shut'): Farm {
 }
 
 /** The next tile of the rat, as PathingEntity.pathToTarget and the naive step of the server give it. */
-export function ratStep(rat: number, me: number, gate: Gate = 'shut'): number {
+/** One step of the rat. A tile of `busy` holds another monster: it stops the rat, and it stops a step round its corner too (PathingEntity.validateAndAdvanceStep). */
+export function ratStep(rat: number, me: number, gate: Gate = 'shut', busy?: ReadonlySet<number>): number {
     const { flags } = theFarm(gate), [x, z] = tileOf(rat), [a, b] = tileOf(me), dx = x - a, dz = z - b;
     if (Math.abs(dx) + Math.abs(dz) <= 1) return rat;
     const sum = dx + dz, diff = dx - dz;
     let wx = a, wz = b;
     if (diff < 0 && sum < 0) wx--; else if (sum >= 0 && diff <= 0) wz++; else if (diff > 0 && sum > 0) wx++; else wz--;
-    const sx = Math.sign(wx - x), sz = Math.sign(wz - z);
-    if (sx && sz && canStep(flags, x, z, sx, sz)) return idOf(x + sx, z + sz);
-    if (sx && canStep(flags, x, z, sx, 0)) return idOf(x + sx, z);
-    if (sz && canStep(flags, x, z, 0, sz)) return idOf(x, z + sz);
+    const sx = Math.sign(wx - x), sz = Math.sign(wz - z), free = (dx: number, dz: number) => !busy?.has(idOf(x + dx, z + dz));
+    if (sx && sz && free(sx, sz) && free(sx, 0) && free(0, sz) && canStep(flags, x, z, sx, sz)) return idOf(x + sx, z + sz);
+    if (sx && free(sx, 0) && canStep(flags, x, z, sx, 0)) return idOf(x + sx, z);
+    if (sz && free(0, sz) && canStep(flags, x, z, 0, sz)) return idOf(x, z + sz);
     return rat;
 }
 
@@ -100,9 +101,10 @@ export function keepsRat(x: number, z: number): boolean {
 
 /**
  * The tiles of the player, tick by tick, that bring the rat through the open gate, and with the gate shut again to the oaks.
- * Undefined when no way is left.
+ * `busy` holds the tiles of the other monsters: they count for the first steps, because they walk on. Undefined when no way is left.
  */
-export function planLure(me: Tile, rat: Tile, gate: Gate, runs = false): Tile[] | undefined {
+const BUSY_STEPS = 6;
+export function planLure(me: Tile, rat: Tile, gate: Gate, runs = false, busy?: ReadonlySet<number>): Tile[] | undefined {
     const { run, near, toOaks } = theFarm(gate), goal = idOf(...(gate === 'open' ? OPEN_LEAVES[0]! : LURE_GOAL));
     const there = (r: number) => (gate === 'open' ? tileOf(r)[1] >= OPEN_LEAVES[0]![1] : toOaks[r]! <= 2);
     const start = idOf(...me) * N + idOf(...rat), cost = new Map<number, number>([[start, 0]]), from = new Map<number, number>(), done = new Set<number>();
@@ -120,7 +122,7 @@ export function planLure(me: Tile, rat: Tile, gate: Gate, runs = false): Tile[] 
             for (let k: number | undefined = key; k !== undefined; k = from.get(k)) path.unshift(tileOf(Math.floor(k / N)));
             return path;
         }
-        const moved = ratStep(r, m, gate), [rx, rz] = tileOf(moved);
+        const moved = ratStep(r, m, gate, spent < BUSY_STEPS ? busy : undefined), [rx, rz] = tileOf(moved);
         for (const n of runs ? run[m]! : [m, ...near[m]!]) {
             const [x, z] = tileOf(n);
             if (!keepsRat(x, z) || Math.max(Math.abs(rx - x), Math.abs(rz - z)) > 9) continue;

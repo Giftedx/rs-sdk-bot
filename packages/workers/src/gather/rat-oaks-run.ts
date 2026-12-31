@@ -18,6 +18,16 @@ const send = (s: Session, a: Record<string, unknown>) => s.direct({ ...a, reason
 const walk = (s: Session, to: Tile, running = true) => send(s, { type: 'walkTo', x: to[0], z: to[1], running });
 const wornArrows = (s: Session) => s.sdk.getState()?.equipment.find(i => i?.id === ARROWS);
 
+/** The tiles of the other monsters, which the rat cannot enter. */
+function busyTiles(s: Session, ratIndex: number): Set<number> {
+    const out = new Set<number>();
+    for (const n of s.sdk.getState()?.nearbyNpcs ?? []) for (let i = 0, size = n.size ?? 1; n.index !== ratIndex && i < size * size; i++) {
+        const x = (n.tileX ?? n.x) + (i % size), z = (n.tileZ ?? n.z) + Math.floor(i / size);
+        if (inMap(x, z)) out.add(idOf(x, z));
+    }
+    return out;
+}
+
 /** The click that opens the closed door on `at`, or shuts the open one. Undefined when the door has no such option or is out of view. */
 function doorClick(s: Session, at: Tile, verb: RegExp) {
     for (const l of s.sdk.getState()?.nearbyLocs ?? []) {
@@ -109,8 +119,9 @@ async function lure(s: Session, index: number, stop: Stop, trace: (l: string) =>
         blind = 0;
         const shut = FIELD_GATE.map(g => closedDoor(s, g)).find(Boolean);
         past ||= !!shut && at[1] >= leaf[1] && rat.at[1] >= leaf[1];
-        const gate = past ? 'shut' : 'open', path = planLure(at, rat.at, gate);
-        trace(`LURE t=${t} me=${at.join(',')} rat=${rat.at.join(',')} gate=${shut ? 'shut' : 'open'} left=${path?.length ?? '-'} to=${path?.[1]?.join(',') ?? '-'}`);
+        const gate = past ? 'shut' : 'open', busy = busyTiles(s, index);
+        const path = planLure(at, rat.at, gate, false, busy) ?? planLure(at, rat.at, gate);
+        trace(`LURE t=${t} me=${at.join(',')} rat=${rat.at.join(',')} gate=${shut ? 'shut' : 'open'} left=${path?.length ?? '-'} busy=${[...busy].map(i => tileOf(i)).filter(q => far(q, rat.at) <= 2).join(';')} to=${path?.[1]?.join(',') ?? '-'}`);
         if (!path) throw Error(`no way for the rat from ${rat.at.join(',')} with the player at ${at.join(',')}`);
         if (path.length <= 1) {
             if (gate === 'shut') return t;
