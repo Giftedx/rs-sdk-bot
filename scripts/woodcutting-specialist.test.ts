@@ -9,16 +9,16 @@ test('the kit fits in the 25 free slots after the junk drop', () => {
     expect(slots).toBeLessThanOrEqual(25);
 });
 
-test('the stand between two trees of a kind wins', () => {
+test('the stand between two oaks wins, and the willow stand is one tile from the next willow', () => {
     const oak = rankStands(TWIN_TREES, NEAR_OAKS, 20, 3)[0]!;
     expect(TWIN_TREES.filter(t => t.kind === 'oak' && isBesideTree(oak.x, oak.z, t))).toHaveLength(2);
-    const willow = rankStands(TWIN_TREES, { x: 3027, z: 3178 }, 90, 2.5)[0]!;
-    expect({ x: willow.x, z: willow.z }).toEqual({ x: 3029, z: 3175 });
+    const willow = rankStands(TWIN_TREES, { x: 3090, z: 3229 }, 90, 2.5)[0]!;
+    expect({ x: willow.x, z: willow.z }).toEqual({ x: 3088, z: 3229 });
 });
 
 test('oaks win at level 40 and willows win at level 90', () => {
     expect(rankStands(TWIN_TREES, NEAR_OAKS, 40, 2.5)[0]!.tree.kind).toBe('oak');
-    expect(rankStands(TWIN_TREES, { x: 3031, z: 3178 }, 90, 2.5)[0]!.tree.kind).toBe('willow');
+    expect(rankStands(TWIN_TREES, { x: 3092, z: 3229 }, 90, 2.5)[0]!.tree.kind).toBe('willow');
 });
 
 test('a rune axe always takes an oak log from level 60 and no willow log below level 30', () => {

@@ -71,24 +71,29 @@ const KINDS: Readonly<Record<TreeKind, { xp: number; level: number; low: number;
     willow: { xp: 1687.5, level: 30, low: 56, high: 175, size: 2 },
 };
 
-/** Oaks beside the Draynor jail (multi combat, three guards that attack each player) and willows south of Port Sarim (one black knight). */
+/** Oaks beside the Draynor jail (multi combat, three guards that attack each player) and the south willows of Draynor (one black knight). */
 export const TWIN_TREES: readonly Tree[] = [
     { x: 3114, z: 3239, kind: 'oak' },
     { x: 3114, z: 3243, kind: 'oak' },
     { x: 3118, z: 3246, kind: 'oak' },
     { x: 3115, z: 3250, kind: 'oak' },
-    { x: 3028, z: 3176, kind: 'willow' },
-    { x: 3029, z: 3173, kind: 'willow' },
-    { x: 3031, z: 3168, kind: 'willow' },
+    { x: 3088, z: 3227, kind: 'willow' },
+    { x: 3087, z: 3231, kind: 'willow' },
+    { x: 3088, z: 3234, kind: 'willow' },
 ];
 const FIRST_TREES = { x: 3111, z: 3249 } as const;
-const WILLOW_STAND = { x: 3029, z: 3175 } as const;
+/** On the way to the willows, near the spawn of the black knight. */
+const KNIGHT_VIEW = { x: 3096, z: 3227 } as const;
+const KNIGHT_SPAWN = { x: 3101, z: 3220 } as const;
 const JAIL_WOOD = { x0: 3098, x1: 3122, z0: 3234, z1: 3262 } as const;
-const SARIM_WOOD = { x0: 3014, x1: 3036, z0: 3164, z1: 3182 } as const;
+const WILLOW_WOOD = { x0: 3087, x1: 3090, z0: 3225, z1: 3236 } as const;
 const GUARD_SPAWNS = [{ x: 3109, z: 3237 }, { x: 3120, z: 3238 }, { x: 3121, z: 3249 }] as const;
 
 /** A guard drops a target that is more than 8 tiles from the spawn of the guard. */
 export const outOfGuardReach = (x: number, z: number) => GUARD_SPAWNS.every(g => Math.max(Math.abs(g.x - x), Math.abs(g.z - z)) > 9);
+
+/** The black knight drops a target that is more than 13 tiles from its spawn. */
+export const inKnightReach = (x: number, z: number) => Math.max(Math.abs(KNIGHT_SPAWN.x - x), Math.abs(KNIGHT_SPAWN.z - z)) <= 13;
 
 export function isBesideTree(px: number, pz: number, t: Tree): boolean {
     const size = KINDS[t.kind].size;
@@ -127,11 +132,15 @@ export function rankStands(up: readonly Tree[], me: { x: number; z: number }, le
         for (let x = tree.x - 1; x <= tree.x + size; x++) {
             for (let z = tree.z - 1; z <= tree.z + size; z++) {
                 if (!isBesideTree(x, z, tree)) continue;
-                const pair = twins.some(t => t.kind === tree.kind && (t.x !== tree.x || t.z !== tree.z) && isBesideTree(x, z, t));
+                const gap = Math.min(...twins.filter(t => t.kind === tree.kind && (t.x !== tree.x || t.z !== tree.z)).map(t => {
+                    if (isBesideTree(x, z, t)) return 0;
+                    const far = Math.max(t.x - x, x - (t.x + size - 1), t.z - z, z - (t.z + size - 1));
+                    return Math.max(1, far - 1);
+                }));
                 const rolls = (tree.kind === 'normal' ? 1 : 8) / p;
                 const walk = Math.ceil(Math.max(Math.abs(x - me.x), Math.abs(z - me.z)) / 2);
-                // After this tree falls, the next one needs a walk of about 4 ticks, or 1 tick from a stand that touches a second tree.
-                out.push({ tree, x, z, score: xp * p * rolls / (rolls * ticksPerRoll + walk + (pair ? 1 : 4)) });
+                // After this tree falls, the next one needs 1 tick and the walk to it, about 4 ticks at most.
+                out.push({ tree, x, z, score: xp * p * rolls / (rolls * ticksPerRoll + walk + Math.min(4, 1 + Math.ceil(gap / 2))) });
             }
         }
     }
@@ -174,6 +183,19 @@ export function dropSlots(inv: readonly { id: number; slot: number }[]): number[
     return [...inv.filter(i => i.id === OBJ_OAK_LOGS || i.id === OBJ_WILLOW_LOGS), ...normal].map(i => i.slot);
 }
 
+/** No wall on the straight line between the player and a monster, so the spell leaves at once. */
+function inView(a: { x: number; z: number }, b: { x: number; z: number }): boolean {
+    const n = Math.max(Math.abs(b.x - a.x), Math.abs(b.z - a.z));
+    let { x, z } = a;
+    for (let i = 1; i <= n; i++) {
+        const nx = Math.round(a.x + (b.x - a.x) * i / n), nz = Math.round(a.z + (b.z - a.z) * i / n);
+        if ((nx > x && isFlagged(x, z, 0, 0x8)) || (nx < x && isFlagged(x, z, 0, 0x80)) || (nz > z && isFlagged(x, z, 0, 0x2)) || (nz < z && isFlagged(x, z, 0, 0x20))) return false;
+        if (i < n && isFlagged(nx, nz, 0, 0x100)) return false;
+        x = nx; z = nz;
+    }
+    return true;
+}
+
 interface ChopStats { rolls: number; hits: number; tags: number; moves: number; noTree: number; buried: number; idle: number; trek: number }
 
 /** Chop to 99 beside the jail, then at the willows. A monster that swings each 5 ticks and the knife give 2 rolls in 5 ticks. */
@@ -190,7 +212,7 @@ async function chopTo99(s: Session, stop: () => boolean, stats: ChopStats): Prom
     const attackers = new Map<number, number>();
     let target: TreeStand | undefined;
     let walkSent = -99, lastTag = -99, buriedAt = -99, level = 0, levelAt = -99;
-    let tagged = -1;
+    let tagged = -1, tagRunes = -1;
 
     const hitsUpTo = (): Map<number, number> => {
         const hits = new Map<number, number>();
@@ -234,9 +256,9 @@ async function chopTo99(s: Session, stop: () => boolean, stats: ChopStats): Prom
         const attacked = attackers.size > 0;
 
         if (wood === JAIL_WOOD && lvl >= willowFrom && beat.delay < t) {
-            wood = SARIM_WOOD;
+            wood = WILLOW_WOOD;
             const from = s.tick();
-            await walkWaypointsSafe(s, [[WILLOW_STAND.x, WILLOW_STAND.z, 1]], stop);
+            await walkWaypointsSafe(s, [[KNIGHT_VIEW.x, KNIGHT_VIEW.z, 2]], stop);
             stats.trek = s.tick() - from;
             beat = { delay: -1, chopping: false };
             applied = s.tick();
@@ -244,6 +266,7 @@ async function chopTo99(s: Session, stop: () => boolean, stats: ChopStats): Prom
             target = undefined;
             hitsUpTo();
             attackers.clear();
+            lastTag = -99;
             continue;
         }
 
@@ -260,6 +283,7 @@ async function chopTo99(s: Session, stop: () => boolean, stats: ChopStats): Prom
         if (!target || !same(target.tree) || (levelAt === now && better)) {
             target = rankStands(up, pos, level, attacked ? 2.5 : 3).find(c => {
                 if (!guarded && !outOfGuardReach(c.x, c.z)) return false;
+                if (wood === WILLOW_WOOD && !inKnightReach(c.x, c.z)) return false;
                 if (wallTowards(c.x, c.z, c.tree)) return false;
                 const key = `${c.x},${c.z}`;
                 if (!reach.has(key)) {
@@ -286,11 +310,13 @@ async function chopTo99(s: Session, stop: () => boolean, stats: ChopStats): Prom
         const potion = inv.find(i => (PRAYER_POTION_IDS as readonly number[]).includes(i.id));
         let input: HitBeatInput = 'none', busy = false;
 
+        const drink = (at: number) => {
+            if ((prayer?.level ?? 0) > at || !potion || (prayer?.baseLevel ?? 1) < PROTECT_LEVEL) return;
+            acts.push({ type: 'useInventoryItem', slot: potion.slot, optionIndex: potion.optionsWithIndex?.find(o => /^drink$/i.test(o.text))?.opIndex ?? 1, reason: 'SDK' });
+        };
         const clear = () => {
             input = 'clear';
-            if ((prayer?.level ?? 0) <= 15 && potion && (prayer?.baseLevel ?? 1) >= PROTECT_LEVEL) {
-                acts.push({ type: 'useInventoryItem', slot: potion.slot, optionIndex: potion.optionsWithIndex?.find(o => /^drink$/i.test(o.text))?.opIndex ?? 1, reason: 'SDK' });
-            }
+            drink(15);
             drop(3);
             // No script takes an axe on a rune, so the server only ends the interaction.
             if (acts.length === 0) acts.push({ type: 'useItemOnItem', sourceSlot: slotOfId(s, OBJ_RUNE_AXE)!, targetSlot: slotOfId(s, OBJ_AIR_RUNE)!, reason: 'SDK' });
@@ -299,13 +325,18 @@ async function chopTo99(s: Session, stop: () => boolean, stats: ChopStats): Prom
         if (!guarded && (prayer?.baseLevel ?? 1) >= PROTECT_LEVEL && (prayer?.level ?? 0) > 0) {
             acts.push({ type: 'togglePrayer', prayerIndex: PROTECT_FROM_MELEE_PRAYER, reason: 'SDK' });
         }
-        if (!target || !tree) {
+        const cast = tagRunes >= 0 && itemQty(s, OBJ_MIND_RUNE) < tagRunes;
+        if (cast || now - lastTag > 5) tagRunes = -1;
+        if (tagRunes >= 0) {
+            // A click or a step in this time ends the spell before it leaves.
+            beat = { delay: t + 5, chopping: false };
+        } else if (!target || !tree) {
             stats.noTree++;
             if (attacked || beat.chopping) clear();
         } else if (!isBesideTree(pos.x, pos.z, tree)) {
             const steps = Math.max(Math.abs(target.x - pos.x), Math.abs(target.z - pos.z));
             busy = true;
-            if (beat.delay === t) { click(); input = 'click'; } else if (now - walkSent > 6) {
+            if (beat.delay === t) { click(); input = 'click'; } else if (now - walkSent > 6 || (hits.size > 0 && now > walkSent)) {
                 stats.moves++;
                 walkSent = now;
                 acts.push({ type: 'walkTo', x: target.x, z: target.z, running: true, reason: 'SDK' });
@@ -326,7 +357,7 @@ async function chopTo99(s: Session, stop: () => boolean, stats: ChopStats): Prom
             stats.buried++;
         } else {
             const prey = !attacked && guarded && now - lastTag > 14 && beat.delay < t && itemQty(s, OBJ_MIND_RUNE) > 0
-                ? st.nearbyNpcs.filter(n => /^(black knight|jail guard)$/i.test(n.name) && n.hp !== 0 && n.distance <= 8 && !(n.index === tagged && now - lastTag < 40))
+                ? st.nearbyNpcs.filter(n => /^(black knight|jail guard)$/i.test(n.name) && n.hp !== 0 && n.distance <= 9 && !(n.index === tagged && now - lastTag < 25) && inView(pos, n))
                     .sort((a, b) => a.distance - b.distance)[0]
                 : undefined;
             if (prey) {
@@ -335,6 +366,7 @@ async function chopTo99(s: Session, stop: () => boolean, stats: ChopStats): Prom
                 input = 'clear';
                 lastTag = now;
                 tagged = prey.index;
+                tagRunes = itemQty(s, OBJ_MIND_RUNE);
                 stats.tags++;
             } else {
                 input = planHitBeat(beat, t, swings);
@@ -342,6 +374,7 @@ async function chopTo99(s: Session, stop: () => boolean, stats: ChopStats): Prom
                 if (input === 'clear') clear();
                 else if (input === 'click') { if (inv.length >= 22) drop(2); click(); }
                 else if (input === 'knife') {
+                    drink(8);
                     if (inv.length >= 22) drop(1);
                     cut();
                     click();
@@ -408,7 +441,7 @@ if (import.meta.main) {
 
         if (main.sdk.getState()?.dialog?.isOpen || main.sdk.getState()?.modalOpen) await main.direct({ type: 'closeModal', reason: 'SDK' });
         // Leave the attacker before the logout: a hit refuses it for 10 seconds.
-        await main.bot.walkTo(3048, 3172, 2);
+        await main.bot.walkTo(3086, 3247, 2);
         await waitTicks(main, 10);
         if (!helperSettled) await Promise.race([helperDone, waitTicks(main, 4)]);
     } catch (error) {
