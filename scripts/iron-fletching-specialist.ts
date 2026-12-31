@@ -1410,9 +1410,7 @@ async function loadRuntime(): Promise<RuntimeDeps> {
     ]);
     // The two guards of a solo run: only spawns and own piles from the ground, and no shop buy that ends the status.
     const attachIronmanShopGuard = (s: Session): (() => void) => {
-        writeSync(1, 'TRACE loot-guard\n');
         loot.attachOwnKillLootGuard(s);
-        writeSync(1, 'TRACE shop-guard\n');
         return gateMod.hasIronmanLossGate(s.client) ? shopGuard.attachIronmanShopGuard(s, { account: s.name }) : () => {};
     };
     const stealAtBakerTuck = tuck.stealAtBakerTuck;
@@ -1443,9 +1441,8 @@ function readSnapshot(s: Session): AccountSnapshot {
     const x = p?.worldX ?? 0;
     const z = p?.worldZ ?? 0;
     const level = p?.level ?? 0;
-    const varp281 = (s.client as { var?: number[] } | undefined)?.var?.[281];
-    const onTutorial = (typeof varp281 === 'number' ? varp281 < 1000 : false)
-        || (x >= 3060 && x <= 3150 && z >= 3060 && z <= 3140);
+    // By the tile alone: the client does not hold the tutorial varp of a player who finished or skipped the tutorial.
+    const onTutorial = x >= 3050 && x <= 3160 && z >= 3050 && z <= 3140;
     const inv: InvItem[] = (s.sdk.getInventory() ?? []).map(i => ({ id: i.id, slot: i.slot, count: i.count, name: i.name }));
     const worn = ((st?.equipment ?? []) as { id?: number }[]).filter((e): e is { id: number } => typeof e?.id === 'number');
     const bank = ((s.bankView?.() ?? st?.bank?.items ?? []) as { id: number; count: number }[]);
@@ -1527,7 +1524,6 @@ export async function runIronFletchingSpecialist(
         : { ...(await loadRuntime()), ...depsOverride };
     const runStartMs = Date.now();
     let s = await rt.openBot(account);
-    writeSync(1, 'TRACE opened\n');
     let detachShopGuard = rt.attachIronmanShopGuard?.(s);
 
     let onlineBeforeRelog = 0;
@@ -1539,7 +1535,6 @@ export async function runIronFletchingSpecialist(
     let ironAxeUnavailable = false;
     let lastMsgMark = -1;
 
-    writeSync(1, 'TRACE guards-done\n');
     const dispatcher = new TickAheadDispatcher();
     const tracker: ProgressTrackerState = { lastKey: '', lastProgressTick: 0 };
 
@@ -1730,10 +1725,16 @@ export async function runIronFletchingSpecialist(
     let tracedPhase = '';
     // writeSync: a line must reach the log even when the event loop stands still.
     const trace = (line: string) => writeSync(1, `TRACE ${line}\n`);
-    trace('loop-start');
+
+    let lastLoopTick = -1;
+    let sameTickPasses = 0;
 
     try {
         while (!isStopped()) {
+            // A step that returns with no wait must not hold the event loop: the world tick could not arrive.
+            sameTickPasses = s.tick() === lastLoopTick ? sameTickPasses + 1 : 0;
+            lastLoopTick = s.tick();
+            if (sameTickPasses >= 3) await rt.waitTicks(s, 1);
             const activeCfg = ironAxeUnavailable ? { ...cfg, buyIronAxe: false } : cfg;
             const snap = readSnapshot(s);
             const phase = determinePhase(snap, activeCfg);
