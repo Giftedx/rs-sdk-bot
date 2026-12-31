@@ -1,7 +1,8 @@
-// Death Plateau takes 10 trout. No shop sells them, so an account whose fish are gone catches them: feathers from Roachey
-// in the Fishing Guild, the river spots south-west of it, and a fire on the bank. The salmon caught with them are meals
-// for the quests after it, and `meals` asks for a number of them: a run without a meal came to Arrg at 65 of 99.
-// A trip for meals alone is left out when a tool or the feathers are missing. It ends at the river: eadgar-prep.ts, the next step, banks in Ardougne.
+// Death Plateau takes 10 trout. No shop sells them, so an account whose fish are gone catches them: feathers from the nearest
+// shop, and a rod if it has none, the river spots south-west of the Fishing Guild, and a fire on the bank. The salmon caught
+// with them are meals for the quests after it, and `meals` asks for a number of them: a run without a meal came to Arrg at 65
+// of 99. A trip for meals alone is left out when a tool or the feathers are missing. It ends at the river: eadgar-prep.ts, the
+// next step, banks in Ardougne.
 // Usage: bun scripts/route/river-trout.ts <account> [trout=10] [meals=0]
 import { getWorld } from '../../packages/core/src/bot';
 import { countById } from '../../packages/core/src/inventory-count';
@@ -53,11 +54,14 @@ export async function runRiverTrout(account: string, want = 10, meals = 0): Prom
             await depositAllExcept(h, new Set([COINS, ROD, FEATHER, KNIFE, LOGS, TINDERBOX, TROUT, RAW_TROUT, RAW_SALMON]));
             await withdrawIdsChecked(h, riverKit(q.cnt, (id) => bank[id] ?? 0));
             await closeBankChecked(h);
-            for (const id of [ROD, TINDERBOX, LOGS]) if (!q.has(id)) await q.fail(`river trout: no item ${id}`);
+            for (const id of [TINDERBOX, LOGS]) if (!q.has(id)) await q.fail(`river trout: no item ${id}`);
             const feathers = TROUT_FEATHERS - q.cnt(FEATHER);
-            const buy = feathers > 0 ? sellerBuy(FEATHER, feathers, { x: q.pos()!.worldX, z: q.pos()!.worldZ, level: q.lvl() }) : null;
-            const why = buy ? await buyFromShops(q.s, await getWorld(), [{ ...buy, atLeast: Math.min(want, feathers) }]) : null;
-            if (why && short()) await q.fail(`river trout feathers: ${why}`);
+            const at = { x: q.pos()!.worldX, z: q.pos()!.worldZ, level: q.lvl() };
+            const rod = q.has(ROD) ? null : sellerBuy(ROD, 1, at), buy = feathers > 0 ? sellerBuy(FEATHER, feathers, at) : null;
+            // Each shop with a fly fishing rod sells feathers too.
+            const buys = [...(rod ? [rod] : []), ...(buy ? [{ ...buy, atLeast: Math.min(want, feathers) }] : [])];
+            const why = buys.length ? await buyFromShops(q.s, await getWorld(), buys) : null;
+            if (why && short()) await q.fail(`river trout rod and feathers: ${why}`);
             if (why) console.log(`RIVER_TROUT no feathers for the meals: ${why}`);
             else await q.travel('to the river', { ...RIVER, level: 0, tol: 3 });
             const started = q.s.tick();

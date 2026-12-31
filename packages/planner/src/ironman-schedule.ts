@@ -804,7 +804,7 @@ export function loadIronmanSeeds(mode: Mode, path = IRONMAN_SEEDS_FILE): string[
 }
 
 /** New runs that play the stored order of an older run. An entry of the account's own wins. */
-export const IRONMAN_ORDER_OF: Readonly<Record<string, string>> = { HaggisBTW: 'HaggisAgain', HaggisNew: 'HaggisAgain', WeeHaggis: 'HardRockCafe', HaggisLuck: 'NextSafe', HaggisUnluck: 'NextSafe', HaggisIronSm: 'SmithOnly', HaggisIronPr: 'PrayOnly', HaggisIronCk: 'CookOnly' };
+export const IRONMAN_ORDER_OF: Readonly<Record<string, string>> = { HaggisBTW: 'HaggisAgain', HaggisNew: 'HaggisAgain', WeeHaggis: 'HardRockCafe', HaggisLuck: 'NextSafe', HaggisUnluck: 'NextSafe', HaggisIronSm: 'SmithOnly', HaggisIronPr: 'PrayOnly', HaggisIronSl: 'SlayOnly', HaggisIronRc: 'RuneOnly', HaggisIronCk: 'CookOnly' };
 
 /** The name in the seeds file whose order and cuts `account` plays. Its practice proof in ready-rows.json has this name too. */
 export function ironmanOrderName(account: string, path = IRONMAN_SEEDS_FILE): string {
@@ -1771,6 +1771,10 @@ const ECTO_TICKS = 460, ECTO_PRAYER_XP = 8 * (7_200 - 1_800);
 const SCIMITAR_PACE = 74_460 / 64_007, SCIMITAR_TRIP_TICKS = 390;
 /** The 102,000 coins of the scimitar (mm-helpers.ts DRAGON_SCIMITAR_COINS) less the 30,500 of the dagger, and 2,250 for air runes (plan-row-live.ts SCIMITAR_AIR_COINS). */
 export const SCIMITAR_EXTRA_COINS = 73_750;
+/** Pirate's Treasure, Goblin Diplomacy, Ernest the Chicken and Black Knight's Fortress, which the row of Rune Mysteries leaves out. */
+const SLAY_LATE_QUEST_TICKS = 2_270;
+/** Lost City from Draynor after Monkey Madness (ESTIMATE). */
+const LOST_CITY_TICKS = 900;
 export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
     // A dragon scimitar from Ape Atoll for the Slayer row in place of the dragon dagger: 71,500 coins more, and 2,250 for the 250 air runes of the grind.
     'slayer-scimitar': {
@@ -1807,6 +1811,31 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
     // An account for the Cooking board alone: one script from the tutorial to Cooking 99 (extra:iron-cooking-full).
     'cooking-board': { rows: {
         'cook-catherby': ({ coins: _, calibration: _calibration, strict: _strict, setupTicks: _setup, ...row }) => ({ ...row, requires: [], train: { ...row.train!, xpPerTick: { ...row.train!.xpPerTick, floor: 171, realistic: 165 } } }),
+    } },
+    // An account for the Smithing board alone: the two lamps of One Small Favour and its weather vane in place of the iron
+    // (plan-stages.ts smith-lamps). The rate is the XP that is left after the two desert picks over the ticks of the row.
+    'smith-lamps': { rows: {
+        'smith-iron-furnace': ({ setupTicks: _setup, ...row }) => ({ ...row, train: { ...row.train!, xpPerTick: { floor: 40, realistic: 38, evidence: 'ESTIMATE',
+            source: 'extra:favour-iron-smith (hosted run 52912554287): 4,957 to 6,380 ticks for the quest, and about 6,000 on paper for the quests that open it' } } }),
+    } },
+    // An account for the Runecraft board alone (plan-stages.ts rune-board). The rate is the XP over the ticks of the row with its quests.
+    'rune-board': { rows: {
+        'rune-mysteries': row => ({ ...row, qp: 1, ticks: { ...row.ticks!, floor: 460, realistic: 500 } }),
+        'family-crest': row => work(SLAY_LATE_QUEST_TICKS)({ ...row, qp: (row.qp ?? 0) + 14 }),
+        'shilo-village': ({ minLevel: { agility: _, crafting: _own, ...minLevel } = {}, ...row }) => work(1_050)(moreXp('agility', xpForLevel(36))({ ...row, minLevel })),
+        // Level 21 guards against an account with Defence 1 and food.
+        'body-talisman': ({ minLevel: _, ...row }) => row,
+        'rc-fire-yanille': ({ minLevel: _, ...row }) => ({
+            ...row, requires: ['rune-mysteries', 'rune-pickaxe', 'body-talisman', 'plague-city', 'lundail-runes', 'shilo-village', 'knights-sword'],
+            train: { ...row.train!, xpPerTick: { floor: 34, realistic: 33, evidence: 'ESTIMATE', source: 'extra:rc-row (hosted run 52634466204) with 2,000 ticks for the troll quests, 1,000 for Magic 51 and 3,000 for low levels' } },
+        }),
+    } },
+    // An account for the Slayer board alone: the quests that open One Small Favour, Monkey Madness and Lost City, then Slayer.
+    // The river gives the food, so the row needs no Cooking 99.
+    'slay-board': { rows: {
+        'rune-mysteries': row => ({ ...row, qp: 1, ticks: { ...row.ticks!, floor: 460, realistic: 500 } }),
+        'family-crest': row => work(SLAY_LATE_QUEST_TICKS)({ ...row, qp: (row.qp ?? 0) + 14 }),
+        'slayer-99': row => ({ ...setup(LOST_CITY_TICKS)(row), requires: ['monkey-madness', 'shilo-village', 'knights-sword', 'rune-mysteries', 'wc-36-unlock', 'lundail-runes'] }),
     } },
     // 38 laws at Lundail, and those of the later rows from Tutab inside Monkey Madness.
     'tutab-laws': { rows: { 'lundail-runes': row => ({ ...row, coins: { ...row.coins!, cost: Math.max(0, (row.coins!.cost ?? 0) - TUTAB_LAWS_LUNDAIL_COINS) } }),

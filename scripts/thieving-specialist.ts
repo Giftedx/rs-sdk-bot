@@ -338,7 +338,7 @@ export async function runArdougneStunRelogThieving(opts: {
             continue;
         }
 
-        const tier = st.player.worldX >= 3150
+        const tier = st.player.worldX >= 3000
             ? { ...selectPickpocketTier(1), anchor: { x: 3222, z: 3222 } }
             : selectPickpocketTier(lvl);
 
@@ -346,9 +346,10 @@ export async function runArdougneStunRelogThieving(opts: {
         const msgs = st.gameMessages ?? [];
         const newMsgs = msgs.filter(m => msgMark(m) > lastMsgMark);
         lastMsgMark = latestMark(msgs, lastMsgMark);
-        const stallHit = lvl >= 5 && lvl < 55 && st.player.hp < prevHp;
+        const stalls = lvl >= 5 && lvl < 55 && process.env.THIEVING_STALLS !== '0';
+        const stallHit = stalls && st.player.hp < prevHp;
         prevHp = st.player.hp;
-        const stallAlert = lvl >= 5 && lvl < 55 && (stallHit || newMsgs.some(m => /hands off there|you're the one who stole|guards guards|during combat/i.test(m.text)));
+        const stallAlert = stalls && (stallHit || newMsgs.some(m => /hands off there|you're the one who stole|guards guards|during combat/i.test(m.text)));
         if (stallAlert) {
             // Guards in Ardougne Market put the player in combat (blocking logout for 16t); eat and step out of guard range instead of logout.
             if (foodBitesCount(main) >= 1 && st.player.hp <= 5) {
