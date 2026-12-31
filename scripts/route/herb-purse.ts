@@ -22,6 +22,7 @@ import { planFirstBankedStandardTeleport, type BankTownTeleport } from '../../pa
 import { dropSlotsBurst } from '../../packages/workers/src/gather/knife-reset';
 import { bankCounts, coinsMissing, depositAllExcept, fromBank, openBankChecked, prepHandle, withdrawIdsChecked } from '../../packages/workers/src/quest/prep-utils';
 import { leaveJogreCave } from '../generated/jogre-cave';
+import { quietWay } from '../generated/quiet-way';
 import { openQuest } from '../generated/quest-lib';
 
 const COINS = 995;
@@ -116,6 +117,7 @@ export async function runHerbPurse(account: string, level: number, cap: number, 
             await q.converse([/yes, i'll enter the cave/i], inCave, 20);
             if (!inCave()) await q.fail('the cave entrance did not open');
         }
+        if (combat <= JOGRE_IGNORES_ABOVE) await quietWay(q, 'to the wall', [wall]);
         console.log(`PURSE_START ${JSON.stringify({ ticks: s.tick() - start, herblore: xp(), wall: `${wall.x},${wall.z}`, slots: purseSlots(pack()) })}`);
         return runPurseWall(s, { wall, targetXp, deadline: start + cap, food: () => !!q.meal() });
     };
