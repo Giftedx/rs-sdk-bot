@@ -1,5 +1,5 @@
 // Fresh-account 1-to-99 Prayer specialist using Amulet of Glory -> Edgeville Bank,
-// 1-tick blind bank reloads (InvButton4 + own-tile MoveClick + OpHeld1), 1-tick look-ahead
+// 1-tick bank reloads sent ahead (InvButton4 + own-tile MoveClick + OpHeld1), 1-tick look-ahead
 // tick-first packet dispatch, instant late-click resync, and a safe bank fallback path to 99.
 import type { Session } from '../packages/core/src/inprocess';
 import { componentId } from '../packages/core/src/logout';
@@ -685,6 +685,8 @@ export async function runPrayerExternal(
 }
 
 if (import.meta.main) {
+    // The account drops used glories. The pick-up helper of the bot ran after them and cost 15 ticks (hosted run 53026841389).
+    process.env.LOOT_WATCH ??= '0';
     const cfg = parseSpecialistArgs(process.argv.slice(2), process.env, {
         cap: 1350,
         target: 99,

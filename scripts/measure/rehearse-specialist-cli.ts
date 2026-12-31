@@ -143,7 +143,7 @@ export function aggregateKitBank(items: readonly { id: number; count: number }[]
 }
 
 interface SpecialistSupplierDef {
-    readonly script: 'scripts/agility-camp-route.ts' | 'scripts/aio-logistics.ts' | 'scripts/companion-caster.ts' | 'scripts/companion-thrower.ts' | 'scripts/firemaking-jogre.ts' | 'scripts/measure/specialist-combat-quests-cases.ts' | 'scripts/thieving-knockout-specialist.ts';
+    readonly script: 'scripts/agility-camp-route.ts' | 'scripts/aio-logistics.ts' | 'scripts/companion-caster.ts' | 'scripts/companion-thrower.ts' | 'scripts/firemaking-jogre.ts' | 'scripts/measure/specialist-combat-quests-cases.ts' | 'scripts/prayer-specialist.ts' | 'scripts/thieving-knockout-specialist.ts';
     readonly args: readonly string[];
     readonly env?: Readonly<Record<string, string>>;
     readonly save: () => SaveConfig;

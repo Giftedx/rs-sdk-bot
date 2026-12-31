@@ -1,5 +1,5 @@
 // Pure route constants, wire encoders, and 1-tick look-ahead state machine for the normal 1-to-99 Prayer route:
-// Tutorial Island skip -> Lumbridge ordinary trade (Glory(4) + 555 noted dragon bones) -> Edgeville Bank 1t blind reloads.
+// Tutorial Island skip -> Lumbridge ordinary trade (Glory(4) + 555 noted dragon bones) -> Edgeville Bank bank reloads of one tick.
 // Zero vendor/ or packages/workers/ imports so unit tests run standalone without a game server.
 
 // Engine & content truth (server/engine/src/engine/entity/Player.ts:79-89, WorldConfig.ts:103, bones.obj:83, bury_bone.rs2:10).

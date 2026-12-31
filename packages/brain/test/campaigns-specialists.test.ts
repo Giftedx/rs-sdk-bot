@@ -73,9 +73,9 @@ describe('Declarative specialist Campaign specs & manifest loading', () => {
         const boardKeys = Object.keys(SPECIALIST_BOARDS).sort();
         const specKeys = SPECIALIST_CAMPAIGN_SPECS.map((s) => s.account).sort();
         expect(specKeys).toEqual(boardKeys);
-        expect(SPECIALIST_CAMPAIGN_SPECS).toHaveLength(44);
+        expect(SPECIALIST_CAMPAIGN_SPECS).toHaveLength(47);
         expect(RETIRED_SPECIALIST_CAMPAIGN_SPECS).toHaveLength(4);
-        expect(ALL_SPECIALIST_CAMPAIGN_SPECS).toHaveLength(48);
+        expect(ALL_SPECIALIST_CAMPAIGN_SPECS).toHaveLength(51);
 
         for (const name of RESERVED_ACCOUNTS) {
             expect(isReservedSpecialistAccount(name)).toBe(true);
@@ -188,7 +188,10 @@ describe('Declarative specialist Campaign specs & manifest loading', () => {
 
         const bigboner = SPECIALIST_CAMPAIGN_BY_ACCOUNT.get('bigboner')!;
         expect(bigboner.defaultEnv).toEqual({ CAP: '1500' });
-        expect(bigboner.requiredSupplies).toEqual([{ itemId: 536, itemName: 'Dragon bones', count: 555, stage: 'Prayer' }]);
+        expect(bigboner.requiredSupplies).toEqual([
+            { itemId: 536, itemName: 'Dragon bones', count: 555, stage: 'Prayer' },
+            { itemId: 1712, itemName: 'Amulet of glory(4)', count: 1, stage: 'Prayer' },
+        ]);
 
         const castmyload = SPECIALIST_CAMPAIGN_BY_ACCOUNT.get('castmyload')!;
         expect(castmyload.defaultEnv).toEqual({ CAP: '2500' });
@@ -224,7 +227,7 @@ describe('Declarative specialist Campaign specs & manifest loading', () => {
         const manifests = loadCampaignManifests({ root: tempRoot, now: NOW });
         // Haggis plus the active specialists: a recycled specialist (it has logged in) gets no specialist campaign.
         expect(manifests).toHaveLength(1 + Object.keys(SPECIALIST_BOARDS).length - RECYCLED_SPECIALISTS.length);
-        expect(manifests).toHaveLength(34);
+        expect(manifests).toHaveLength(37);
         for (const name of RECYCLED_SPECIALISTS) expect(manifests.some((c) => c.account === name)).toBe(false);
 
         const blood = manifests.find((c) => c.account === 'fullblooded')!;

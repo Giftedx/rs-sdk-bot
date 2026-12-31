@@ -169,7 +169,7 @@ test('all ready specialists construct valid --specialist segments matching board
         CutMyJewels: 122,
         GrindMyHerb: 372,
         CastMyLoad: 1236,
-        BigBoner: 1143,
+        BigBoner: 1148,
         SteelRod: 1056,
         Mineshafted: 3557,
         Polevaulter: 5321,
