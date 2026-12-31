@@ -105,9 +105,9 @@ const SWING = 5;
 /** The server moves a running player 2 tiles in a tick, then tries the click again in the same tick. */
 const RUN_STEPS = 2;
 
-/** The swings of a known beat hit the prayer only in their own tick, so it is off in the others. It stays on for the tick before, against a late click. */
+/** A monster reads the prayer in the tick of its swing, and the prayer drains only in the ticks when it is on. So it is on for a swing, for an overdue swing, and while no beat is known. */
 export function wantsPrayer(attackers: readonly number[], t: number): boolean {
-    return attackers.length === 0 || attackers.some(hit => t - hit >= SWING - 1);
+    return attackers.length === 0 || attackers.some(hit => t - hit >= SWING);
 }
 
 export function isBesideTree(px: number, pz: number, t: Tree): boolean {
@@ -346,11 +346,6 @@ async function chopTo99(s: Session, stop: () => boolean, stats: ChopStats): Prom
             if (acts.length === 0) acts.push({ type: 'useItemOnItem', sourceSlot: slotOfId(s, OBJ_RUNE_AXE)!, targetSlot: slotOfId(s, OBJ_AIR_RUNE)!, reason: 'SDK' });
         };
 
-        const hp = s.sdk.getSkill('Hitpoints')?.level ?? 1;
-        const wantOn = wood === JAIL_WOOD || hp <= 6 || wantsPrayer(attackers, t);
-        if (guarded !== wantOn && (prayer?.baseLevel ?? 1) >= PROTECT_LEVEL && (prayer?.level ?? 0) > 0) {
-            acts.push({ type: 'togglePrayer', prayerIndex: PROTECT_FROM_MELEE_PRAYER, reason: 'SDK' });
-        }
         const cast = tagRunes >= 0 && itemQty(s, OBJ_MIND_RUNE) < tagRunes;
         if (cast || now - lastTag > 5) tagRunes = -1;
         if (tagRunes >= 0) {
@@ -408,6 +403,14 @@ async function chopTo99(s: Session, stop: () => boolean, stats: ChopStats): Prom
                     acts.push({ type: 'closeModal', reason: 'SDK' });
                 } else if (st.dialog?.isOpen || st.modalOpen || now - levelAt <= 1) acts.push({ type: 'closeModal', reason: 'SDK' });
             }
+        }
+        // The prayer click ends the chop, as a clear does. So it goes in a tick that ends or starts the chop, and first in that tick.
+        const hp = s.sdk.getSkill('Hitpoints')?.level ?? 1;
+        const needs = (at: number) => wood === JAIL_WOOD || hp <= 8 || wantsPrayer(attackers, at);
+        const free = input !== 'none' || (!beat.chopping && !busy && tagRunes < 0);
+        if ((prayer?.baseLevel ?? 1) >= PROTECT_LEVEL && (prayer?.level ?? 0) > 0 && (guarded ? free && !needs(t) && !needs(t + 1) : needs(t) || (free && needs(t + 1)))) {
+            acts.unshift({ type: 'togglePrayer', prayerIndex: PROTECT_FROM_MELEE_PRAYER, reason: 'SDK' });
+            if (input === 'none' && beat.chopping) input = 'clear';
         }
         if (acts.length === 0) stats.idle++;
         if (trace && now - start < trace) {

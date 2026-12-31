@@ -46,9 +46,9 @@ test('the beat tells two attackers apart, and an overdue swing keeps its attacke
     expect(nextSwings([100], 107, true)).toEqual([105]);
 });
 
-test('the prayer is on for the tick of a swing, the tick before it, and while no beat is known', () => {
+test('the prayer is on for the tick of a swing, for an overdue swing, and while no beat is known', () => {
     expect(wantsPrayer([], 100)).toBe(true);
-    expect([101, 102, 103, 104, 105].map(t => wantsPrayer([100], t))).toEqual([false, false, false, true, true]);
+    expect([101, 102, 103, 104, 105].map(t => wantsPrayer([100], t))).toEqual([false, false, false, false, true]);
     expect(wantsPrayer([100], 107)).toBe(true);
-    expect([106, 107].map(t => wantsPrayer([102, 105], t))).toEqual([true, true]);
+    expect([106, 107, 110].map(t => wantsPrayer([102, 105], t))).toEqual([false, true, true]);
 });
