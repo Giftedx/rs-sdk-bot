@@ -1,19 +1,19 @@
 // Iron Man, new account to 99 Cooking with no supply from another player.
 // 1. Pickpocket men in Lumbridge for the two boat fares (60 coins).
 // 2. Sail Port Sarim, Musa Point, Brimhaven, Ardougne. Pickpocket warriors, guards and knights for the fish money.
-// 3. Bank the coins in Ardougne and die there: the respawn in Lumbridge is far shorter than the two boats back.
-// 4. Take the coins from the Draynor bank, chop normal logs beside Gerrant's shop, and cook his raw sardines on a fire
-//    inside the shop. Each sardine is 40 XP before the 25x rate at level 1 (cooking_generic.dbrow raw_sardine).
+//    The food comes from the Baker's shop. A theft at his stall would close that shop for 1,500 ticks (baker-tuck.ts).
+// 3. Sail back to Port Sarim with the coins.
+// 4. Chop normal logs beside Gerrant's shop, and cook his raw sardines on a fire inside the shop. Each sardine is 40 XP before the 25x rate at level 1 (cooking_generic.dbrow raw_sardine).
 // Usage: bun scripts/ironman-cooking-specialist.ts <account> [FROM=full|ardougne|cook] [CAP=7000]
 import { existsSync } from 'node:fs';
-import { ensureBankOpen } from '../packages/core/src/bank-trip';
+import { disembark, sail } from '../packages/core/src/boat';
 import { hasIronmanLossGate } from '../packages/core/src/ironman-loss-gate';
 import type { Session } from '../packages/core/src/inprocess';
 import { waitUntil } from '../packages/core/src/ticks';
 import { attachIronmanShopGuard } from '../packages/workers/src/market/ironman-shop-guard';
-import { navigateWorld, restockAtBank } from '../packages/workers/src/shared/specialist-common';
+import { burstShopBuy } from '../packages/workers/src/gather/foraging';
 import {
-    chebDist, closeWithin, dismissModalsAndDialogs, finish, itemQty, logoutSession, openBot, sailBrimhavenToArdougne,
+    chebDist, closeWithin, finish, foodBitesCount, itemQty, logoutSession, openBot,
     skipTutorialFast, waitTicks, walkWaypointsSafe,
 } from './gathering-specialist-lib';
 import { runArdougneStunRelogThieving } from './thieving-specialist';
@@ -21,12 +21,16 @@ import { runArdougneStunRelogThieving } from './thieving-specialist';
 export const COINS = 995, AXE = 1351, TINDERBOX = 590, LOGS = 1511;
 export const RAW_SARDINE = 327, SARDINE = 325, BURNT_FISH = 369;
 export const XP_99 = 998_458;
-/** Two fares of 30 coins (sailors.rs2, customs_officer.rs2). */
+export const BREAD = 2309, SHRIMPS = 315;
+/** Two fares of 30 coins, there or back (sailors.rs2, customs_officer.rs2). */
 export const BOAT_COINS = 60;
+/** The coins that end the pockets of Lumbridge: the fares and the first bread. */
+const START_COINS = 100;
 const SHOP = { x: 3014, z: 3223 };
-const ARDOUGNE_BANK = { x: 2655, z: 3283, level: 0 };
-const DRAYNOR_BANK = { x: 3092, z: 3245, level: 0 };
-const KEEP = new Set([COINS, AXE, TINDERBOX, LOGS]);
+/** Tiles inside the shop with no table, shelf, barrel or wall decoration (m47_50.jm2): a fire can stand on each. */
+const FIRE_TILES = [[3015, 3223], [3016, 3223], [3015, 3224], [3016, 3224], [3015, 3225], [3014, 3224], [3014, 3223]] as const;
+const KEEP = new Set([COINS, AXE, TINDERBOX, LOGS, BREAD, SHRIMPS]);
+const SAILOR = [/^yes please/i], CUSTOMS = [/journey on this ship/i, /search away/i, /^ok\.?$/i];
 const USER_EVENTS = 5;
 
 /** Coins for the fish that the remaining XP needs: about 306 coins for 28 fish at a full shelf of 200, and `spare` fish that burn. */
@@ -39,12 +43,13 @@ export function buyChunks(want: number, events = USER_EVENTS): (10 | 5 | 1)[] {
     return out;
 }
 
+const COOK_KIT = new Set([COINS, AXE, TINDERBOX, LOGS, RAW_SARDINE]);
 type Item = { id: number; slot: number };
 /** One cooking tick: the raw fish to use and up to 4 cooked or burnt fish to drop before it, so a drop costs no tick. */
 export function cookTick(inv: readonly Item[], lastSlot: number, events = USER_EVENTS): { raw?: number; drops: number[] } {
     const raws = inv.filter(i => i.id === RAW_SARDINE).map(i => i.slot);
     const raw = raws.find(slot => slot !== lastSlot) ?? raws[0];
-    const drops = inv.filter(i => i.id === SARDINE || i.id === BURNT_FISH).map(i => i.slot).slice(0, raw === undefined ? events : events - 1);
+    const drops = inv.filter(i => !COOK_KIT.has(i.id)).map(i => i.slot).slice(0, raw === undefined ? events : events - 1);
     return { raw, drops };
 }
 
@@ -69,7 +74,10 @@ async function chopLogs(s: Session, want: number, stop: () => boolean): Promise<
             .sort((a, b) => a.distance - b.distance);
         const now = itemQty(s, LOGS);
         const standing = trees.some(l => `${l.x},${l.z}` === target);
-        if (!standing || now > had || s.tick() - since > 40) {
+        // A level-up window ends the chop.
+        const dialog = s.sdk.getDialog()?.isOpen === true;
+        if (dialog) await s.direct({ type: 'closeModal', reason: 'SDK' });
+        if (!standing || now > had || dialog || s.tick() - since > 40) {
             had = now;
             const tree = trees.find(l => (l as { reachable?: boolean }).reachable !== false) ?? trees[0];
             if (tree) {
@@ -130,7 +138,7 @@ export async function cookSardines(s: Session, o: CookOptions): Promise<Record<s
             }
             if (raw === undefined) {
                 for (const slot of drops) await s.direct({ type: 'dropItem', slot, reason: 'SDK' });
-                const left = inv.filter(i => i.id === SARDINE || i.id === BURNT_FISH).length - drops.length;
+                const left = inv.filter(i => !COOK_KIT.has(i.id)).length - drops.length;
                 if (left <= 0 && t - lastTrade >= 4) {
                     const npc = st?.nearbyNpcs.find(n => /^gerrant$/i.test(n.name));
                     const op = npc?.optionsWithIndex.find((x: { text: string }) => /^trade$/i.test(x.text))?.opIndex;
@@ -144,6 +152,17 @@ export async function cookSardines(s: Session, o: CookOptions): Promise<Record<s
                 continue;
             }
             if (!f) {
+                const p = pos(s)!;
+                const fires = (st?.nearbyLocs ?? []).filter(l => /^fire$/i.test(l.name));
+                const clear = FIRE_TILES.filter(([x, z]) => !fires.some(l => l.x === x && l.z === z));
+                if (lastLight < 0 && !clear.some(([x, z]) => x === p.worldX && z === p.worldZ)) {
+                    const [x, z] = clear.sort((a, b) => chebDist({ x: a[0], z: a[1] }, { x: p.worldX, z: p.worldZ }) - chebDist({ x: b[0], z: b[1] }, { x: p.worldX, z: p.worldZ }))[0]!;
+                    await walkWaypointsSafe(s, [[x, z, 0]], o.stop);
+                    if (s.tick() === t) await waitTicks(s, 1);
+                    use.light += s.tick() - t;
+                    if (pos(s)?.worldX !== x || pos(s)?.worldZ !== z) await s.bot.walkTo(x, z, 0);
+                    continue;
+                }
                 if (t - lastLight >= 14) {
                     const box = slotOf(s, TINDERBOX), log = slotOf(s, LOGS);
                     if (box === undefined || log === undefined) throw Error('no tinderbox or log for the fire');
@@ -171,55 +190,33 @@ export async function cookSardines(s: Session, o: CookOptions): Promise<Record<s
     return use;
 }
 
-/** Talks to the Port Sarim seaman, pays 30 coins and leaves the ship at Musa Point. */
-async function sailToKaramja(s: Session, stop: () => boolean): Promise<void> {
-    const landed = () => { const p = pos(s); return !!p && p.level === 1 && chebDist({ x: 2956, z: 3143 }, { x: p.worldX, z: p.worldZ }) <= 8; };
-    for (let i = 0; i < 90 && !stop() && !landed(); i++) {
-        const d = s.sdk.getDialog();
-        if (d?.isOpen && !d.isWaiting) {
-            const yes = d.options.find(x => /^yes please/i.test(x.text));
-            await s.direct({ type: 'clickDialogOption', optionIndex: yes?.index ?? 0, reason: 'SDK' });
-        } else if (!d?.isOpen && i % 15 === 0) await s.bot.talkTo(/^(seaman|captain tobias)/i);
-        await waitTicks(s, 1);
-    }
-    for (let i = 0; i < 20 && !stop() && pos(s)?.level !== 0; i++) {
-        const plank = s.sdk.findNearbyLoc(/^gangplank$/i);
-        const d = s.sdk.getDialog();
-        if (d?.isOpen && !d.isWaiting) await s.direct({ type: 'clickDialogOption', optionIndex: 0, reason: 'SDK' });
-        else if (plank && i % 4 === 0) await s.bot.interactLoc(plank, 'Cross');
-        await waitTicks(s, 1);
-    }
-    if (pos(s)?.level !== 0 || (pos(s)?.worldX ?? 9999) > 2965) throw Error('Port Sarim to Musa Point sailing failed');
+async function boat(s: Session, npc: RegExp, choices: RegExp[], deck: { x: number; z: number }, stop: () => boolean): Promise<void> {
+    const trip = await sail(s, { npc, choices, deck, stop });
+    if (!trip.ok) throw Error(`boat of ${npc.source}: ${trip.detail}`);
+    const ground = await disembark(s, { stop });
+    if (!ground.ok) throw Error(`gangplank of ${npc.source}: ${ground.detail}`);
 }
 
-/** Banks every coin in Ardougne, then loses a fight with a knight. The respawn is in Lumbridge with full run energy. */
-async function bankAndRespawn(s: Session, stop: () => boolean): Promise<void> {
-    await navigateWorld(s, ARDOUGNE_BANK.x, ARDOUGNE_BANK.z, 0, 120);
-    for (let i = 0; i < 6 && !stop() && itemQty(s, COINS) > 0; i++) {
-        await ensureBankOpen(s);
-        const coins = s.sdk.getInventory().find(x => x.id === COINS);
-        if (coins && s.sdk.getState()?.bank?.isOpen) await s.bot.depositItem(coins, -1);
+/** Buys the Baker's bread, slices and cakes. It returns false when the coins do not reach for a useful amount. */
+async function buyBakerFood(s: Session, stop: () => boolean): Promise<boolean> {
+    if (itemQty(s, COINS) < 40) return false;
+    const t0 = s.tick(), before = foodBitesCount(s);
+    await walkWaypointsSafe(s, [[2667, 3307, 2]], stop);
+    for (let i = 0; i < 12 && !stop() && !s.sdk.getState()?.shop?.isOpen; i++) {
+        const baker = s.sdk.getState()?.nearbyNpcs.filter(n => /^baker$/i.test(n.name)).sort((a, b) => a.distance - b.distance)[0];
+        const op = baker?.optionsWithIndex.find((x: { text: string }) => /^trade$/i.test(x.text))?.opIndex;
+        if (baker && op !== undefined && i % 4 === 0) await s.direct({ type: 'interactNpc', npcIndex: baker.index, optionIndex: op, reason: 'SDK' });
         await waitTicks(s, 1);
     }
-    if (itemQty(s, COINS) > 0) throw Error('the coins are not in the bank');
-    await s.bot.closeBank();
-    const inLumbridge = () => near(s, { x: 3222, z: 3219 }, 12);
-    for (let i = 0; i < 400 && !stop() && !inLumbridge(); i++) {
-        const st = s.sdk.getState();
-        const foe = (st?.nearbyNpcs ?? []).filter(n => /^(knight of ardougne|guard)$/i.test(n.name) && n.reachable !== false).sort((a, b) => a.distance - b.distance)[0];
-        const op = foe?.optionsWithIndex.find((x: { text: string }) => /^attack$/i.test(x.text))?.opIndex;
-        if (!st?.player?.combat?.inCombat && i % 5 === 0) {
-            if (foe && op !== undefined) await s.direct({ type: 'interactNpc', npcIndex: foe.index, optionIndex: op, reason: 'SDK' });
-            else await s.bot.walkTo(2661, 3306, 3);
-        }
-        await waitTicks(s, 1);
-    }
-    if (!inLumbridge()) throw Error('no respawn in Lumbridge');
+    for (const item of [/^bread$/i, /^cake$/i, /^chocolate slice$/i]) await burstShopBuy(s, item, 28, stop);
+    await s.direct({ type: 'closeModal', reason: 'SDK' });
+    console.log(`BAKER bites=${before}->${foodBitesCount(s)} coins=${itemQty(s, COINS)} ticks=${s.tick() - t0}`);
+    return foodBitesCount(s) > before;
 }
 
 if (import.meta.main) {
-    // The route holds nothing of value when it fights, and it must lose that fight.
-    for (const guard of ['EAT_GUARD', 'FLEE_GUARD', 'PRAYER_GUARD', 'DEATH_RECOVERY']) process.env[guard] ??= '0';
+    // The pockets eat at their own line, as in thieving-specialist.ts. The Hitpoints floor of the session stays on.
+    for (const guard of ['EAT_GUARD', 'FLEE_GUARD', 'PRAYER_GUARD']) process.env[guard] ??= '0';
     // Stalls pay no coins. The levels up to 55 come from pockets, which do.
     process.env.THIEVING_STALLS ??= '0';
     const args = process.argv.slice(2);
@@ -227,11 +224,11 @@ if (import.meta.main) {
     if (!account) throw Error('usage: bun scripts/ironman-cooking-specialist.ts <account> [FROM=full|ardougne|cook] [CAP=7000]');
     const setting = (key: string, fallback: string) => args.find(a => a.startsWith(`${key}=`))?.slice(key.length + 1) ?? process.env[key] ?? fallback;
     const from = setting('FROM', 'full'), cap = Number(setting('CAP', '7000'));
-    let stopFlag = false, stopReason = '', token = 1, relogging = false, dying = false, done = 0;
+    let stopFlag = false, stopReason = '', token = 1, relogging = false, done = 0;
     const open = async (): Promise<Session> => {
         const mine = token;
         return openBot(account, {
-            onStop: async (_s, why) => { if (mine === token && !(dying && why === 'died')) { stopReason ||= why; stopFlag = true; } },
+            onStop: async (_s, why) => { if (mine === token) { stopReason ||= why; stopFlag = true; } },
             onSessionEnd: async (sess, detail) => { if (!relogging) await finish([sess], false, `unexpected end: ${detail}`); },
         });
     };
@@ -253,8 +250,13 @@ if (import.meta.main) {
             }
         } finally { relogging = false; }
     };
-    const thieve = async (enough: (s: Session) => boolean) => {
-        const r = await runArdougneStunRelogThieving({ main, cap, initialTicks: elapsed(), isStopped: () => stopFlag, relogSession, enough });
+    const guarded = new WeakSet<Session>();
+    const buyFood = async (s: Session, halt: () => boolean) => {
+        if (hasIronmanLossGate(s.client) && !guarded.has(s)) { attachIronmanShopGuard(s, { account: s.name }); guarded.add(s); }
+        return buyBakerFood(s, halt);
+    };
+    const thieve = async (enough: (s: Session) => boolean, food: boolean) => {
+        const r = await runArdougneStunRelogThieving({ main, cap, initialTicks: elapsed(), isStopped: () => stopFlag, relogSession, enough, refill: food ? buyFood : undefined, noStallFood: true });
         main = r.session; done = r.totalTicks; start = main.tick();
         console.log(`THIEVE coins=${itemQty(main, COINS)} level=${r.finalLevel} relogs=${r.relogs} stuns=${r.stuns} attempts=${r.attempts}`);
     };
@@ -265,33 +267,24 @@ if (import.meta.main) {
             await skipTutorialFast(main, stop);
             for (const i of main.sdk.getInventory().filter(x => !KEEP.has(x.id))) await main.direct({ type: 'dropItem', slot: i.slot, reason: 'SDK' });
             phase('tutorial');
-            await thieve(s => itemQty(s, COINS) >= BOAT_COINS);
+            await thieve(s => itemQty(s, COINS) >= START_COINS, false);
             phase('fares');
             await walkWaypointsSafe(main, [[3225, 3240, 3], [3180, 3258, 3], [3100, 3285, 3], [3060, 3265, 3], [3047, 3237, 3], [3029, 3217, 3]], stop);
-            await sailToKaramja(main, stop);
+            await boat(main, /^(seaman|captain tobias)/i, SAILOR, { x: 2956, z: 3143 }, stop);
             await walkWaypointsSafe(main, [[2920, 3160, 5], [2850, 3175, 5], [2800, 3200, 5], [2774, 3228, 3]], stop);
-            await sailBrimhavenToArdougne(main, stop);
+            await boat(main, /^customs officer$/i, CUSTOMS, { x: 2683, z: 3268 }, stop);
             await walkWaypointsSafe(main, [[2654, 3296, 3]], stop);
             phase('ardougne');
         }
         if (from !== 'cook') {
-            const need = Number(setting('COINS', String(sardineCoins(cookXp(main)))));
-            await thieve(s => itemQty(s, COINS) >= need);
+            const need = Number(setting('COINS', String(sardineCoins(cookXp(main)) + BOAT_COINS)));
+            await thieve(s => itemQty(s, COINS) >= need, true);
             phase('coins');
-            // The death ends the session (open.ts), so the route goes on in a new one.
-            dying = true;
-            await bankAndRespawn(main, stop);
-            done = elapsed() + 1;
-            main = await relogSession(main);
-            start = main.tick();
-            dying = false;
-            phase('respawn');
-            await dismissModalsAndDialogs(main, stop);
-            await walkWaypointsSafe(main, [[3225, 3240, 3], [3180, 3258, 3], [3108, 3288, 3], [3104, 3252, 3], [DRAYNOR_BANK.x, DRAYNOR_BANK.z, 2]], stop);
-            await restockAtBank(main, DRAYNOR_BANK, COINS, need, KEEP, stop, main.tick() + 60);
-            if (itemQty(main, COINS) < need) throw Error(`coins missing after the bank: ${itemQty(main, COINS)} of ${need}`);
-            phase('draynor');
-            await walkWaypointsSafe(main, [[3092, 3250, 1], [3060, 3265, 3], [3047, 3237, 3], [3029, 3217, 3], [3014, 3217, 1]], stop);
+            await walkWaypointsSafe(main, [[2679, 3275, 3]], stop);
+            await boat(main, /^captain barnaby$/i, SAILOR, { x: 2775, z: 3234 }, stop);
+            await walkWaypointsSafe(main, [[2774, 3228, 3], [2800, 3200, 5], [2850, 3175, 5], [2920, 3160, 5], [2956, 3146, 3]], stop);
+            await boat(main, /^customs officer$/i, CUSTOMS, { x: 3032, z: 3217 }, stop);
+            for (const i of main.sdk.getInventory().filter(x => ![COINS, AXE, TINDERBOX, LOGS].includes(x.id)).slice(0, USER_EVENTS)) await main.direct({ type: 'dropItem', slot: i.slot, reason: 'SDK' });
             phase('sarim');
         }
         const t0 = main.tick();
