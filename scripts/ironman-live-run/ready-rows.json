@@ -1306,7 +1306,7 @@
    ]
   },
   "RangeOnly": {
-   "practice": "hosted route chains 52945075102 (seeds 7 to 12) and 52945111205 (the same with SIM_LATE_CLICKS=1), IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, --to knight-coins: 12/12 green, no death, at most one relog, Ranged 99 at 9,274 to 9,483 ticks; the account ends after the row ranged-dragons",
+   "practice": "hosted route chains 52946787011 (seeds 7 to 12) and 52946816154 (the same with SIM_LATE_CLICKS=1, segments played in 52946017027 on the same code), IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, --to ranged-dragons: 12/12 green, no death, at most one relog, Ranged 99 at 9,274 to 9,483 ticks; the job of the account must end with --to ranged-dragons, because the next row knight-coins fails for this account",
    "cuts": [
     "camp-99",
     "bone-yard",
