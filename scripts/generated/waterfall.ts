@@ -1220,14 +1220,59 @@ try {
     // So the way in starts after a hit from the rat at the ledge door, which leaves the way back as the only open one.
     // The run from the ledge door to the last spider is 10 ticks, two more than one hit covers. So the first hit covers the
     // walk to the edge of the hall with the rat behind, and the run starts there on the second hit, 4 ticks later.
-    const RAT_WAIT = 30;
+    const RAT_WAIT = 14;
+    // Any attack is a shield. A blocked hit of a rat that walks behind the player often names no attacker.
+    const hitSince = (from: number) => (): number => Math.max(-1, ...((st()?.combatEvents ?? []) as any[])
+        .filter(e => e.type === 'damage_taken' && e.sourceType === 'npc' && e.tick >= from).map(e => e.tick));
+    const attackRat = (rat: any): Promise<unknown> => s.direct({ type: 'interactNpc', npcIndex: rat.index, optionIndex: rat.optionsWithIndex?.find((o: any) => /^attack$/i.test(o.text))?.opIndex ?? 2, reason: 'SDK' });
+    /** Goes a tile at a time while the rat is beside the player, up to the tile where the run starts, or until its last hit wears off. */
+    const leadRat = async (label: string, target: number, to: { x: number; z: number }, next: (x: number, z: number) => { x: number; z: number }, lastHit: () => number): Promise<void> => {
+        let still = 0, was = '';
+        for (let i = 0; i < 40 && !died; i++) {
+            await guard(label);
+            noteDrain(label);
+            const now = s.tick(), me = pos()!, age = now - lastHit(), there = near(to.x, to.z, 0);
+            if (age >= 7 || (there && age <= 1)) break;
+            const rat: any = (st()?.nearbyNpcs ?? []).find((n: any) => n.index === target);
+            const gap = rat ? Math.max(Math.abs((rat.tileX ?? rat.x) - me.worldX), Math.abs((rat.tileZ ?? rat.z) - me.worldZ)) : 0;
+            still = was === `${me.worldX},${me.worldZ}` && gap <= 1 ? still + 1 : 0;
+            was = `${me.worldX},${me.worldZ}`;
+            if (gap <= 1 && !there) {
+                const goal = next(me.worldX, me.worldZ), dx = Math.sign(goal.x - me.worldX), dz = Math.sign(goal.z - me.worldZ);
+                // A corner can shut the slanted step.
+                const [sx, sz] = still < 2 || !dx || !dz ? [dx, dz] : still % 2 ? [dx, 0] : [0, dz];
+                await s.direct({ type: 'walkTo', x: me.worldX + sx, z: me.worldZ + sz, running: true, reason: 'SDK' });
+            }
+            await waitTicks(s, 1);
+        }
+    };
+    // The way back passes the same spiders. The rat of the way in stands at the hall door by then, or another one lives there (each of
+    // the 6 plays of run 52940502547), so it covers the way back too when one more spider attack could take the reserve.
+    const RETURN_POINTS = 24;
+    const ratShieldBack = async (): Promise<void> => {
+        if (MIGHTY || prayerMax() < 43 || prayerPoints() >= RETURN_POINTS) return;
+        await dash('hall door', [[2584, 9876]]);
+        const from = s.tick(), lastHit = hitSince(from), at = pos()!;
+        const x = (n: any): number => n.tileX ?? n.x, z = (n: any): number => n.tileZ ?? n.z;
+        const away = (n: any): number => Math.max(Math.abs(x(n) - at.worldX), Math.abs(z(n) - at.worldZ));
+        const rat: any = (st()?.nearbyNpcs ?? []).filter((n: any) => /^rat$/i.test(n.name) && x(n) >= 2580 && z(n) <= 9884 && away(n) <= 6).sort((a: any, b: any) => away(a) - away(b))[0];
+        if (rat) {
+            let sent = -99;
+            while (lastHit() < 0 && !died && s.tick() - from < 10) {
+                await guard('rat shield back');
+                noteDrain('rat shield back');
+                if (s.tick() - sent >= 5) { sent = s.tick(); await attackRat(rat); }
+                await waitTicks(s, 1);
+            }
+            if (lastHit() >= 0) await leadRat('hall back', rat.index, { x: 2573, z: 9875 }, x => ({ x: x - 1, z: x - 1 >= 2577 ? 9876 : 9875 }), lastHit);
+        }
+        console.log(`WATERFALL_RAT_BACK rat=${rat ? `${x(rat)},${z(rat)}` : 'none'} last=${lastHit()} now=${s.tick()} ticks=${s.tick() - from} points=${prayerPoints()} at=${pos()?.worldX},${pos()?.worldZ}`);
+    };
     const ratShield = async (): Promise<void> => {
         if (MIGHTY || prayerMax() < 43 || prayerPoints() >= WATERFALL_TOMB_PRAYER) return;
         const from = s.tick();
         let sent = -99, target = -1, clicked = -1;
-        // Any attack is a shield. A blocked hit of a rat that walks behind the player often names no attacker.
-        const lastHit = (): number => Math.max(-1, ...((st()?.combatEvents ?? []) as any[])
-            .filter(e => e.type === 'damage_taken' && e.sourceType === 'npc' && e.tick >= from).map(e => e.tick));
+        const lastHit = hitSince(from);
         while (lastHit() < 0 && !died && (clicked < 0 ? s.tick() - from < RAT_WAIT : s.tick() - clicked < 14)) {
             await guard('rat shield');
             const rat: any = waterfallShieldRat(st()?.nearbyNpcs ?? [], { x: pos()!.worldX, z: pos()!.worldZ });
@@ -1237,7 +1282,7 @@ try {
             if (rat.index !== target || s.tick() - sent >= 5) {
                 target = rat.index;
                 sent = s.tick();
-                await s.direct({ type: 'interactNpc', npcIndex: rat.index, optionIndex: rat.optionsWithIndex?.find((o: any) => /^attack$/i.test(o.text))?.opIndex ?? 2, reason: 'SDK' });
+                await attackRat(rat);
             }
             await waitTicks(s, 1);
         }
@@ -1248,24 +1293,7 @@ try {
             // behind (no hit at 2574,9871 in 3 of 5 plays of bench 52934909297).
             const EDGE = { x: 2576, z: 9875 };
             const laneX = (z: number): number => z <= 9863 ? 2575 : z <= 9865 ? 2574 : z <= 9868 ? 2573 : z <= 9873 ? 2574 : z === 9874 ? 2575 : EDGE.x;
-            let still = 0, was = '';
-            for (let i = 0; i < 40 && !died; i++) {
-                await guard('hall edge');
-                noteDrain('hall edge');
-                const now = s.tick(), me = pos()!, age = now - lastHit(), there = near(EDGE.x, EDGE.z, 0);
-                if (age >= 7 || (there && age <= 1)) break;
-                const rat: any = (st()?.nearbyNpcs ?? []).find((n: any) => n.index === target);
-                const gap = rat ? Math.max(Math.abs((rat.tileX ?? rat.x) - me.worldX), Math.abs((rat.tileZ ?? rat.z) - me.worldZ)) : 0;
-                still = was === `${me.worldX},${me.worldZ}` && gap <= 1 ? still + 1 : 0;
-                was = `${me.worldX},${me.worldZ}`;
-                if (gap <= 1 && !there) {
-                    const dx = Math.sign(laneX(me.worldZ + 1) - me.worldX);
-                    // A corner can shut the slanted step.
-                    const step = still < 2 ? { x: me.worldX + dx, z: me.worldZ + 1 } : still % 2 && dx ? { x: me.worldX + dx, z: me.worldZ } : { x: me.worldX, z: me.worldZ + 1 };
-                    await s.direct({ type: 'walkTo', ...step, running: true, reason: 'SDK' });
-                }
-                await waitTicks(s, 1);
-            }
+            await leadRat('hall edge', target, EDGE, (_x, z) => ({ x: laneX(z + 1), z: z + 1 }), lastHit);
         } else {
             console.log(`WATERFALL_NO_RAT ${JSON.stringify((st()?.nearbyNpcs ?? []).filter((n: any) => /rat/i.test(n.name)).map((n: any) => [n.name, n.tileX ?? n.x, n.tileZ ?? n.z, n.distance]))}`);
         }
@@ -1378,6 +1406,7 @@ try {
     }
     // The last spider on the way stands beside the ledge exit. With too few points left the account turns back there, not at
     // the door.
+    if (!inRoom && near(2589, 9887, 3)) await ratShieldBack();
     if (!inRoom) await dash('double door', near(2589,9887,3) ? [[2584,9876], approachDoor] : [approachDoor], reserveLow);
     while (!inRoom) {
         if (reserveLow()) {
