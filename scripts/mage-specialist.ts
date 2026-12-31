@@ -322,14 +322,15 @@ async function loadForFight(spec: Session, caster: Caster, deadline: number): Pr
 }
 
 /** The XP that sapphire ring notes give on the walks in the chamber. A larger gap is worth a visit to Gundai for dragonstone rings. */
-const CHAMBER_ALCH_XP = 9_000;
+const CHAMBER_ALCH_XP = 11_500;
+const CHARGE_KEEP: ReadonlySet<number> = new Set([...FIGHT_KEEP, ITEM_IDS.bloodrune, ITEM_IDS.dragonstone_ring]);
 
 async function loadForCharge(spec: Session, deadline: number): Promise<void> {
  const gap = xpForLevel(CHARGE_BASE) - skillXp(spec, 'Magic');
  const held = countItem(pack(spec), ITEM_IDS.dragonstone_ring) * 1950;
  if (gap - held <= CHAMBER_ALCH_XP && dosesOf(pack(spec)) > 0) return;
  await openGundaiBank(spec, deadline);
- await sendBankClicks(spec, depositAllBut(spec, new Set([...FIGHT_KEEP, ITEM_IDS.bloodrune, ITEM_IDS.dragonstone_ring])), false);
+ await sendBankClicks(spec, depositAllBut(spec, CHARGE_KEEP), false);
  await sendBankClicks(spec, [
   ...(dosesOf(pack(spec)) > 0 ? [] : withdraw(spec, 3040, 1)),
   ...withdraw(spec, ITEM_IDS.dragonstone_ring, Math.min(28 - pack(spec).length - 4, Math.max(0, Math.ceil((gap - held) / 1950)))),
@@ -456,7 +457,7 @@ export async function runMageExternal(
    if (dose) await caster.drink(dose.slot);
    else await Promise.all(caster.cast({ until: CHARGE_BASE }));
   };
-  await takeCapeAndStaff(spec, start, deadline, finishing, new Set([NATURE_RUNE, SAPPHIRE_NOTE, ITEM_IDS.dragonstone_ring]));
+  await takeCapeAndStaff(spec, start, deadline, finishing, CHARGE_KEEP);
   while (!stop() && skillLevel(spec, 'Magic') < CHARGE_BASE) {
    await finishing();
    await waitTicks(spec, 1);
