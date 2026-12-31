@@ -131,7 +131,7 @@ export async function runFmOps(s: Session, ops: readonly FmOp[], opt: { stop?: (
         let burned = false;
         for (let n = 0; n < 6 && !burned && !stop(); n++) {
             burned = await pushed(at, s.tick() + 14);
-            if (!burned) { trace(`RECLICK t=${s.tick()} log at ${at.x},${at.z}`); void s.direct({ type: 'interactGroundItem', ...at, itemId: logId, optionIndex: 4, reason: 'SDK' }); }
+            if (!burned) { trace(`RECLICK t=${s.tick()} log at ${at.x},${at.z} level=${level()} modal=${!!s.sdk.getState()?.dialog?.isOpen} said=${JSON.stringify((s.sdk.getState()?.gameMessages ?? []).slice(-4).map(m => `${m.tick}:${m.text}`))}`); void s.direct({ type: 'interactGroundItem', ...at, itemId: logId, optionIndex: 4, reason: 'SDK' }); }
         }
         if (burned) lit(lay ? 'ground-log' : 'pack-log', at); else skip(o, `log ${logId} did not light`);
     }
