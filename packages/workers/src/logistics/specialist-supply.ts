@@ -827,7 +827,7 @@ export const SLAYER_KIT_GIVE: readonly { id: number; certId?: number; count: num
     // Woodcutting 36, Lost City and the dusty key.
     { id: 1359, count: 1 }, { id: 946, count: 1 }, { id: 2434, certId: 2435, count: 2 }, { id: 379, certId: 380, count: 6 },
     { id: 995, count: 60_000 }, { id: 563, count: 250 }, { id: 556, count: 1_300 }, { id: 555, count: 250 }, { id: 557, count: 250 }, { id: 554, count: 250 },
-    { id: 385, certId: 386, count: 120 }, { id: 145, certId: 146, count: 24 }, { id: 157, certId: 158, count: 24 },
+    { id: 385, certId: 386, count: 120 }, { id: 145, certId: 146, count: 24 }, { id: 2440, certId: 2441, count: 18 },
     { id: 1540, count: 1 }, { id: 3853, certId: 3854, count: 8 },
     // Prayer 90. At Prayer 43 the row made 71 to 79 altar trips (hosted run 52914588968).
     { id: 536, certId: 537, count: 290 },
