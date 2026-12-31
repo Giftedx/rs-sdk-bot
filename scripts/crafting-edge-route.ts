@@ -40,6 +40,8 @@ const LEVEL_15_XP = 1860;
 const PACK_GEMS = 27;
 const USER_EVENTS = 5;
 const DRAGONSTONE = EDGE_GEMS.find(g => g.id === ITEM_IDS.uncut_dragonstone)!;
+/** The gem types of the first bank load. */
+export const FIRST_LOAD = EDGE_GEMS.filter(g => g.certId !== undefined && g !== DRAGONSTONE).map(g => g.id);
 
 export interface EdgePlan {
  /** Ticks until the last cut, this tick included. */
@@ -168,7 +170,7 @@ class LevelMessages {
 
 /**
  * Walk to the bank from the teleport. On the way cut the opals to level 15, then the shells and sapphires, and drop the junk.
- * The amulet has value, so it goes to the bank with the notes.
+ * One sapphire stays for the tick of the withdrawal. The amulet has value, so it goes to the bank with the notes.
  */
 async function walkCutAndOpenBank(spec: Session, messages: LevelMessages, deadline: number): Promise<void> {
  const keep = new Set<number>([ITEM_IDS.chisel, ITEM_IDS.uncut_opal, ...GLORIES, ...EDGE_GEMS.map(g => g.id), ...NOTES]);
@@ -182,7 +184,7 @@ async function walkCutAndOpenBank(spec: Session, messages: LevelMessages, deadli
   const p = playerPos(spec);
   const atStand = !!p && p.worldX === EDGE_BANK_STAND.x && p.worldZ === EDGE_BANK_STAND.z;
   const at = p ? `${p.worldX},${p.worldZ}` : '';
-  const toCut = ready ? heldGems(spec) : heldOpals(spec);
+  const toCut = ready ? heldGems(spec).slice(0, -1) : heldOpals(spec);
   if (toCut.length === 0 && !ready) throw Error(`crafting: no opals left at ${xp} xp, below level 15`);
   // A walk click stops the walk while level messages wait, and a drop lets it go on. So click once, then drop in each tick.
   const walk = !atStand && at === lastAt;
@@ -206,7 +208,10 @@ async function walkCutAndOpenBank(spec: Session, messages: LevelMessages, deadli
  throw Error('crafting: the bank did not open before the cap');
 }
 
-/** Bank the notes and take the first load out. */
+/**
+ * Bank the notes and take the first load out. The dragonstones wait for the next visit: three withdrawals and the walk leave
+ * room for the sapphire, so a level message shows in this tick too.
+ */
 async function bankFirstLoad(spec: Session, messages: LevelMessages, deadline: number): Promise<void> {
  while (spec.tick() < deadline) {
   const st = spec.sdk.getState();
@@ -224,9 +229,12 @@ async function bankFirstLoad(spec: Session, messages: LevelMessages, deadline: n
    await waitTicks(spec, 1);
    continue;
   }
-  const rows = EDGE_GEMS.filter(g => g.certId !== undefined).flatMap(g => st.bank!.items?.filter(b => b.id === g.id) ?? []);
+  const rows = FIRST_LOAD.flatMap(id => st.bank!.items?.filter(b => b.id === id) ?? []);
+  const first = heldGems(spec).slice(0, Math.max(0, USER_EVENTS - 1 - rows.length));
   for (const row of rows) await spec.direct({ type: 'bankWithdraw', slot: row.slot, amount: -1, reason: 'SDK' });
   await ownTileWalk(spec);
+  await cut(spec, chiselSlot(spec), first.map(g => g.slot));
+  messages.cut(first.length);
   await waitTicks(spec, 1);
   return;
  }

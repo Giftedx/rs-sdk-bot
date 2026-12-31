@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { resolveSupplierKitPlan } from '../packages/workers/src/logistics/specialist-supply';
-import { EDGE_GIVE, EDGE_GEMS, opalCuts, planEdgeCuts } from './crafting-edge-route';
+import { EDGE_GIVE, EDGE_GEMS, FIRST_LOAD, opalCuts, planEdgeCuts } from './crafting-edge-route';
 import { goalXp, levelForXp, xpForLevel } from './fast-skills-lib';
 
 const ladder = EDGE_GEMS.flatMap(g => Array.from({ length: g.count }, () => g.xp));
@@ -70,8 +70,8 @@ test('the kit fits in the pack that is free after four drops and nine offers, an
     expect(slots).toBe(23);
     // The helper offers five types, then four with its accept.
     expect(EDGE_GIVE.length).toBeLessThanOrEqual(9);
-    const noted = EDGE_GEMS.filter(g => g.certId !== undefined);
-    // Withdrawals and the walk that closes the bank share the five packets of a tick.
-    expect(noted.length).toBeLessThanOrEqual(4);
-    expect(1 + noted.filter(g => g.level < 55).reduce((n, g) => n + g.count, 0)).toBeLessThanOrEqual(28);
+    // The withdrawals, the walk that closes the bank and one cut share the five packets of a tick.
+    expect(FIRST_LOAD.length).toBe(3);
+    const load = EDGE_GEMS.filter(g => FIRST_LOAD.includes(g.id));
+    expect(2 + load.reduce((n, g) => n + g.count, 0)).toBeLessThanOrEqual(28);
 });
