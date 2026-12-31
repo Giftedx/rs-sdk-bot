@@ -2043,6 +2043,10 @@ const RUNE_BOARD_LAWS = 130;
 /** The quests that `first-quests-carry` and its like put beside Rune Mysteries. A one-board account plays them after its board. */
 const LATE_FREE_QUESTS: readonly RowStep[] = [sweep('hunt', "Pirate's Treasure"), sweep('gobdip', 'Goblin Diplomacy'), sweep('haunted', 'Ernest the Chicken'), sweep('blackknight', "Black Knight's Fortress")];
 const BODY_TALISMAN = 1446;
+/** The pickaxe costs 32,000 coins. The rod, the feathers, the staff of water and the supplies of the lamp quest take the rest. */
+const RUNE_BOARD_COINS = 38_000;
+/** Death Plateau takes 10 trout that no shop sells. The other fish feed the fights. */
+const RUNE_RIVER_STEP: RowStep = { text: 'scripts/route/river-trout.ts 10 14', skipIfOwnedIds: [333], skipIfOwnedMin: 10 };
 const BODY_TALISMAN_CAKES: readonly RowStep[] = [
     { text: 'scripts/route/stall-cakes.ts 10', skipIfOwnedIds: [BODY_TALISMAN] }, { text: 'scripts/eat-to-full.ts AT=45', skipIfOwnedIds: [BODY_TALISMAN] },
 ];
@@ -2410,20 +2414,24 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
     // An account for the Runecraft board alone (ORDER_CUTS rune-board). Plague City, 51 Magic and the body talisman open the
     // teleport loop, the two troll quests give the law talisman for its laws, and both lamps of One Small Favour replace half of the trips.
     'rune-board': {
-        // The account comes with half its Hitpoints and no fish, and the fight counts fish alone as food. The guards stand
-        // beside the baker's stall, so each try steals cakes, eats to full and fights until the Hitpoints are low.
-        'body-talisman': spec => ({ ...spec, steps: [1, 2, 3, 4, 5].flatMap((_, i, all) => [...BODY_TALISMAN_CAKES,
+        // Plague City ends beside the knights. One farm pays the rune pickaxe, the rod, the talks of the troll quests and the staff.
+        'plague-city': spec => ({ ...spec, steps: [...spec.steps, { text: `scripts/aio-skiller.ts thieving knights TARGET_COINS=${RUNE_BOARD_COINS} TICKS=6000`, skipIfOwnedIds: [1275], skipIfCoins: RUNE_BOARD_COINS }] }),
+        // The fish of the river feed the fight. Without them each try steals cakes, eats to full and fights until the Hitpoints are low.
+        'body-talisman': spec => ({ ...spec, steps: [0, 1, 2, 3, 4].flatMap((_, i, all) => [...(i ? BODY_TALISMAN_CAKES : []),
             ...spec.steps.map(s => ({ ...s, skipIfOwnedIds: [BODY_TALISMAN], ...(i < all.length - 1 && { tries: 1 }) }))]) }),
         'knights-sword': withoutNailKit, 'grand-tree': withoutNailKit,
         'rune-mysteries': spec => ({ ...spec, steps: spec.steps.filter(s => s.quest === 'Rune Mysteries Quest') }),
         'family-crest': spec => ({ ...spec, steps: [...spec.steps, ...LATE_FREE_QUESTS] }),
         'shilo-village': spec => ({ ...spec, steps: [
             ...(PLAN_ROWS['sheep-shearer'] as StepRow).steps,
+            // The river lies on the way to the gnome course. Two of three accounts without fish died in the Shilo Village fight.
+            { ...RUNE_RIVER_STEP, quest: 'Shilo Village' },
             { text: 'scripts/aio-logistics.ts walk-to 2461 3382 0', skipAtLevel: AGILITY_36_STEP.trains }, AGILITY_36_STEP, ...spec.steps] }),
         'lundail-runes': spec => ({ ...spec, steps: spec.steps.map(s => ({ ...s, text: s.text.replace(/lundail-laws\.ts \d+/, `lundail-laws.ts ${RUNE_BOARD_LAWS}`), skipIfOwnedMin: RUNE_BOARD_LAWS })) }),
         'rc-fire-yanille': spec => ({ ...spec, fundingBank: 'nearest', steps: [
             { text: 'scripts/aio-skiller.ts magic teleport varrock 40 900 MEMBERS=1 TELEPORT_TO_LEVEL=37', skipAtLevel: { skill: 'Magic', level: 37 } },
             { text: 'scripts/aio-skiller.ts magic teleport falador 80 900 MEMBERS=1 TELEPORT_TO_LEVEL=51', skipAtLevel: { skill: 'Magic', level: 51 } },
+            { ...RUNE_RIVER_STEP, quest: 'Death Plateau' },
             sweep('death', 'Death Plateau'), sweep('troll', 'Troll Stronghold'),
             { text: 'scripts/aio-market.ts ITEMS=^Staff.of.water$ STOCK_TARGET=1 STOP_AT_TARGET=1 MAX_ITEMS=1 MAX_SPEND=2000 FLOAT=2100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy zaff 1500', skipIfOwnedIds: [1383, 1395, 1403] },
             // No later row of this account needs laws: the batch makes those of the trips and of the quest alone.
