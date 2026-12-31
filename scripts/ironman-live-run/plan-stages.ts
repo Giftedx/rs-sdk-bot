@@ -2435,9 +2435,9 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
         'rune-mysteries': spec => ({ ...spec, steps: spec.steps.filter(s => s.quest === 'Rune Mysteries Quest') }),
         'family-crest': spec => ({ ...spec, steps: [...spec.steps, ...LATE_FREE_QUESTS] }),
         'shilo-village': spec => ({ ...spec, steps: [
-            // Two of three accounts without fish died in the Shilo Village fight.
-            // The baker's stall stands beside the guards, and its cakes need no fire: the river trip had used both logs.
-            { text: 'scripts/route/stall-cakes.ts 12 BANK_PACK=1', skipIfOwnedIds: [333, 329, 1891], skipIfOwnedMin: 12, quest: 'Shilo Village' },
+            // Two of three accounts without food died in the Shilo Village fight. The baker's stall stands beside the guards, and its cakes
+            // need no fire. The quest takes the fish first, and the cakes that stay heal the account for the wolf of the lamp quest.
+            { text: 'scripts/route/stall-cakes.ts 20 BANK_PACK=1', skipIfOwnedIds: [1891], skipIfOwnedMin: 20, quest: 'Shilo Village' },
             { text: 'scripts/aio-logistics.ts walk-to 2461 3382 0', skipAtLevel: AGILITY_60_STEP.trains }, AGILITY_60_STEP,
             // Shilo Village fills the prayer points in Ardougne first: two boats.
             ...stepSetting(spec, ' sweep junglepotion ', 'QUEST_SPARE_COINS=60').steps] }),
