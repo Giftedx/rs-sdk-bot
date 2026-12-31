@@ -222,7 +222,7 @@ export const SKILLER_ROUTES: readonly SkillerRouteSpec[] = [
  {skill:'woodcutting',method:'yews',script:'scripts/aio-skiller.ts',defaultArgs:['gather','woodcutting','yews'],description:'Chop and bank yew logs'},
  {skill:'woodcutting',method:'fresh45',script:'scripts/generated/woodcutting.ts',description:'Fresh account to Woodcutting 45 with the knife reset (axe from Bob, trees then willows)'},
  {skill:'woodcutting',method:'loop',script:'scripts/aio-skiller.ts',defaultArgs:['gather','woodcutting','loop'],description:'Continuous woodcutting loop'},
- {skill:'woodcutting',method:'specialist',script:'scripts/woodcutting-specialist.ts',description:'Fresh-clock specialist Woodcutting 1 to 99 with 2-tick goblin flinch / 3-tick knife-reset Oaks'},
+ {skill:'woodcutting',method:'specialist',script:'scripts/woodcutting-specialist.ts',description:'Fresh-clock specialist Woodcutting 1 to 99: oaks at the Draynor jail, then willows, with 2 rolls in 5 ticks from the swings of a guard or knight and a knife'},
  // Firemaking
  {skill:'firemaking',method:'order',script:'scripts/aio-skiller.ts',defaultArgs:['artisan','firemaking','order'],description:'Line firemaking order from banked logs (normal/oak/willow/maple/yew/magic)'},
  {skill:'firemaking',method:'line',script:'scripts/aio-skiller.ts',defaultArgs:['artisan','firemaking','line'],description:'Train a runner on a firemaking line supplied by named owned helper accounts'},

@@ -12,7 +12,7 @@ export const NAMES = {
     thieving: ['Pocketrocket', 'Pocketpython', 'Quickhandjob', 'TrouserSnake', 'TheFullMonty', 'UnderMyKilt', 'Fingerblastr', 'Kiltlifter', 'Knightstick', 'PocketPool', 'SporranDip', 'FullSporran', 'Fingersmith', 'Dipstick', 'KnightRider', 'DipYourWick', 'HalfInch', 'StickyFinger'],
     runecraft: ['Wandwaver', 'Woodenstaff', 'Magicwanda', 'Rubmyrunes', 'ChaosInPants', 'Staffstiffy', 'PouchStuffed'],
     mining: ['Shaftsinker', 'HardRockCafe', 'Stonedboner', 'Mineshafted', 'HaggisMining'],
-    woodcutting: ['Woodpecker', 'Bigchopper', 'Morningwood', 'YewGotWood', 'WoodInMyKilt'],
+    woodcutting: ['Woodpecker', 'Bigchopper', 'Morningwood', 'YewGotWood', 'WoodInMyKilt', 'HaggisWood'],
     fishing: ['Mightyrod', 'Masterbaiter', 'LochNessRod', 'Fishfingerer'],
     cooking: ['Porksword', 'MeatNTwoVeg', 'Spitroaster', 'Sausagefest', 'Saltysausage'],
     crafting: ['Ballspinner', 'Crownjewels', 'Familyjewel', 'Glassblower', 'CutMyJewels'],

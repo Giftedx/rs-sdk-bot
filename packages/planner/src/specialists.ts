@@ -132,8 +132,10 @@ export const MAGIC_BANK_ENV = { MAGIC_KIT: 'bank', CAP: '1600' } as const;
 export const MAGIC_ARENA_ENV = { CAP: '1300' } as const;
 /** Three quests, one supplier, no tank (scripts/attack-specialist.ts). */
 export const ATTACK_QUESTS_ENV = { VARIANT: 'quests', CAP: '3500' } as const;
-/** Iron at the hobgoblin mine with one helper that casts (scripts/mining-specialist.ts, scripts/companion-caster.ts). */
+/** Iron at the hobgoblin mine with one helper that casts (scripts/mining-specialist.ts). scripts/companion-caster.ts prepares it. */
 export const MINING_BEAT_ENV = { IRON_BEAT: '1', LIVE: '1', CAP: '4200' } as const;
+/** The oaks of the low Wilderness with one helper that throws knives (scripts/woodcutting-oak-beat.ts, scripts/companion-thrower.ts). */
+export const OAK_BEAT_ENV = { OAK_BEAT: '1', CAP: '3200' } as const;
 export const DUEL_RANGED_ENV = { VARIANT: 'duel', SWING_MODE: 'normal', SWING_PLACE: 'duel', SWING_POTIONS: '0', CAP: '5000' } as const;
 
 const SMITHING_SPECIALIST_SUPPLIES = [
@@ -334,7 +336,7 @@ export const SPECIALIST_SPECS: readonly SpecialistSpec[] = [
         variant: 'solo',
         script: 'scripts/woodcutting-specialist.ts',
         defaultEnv: { CAP: '3500' },
-        planTicks: 3240,
+        planTicks: 2740,
         weight: 1.0,
         defaultStagingHolder: null,
         requiredSupplies: [
@@ -347,8 +349,9 @@ export const SPECIALIST_SPECS: readonly SpecialistSpec[] = [
             supply(1359, 'Rune axe', 1, 'Woodcutting'),
             supply(1511, 'Logs', 1, 'Woodcutting'),
             supply(1718, 'Holy symbol', 1, 'Woodcutting'),
-            supply(2434, 'Prayer potion(4)', 5, 'Woodcutting'),
-            supply(2552, 'Ring of dueling(8)', 1, 'Woodcutting'),
+            supply(1712, 'Amulet of glory(4)', 1, 'Woodcutting'),
+            supply(1891, 'Cake', 3, 'Woodcutting'),
+            supply(2434, 'Prayer potion(4)', 2, 'Woodcutting'),
         ],
     },
     {
@@ -493,6 +496,7 @@ export const SPECIALIST_SPECS: readonly SpecialistSpec[] = [
         weight: 1.0,
         defaultStagingHolder: null,
         requiredSupplies: [
+            supply(385, 'Shark', 3, 'Mining'),
             supply(434, 'Clay', 6, 'Mining'),
             supply(436, 'Copper ore', 4, 'Mining'),
             supply(440, 'Iron ore', 2, 'Mining'),
@@ -607,6 +611,31 @@ export const SPECIALIST_SPECS: readonly SpecialistSpec[] = [
         weight: 1.0,
         defaultStagingHolder: null,
         requiredSupplies: MELEE_SCIM_WHIP_SPECIALIST_SUPPLIES('Hitpoints'),
+    },
+    {
+        account: 'haggiswood',
+        board: SPECIALIST_BOARDS.haggiswood!.name,
+        category: SPECIALIST_BOARDS.haggiswood!.category,
+        skill: 'woodcutting',
+        protectedClock: true,
+        status: 'reserved',
+        variant: 'solo',
+        script: 'scripts/woodcutting-specialist.ts',
+        defaultEnv: OAK_BEAT_ENV,
+        planTicks: 2650,
+        weight: 1.0,
+        defaultStagingHolder: null,
+        requiredSupplies: [
+            supply(536, 'Dragon bones', 9, 'Woodcutting'),
+            supply(542, "Monk's robe", 1, 'Woodcutting'),
+            supply(544, "Monk's robe", 1, 'Woodcutting'),
+            supply(946, 'Knife', 1, 'Woodcutting'),
+            supply(1059, 'Leather gloves', 2, 'Woodcutting'),
+            supply(1359, 'Rune axe', 1, 'Woodcutting'),
+            supply(1511, 'Logs', 1, 'Woodcutting'),
+            supply(1712, 'Amulet of glory(4)', 1, 'Woodcutting'),
+            supply(2434, 'Prayer potion(4)', 7, 'Woodcutting'),
+        ],
     },
     {
         account: 'haggisherb',
