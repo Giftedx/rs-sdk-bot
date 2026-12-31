@@ -134,6 +134,18 @@ export const MAGIC_ARENA_ENV = { CAP: '1300' } as const;
 export const ATTACK_QUESTS_ENV = { VARIANT: 'quests', CAP: '3500' } as const;
 export const DUEL_RANGED_ENV = { VARIANT: 'duel', SWING_MODE: 'normal', SWING_PLACE: 'duel', SWING_POTIONS: '0', CAP: '5000' } as const;
 
+const SMITHING_SPECIALIST_SUPPLIES = [
+    supply(556, 'Air rune', 5, 'Smithing'),
+    supply(563, 'Law rune', 3, 'Smithing'),
+    supply(566, 'Soul rune', 4, 'Smithing'),
+    supply(2347, 'Hammer', 1, 'Smithing'),
+    supply(2349, 'Bronze bar', 15, 'Smithing'),
+    supply(2351, 'Iron bar', 39, 'Smithing'),
+    supply(2353, 'Steel bar', 95, 'Smithing'),
+    supply(2359, 'Mithril bar', 280, 'Smithing'),
+    supply(2361, 'Adamantite bar', 340, 'Smithing'),
+];
+
 const HERBLORE_SPECIALIST_SUPPLIES = [
     supply(97, 'Harralander potion (unf)', 62, 'Herblore'),
     supply(107, 'Cadantine potion (unf)', 12, 'Herblore'),
@@ -434,19 +446,11 @@ export const SPECIALIST_SPECS: readonly SpecialistSpec[] = [
         status: 'reserved',
         variant: 'solo',
         script: 'scripts/smithing-specialist.ts',
-        defaultEnv: { CAP: '1500' },
-        planTicks: 1230,
+        defaultEnv: { CAP: '1350' },
+        planTicks: 1015,
         weight: 1.0,
         defaultStagingHolder: null,
-        requiredSupplies: [
-            supply(1712, 'Amulet of glory(4)', 1, 'Smithing'),
-            supply(2347, 'Hammer', 1, 'Smithing'),
-            supply(2349, 'Bronze bar', 9, 'Smithing'),
-            supply(2351, 'Iron bar', 42, 'Smithing'),
-            supply(2353, 'Steel bar', 100, 'Smithing'),
-            supply(2359, 'Mithril bar', 275, 'Smithing'),
-            supply(2361, 'Adamantite bar', 375, 'Smithing'),
-        ],
+        requiredSupplies: SMITHING_SPECIALIST_SUPPLIES,
     },
     {
         account: 'mineshafted',
@@ -592,6 +596,21 @@ export const SPECIALIST_SPECS: readonly SpecialistSpec[] = [
         weight: 1.0,
         defaultStagingHolder: null,
         requiredSupplies: HERBLORE_SPECIALIST_SUPPLIES,
+    },
+    {
+        account: 'haggissmith',
+        board: SPECIALIST_BOARDS.haggissmith!.name,
+        category: SPECIALIST_BOARDS.haggissmith!.category,
+        skill: 'smithing',
+        protectedClock: true,
+        status: 'reserved',
+        variant: 'solo',
+        script: 'scripts/smithing-specialist.ts',
+        defaultEnv: { CAP: '1350' },
+        planTicks: 1015,
+        weight: 1.0,
+        defaultStagingHolder: null,
+        requiredSupplies: SMITHING_SPECIALIST_SUPPLIES,
     },
     {
         account: 'haggisattack',

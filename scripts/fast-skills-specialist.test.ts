@@ -31,7 +31,7 @@ import { arenaJunk, bestRing, magicDrink, MAGIC_SUPPLY_BILL, ringRound } from '.
 import { SPECIALIST_FAST_SKILLS_CASES, SPECIALIST_FAST_SKILLS_EXTERNAL_CASES } from './measure/specialist-fast-skills-cases';
 import { buryAllBones, PRAYER_BONES_NEEDED, PRAYER_SUPPLY_BILL } from './prayer-specialist';
 import { RUNECRAFT_SUPPLY_BILL } from './runecraft-specialist';
-import { SMITHING_RUNNER_QUEUE, SMITHING_SUPPLY_BILL } from './smithing-specialist';
+import { SMITHING_SUPPLY_BILL } from './smithing-specialist';
 import {
     countById,
     CRAFTING_SPECIALIST_KIT,
@@ -129,20 +129,9 @@ test('all 6 fast-skill specialist supply bills use tradeable cataloged base IDs 
     }
 });
 
-test('supply bill quantities cover 1-to-99 XP and Smithing runner queue totals match bill', () => {
+test('supply bill quantities cover 1-to-99 XP', () => {
     expect(PRAYER_BONES_NEEDED * 1800).toBeGreaterThanOrEqual(goalXp());
     expect(xpForLevel(99)).toBe(goalXp());
-
-    const barTotals = new Map<number, number>([[ITEM_IDS.bronze_bar, 9], [ITEM_IDS.iron_bar, 17]]);
-    for (const delivery of SMITHING_RUNNER_QUEUE) {
-        barTotals.set(delivery.barId, (barTotals.get(delivery.barId) ?? 0) + delivery.count);
-    }
-    const smithingById = new Map(SMITHING_SUPPLY_BILL.map(b => [b.itemId, b.count]));
-    expect(smithingById.get(ITEM_IDS.bronze_bar)).toBe(barTotals.get(ITEM_IDS.bronze_bar));
-    expect(smithingById.get(ITEM_IDS.iron_bar)).toBe(barTotals.get(ITEM_IDS.iron_bar));
-    expect(smithingById.get(ITEM_IDS.steel_bar)).toBe(barTotals.get(ITEM_IDS.steel_bar));
-    expect(smithingById.get(ITEM_IDS.mithril_bar)).toBe(barTotals.get(ITEM_IDS.mithril_bar));
-    expect(smithingById.get(ITEM_IDS.adamantite_bar)).toBe(barTotals.get(ITEM_IDS.adamantite_bar));
 
     const rcEss = RUNECRAFT_SUPPLY_BILL.find(b => b.itemId === ITEM_IDS.blankrune);
     expect(rcEss?.count).toBe(25 + 22 * 26 + 177 * 27);

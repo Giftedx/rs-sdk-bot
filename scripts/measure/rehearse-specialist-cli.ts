@@ -48,6 +48,7 @@ export const READY_SPECIALIST_ACCOUNTS = [
     'HaggisAttack',
     'HaggisMage',
     'HaggisHerb',
+    'HaggisSmith',
 ] as const;
 
 export type ReadySpecialistAccount = (typeof READY_SPECIALIST_ACCOUNTS)[number];
@@ -120,18 +121,6 @@ export function aggregateKitBank(items: readonly { id: number; count: number }[]
         totals.set(item.id, (totals.get(item.id) ?? 0) + item.count);
     }
     return [...totals.entries()].map(([id, count]) => ({ id, count }));
-}
-
-const SMITHING_EXTERNAL_RUNNER_COUNT = 3;
-
-function smithingRunnerQueueSlice(runnerIdx: number, runnerCount: number): Pick<SaveConfig, 'inventory' | 'bank'> {
-    const { SMITHING_RUNNER_QUEUE } = loadMod<typeof import('../smithing-specialist')>('../smithing-specialist');
-    const deliveries = SMITHING_RUNNER_QUEUE.filter((_, i) => i % runnerCount === runnerIdx);
-    const [first, ...rest] = deliveries;
-    return {
-        inventory: first ? expandKitToSave([{ id: first.barId, count: first.count }]) : [],
-        bank: aggregateKitBank(rest.map(d => ({ id: d.barId, count: d.count }))),
-    };
 }
 
 interface SpecialistSupplierDef {
@@ -210,7 +199,7 @@ interface SpecialistSpecDefinition {
     readonly args?: readonly string[];
     readonly env: Readonly<Record<string, string>>;
     readonly supplier?: SpecialistSupplierDef;
-    readonly suppliers?: () => readonly SpecialistSupplierDef[];
+    readonly suppliers?: (env?: Readonly<Record<string, string>>) => readonly SpecialistSupplierDef[];
     readonly defaultSeed?: number;
     readonly planTicks: number;
     readonly planSource: string;
@@ -221,6 +210,14 @@ interface SpecialistSpecDefinition {
         readonly planSource: string;
     };
 }
+
+// Helper 0 brings the odd loads. Helper 1 casts Teleother and brings the even loads.
+// SMITH_STOCK=steel,mithril,adamantite rehearses the plan for other bar counts.
+const smithingSuppliers = (env: Readonly<Record<string, string>> = {}): readonly SpecialistSupplierDef[] => [0, 1].map((i): SpecialistSupplierDef => ({
+    script: 'scripts/aio-logistics.ts',
+    args: ['specialist-supplier', '{ACTOR}', '--kit=smithing', `--runner=${i}/2`, ...(env.SMITH_STOCK ? [`--stock=${env.SMITH_STOCK}`] : []), '2000'],
+    save: () => loadMod<typeof import('./specialist-fast-skills-cases')>('./specialist-fast-skills-cases').smithingHelperSave(i, env.SMITH_STOCK),
+}));
 
 const herbloreSuppliers = (): readonly SpecialistSupplierDef[] => [{
     script: 'scripts/aio-logistics.ts',
@@ -447,37 +444,11 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
         account: 'SteelRod',
         id: 'steelrod-smithing',
         script: 'scripts/smithing-specialist.ts',
-        env: { CAP: '1500' },
-        suppliers: () => {
-            const ITEM_IDS = getItemIds();
-            const { VARROCK_WEST_BANK } = loadMod<typeof import('../smithing-specialist')>('../smithing-specialist');
-            return [
-                {
-                    script: 'scripts/aio-logistics.ts',
-                    args: ['specialist-supplier', '{ACTOR}', '--kit=smithing', '--role=starter', '2000'],
-                    save: () => ({
-                        position: { x: 3223, z: 3222, level: 0 },
-                        inventory: expandKitToSave([
-                            { id: ITEM_IDS.hammer, count: 1 },
-                            { id: ITEM_IDS.amulet_of_glory_4, count: 1 },
-                            { id: ITEM_IDS.bronze_bar, count: 9 },
-                            { id: ITEM_IDS.iron_bar, count: 17 },
-                        ]),
-                    }),
-                },
-                ...Array.from({ length: SMITHING_EXTERNAL_RUNNER_COUNT }, (_, i): SpecialistSupplierDef => ({
-                    script: 'scripts/aio-logistics.ts',
-                    args: ['specialist-supplier', '{ACTOR}', '--kit=smithing', '--role=runner', `--runner=${i}/${SMITHING_EXTERNAL_RUNNER_COUNT}`, '2000'],
-                    save: () => ({
-                        position: { x: VARROCK_WEST_BANK.x, z: VARROCK_WEST_BANK.z, level: 0 },
-                        ...smithingRunnerQueueSlice(i, SMITHING_EXTERNAL_RUNNER_COUNT),
-                    }),
-                })),
-            ];
-        },
-        planTicks: 1230,
-        planSource: 'hosted-bench skiller:smithing:specialist 1197-1244t (<=1255t vs #1 1281t)',
-        targetCap: 1255,
+        env: { CAP: '1350' },
+        suppliers: smithingSuppliers,
+        planTicks: 1015,
+        planSource: 'hosted rehearse-specialist-cli HaggisSmith board 1008/1011/1007t, logout 1013/1016/1012t (<=1056t vs #1 1078t)',
+        targetCap: 1056,
     },
     {
         account: 'Mineshafted',
@@ -699,6 +670,16 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
         planSource: 'hosted rehearse-specialist-cli HaggisHerb board 364/363/363t, logout 366/365/365t (<=372t vs #1 380t)',
         targetCap: 372,
     },
+    {
+        account: 'HaggisSmith',
+        id: 'haggissmith-smithing',
+        script: 'scripts/smithing-specialist.ts',
+        env: { CAP: '1350' },
+        suppliers: smithingSuppliers,
+        planTicks: 1015,
+        planSource: 'hosted rehearse-specialist-cli HaggisSmith board 1008/1011/1007t, logout 1013/1016/1012t (<=1056t vs #1 1078t)',
+        targetCap: 1056,
+    },
 ];
 
 const BY_ACCOUNT = new Map<string, SpecialistSpecDefinition>(
@@ -745,7 +726,7 @@ export function resolveSpecialistSegment(
     const supplierDefs = scim
         ? combatPvpSuppliers(scim.mode)
         : def.suppliers
-          ? def.suppliers()
+          ? def.suppliers(opts?.env)
           : undefined;
     const seg: SpecialistSegmentSpec = {
         id: def.id,

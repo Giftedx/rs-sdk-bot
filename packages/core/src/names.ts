@@ -23,7 +23,7 @@ export const NAMES = {
     agility: ['Polevaulter', 'PoleDancer', 'Tightsqueeze'],
     firemaking: ['Firecrotch', 'Lightmylog', 'Tinderballs'],
     fletching: ['Shaftmaker', 'Nockitoff', 'JustTheTip', 'NockAndLoad', 'TipMyShaft'],
-    smithing: ['Hammeredhard', 'Ironrod', 'Steelrod'],
+    smithing: ['Hammeredhard', 'Ironrod', 'Steelrod', 'HaggisSmith'],
     herblore: ['Stirmypot', 'Grindmyherb', 'Vialvirile', 'HaggisHerb'],
     bank: ['Moneyshot', 'SporranBulge', 'Fatstack', 'Deeppockets', 'Coinpurse'],
     runite: ['Runeboner', 'Hotrocks', 'Moltenrod'],
