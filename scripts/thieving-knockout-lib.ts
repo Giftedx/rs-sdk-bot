@@ -41,6 +41,8 @@ export interface Den {
     gone: Tile;
     /** A thug who follows catches on the walls of this door, so npc-lead.ts finds each tile of his leader. */
     narrow?: boolean;
+    /** Only the first one is led in. A second one comes in by chance or not at all, and helper 1 waits for the next house. */
+    single?: boolean;
     /** The shut curtain opens by itself after 200 ticks. */
     reopens?: boolean;
     /** Where the leader of the first and of the second thug stops. */
@@ -89,7 +91,7 @@ export const BANDIT_DEN: Den = {
     min: at(3356, 3000), max: at(3359, 3004),
     curtain: at(3358, 2999), within: at(3358, 3000),
     approach: [at(3357, 2997), at(3358, 2998), at(3358, 2999)],
-    away: at(3361, 2997), gone: at(3357, 2987), narrow: true, reopens: true,
+    away: at(3361, 2997), gone: at(3357, 2987), narrow: true, reopens: true, single: true,
     deep: [at(3356, 3004), at(3359, 3002)], straight: at(3357, 3001),
     hidden: [at(3356, 3003), at(3356, 3004), at(3357, 3004), at(3358, 3004)],
     furniture: [at(3356, 3000), at(3358, 3001), at(3357, 3002), at(3358, 3002), at(3357, 3003), at(3358, 3003)],
@@ -508,12 +510,14 @@ export class KnockoutCrew {
             // A curtain goes back to its first state after 200 ticks (misc_locs.rs2), and the inner one starts open.
             if (i === this.worker(3) && den.inner && inDen(den, me()) && !seen.some(n => far(npcTile(n), den.inner!) === 0) && pull(den.inner, 'shut')) return;
 
+            // Nobody leads a second one into this house, so this helper waits for the next house.
+            if (den.single && i === 1) return;
             // From far away he sees no thug, so he first comes near.
             if (far(me(), den.curtain) > den.reach + 4) { walk(den.approach[0]!); return; }
 
             // The second leader takes his own thug out again, the last helper any other one. One who still follows from the way in needs no new talk.
             if (this.evict === undefined) outAt = s.tick();
-            if (this.evict !== undefined && i === (this.evict === b ? this.worker(1) : evictor)) {
+            if (this.evict !== undefined && i === (this.evict === b && !den.single ? this.worker(1) : evictor)) {
                 const n = seen.find(x => x.index === this.evict);
                 if (!n || !inDen(den, npcTile(n)) && far(npcTile(n), den.curtain) >= 2) {
                     this.evict = undefined; this.evicting = false; this.stats.evicted++; this.leading[1] = false;
@@ -536,7 +540,7 @@ export class KnockoutCrew {
             }
             if (this.evict === undefined) {
                 if (i === this.worker(0) && !inside(a)) { fetch(0); return; }
-                if (i === this.worker(1) && !inside(b) && inside(a)) { fetch(1); return; }
+                if (!den.single && i === this.worker(1) && !inside(b) && inside(a)) { fetch(1); return; }
             }
             // The first one has to lie where nobody in the street sees him before the second one comes in: his leader takes him back there.
             const shift = this.evict === undefined && !inside(b) && this.leading[1] && this.go === undefined && inside(a) && !this.hides(tileOf(a)!);
@@ -550,7 +554,7 @@ export class KnockoutCrew {
                     return;
                 }
             }
-            if (i === this.worker(1) && !inside(b)) return;
+            if (!den.single && i === this.worker(1) && !inside(b)) return;
             if (!inDen(den, me())) {
                 if (far(me(), den.curtain) > 8) { walk(den.approach[0]!); return; }
                 this.outsiders.add(i);
@@ -642,7 +646,7 @@ export class KnockoutCrew {
 
     private wanted(a: number | undefined, b: number | undefined, inside: (x: number | undefined) => boolean): 'open' | 'shut' {
         if (this.guest || this.outsiders.size) return 'open';
-        if (this.evict !== undefined) return this.evicting || this.sleep.awake(a ?? -1, this.now(this.helpers[0]!)) ? 'open' : 'shut';
+        if (this.evict !== undefined) return this.evicting ? 'open' : 'shut';
         if (!inside(a)) return this.leading[0] || this.leaving ? 'open' : 'shut';
         return !inside(b) && (this.leaving || this.go !== undefined) ? 'open' : 'shut';
     }
