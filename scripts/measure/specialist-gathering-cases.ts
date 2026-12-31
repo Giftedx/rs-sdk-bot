@@ -180,7 +180,7 @@ const knockoutCase = (key: string, feud = FEUD_POCKETS, blackjack = 4599): Bench
     script: 'scripts/measure/knockout-picks.ts',
     preset: 'fresh_lumbridge',
     presetConfig: { position: { x: 3349, z: 2956, level: 0 }, skills: { Thieving: 65, Hitpoints: 30 }, varps: { ...FEUD_POCKETS, 173: 1 } },
-    scriptArgs: [...KNOCKOUT_HELPERS.map((_, i) => `{bot:${'bcdef'[i]}}`), 'TICKS=200', 'KNOCKOUT_TRACE=1'],
+    scriptArgs: [...KNOCKOUT_HELPERS.map((_, i) => `{bot:${'bcdef'[i]}}`), 'TICKS=550', 'KNOCKOUT_TRACE=1'],
     companions: KNOCKOUT_HELPERS.map(([x, z], i) => ({ suffix: 'bcdef'[i]!, preset: 'fresh_lumbridge', presetConfig: blackjackHelper(x, z, feud, blackjack) })),
     pass: stdout => /^RESULT ok /m.test(stdout),
     timeoutMs: 600_000,
