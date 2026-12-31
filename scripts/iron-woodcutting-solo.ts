@@ -4,6 +4,7 @@
 import { existsSync } from 'node:fs';
 import { initPathfinding } from '../vendor/rs-sdk/sdk/pathfinding';
 import { finish, openBot } from '../packages/core/src/bot';
+import { attachOwnKillLootGuard } from '../packages/core/src/loot/own-kill';
 import { waitTicks, waitUntil } from '../packages/core/src/ticks';
 import { xpForLevel } from '../packages/core/src/xp-curve';
 import {
@@ -24,6 +25,7 @@ if (!account) throw Error('usage: bun scripts/iron-woodcutting-solo.ts <account>
 const args = Object.fromEntries(process.argv.slice(3).filter(a => a.includes('=')).map(a => a.split('=') as [string, string]));
 const CAP = Number(args.CAP ?? 5600), TRACE = Number(args.TRACE ?? 0);
 const s = await openBot(account);
+attachOwnKillLootGuard(s, { log: l => console.log(l) });
 const guard = attachIronmanShopGuard(s, { account });
 const t0 = s.tick(), stop = () => existsSync(`.practice/stop-${account}`) || existsSync('.practice/stop-all') || s.tick() - t0 >= CAP;
 const marks: string[] = [];

@@ -97,6 +97,8 @@ async function wakeRat(s: Session, stop: Stop, log: (l: string) => void): Promis
 
 async function lure(s: Session, index: number, stop: Stop, trace: (l: string) => void): Promise<number> {
     const begin = s.tick(), leaf = OPEN_LEAVES[0]!;
+    // The way to the oaks goes south of the leaf again, so the pass through the gate is kept.
+    let past = false;
     for (let blind = 0; !stop();) {
         const at = here(s), rat = rats(s).find(r => r.npc.index === index), t = s.tick() - begin;
         if (!at || !rat || t > 200) {
@@ -105,15 +107,16 @@ async function lure(s: Session, index: number, stop: Stop, trace: (l: string) =>
             continue;
         }
         blind = 0;
-        const shut = FIELD_GATE.map(g => closedDoor(s, g)).find(Boolean), through = at[1] >= leaf[1] && rat.at[1] >= leaf[1];
-        const gate = shut && through ? 'shut' : 'open', path = planLure(at, rat.at, gate);
+        const shut = FIELD_GATE.map(g => closedDoor(s, g)).find(Boolean);
+        past ||= !!shut && at[1] >= leaf[1] && rat.at[1] >= leaf[1];
+        const gate = past ? 'shut' : 'open', path = planLure(at, rat.at, gate);
         trace(`LURE t=${t} me=${at.join(',')} rat=${rat.at.join(',')} gate=${shut ? 'shut' : 'open'} left=${path?.length ?? '-'} to=${path?.[1]?.join(',') ?? '-'}`);
         if (!path) throw Error(`no way for the rat from ${rat.at.join(',')} with the player at ${at.join(',')}`);
         if (path.length <= 1) {
             if (gate === 'shut') return t;
             const close = doorClick(s, leaf, /^close$/i);
             if (close) await send(s, close);
-        } else if (shut && !through && FIELD_GATE.some(g => far(at, g) <= 1)) await send(s, shut);
+        } else if (shut && !past && FIELD_GATE.some(g => far(at, g) <= 1)) await send(s, shut);
         else if (far(path[1]!, at) > 0) await walk(s, path[1]!, false);
         await waitTicks(s, 1);
     }
