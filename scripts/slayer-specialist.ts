@@ -13,12 +13,14 @@ import { depositPack } from '../packages/core/src/deposit';
 import type { Session } from '../packages/core/src/inprocess';
 import { countById } from '../packages/core/src/inventory-count';
 import { hasStopFile } from '../packages/core/src/practice-paths';
-import { warmRoutePlans } from '../packages/core/src/route-plan';
+import { WARM_HUBS, warmRoutePlans } from '../packages/core/src/route-plan';
 import { formatStep } from '../packages/core/src/chain-step';
 import { runChild } from '../packages/core/src/run-child';
 import { waitTicks, waitUntil } from '../packages/core/src/ticks';
 import { SLAYER_MELEE_ENV } from '../packages/planner/src/specialists';
 import { withdrawItemsBatchFast } from '../packages/workers/src/bank-artisan/burst';
+import { ALL_SLAYER_CAMPS, STRONG_SLAYER_CAMPS } from '../packages/workers/src/combat/slayer-training';
+import { CHAELDAR_TILE } from '../packages/core/src/zanaris';
 import { equipBatchFastOrBot, unequipBatchFastOrBot } from '../packages/workers/src/combat/tick-combat';
 import { SLAYER_KIT_GIVE } from '../packages/workers/src/logistics/specialist-supply';
 import { castTeleport } from '../packages/workers/src/runecraft/teleport-loop';
@@ -188,6 +190,9 @@ async function runLegs(account: string): Promise<void> {
     for (const key of [...Object.keys(SLAYER_MELEE_ENV), 'CAP']) delete process.env[key];
     const done = readDone(account).slice(), until = process.env.SLAYER_UNTIL ?? 'slayer', held = holdAccount(account);
     await warmRoutePlans();
+    // The camps of all tasks, from the altar of Lumbridge, from the door of Zanaris, from Chaeldar and from Camelot.
+    const starts = [WARM_HUBS[0]!, { x: 3201, z: 3169, level: 0 }, CHAELDAR_TILE, WARM_HUBS[2]!];
+    await warmRoutePlans([...Object.values(ALL_SLAYER_CAMPS), ...Object.values(STRONG_SLAYER_CAMPS)].flatMap(c => starts.map(from => [from, { x: c.x, z: c.z, level: c.level }] as const)));
     for (const leg of nextLegs(done)) {
         if (hasStopFile(account, ROOT)) return held.end(false, 'stop file');
         const { args, env } = childOf(leg, account);

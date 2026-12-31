@@ -6,7 +6,7 @@ import type { Account, Tile } from './world-types';
 import { routeRequestKey } from './route-request-key';
 import {
     WORKER_IDLE_MS, discoverRouteService, isHostedPool, isServiceUnavailableError, isTimeoutError,
-    markRouteServiceFailed, noteHostedPoolNoLocalWasm, offThreadRouteWanted, onRouteWorkDone, pendingLocalRouteWork,
+    markRouteServiceFailed, setRouteWarming, noteHostedPoolNoLocalWasm, offThreadRouteWanted, onRouteWorkDone, pendingLocalRouteWork,
     pendingRemoteRouteWork, postToRouteWorker, queryRouteOffThread, queryRouteService, retryUnavailableInHostedPool,
     serviceWanted, trackRemoteRouteWork,
 } from './route-query';
@@ -302,7 +302,7 @@ export function planTripOffThread(
 }
 
 /** Towns and dungeon mouths of a long run. The altar of Lumbridge, Falador, Camelot and Edgeville are the hubs. */
-const WARM_HUBS: readonly Tile[] = [{ x: 3243, z: 3208, level: 0 }, { x: 2945, z: 3368, level: 0 }, { x: 2757, z: 3477, level: 0 }, { x: 3094, z: 3491, level: 0 }];
+export const WARM_HUBS: readonly Tile[] = [{ x: 3243, z: 3208, level: 0 }, { x: 2945, z: 3368, level: 0 }, { x: 2757, z: 3477, level: 0 }, { x: 3094, z: 3491, level: 0 }];
 const WARM_PLACES: readonly Tile[] = [...WARM_HUBS, { x: 3201, z: 3169, level: 0 }, { x: 2884, z: 3398, level: 0 }, { x: 3046, z: 3237, level: 0 }, { x: 3092, z: 3243, level: 0 },
     { x: 3213, z: 3424, level: 0 }, { x: 2662, z: 3305, level: 0 }, { x: 2796, z: 3615, level: 0 }, { x: 2924, z: 3178, level: 0 }, { x: 3378, z: 3269, level: 0 }];
 const WARM_TRIPS: readonly (readonly [Tile, Tile])[] = WARM_HUBS.flatMap(to => WARM_PLACES.filter(from => from !== to).map(from => [from, to] as const));
@@ -315,7 +315,12 @@ const WARM_TRIPS: readonly (readonly [Tile, Tile])[] = WARM_HUBS.flatMap(to => W
 export async function warmRoutePlans(trips: readonly (readonly [Tile, Tile])[] = WARM_TRIPS): Promise<void> {
     process.env.ROUTE_WORKER_IDLE_MS ??= '600000';
     const acct: Account = { skills: { Magic: 60 }, varps: {}, items: [], coins: 60_000 };
-    try { for (const [from, to] of trips) await planTripOffThreadOutcome(from, to, acct); } catch (e) { console.log('ROUTE_WARM failed: ' + String(e).slice(0, 160)); }
+    const started = performance.now();
+    setRouteWarming(true);
+    try {
+        for (const [from, to] of trips) await planTripOffThreadOutcome(from, to, acct);
+        console.log(`ROUTE_WARM trips=${trips.length} ms=${Math.round(performance.now() - started)}`);
+    } catch (e) { console.log('ROUTE_WARM failed: ' + String(e).slice(0, 160)); } finally { setRouteWarming(false); }
 }
 
 async function planLocallyOutcome(
