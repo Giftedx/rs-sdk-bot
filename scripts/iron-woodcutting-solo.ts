@@ -44,41 +44,44 @@ try {
     clearPack(s);
     // A spider or a goblin beside the castle must not pull the player off the trees. The rat needs it on again (readyBow).
     void s.direct({ type: 'clickComponent', componentId: RETALIATE_OFF, reason: 'SDK' }).catch(() => undefined);
-    await walkWaypointsSafe(s, [[KNIFE_AT.x, KNIFE_AT.z, 1]], stop);
-    for (let i = 0; i < 40 && !held(s, KNIFE) && !stop(); i++) {
-        const g = s.sdk.findGroundItem(/^knife$/i);
-        if (g) await s.bot.pickupItem(g); else await waitTicks(s, 1);
+    // A second start after a lost connection holds the axe and the knife, and goes on at the oaks.
+    if (!held(s, STEEL_AXE) || !held(s, KNIFE)) {
+        await walkWaypointsSafe(s, [[KNIFE_AT.x, KNIFE_AT.z, 1]], stop);
+        for (let i = 0; i < 40 && !held(s, KNIFE) && !stop(); i++) {
+            const g = s.sdk.findGroundItem(/^knife$/i);
+            if (g) await s.bot.pickupItem(g); else await waitTicks(s, 1);
+        }
+        mark('knife');
+        const keep = new Set([STEEL_AXE, BRONZE_AXE, KNIFE, NORMAL_LOGS, SHORTBOW, ARROWS, SHAFTS]);
+        let want = SHAFT_LOGS + SHORTBOW_LOGS + LONGBOW_LOGS + 1;
+        for (let round = 0; round < 4 && !stop(); round++) {
+            await chopLogs(s, want, STORE, stop, log);
+            mark(`logs${round}`);
+            // The bows are cut in the store, away from the spiders at the castle wall.
+            await walkWaypointsSafe(s, [[STORE.x, STORE.z, 2]], stop);
+            await cutBows(s, 1, stop, log);
+            mark(`bows${round}`);
+            await openShop(s, STORE_KEEPER, stop);
+            const shelf = s.sdk.getState()?.shop?.shopItems.find(i => i.id === LONGBOW_U)?.count ?? 0;
+            log(`STORE longbows on the shelf ${shelf}, this pack pays ${storePays(60, held(s, LONGBOW_U), shelf)}`);
+            await sellPack(s, keep, stop);
+            const missing = STEEL_AXE_PRICE - BRONZE_AXE_PAYS - held(s, COINS), stock = s.sdk.getState()?.shop?.shopItems.find(i => i.id === LONGBOW_U)?.count ?? 0;
+            await s.direct({ type: 'closeModal', reason: 'SDK' });
+            mark(`sold${round}`);
+            if (missing <= 0) break;
+            want = longbowsFor(missing, stock) + 1;
+        }
+        await walkWaypointsSafe(s, [[BOB.x, BOB.z, 2]], stop);
+        await openShop(s, /^bob$/i, stop);
+        if (held(s, COINS) < STEEL_AXE_PRICE) await sellPack(s, new Set([...keep].filter(i => i !== BRONZE_AXE)), stop);
+        for (let i = 0; i < 6 && !held(s, STEEL_AXE) && !stop(); i++) {
+            const line = s.sdk.getState()?.shop?.shopItems.find(q => q.id === STEEL_AXE);
+            if (!line) throw Error('no steel axe on the shelf of Bob');
+            await s.direct({ type: 'shopBuy', slot: line.slot, amount: 1, reason: 'SDK' });
+            await waitUntil(s, () => held(s, STEEL_AXE) > 0, { timeoutTicks: 3 });
+        }
+        if (!held(s, STEEL_AXE)) throw Error(`no steel axe with ${held(s, COINS)} coins`);
     }
-    mark('knife');
-    const keep = new Set([STEEL_AXE, BRONZE_AXE, KNIFE, NORMAL_LOGS, SHORTBOW, ARROWS, SHAFTS]);
-    let want = SHAFT_LOGS + SHORTBOW_LOGS + LONGBOW_LOGS + 1;
-    for (let round = 0; round < 4 && !stop(); round++) {
-        await chopLogs(s, want, STORE, stop, log);
-        mark(`logs${round}`);
-        // The bows are cut in the store, away from the spiders at the castle wall.
-        await walkWaypointsSafe(s, [[STORE.x, STORE.z, 2]], stop);
-        await cutBows(s, 1, stop, log);
-        mark(`bows${round}`);
-        await openShop(s, STORE_KEEPER, stop);
-        const shelf = s.sdk.getState()?.shop?.shopItems.find(i => i.id === LONGBOW_U)?.count ?? 0;
-        log(`STORE longbows on the shelf ${shelf}, this pack pays ${storePays(60, held(s, LONGBOW_U), shelf)}`);
-        await sellPack(s, keep, stop);
-        const missing = STEEL_AXE_PRICE - BRONZE_AXE_PAYS - held(s, COINS), stock = s.sdk.getState()?.shop?.shopItems.find(i => i.id === LONGBOW_U)?.count ?? 0;
-        await s.direct({ type: 'closeModal', reason: 'SDK' });
-        mark(`sold${round}`);
-        if (missing <= 0) break;
-        want = longbowsFor(missing, stock) + 1;
-    }
-    await walkWaypointsSafe(s, [[BOB.x, BOB.z, 2]], stop);
-    await openShop(s, /^bob$/i, stop);
-    if (held(s, COINS) < STEEL_AXE_PRICE) await sellPack(s, new Set([...keep].filter(i => i !== BRONZE_AXE)), stop);
-    for (let i = 0; i < 6 && !held(s, STEEL_AXE) && !stop(); i++) {
-        const line = s.sdk.getState()?.shop?.shopItems.find(q => q.id === STEEL_AXE);
-        if (!line) throw Error('no steel axe on the shelf of Bob');
-        await s.direct({ type: 'shopBuy', slot: line.slot, amount: 1, reason: 'SDK' });
-        await waitUntil(s, () => held(s, STEEL_AXE) > 0, { timeoutTicks: 3 });
-    }
-    if (!held(s, STEEL_AXE)) throw Error(`no steel axe with ${held(s, COINS)} coins`);
     mark('axe');
     if (args.UNTIL === 'axe') ok = true;
     else {

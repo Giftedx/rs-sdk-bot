@@ -91,12 +91,16 @@ export const SPECIALIST_GATHERING_CASES: BenchCase[] = [
         timeoutMs: 600_000,
         output: /\bbeatTicks=(\d+)/,
     })),
-    ...(['', '-late', '-axe'] as const).map((kind): BenchCase => ({
-        // The whole Woodcutting run of a new Iron Man account alone. "-axe" stops with the steel axe in the pack.
+    ...(['', '-late', '-axe', '-resume'] as const).map((kind): BenchCase => ({
+        // The whole Woodcutting run of a new Iron Man account alone. "-axe" stops with the steel axe in the pack. "-resume" starts at the
+        // oaks with Woodcutting 97, as after a lost connection.
         key: `extra:iron-woodcutting-solo${kind}`,
         script: 'scripts/iron-woodcutting-solo.ts',
         preset: 'fresh_lumbridge',
-        presetConfig: FRESH_TUTORIAL_START,
+        presetConfig: kind === '-resume' ? {
+            position: { x: 3003, z: 3312, level: 0 }, skills: { Woodcutting: 97, Fletching: 17 },
+            inventory: [{ id: 1353, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }, { id: 841, count: 1 }, { id: 882, count: 24 }],
+        } : FRESH_TUTORIAL_START,
         scriptArgs: ['TRACE=6000', ...(kind === '-axe' ? ['UNTIL=axe', 'CAP=1500'] : [])],
         engineEnv: { SIM_LIVE_CROWD: '1', ...(kind === '-late' ? { SIM_LATE_CLICKS: '1' } : {}) },
         solo: true,
