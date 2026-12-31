@@ -174,7 +174,7 @@ const DROP_AHEAD = 155;
 const FIRST_DROP_AHEAD = 125;
 /** The earliest drop before a fire. Other players see the item after 100 ticks. It goes after 300, so a run with many failed
  * rolls still finds its logs. */
-const LAST_AHEAD = 150;
+const LAST_AHEAD = 165;
 /** The ticks from the login to the first click. */
 const TO_LINE_TICKS = 15;
 /** Files between the processes of an external run. A helper renews its stand file, which holds its name, while it waits at its place. The process
@@ -328,17 +328,22 @@ export async function serveJogreLoad(s: Session, mainName: string, n: number, st
     await until(go);
     const begin = s.tick();
     let k = 0;
+    // Load 0 sets the time of the login. A wait for the other loads would only age its items.
+    if (n > 0) onReady();
     if (early) {
         const l = mine[0]!;
         await until(() => s.tick() - begin >= l.dropTick - first.dropTick);
-        await layLoad(s, l, () => s.tick() - begin + first.dropTick, stop);
+        // The player can come to the first tile while this load goes down.
+        await layLoad(s, l, () => (seen() ? s.tick() - zero! : s.tick() - begin + first.dropTick), stop);
         console.log(`NOTE load ${l.index} down at ${s.tick() - begin}`);
         k = 1;
     }
     await goTo(s, JOGRE_WAIT_TILE, 3, stop);
     // The player logs in when the first tiles show to it.
-    if (n === 0) await until(() => s.tick() - begin >= -first.dropTick - TO_LINE_TICKS);
-    onReady();
+    if (n === 0) {
+        await until(() => s.tick() - begin >= -first.dropTick - TO_LINE_TICKS);
+        onReady();
+    }
     await until(seen);
     if (trade) {
         const spot = trade.spots[0]!;

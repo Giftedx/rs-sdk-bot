@@ -478,7 +478,7 @@ first logs of a tier have a log of the tier before beside them. They burn when a
 4 helpers lay 218 items. 4 helpers each hand over a full pack of 27 items in the 4 ticks between two log fires, so the player
 picks up less and starts the bone timer more often. CODE-READ (`interface_trade/scripts/trade.rs2`): the player asks before its
 log burns, and then the same clicks end the trade in time for both orders of the two players. A log click closes an open trade
-and the items go back, so a failed trade costs bone fires and no log fire. A second try comes one fire later.
+and each player keeps its items. That costs bone fires and no log fire. A second trade comes one fire later.
 
 A click that reaches the server one tick late starts a new 4-tick attempt for a log. `SIM_LATE_CLICKS` plays such clicks, and
 `scripts/measure/fm-line-world.ts` gives the share of runs under a time from a copy of the server rules.
