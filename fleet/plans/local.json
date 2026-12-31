@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1798675597395,
+ "at": 1798676214162,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -329,12 +329,12 @@
     "15500"
    ],
    "env": {
-    "FLEET_RUN_ID": "specialist-haggismelee-1798675205",
+    "FLEET_RUN_ID": "specialist-haggismelee-1798675639",
     "SWING_MODE": "normal",
     "SWING_PLACE": "duel",
     "STALL_TICKS": "3000"
    },
-   "enabled": false,
+   "enabled": true,
    "repeat": false,
    "goal": "Hitpoints specialist haggismelee: duel tank 0",
    "role": "specialist-tank"
@@ -348,12 +348,12 @@
     "15500"
    ],
    "env": {
-    "FLEET_RUN_ID": "specialist-haggismelee-1798675205",
+    "FLEET_RUN_ID": "specialist-haggismelee-1798675639",
     "SWING_MODE": "normal",
     "SWING_PLACE": "duel",
     "STALL_TICKS": "3000"
    },
-   "enabled": false,
+   "enabled": true,
    "repeat": false,
    "goal": "Hitpoints specialist haggismelee: duel tank 1",
    "role": "specialist-tank"
@@ -389,13 +389,35 @@
     "--kit=attack-pvp-scim"
    ],
    "env": {
-    "FLEET_RUN_ID": "specialist-haggismelee-1798675205",
+    "FLEET_RUN_ID": "specialist-haggismelee-1798675639",
     "STALL_TICKS": "3000"
    },
-   "enabled": false,
+   "enabled": true,
    "repeat": false,
    "goal": "Hitpoints specialist haggismelee: hand over the attack-pvp-scim kit",
    "role": "specialist-supplier"
+  },
+  {
+   "account": "OreElse",
+   "script": "scripts/aio-logistics.ts",
+   "args": [
+    "bank-all"
+   ],
+   "enabled": false,
+   "repeat": false,
+   "goal": "kit holder for the Haggis specialist runs",
+   "role": "reserved"
+  },
+  {
+   "account": "TrouserSnake",
+   "script": "scripts/aio-logistics.ts",
+   "args": [
+    "bank-all"
+   ],
+   "enabled": false,
+   "repeat": false,
+   "goal": "kit holder for the Haggis specialist runs",
+   "role": "reserved"
   }
  ],
  "army": [
