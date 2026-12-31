@@ -14,8 +14,9 @@ const longbow = { specReserve: 0, spec: { kit: [itemId('magic_longbow')], bar: '
 const build = (name: string, kit: string, options: Partial<FightOptions> = {}): DuelBuild => ({ name, kit, options: { ...DUEL_PRAY, ...options } });
 export const DUEL_BUILDS: readonly DuelBuild[] = [
     build('ice', 'duel-ice-recoil', { rotation: ['magic'], damageSpell: SPELLS.iceBarrage }),
-    build('sara', 'duel-sara', { rotation: ['magic'], damageSpell: SPELLS.saradominStrike, charge: true }),
-    build('bow', 'duel-hide-bow', { rotation: ['ranged'], ...longbow }),
+    // The granite shield and the rune helm do as well here as the dragon square shield and Torag's helm (research/pvp-fight-loop.md, 108).
+    build('sara', 'duel-sara-granite', { rotation: ['magic'], damageSpell: SPELLS.saradominStrike, charge: true }),
+    build('bow', 'duel-hide-bow-rune', { rotation: ['ranged'], ...longbow }),
     build('verac', 'duel-verac-longbow', { rotation: ['melee'], ...longbow, spec: { ...longbow.spec, below: 0.65 } }),
     build('whip', 'duel-plate-food'),
 ];

@@ -443,11 +443,12 @@ export function buildPvpCases(sparEngine: Record<string, string>): BenchCase[] {
     sparCase('pvp:spar', sparFixture(3094), sparFixture(3096)),
     duelCase('pvp:duel', 'duel-plate', 3),
     // The book: the account has the gear of every build in its bank and must bring the one that beats what the partner wears.
-    ...([['robes', 'ice', 'bow'], ['hide', 'bow', 'verac'], ['set', 'verac', 'ice'], ['plate', 'whip', 'verac']] as const).map(([armour, partner, answer]): BenchCase => {
+    // `set-modern`: the account has no Ancient Magicks, so the god spell answers.
+    ...([['robes', 'ice', 'bow'], ['hide', 'bow', 'verac'], ['set', 'verac', 'ice'], ['set-modern', 'verac', 'sara'], ['plate', 'whip', 'verac']] as const).map(([armour, partner, answer]): BenchCase => {
       const c = duelCase(`extra:duel-book-${armour}`, 'duel-plate-food', 4, [], BOOK[partner]!.kit), all = new Map<number, number>();
       for (const [name, b] of Object.entries(BOOK)) for (const i of [...kitItems(b.kit).equipment, ...kitItems(b.kit).inventory]) if (name && i.id !== 391) all.set(i.id, Math.max(all.get(i.id) ?? 0, i.count));
       for (const i of c.presetConfig!.bank!) all.set(i.id, Math.max(all.get(i.id) ?? 0, i.count));
-      return { ...c, presetConfig: { ...c.presetConfig!, varps: { ...c.presetConfig!.varps, 439: 1 }, bank: [...all].map(([id, count]) => ({ id, count: count > 10 ? count * 4 : count })) },
+      return { ...c, presetConfig: { ...c.presetConfig!, varps: { ...c.presetConfig!.varps, ...(answer === 'sara' ? kitVarps(BOOK.sara!.kit) : { 439: 1 }) }, bank: [...all].map(([id, count]) => ({ id, count: count > 10 ? count * 4 : count })) },
         scriptArgs: c.scriptArgs!.map(a => a.startsWith('DUEL_KIT=') ? 'DUEL_KIT=book' : a.startsWith('DUEL_PARTNER_KIT=') ? `DUEL_PARTNER_KIT=${partner}` : a),
         companions: c.companions!.map(x => ({ ...x, presetConfig: { ...x.presetConfig!, bank: [...x.presetConfig!.bank!, ...kitItems(BOOK[partner]!.kit).inventory.filter(i => i.count > 10).map(i => ({ id: i.id, count: i.count * 4 }))] } })),
         pass: s => ok(s) && new RegExp(`builds=\\w+(,${answer}){3} `).test(s) };
