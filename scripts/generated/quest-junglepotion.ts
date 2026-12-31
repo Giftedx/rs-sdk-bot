@@ -18,6 +18,13 @@ const HERBS: Array<[string, number, { x: number; z: number }, number, number]> =
     ['rogues purse', 2583, { x: 2869, z: 9517 }, 1533, 1534], // fungus covered cavern wall (m44_148)
 ];
 
+// The way to the snake weed for an account that the jungle can kill: it keeps clear of the jungle spiders (level 44) and
+// the hobgoblins, and comes to the vine from the south, away from the tribesmen (maps/m43_47.jm2). The router gives such
+// an account no route here. JP_LOW_COMBAT=1 takes it.
+const SNAKE_WEED_WAY = [[2795, 3076], [2788, 3070], [2784, 3063], [2781, 3056], [2784, 3049], [2788, 3042], [2788, 3035], [2785, 3028], [2780, 3023], [2780, 3016],
+    [2777, 3009], [2770, 3002], [2763, 3008], [2760, 3011]].map(([x, z]) => ({ x: x!, z: z!, tol: 2 }));
+const LOW_COMBAT = process.env.JP_LOW_COMBAT === '1';
+
 const q = await openQuest({ cap: 3000, burst: true });
 try {
     // A started quest goes on from its journal stage (junglepotionJournalStage in packages/workers/src/quest/resume.ts).
@@ -50,7 +57,7 @@ try {
         // Search the nearest full loc (the picked one turns empty for 100 ticks, :67-72).
         const full = () => q.findLoc(l => l.id === locId);
         if (!picked) {
-            await q.walk(`to ${label}`, [{ x: spot.x, z: spot.z, tol: 3 }]);
+            await q.walk(`to ${label}`, LOW_COMBAT && i === 0 ? SNAKE_WEED_WAY : [{ x: spot.x, z: spot.z, tol: 3 }]);
             await q.step(`search ${label}`, () => { const l = full(); return l ? q.opLoc(l, 2) : q.waitTicks(1); }, () => q.has(unid), 12, 5);
         }
         if (q.dialogOpen()) await q.converse([], () => !q.dialogOpen(), 4);
@@ -58,7 +65,7 @@ try {
         if (unidSlot !== undefined) await q.s.direct({ type: 'useInventoryItem', slot: unidSlot, optionIndex: 1, reason: 'SDK' });
         if (z() > 9000) await leaveJogreCave(q);
         // identify_herb (herblore.rs2:2-7) has 0 p_delay: walk back on the same tick instead of firing a duplicate same-tick OpHeld.
-        else if (!q.near(TRUFITUS.x, TRUFITUS.z, 6)) await q.walk(`back from ${label}`, [{ x: TRUFITUS.x, z: TRUFITUS.z, tol: 5 }]);
+        else if (!q.near(TRUFITUS.x, TRUFITUS.z, 6)) await q.walk(`back from ${label}`, [...(LOW_COMBAT && i === 0 ? SNAKE_WEED_WAY.toReversed() : []), { x: TRUFITUS.x, z: TRUFITUS.z, tol: 5 }]);
         if (!q.has(clean)) await q.step(`identify ${label}`, () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(unid)!, optionIndex: 1, reason: 'SDK' }), () => q.has(clean), 4, 4);
         q.milestone(2 * i + 2);
         // Trufitus: "Of course!" takes the clean herb and names the next one (trufitus.rs2:311-397).
