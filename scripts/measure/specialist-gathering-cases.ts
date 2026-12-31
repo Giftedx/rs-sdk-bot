@@ -211,6 +211,22 @@ export const SPECIALIST_GATHERING_EXTERNAL_CASES: BenchCase[] = [
         output: /\bticks=(\d+)/,
     },
     {
+        // Willows north of Lumbridge, played by one Iron Man with a duck that sets the rolls (duck-beat.ts): 120 rolls from Woodcutting 62.
+        key: 'extra:duck-beat-short',
+        script: 'scripts/measure/duck-beat.ts',
+        preset: 'fresh_lumbridge',
+        presetConfig: {
+            position: { x: 3220, z: 3307, level: 0 },
+            skills: { Woodcutting: 62 },
+            inventory: [{ id: 1353, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }, { id: 841, count: 1 }, { id: 882, count: 25 }],
+        },
+        scriptArgs: ['ROLLS=120', 'CAP=500', 'BEAT_TRACE=500'],
+        engineEnv: { SIM_LIVE_CROWD: '1' },
+        pass: stdout => /^RESULT ok /m.test(stdout),
+        timeoutMs: 600_000,
+        output: /\bbeatTicks=(\d+)/,
+    },
+    {
         // Oaks in the low Wilderness with a helper that throws knives (oak-beat.ts): 120 rolls from Woodcutting 62 prove the timer.
         key: 'extra:wood-knife-beat-short',
         script: 'scripts/measure/wood-knife-beat.ts',
