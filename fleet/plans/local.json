@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1798684879633,
+ "at": 1798685904358,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -324,38 +324,38 @@
    "account": "Shaftsinker",
    "script": "scripts/companion-tank.ts",
    "args": [
-    "haggisrange",
+    "haggisstr",
     "0",
-    "5000"
+    "13500"
    ],
    "env": {
-    "FLEET_RUN_ID": "specialist-haggisrange-1798681269",
+    "FLEET_RUN_ID": "specialist-haggisstr-1798685474",
     "SWING_MODE": "normal",
     "SWING_PLACE": "duel",
     "STALL_TICKS": "3000"
    },
-   "enabled": false,
+   "enabled": true,
    "repeat": false,
-   "goal": "Ranged specialist haggisrange: duel tank 0",
+   "goal": "Hitpoints specialist haggisstr: duel tank 0",
    "role": "specialist-tank"
   },
   {
    "account": "YewGotWood",
    "script": "scripts/companion-tank.ts",
    "args": [
-    "haggisrange",
+    "haggisstr",
     "1",
-    "5000"
+    "13500"
    ],
    "env": {
-    "FLEET_RUN_ID": "specialist-haggisrange-1798681269",
+    "FLEET_RUN_ID": "specialist-haggisstr-1798685474",
     "SWING_MODE": "normal",
     "SWING_PLACE": "duel",
     "STALL_TICKS": "3000"
    },
-   "enabled": false,
+   "enabled": true,
    "repeat": false,
-   "goal": "Ranged specialist haggisrange: duel tank 1",
+   "goal": "Hitpoints specialist haggisstr: duel tank 1",
    "role": "specialist-tank"
   },
   {
@@ -436,16 +436,16 @@
    "script": "scripts/aio-logistics.ts",
    "args": [
     "specialist-supplier",
-    "haggisattack",
-    "--kit=attack-quests"
+    "haggisstr",
+    "--kit=hitpoints-scim-whip"
    ],
    "env": {
-    "FLEET_RUN_ID": "specialist-haggisattack-1798683686",
+    "FLEET_RUN_ID": "specialist-haggisstr-1798685474",
     "STALL_TICKS": "3000"
    },
-   "enabled": false,
+   "enabled": true,
    "repeat": false,
-   "goal": "Attack specialist haggisattack: hand over the attack-quests kit",
+   "goal": "Hitpoints specialist haggisstr: hand over the hitpoints-scim-whip kit",
    "role": "specialist-supplier"
   },
   {
