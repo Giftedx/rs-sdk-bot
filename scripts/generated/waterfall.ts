@@ -132,6 +132,8 @@ export function waterfallLedgeMissing(held: readonly { id: number; count?: numbe
 
 /** Prayer points in the middle of the hall that pay for one spider attack on the way to the double door: 5 before it, half, 3 after it. */
 const WATERFALL_HALL_PRAYER = 24;
+/** The same at the crate: 4 points before the attack, half, 3 after it. */
+const WATERFALL_RETURN_PRAYER = 19;
 // The East Ardougne altar is on the way to the tomb, and from the tomb it is a trip of its own (about 140 ticks more). So
 // the points of the tomb and of the crate trip come from the stop before the tomb. The tomb takes about 15 of 47. In the
 // falls three spider attacks halve the rest, and the crossing prays again with 47 points at the start as with 32.
@@ -1307,6 +1309,9 @@ try {
                     // The steady prayer comes first: a boost that the guard turns on for the attack stays on beside a later one.
                     coverHall();
                     await attackRat(rat);
+                } else if (!rat && (pos()?.worldZ ?? 0) > 9866) {
+                    // The rat went on into the hall, and the account does not follow it there.
+                    await dash('back to the ledge door', [[2575, 9862]]);
                 }
                 await waitTicks(s, 1);
             }
@@ -1322,8 +1327,41 @@ try {
             giantCover?.release();
             giantCover = undefined;
         }
-        log('none');
+        // No rat came. The run goes through the hall in any case, so a rat that stands there is worth the few tiles to it.
         coverHall();
+        lastHit = hitSince(s.tick());
+        const from = s.tick(), points = prayerPoints();
+        for (let sent = -99, target = -1; s.tick() - from < 14 && lastHit() < 0 && !died;) {
+            await guard('rat in the hall');
+            const rat = ratAt((x, z) => x >= 2569 && x <= 2580 && z <= 9877);
+            if (!rat) break;
+            if (rat.index !== target || s.tick() - sent >= 5) { target = rat.index; sent = s.tick(); await attackRat(rat); }
+            await waitTicks(s, 1);
+        }
+        log(`none hall=${points}`);
+    };
+    const ratAt = (ok: (x: number, z: number) => boolean): any => (st()?.nearbyNpcs ?? [])
+        .filter((n: any) => /^rat$/i.test(n.name) && ok(n.tileX ?? n.x, n.tileZ ?? n.z)).sort((a: any, b: any) => a.distance - b.distance)[0];
+    /**
+     * A spider took half of the points on the way in, so a second one on the way to the double door means the altar trip. The rat of the
+     * room east of the hall door comes along: no spider attacks while it hits. The wait for it has no steady prayer.
+     */
+    const ratBack = async (): Promise<void> => {
+        if (MIGHTY || prayerMax() < 43 || prayerPoints() >= WATERFALL_RETURN_PRAYER || prayerPoints() < WATERFALL_CROSS_PRAYER) return;
+        const from = s.tick(), lastHit = hitSince(from);
+        giantCover?.release();
+        giantCover = undefined;
+        let sent = -99, target = -1;
+        while (lastHit() < 0 && !died && s.tick() - from < 40) {
+            await guard('rat back');
+            const rat = ratAt(x => x >= 2581);
+            if (rat && (rat.index !== target || s.tick() - sent >= 5)) { target = rat.index; sent = s.tick(); await attackRat(rat); }
+            await waitTicks(s, 1);
+        }
+        const first = lastHit();
+        if (first >= 0) await leadRat('hall back', target, { x: 2574, z: 9875 }, (x, z) => x > 2583 && z > 9877 ? { x: 2584, z: z - 1 } : { x: x - 1, z: x > 2577 ? 9876 : 9875 }, lastHit);
+        coverHall();
+        console.log(`WATERFALL_RAT_BACK first=${first} last=${lastHit()} now=${s.tick()} ticks=${s.tick() - from} points=${prayerPoints()} hp=${hp()} at=${pos()?.worldX},${pos()?.worldZ} rats=${JSON.stringify((st()?.nearbyNpcs ?? []).filter((n: any) => /^rat$/i.test(n.name)).map((n: any) => [n.tileX ?? n.x, n.tileZ ?? n.z]))}`);
     };
     // The door east of the spiders is shut. A walk click through it is refused, and the walker then opened it with a tick to spare
     // beside the last spider, whose attack came in the first tick after the rat's hit wore off (6 of 6 plays of run 52929119425
@@ -1350,6 +1388,7 @@ try {
         await openHallDoor();
         await quietRun('falls crate', 2589, 9887);
         await step('falls crate', () => opLoc(LOC.baxCrate), () => has(ITEM.baxKey), 12, 3);
+        await ratBack();
     }
     // Cause of the 8 failed runs (MEASURED practice, quest_waterfall_falls preset): the fire giant room is
     // shut by a closed large double door (loc 1516/1519 at 2564-2565,9881, maps/m40_154.jm2). The SDK collision masks
