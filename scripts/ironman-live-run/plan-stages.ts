@@ -550,7 +550,7 @@ export const RANGED_30_ARROW_STEP: RowStep = {
     skipIfOwnedIds: [882], skipIfOwnedMin: RANGED_30_ARROWS, skipAtLevel: { skill: 'Ranged', level: 30 },
 };
 /** The cakes and the arrows of a new account at the rock crabs (cut `ranged-board`). Hickton in Catherby sells both kinds of arrow. */
-const CRAB_CAKES = 20, CRAB_IRON_ARROWS = 150, CRAB_BRONZE_ARROWS = 425;
+const CRAB_CAKES = 4, CRAB_IRON_ARROWS = 120, CRAB_BRONZE_ARROWS = 500;
 const crabArrows = (id: number, metal: string, count: number): RowStep => ({
     text: `scripts/aio-market.ts ITEMS=^${metal}.arrow$ STOCK_TARGET=${count} STOP_AT_TARGET=1 MAX_ITEMS=${count} MAX_SPEND=1900 FLOAT=1900 COIN_RESERVE=0 OFFLINE_WAIT_TICKS=1000 -- shop-buy data:archeryshop2 900`,
     trains: { skill: 'Ranged', level: 99 }, skipIfOwnedIds: [id], skipIfOwnedMin: count,
@@ -2232,9 +2232,9 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
             // its Thieving XP opens the cake stall.
             { text: 'scripts/route/sell-goods.ts betty', quest: 'Hazeel Cult', skipIfOwnedIds: [557], skipIfOwnedMin: 6, fundsRest: true },
             sweep('hazeelcult', 'Hazeel Cult', ['HAZEEL_SIDE=evil']),
-            { text: `scripts/route/stall-cakes.ts ${CRAB_CAKES} BANK_PACK=1`, trains: { skill: 'Ranged', level: 99 }, skipIfOwnedIds: [1891, 1901], skipIfOwnedMin: CRAB_CAKES },
+            { text: `scripts/route/stall-cakes.ts ${CRAB_CAKES}`, trains: { skill: 'Ranged', level: 99 }, skipIfOwnedIds: [1891, 1901], skipIfOwnedMin: CRAB_CAKES },
             crabArrows(884, 'Iron', CRAB_IRON_ARROWS), crabArrows(882, 'Bronze', CRAB_BRONZE_ARROWS),
-            { text: 'scripts/iron-crabs.ts DEFENCE=20 CAP=12000', trains: { skill: 'Ranged', level: 99 } },
+            { text: 'scripts/iron-crabs.ts DEFENCE=30 CAP=12000', trains: { skill: 'Ranged', level: 99 } },
         ], evidence: 'extra:iron-crabs-full' }),
     },
     // A new account that plays for Prayer 99 alone: four quests, then the bone yard (extra:solo-prayer-yard). The men give

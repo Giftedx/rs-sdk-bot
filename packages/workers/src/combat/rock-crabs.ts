@@ -43,7 +43,7 @@ export function crabStep(seen: CrabSeen): CrabStep {
     const rocks = seen.rocks.filter(r => !seen.dead.has(r.index)), worth = (p: { count: number } & CrabTile) => p.count > 1 || far(p, me) <= 1;
     if (target) {
         if (seen.sinceShot < FREE_TICKS) {
-            const old = nearest(me, seen.piles.filter(p => worth(p) && !crabs.some(c => far(c, p) === 0)), 2 * (FREE_TICKS - seen.sinceShot));
+            const old = nearest(me, seen.piles.filter(p => !crabs.some(c => far(c, p) === 0)), 2 * (FREE_TICKS - seen.sinceShot));
             if (old) return { do: 'take', x: old.x, z: old.z, id: old.id };
             const next = crabs.length === 1 && (target.hp ?? Infinity) <= WAKE_AT_HP ? nearest(me, rocks, 12) : undefined;
             if (next && far(next, me) > 1) return { do: 'wake', index: next.index, x: next.x, z: next.z };
@@ -81,8 +81,8 @@ const DEAD_ROCK_TICKS = 40, WAKE_TICKS = 5, LOW_QUIVER = 15;
 export async function shootCrabs(s: Session, o: { arrows: readonly number[]; goal: () => boolean; stop: () => boolean; kite?: boolean; defence?: CrabDefence }): Promise<CrabCamp> {
     const start = s.tick(), dead = new Map<number, number>();
     const worn = () => s.sdk.getEquipment().find(i => i.slot === 13 && o.arrows.includes(i.id))?.count ?? 0;
-    /** Arrows of the pack that join the quiver, or the next kind when the quiver is nearly empty. */
-    const pack = () => { const id = s.sdk.getEquipment().find(i => i.slot === 13)?.id, all = s.sdk.getInventory().filter(i => o.arrows.includes(i.id)); return all.find(i => i.id === id) ?? (worn() < LOW_QUIVER ? o.arrows.map(a => all.find(i => i.id === a)).find(Boolean) : undefined); };
+    /** Arrows of the pack that join the quiver, or the next kind when the quiver is empty: two small stacks of two kinds change places for ever. */
+    const pack = () => { const id = s.sdk.getEquipment().find(i => i.slot === 13)?.id, all = s.sdk.getInventory().filter(i => o.arrows.includes(i.id)); return all.find(i => i.id === id) ?? (worn() === 0 ? o.arrows.map(a => all.find(i => i.id === a)).find(Boolean) : undefined); };
     const out: CrabCamp = { kills: 0, shots: 0, taken: 0, ticks: 0, idle: 0, lateInFight: 0, lateBetween: 0, why: 'stop' };
     let target: number | undefined, last = '', sentAt = -99, quiver = worn(), shotAt = -99, shotTarget: number | undefined, xp = s.sdk.getSkillXp('Ranged') ?? 0, xpAt = s.tick(), still = 0, was = '', life: number | undefined, styleAt = -99;
     for (;; await waitTicks(s, 1)) {
