@@ -2,6 +2,7 @@
 import type { Session } from '../packages/core/src/inprocess';
 import { releasePrayerGuard } from '../packages/core/src/bot';
 import { componentId } from '../packages/core/src/logout';
+import { questFlags } from '../packages/core/src/quest-status';
 import { sessionWalker, walkPath } from '../packages/core/src/walk';
 import {
  assertCatalogItems,
@@ -316,7 +317,13 @@ async function keepProtectedInArena(spec: Session): Promise<void> {
 }
 
 export async function reachMageArena(spec: Session, start: number, deadline: number): Promise<void> {
- const useArdy = skillLevel(spec, 'Magic') >= 51 && countItem(spec.sdk.getInventory(), ITEM_IDS.waterrune) >= 2 && countItem(spec.sdk.getInventory(), ITEM_IDS.lawrune) >= 2;
+ // teleport.rs2 refuses Ardougne Teleport before Plague City is complete, so a new account goes through Camelot.
+ const plagueCityDone = questFlags(spec.client)?.some(f => f.name === 'Plague City' && f.state === 'complete') === true;
+ const useArdy =
+  plagueCityDone &&
+  skillLevel(spec, 'Magic') >= 51 &&
+  countItem(spec.sdk.getInventory(), ITEM_IDS.waterrune) >= 2 &&
+  countItem(spec.sdk.getInventory(), ITEM_IDS.lawrune) >= 2;
  const teleSpell = componentId(useArdy ? 'magic:ardougne_teleport' : 'magic:camelot_teleport');
  while (spec.tick() < deadline) {
   const p = playerPos(spec);
