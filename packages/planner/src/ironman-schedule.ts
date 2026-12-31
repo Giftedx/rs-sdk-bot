@@ -1849,7 +1849,7 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
         // Level 21 guards against an account with Defence 1 and food.
         'body-talisman': ({ minLevel: _, ...row }) => row,
         'rc-fire-yanille': ({ minLevel: _, ...row }) => ({
-            ...row, requires: ['rune-mysteries', 'rune-pickaxe', 'body-talisman', 'plague-city', 'lundail-runes', 'shilo-village', 'knights-sword'],
+            ...row, requires: ['rune-mysteries', 'rune-pickaxe', 'body-talisman', 'plague-city', 'shilo-village', 'knights-sword'],
             train: { ...row.train!, xpPerTick: { floor: 34, realistic: 33, evidence: 'ESTIMATE', source: 'extra:rc-row (hosted run 52634466204) with 2,000 ticks for the troll quests, 1,000 for Magic 51 and 3,000 for low levels' } },
         }),
     } },
