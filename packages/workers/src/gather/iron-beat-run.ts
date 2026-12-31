@@ -6,7 +6,7 @@ import type { Session } from '../../../core/src/inprocess';
 import { componentId } from '../../../core/src/logout';
 import { RETALIATE_OFF, RETALIATE_ON } from '../../../core/src/retaliate';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
-import { CAST_TICKS, IronBeatPlan, type Spot } from './iron-beat';
+import { CAST_TICKS, guardNow, IronBeatPlan, LOCK_TICKS, type CastClock, type Spot } from './iron-beat';
 
 /** The helper casts only on a miner within this many tiles north or south of its own row. */
 const CAST_Z = 2;
@@ -19,10 +19,6 @@ export const MEET: Spot = { x: 3126, z: 3767 }, START: Spot = { x: 3100, z: 3767
 /** CAST_FROM is 7 tiles from the last rock, the reach of a shortbow: the miner turns to the helper after a hit and does not walk. */
 export const MEET_FROM: Spot = { x: 3117, z: 3767 }, CAST_FROM: Spot = { x: 3107, z: 3767 };
 const KNIFE = 946, LOG = 1511, IRON_ORE = 440, IRON_ROCKS = [2092, 2093], AIR_RUNE = 556, MIND_RUNE = 558, FOOD = [385, 379, 361];
-/** npc_check_notcombat and the hunt: a monster may start a fight on the 8th tick after the last cast. */
-const LOCK_TICKS = 7;
-/** A guard cast after 6 ticks holds the monsters off also when it reaches the server one tick late. */
-const GUARD_TICKS = 6;
 const AFK_COUNT = 1_000;
 
 const pos = (s: Session): Spot | undefined => {
@@ -284,8 +280,8 @@ export async function runIronBeat(s: Session, o: IronBeatOptions): Promise<IronB
     let made = 0, damage = 0, misses = 0, pairs = 0, minHp = 99, flips = 0;
     let silent = 0, silentAt = -Infinity;
     let left: { tick: number; at: Spot } | undefined;
-    /** The next roll that the miner goes to or clicked. */
-    let coming: { at: Spot; rock: number } | undefined;
+    /** The tick of the next cast for a roll in the plan. */
+    let aimAt: number | undefined;
     let lead: 1 | 2 = 1, facing = s.sdk.getState()?.player?.combat?.targetType === 'player', waitTo = -99, castTick = begin - 1;
     let lastXp = s.sdk.getSkillXp('Mining') ?? 0;
 
@@ -360,7 +356,7 @@ export async function runIronBeat(s: Session, o: IronBeatOptions): Promise<IronB
         };
         // Three casts for a roll without a hit: the helper is gone or behind. The knife sets the rolls, and each 60 ticks one cast tries again.
         if (silent >= 3 && n - silentAt >= 60) silent = 2;
-        const castAt = o.link && silent < 3 ? castTick + CAST_TICKS : Infinity;
+        const clock = (now: boolean): CastClock | undefined => (o.link && silent < 3 ? { last: castTick, lead, now } : undefined);
         const cast = () => { castTick = n + 1; wanted = n; };
         const aim = () => { waitTo = n + 2; silent++; silentAt = n; cast(); };
         const beside = (r: Spot) => Math.abs(r.x - at.x) + Math.abs(r.z - at.z) === 1;
@@ -372,23 +368,24 @@ export async function runIronBeat(s: Session, o: IronBeatOptions): Promise<IronB
                 if (pack.length >= 26) drop(1);
                 send({ type: 'interactLoc', x: loc.x, z: loc.z, locId: loc.id, optionIndex: loc.optionsWithIndex.find(o => /^mine$/i.test(o.text))?.opIndex ?? 1 });
                 clickAt = n + 1;
-                coming = { at, rock: i };
                 facing = false;
                 note = ` click ${loc.x},${loc.z}`;
                 if (o.link && lead === 2) {
                     // The helper plays after the miner: its cast goes out with the click, and its hit comes on the tick after the roll.
                     const then = [...back];
                     then[i] = n + 1 + respawn;
-                    if (plan.next(n + 1, at, then, 4, castAt, 2)?.hit) { aim(); note += ' cast2'; }
+                    const next = plan.next(n + 1, at, then, 4, clock(true));
+                    aimAt = next?.aim;
+                    if (next?.hit) { aim(); note += ' cast2'; }
                 }
             }
         } else if (delay <= n) {
             const from = ore ? n : Math.max(last, n - 1);
-            const next = plan.next(from, at, back, 4, lead === 1 && ore ? castAt : Infinity, 1);
+            const next = plan.next(from, at, back, 4, clock(lead === 1 && ore));
+            aimAt = next?.aim;
             if (next?.hit) { aim(); drop(3); note = ' cast1'; }
             else if (waitTo > n) { drop(2); note = ' wait'; }
             else if (next) {
-                coming = { at: next.stand, rock: next.rock };
                 const steps = plan.stepsFrom(at).get(`${next.stand.x},${next.stand.z}`) ?? 0, cut = next.roll - n <= 3;
                 if (steps > 0) {
                     send({ type: 'walkTo', x: next.stand.x, z: next.stand.z, running: true });
@@ -406,15 +403,8 @@ export async function runIronBeat(s: Session, o: IronBeatOptions): Promise<IronB
                 note = ` go ${next.stand.x},${next.stand.z} r=${next.roll}`;
             }
         } else if (!failed) drop(2);
-        // A cast at least each 7 ticks holds the monsters off the miner. The guard goes out one tick early, but not in place of a cast for a roll.
-        const gap = n + 1 - castTick, useful = () => {
-            const roll = lead === 1 ? n + 1 : n + 2;
-            if (!coming || silent >= 3 || (lead === 1 ? clickAt : delay) !== roll) return false;
-            const then = [...back];
-            then[coming.rock] = roll + respawn;
-            return !!plan.next(roll, coming.at, then, 4, castTick + CAST_TICKS, lead)?.hit;
-        };
-        if (o.link && (gap >= LOCK_TICKS || (gap === GUARD_TICKS && !useful()))) { cast(); note += ' guard'; }
+        // The guard casts hold the monsters off the miner between the casts for a roll.
+        if (o.link && wanted !== n && guardNow(n + 1, castTick, silent < 3 ? aimAt : undefined)) { cast(); note += ' guard'; }
         o.link?.signal(n, wanted === n);
         if (n - begin < (o.trace ?? 0)) console.log(`BEAT ${n - begin} p=${at.x},${at.z} ${ore ? 'ORE' : failed ? 'FAIL' : '-'}${hit ? ' HIT' : ''} L${lead} d=${delay - n} up=${locs.map(u => (u ? 1 : 0)).join('')} made=${made}${note} ${(st.gameMessages ?? []).filter(m => m.tick === n).map(m => m.text).join('|')}`);
         await Promise.all(acts);
