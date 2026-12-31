@@ -5,7 +5,7 @@
 //   damage still comes: 1 from a man, 2 from a warrior, 4 from a blow. Ten ticks after a failed blow the npc attacks the player if he
 //   is logged in (npc_retaliate(8)), so the account stays out until that tick has passed.
 // - An awake one of the same gang within five tiles with a line of sight stops the blow, so the house holds one and its curtain is shut.
-import type { Session } from '../packages/core/src/bot';
+import type { Session } from '../packages/core/src/inprocess';
 import { waitTicks, waitUntil } from '../packages/core/src/ticks';
 import { sessionWalker, walkPath } from '../packages/core/src/walk';
 import { ClientProt } from '../vendor/rs-sdk/server/webclient/src/io/ClientProt';
