@@ -415,7 +415,7 @@ describe('tools/specialist-launch CLI', () => {
                 now: NOW,
                 log: () => {},
             }),
-        ).toThrow(/fail 2% margin/);
+        ).toThrow(/fail the margin of 2t/);
 
         // Restore 54t receipt, then put items in inventory instead of bank to verify clear bank error.
         writeFullRehearsalFixture(tempRoot, {
@@ -441,6 +441,26 @@ describe('tools/specialist-launch CLI', () => {
                 log: () => {},
             }),
         ).toThrow(/unbanked in inventory/);
+    });
+
+    test('one holder that the worker opens itself gets no job, and still counts for the memory', () => {
+        const fx = setupWorkerTree(tempRoot, 'tipmyshaft');
+        writeHiscoresFixture(tempRoot);
+        writeFullRehearsalFixture(tempRoot, { context: fx.context, requirements: fx.requirements });
+        writeHolderStagingInputs(tempRoot, 'YewFirst', 'Dipstick', fx.requirements);
+        writeJsonRel(tempRoot, 'swarm.json', { maxBots: 17, minFreeGB: 4, jobs: [] });
+        writeJsonRel(tempRoot, '.practice/hosted-rehearse/tipmyshaft.segment.json', {
+            script: fx.script, env: { CAP: '200' },
+            suppliers: [{ script: fx.script, args: [], openedBy: 'worker', save: { inventory: fx.requirements.map((r) => ({ id: r.itemId, count: r.count })) } }],
+        });
+        const launch = (freeGB: number) => runSpecialistLaunch(
+            ['tipmyshaft', '--holder', 'YewFirst', '--skip-hiscores', '--launch', '--run-id', 'launch-own-1'],
+            { root: tempRoot, now: NOW, log: () => {}, freeGB },
+        );
+        expect(() => launch(4 + 2 * START_BUDGET_GB - 0.1)).toThrow(/2 sessions need/);
+        launch(64);
+        const swarm = JSON.parse(readFileSync(join(tempRoot, 'swarm.json'), 'utf8')) as { jobs: Array<{ account: string; env: Record<string, string> }> };
+        expect(swarm.jobs.map((j) => [j.account, j.env.SUPPLIER])).toEqual([['tipmyshaft', 'YewFirst']]);
     });
 
     test('--launch writes operator command and swarm.json job, and master diff check blocks dirty worker files', () => {

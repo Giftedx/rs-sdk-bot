@@ -13,8 +13,8 @@ import {cutReason, listAttempts, ownerMachine, readLogoutProof, resolveLifecycle
 
 const jobAccounts = (job: any): string[] => (job?.accounts ?? [job?.account]).filter((n: unknown): n is string => typeof n === 'string');
 
-import {BOARD_SKILLS, isActiveSpecialist, SPECIALIST_BOARDS, topLevel} from './specialist-boards';
-export {isActiveSpecialist, SPECIALIST_BOARDS, topLevel};
+import {BOARD_SKILLS, isActiveSpecialist, recordMargin, SPECIALIST_BOARDS, topLevel} from './specialist-boards';
+export {isActiveSpecialist, recordMargin, SPECIALIST_BOARDS, topLevel};
 const HOUR = 3_600_000;
 const FIRST_LOGIN_MS = 600_000;
 export const MAX_SPECIALIST_RUN_MS = 86_400_000;
@@ -57,7 +57,7 @@ export function evaluateSpecialist(root:string, account:string, runId:string, so
     const rehearsal=bound(plan.rehearsal);
     const expiry=validateRehearsals([rehearsal],context,{[board.name]:plan.planTicks},now,bound,
         {count:1,excludedActor:name,externalSupplies:plan.requirements,requireArtifacts:true,maxLogoutTailTicks:MAX_LOGOUT_DRAIN_TICKS});
-    const margin=Math.ceil(leader.ticks*.02);
+    const margin=recordMargin(board.name,leader.ticks);
     const boardTicks=rehearsal.boardTicks[board.name];
     if(leader.level===topLevel(board.name) && leader.ticks-Math.max(plan.planTicks,boardTicks)<margin)
         throw Error(`need a ${margin}-tick margin against the record`);

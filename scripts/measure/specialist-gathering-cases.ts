@@ -460,6 +460,36 @@ export const SPECIALIST_GATHERING_EXTERNAL_CASES: BenchCase[] = [
         output: /\bticks=(\d+)/,
     },
     {
+        // Agility 99 of a new Iron Man account from the tutorial alone: Brimhaven Arena 1 -> 52, Ardougne cakes + lever, Wilderness 52 -> 99.
+        key: 'extra:iron-agility-solo',
+        script: 'scripts/agility-specialist.ts',
+        preset: 'fresh_lumbridge',
+        presetConfig: FRESH_TUTORIAL_START,
+        scriptArgs: ['AGI_ROUTE=solo', 'AGI_PIPE_ALIGN=1', 'CAP=7400'],
+        solo: true,
+        pass: specialistPass,
+        timeoutMs: 1_200_000,
+        output: /\bticks=(\d+)/,
+    },
+    {
+        // The same solo Iron Man Agility route resuming after a relog mid-course on the Wilderness Agility course.
+        key: 'extra:iron-agility-solo-resume',
+        script: 'scripts/agility-specialist.ts',
+        preset: 'fresh_lumbridge',
+        presetConfig: {
+            position: { x: 3004, z: 3950, level: 0 },
+            skills: { Agility: 96, Hitpoints: 10 },
+            varps: { 281: 1000, 173: 1 },
+            equipment: [{ id: 1277, count: 1, slot: 3 }],
+            inventory: Array.from({ length: 12 }, () => ({ id: 1891, count: 1 })),
+        },
+        scriptArgs: ['AGI_ROUTE=solo', 'AGI_PIPE_ALIGN=1', 'CAP=2000'],
+        solo: true,
+        pass: specialistPass,
+        timeoutMs: 600_000,
+        output: /\bticks=(\d+)/,
+    },
+    {
         // The same route when other players hold the nearest swamp tar and the knife.
         key: 'extra:specialist-iron-fishing-rival',
         script: 'scripts/measure/iron-fishing-rival.ts',
@@ -508,8 +538,10 @@ export const IRON_CRAB_CASES: BenchCase[] = [
         equipment: [{ id: 35, count: 1, slot: 3 }], inventory: CRAB_CAKE(8) }, ['SKILL=defence', 'TICKS=1000']),
     crabCase('extra:iron-crabs-new', { position: { x: 2698, z: 3713, level: 0 }, skills: { Attack: 83, Strength: 83, Prayer: 47, Hitpoints: 10 },
         inventory: [{ id: 1277, count: 1 }, { id: 1329, count: 1 }, ...CRAB_CAKE(12)] }, ['SKILL=defence', 'TICKS=3000']),
-    crabCase('extra:iron-crabs-strength', { position: { x: 2698, z: 3713, level: 0 }, skills: { Attack: 83, Strength: 83, Hitpoints: 10 },
+    crabCase('extra:iron-crabs-strength', { position: { x: 2698, z: 3713, level: 0 }, skills: { Attack: 83, Strength: 83, Prayer: 47, Hitpoints: 10 },
         inventory: [{ id: 1277, count: 1 }, { id: 1329, count: 1 }] }, ['SKILL=strength', 'DEFENCE=25', 'CAP=7000']),
+    crabCase('extra:iron-crabs-strength-bare', { position: { x: 2698, z: 3713, level: 0 }, skills: { Attack: 83, Strength: 83, Prayer: 47, Hitpoints: 10 },
+        inventory: [{ id: 1277, count: 1 }, { id: 1329, count: 1 }] }, ['SKILL=strength', 'DEFENCE=15', 'CAP=7000']),
     crabCase('extra:iron-crabs-walk', { position: { x: 2757, z: 3477, level: 0 }, skills: { Attack: 83, Strength: 83, Defence: 85, Prayer: 60, Hitpoints: 10 },
         inventory: [{ id: 35, count: 1 }, ...CRAB_CAKE(8)] }, ['SKILL=defence', 'TICKS=100']),
 ];

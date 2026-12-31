@@ -6,6 +6,7 @@
 //   is logged in (npc_retaliate(8)), so the account stays out until that tick has passed.
 // - An awake one of the same gang within five tiles with a line of sight stops the blow, so the house holds one and its curtain is shut.
 import type { Session } from '../packages/core/src/inprocess';
+import { ATTACK_TICKS } from '../packages/core/src/hp-floor';
 import { waitTicks, waitUntil } from '../packages/core/src/ticks';
 import { sessionWalker, walkPath } from '../packages/core/src/walk';
 import { ClientProt } from '../vendor/rs-sdk/server/webclient/src/io/ClientProt';
@@ -32,6 +33,8 @@ export interface ThiefOwner {
     /** Throws when the run has to stop. */
     check(): void;
     level(): number;
+    /** Eats between two good picks and not in the stun, where a meal makes the stun 3 ticks longer (consume.rs2: action_delay). */
+    lateMeals?: boolean;
 }
 export interface ThiefStats { picks: number; fails: number; blows: number; glances: number; seen: number; lures: number; combat: number; busy: number }
 export const thiefStats = (): ThiefStats => ({ picks: 0, fails: 0, blows: 0, glances: 0, seen: 0, lures: 0, combat: 0, busy: 0 });
@@ -60,19 +63,30 @@ export const BREAD = 2309, SHRIMPS = 315, KEBAB = 1971, WINE = 1993;
 /** The meals of the way, the smallest first. */
 const MEALS = [SHRIMPS, BREAD, KEBAB, WINE], KEBAB_LINE = 4;
 export const mealsLeft = (s: Session): number => s.sdk.getInventory().filter(i => MEALS.includes(i.id)).length;
+/** The kebabs in the pack when the last one was clicked. All tables of a session share it. */
+const eating = new WeakMap<Session, { at: number; left: number }>();
+/** The tick when any Table last clicked a kebab in `s`, or -Infinity. */
+export const lastKebabAt = (s: Session): number => eating.get(s)?.at ?? -Infinity;
+const kebabs = (s: Session): number => s.sdk.getInventory().filter(i => i.id === KEBAB).length;
+/** One kebab in 32 takes up to 4 hitpoints and leaves 2, and one in 32 takes 3 (kebab.rs2). */
+const afterBadKebab = (hp: number): number => hp > 2 ? Math.max(2, hp - 4) : hp;
 /** Eats when the next failure could leave no hitpoints. The meal and a click fit in one tick. False: no meal is left. */
 export class Table {
     private last = -99;
     constructor(private readonly s: Session) {}
-    /** True when the next failure cannot take the last hitpoint. A kebab can take some itself, so a meal on its way does not count. */
-    safe(damage: number): boolean { return (this.s.sdk.getState()?.player?.hp ?? 99) > damage; }
+    /** True when the next failure cannot take the last hitpoint, also after a bad kebab that is still on its way. */
+    safe(damage: number): boolean {
+        const hp = this.s.sdk.getState()?.player?.hp ?? 99, bite = eating.get(this.s);
+        const coming = bite && this.s.tick() - bite.at < 3 && kebabs(this.s) >= bite.left;
+        return (coming ? afterBadKebab(hp) : hp) > damage;
+    }
     keep(over: number): boolean {
         const hp = this.s.sdk.getState()?.player?.hp ?? 99;
         if (hp > over) return true;
         const pack = this.s.sdk.getInventory();
         const meal = MEALS.map(id => pack.find(i => i.id === id)).find(i => !!i);
         if (!meal) return false;
-        if (this.s.tick() - this.last >= 3) { this.last = this.s.tick(); void this.s.direct({ type: 'useInventoryItem', slot: meal.slot, optionIndex: 1, reason: 'SDK' }); }
+        if (this.s.tick() - this.last >= 3) { this.last = this.s.tick(); if (meal.id === KEBAB) eating.set(this.s, { at: this.last, left: kebabs(this.s) }); void this.s.direct({ type: 'useInventoryItem', slot: meal.slot, optionIndex: 1, reason: 'SDK' }); }
         return true;
     }
 }
@@ -91,17 +105,86 @@ export function answer(s: Session, tokens: readonly ('R' | number)[]): boolean {
 }
 
 /** Walks corner by corner on a known way, straight on: the way round weak monsters costs more hitpoints than they do. */
-export async function walkCorners(s: Session, corners: readonly (readonly [number, number])[], tol = 2, stop: () => boolean = () => false): Promise<boolean> {
-    const deps = { ...await sessionWalker(s), hunters: () => [], danger: undefined, dangerAsync: undefined, prepare: undefined, planAsync: undefined, plan: (_level: number, _from: { x: number; z: number }, to: { x: number; z: number }) => [to] };
-    const r = await walkPath(deps as Parameters<typeof walkPath>[0], corners.map(([x, z]) => ({ x, z, tol })), { maxTicks: 60 + 25 * corners.length, reclickAt: 10, look: 22, stop });
-    if (!r.ok) console.log(`WARN walk ${JSON.stringify(r)}`);
-    return r.ok;
+export async function walkCorners(
+    s: Session,
+    corners: readonly (readonly [number, number])[],
+    tol = 2,
+    stop: () => boolean = () => false,
+    walker: (s: Session) => Promise<Parameters<typeof walkPath>[0]> = sessionWalker,
+): Promise<boolean> {
+    const base = await walker(s);
+    const common = { ...base, hunters: () => [], danger: undefined, dangerAsync: undefined, prepare: undefined };
+    const straight = { ...common, planAsync: undefined, plan: (_level: number, _from: { x: number; z: number }, to: { x: number; z: number }) => [to] };
+    const r = await walkPath(straight as Parameters<typeof walkPath>[0], corners.map(([x, z]) => ({ x, z, tol })), { maxTicks: 60 + 25 * corners.length, reclickAt: 10, look: 22, stop });
+    if (r.ok) return true;
+    console.log(`WARN walk ${JSON.stringify(r)}`);
+    const goal = corners.at(-1);
+    if (!goal || stop() || /"reason":"hp_floor"/.test(r.detail ?? '')) return false;
+    // A straight line failed on an obstacle or a start off the known road: route to the destination with the session pathfinder.
+    const fb = await walkPath(common as Parameters<typeof walkPath>[0], [{ x: goal[0], z: goal[1], tol }], { maxTicks: 120 + 25 * corners.length, reclickAt: 10, look: 22, stop });
+    if (!fb.ok) console.log(`WARN walk fallback ${JSON.stringify(fb)}`);
+    return fb.ok;
+}
+
+/** East of the Al Kharid toll gate (border_gate.rs2: 3268,3227), including the west shore south of the fence. */
+export const inAlKharid = (p: { x: number; z: number } | null | undefined): boolean =>
+    !!p && (p.x >= 3268 || (p.x >= 3267 && p.z <= 3215));
+
+export const TO_PALACE = [[3276, 3181], [3291, 3180], [3293, 3174]] as const;
+export const insidePalace = (p: { x: number; z: number } | null | undefined): boolean =>
+    !!p && p.x >= 3281 && p.x <= 3304 && p.z >= 3161 && p.z <= 3179;
+export const palaceWay = (p: { x: number; z: number } | null | undefined): readonly (readonly [number, number])[] =>
+    insidePalace(p) ? [[3293, 3174]] : p && p.x >= 3278 ? [[3291, 3180], [3293, 3174]] : TO_PALACE;
+export const karimWay = (p: { x: number; z: number } | null | undefined): readonly (readonly [number, number])[] =>
+    insidePalace(p) ? [[3291, 3180], [3276, 3181], [3274, 3183]] : [[3274, 3183]];
+
+export type StartStage = 'lumbridge' | 'karim' | 'al-kharid-men' | 'palace' | 'after-warriors';
+/** Entry stage for `from=start`, so a login already inside Al Kharid goes on without crossing back to Lumbridge. */
+export function chooseStartStage(s: {
+    pos: { x: number; z: number } | null; buy: boolean; level: number; coins: number; meals: number;
+    warriorLevel: number; banditLevel: number; scimitarCoins: number; feudCoins: number;
+}): StartStage {
+    if (!inAlKharid(s.pos)) return 'lumbridge';
+    const done = s.buy ? s.coins >= s.scimitarCoins : s.level >= s.banditLevel && s.coins >= s.feudCoins;
+    if (done) return 'after-warriors';
+    if (s.level < s.warriorLevel) return s.meals > 0 || s.coins < 1 ? 'al-kharid-men' : 'karim';
+    return s.meals > 0 ? 'palace' : 'karim';
+}
+
+/** Covers the full HP-floor ATTACK_TICKS window after a failed pick, failed blow or bad kebab (~damage_self lands 1-3 ticks after the click). */
+export const FAIL_COVER_TICKS = ATTACK_TICKS + 4;
+
+/** True when a live NPC or player targets this session, matching hp-floor.ts attackersOf. */
+export function underAttack(s: Session): boolean {
+    const st = s.sdk.getState();
+    const selfSlot = (s.client as unknown as { selfSlot?: unknown } | undefined)?.selfSlot;
+    const resolved = typeof selfSlot === 'number' && selfSlot >= 0 ? selfSlot : (st?.player as unknown as { index?: number } | undefined)?.index;
+    const hasSelf = typeof resolved === 'number' && resolved >= 0;
+    const others = (st?.nearbyPlayers ?? []) as unknown as { index?: number; combatTargetType?: string; combatTargetIndex?: number }[];
+    for (const n of (st?.nearbyNpcs ?? []) as unknown as { targetIndex?: number }[]) {
+        if (typeof n?.targetIndex !== 'number' || n.targetIndex < 32768) continue;
+        const slot = n.targetIndex - 32768;
+        if (hasSelf ? slot === resolved : !others.some(p => p?.index === slot)) return true;
+    }
+    for (const q of others) {
+        if (!q || q.combatTargetType !== 'player' || typeof q.combatTargetIndex !== 'number' || q.combatTargetIndex < 0) continue;
+        if (hasSelf ? q.combatTargetIndex === resolved : !others.some(p => p?.index === q.combatTargetIndex)) return true;
+    }
+    return false;
+}
+
+/** True while low Hitpoints belong to the thief's own plan, without hiding a live attacker. */
+export function thiefPlannedLowHp(o: { session: Session; leaving: boolean; planned: boolean; failedAt: number; hp: number; enough: number }): boolean {
+    if (o.leaving) return true;
+    const t = o.session.tick();
+    if (!underAttack(o.session) && (t - o.failedAt <= FAIL_COVER_TICKS || t - lastKebabAt(o.session) <= FAIL_COVER_TICKS)) return true;
+    return o.planned && (mealsLeft(o.session) > 0 || o.hp >= o.enough);
 }
 
 const talking = (s: Session) => { const d = s.sdk.getDialog(); return !!d?.isOpen && !d.isWaiting; };
 /** Pays 10 coins at the gate of Al Kharid. */
 export async function passTollGate(s: Session, check: () => void): Promise<void> {
-    const through = () => (s.sdk.getState()?.player?.worldX ?? 0) >= 3268;
+    const through = () => { const p = s.sdk.getState()?.player; return inAlKharid(p ? { x: p.worldX, z: p.worldZ } : null); };
     for (let i = 0; i < 6 && !through(); i++) {
         check();
         const gate = s.sdk.getState()!.nearbyLocs.filter(l => (l.id === 2882 || l.id === 2883) && l.x === 3268).sort((a, b) => a.distance - b.distance)[0];
@@ -196,6 +279,10 @@ export async function buyTownKebabs(s: Session, den: Den | undefined, count: num
 
 /** The ticks from "You've been stunned!" to the first click that the server takes. */
 const STUN_TICKS = 6;
+/** A pick has its answer within this many ticks of the click, or the server refused it. */
+const PICK_TICKS = 4;
+/** From here on the 3 ticks of a meal end before the next click counts. */
+const MEAL_FREE_TICKS = 10;
 /**
  * Picks the pockets of people who are awake until `done`. A failed pick costs `damage` hitpoints and 8 ticks. A relog costs as much, so
  * the thief stays and eats. False: he is out of meals, and has no more than `leaveAt` hitpoints, or the next
@@ -213,16 +300,20 @@ export async function pickAwake(owner: ThiefOwner, name: RegExp, damage: number,
         // A kebab hurts only a thief with more than 4 hitpoints, and it heals 3 to 7: nothing is wasted at 4.
         // Without a meal more hitpoints stay, because the one he robbed can hit back, and the next meal is a walk away.
         const spare = mealsLeft(s) ? damage : leaveAt ?? damage + 1;
-        const fed = table.keep(still ? Math.max(damage, KEBAB_LINE) : damage);
+        // A bad kebab and the damage of a failure are together the death of a thief with 3 to 6 hitpoints. So he eats at that line only
+        // when no pick is without an answer and the damage of the last failure has come, and no new pick goes out before the meal.
+        const picked = msgs.some(m => /^you pick the/i.test(m)), open = t - sent < PICK_TICKS && !(picked && t - sent >= 2);
+        const free = owner.lateMeals ? t - stunned >= MEAL_FREE_TICKS : still && t >= stunned;
+        const hungry = free && !still && mealsLeft(s) > 0 && !table.safe(KEBAB_LINE);
+        const fed = table.keep(free && (still || !open) ? Math.max(damage, KEBAB_LINE) : damage);
         // With a limit he goes at once: to stand here until the hitpoints grow back costs 100 ticks for each.
         if ((!fed || (leaveAt !== undefined && !mealsLeft(s))) && !table.safe(spare)) return false;
-        const picked = msgs.some(m => /^you pick the/i.test(m));
         if (picked) stats.picks++;
         // Somebody attacks: the server refuses each pick for 8 ticks after a hit, and a logout ends the attack.
         if (msgs.some(m => /during combat/i.test(m)) && ++blocked >= 2) { stats.combat++; s = await owner.relog(); return pickAwake(owner, name, damage, done, stats, leaveAt); }
         const near = people(s, name).filter(n => n.reachable !== false);
         const npc = near.find(n => n.index === target && n.distance <= 1) ?? near[0];
-        if (!npc || still || !table.safe(spare)) stats.busy++;
+        if (!npc || still || hungry || !table.safe(spare)) stats.busy++;
         else if (picked || ending || t - sent >= wait || npc.index !== target) {
             if (click(s, npc, /^pickpocket$/i)) { sent = t; target = npc.index; wait = npc.distance <= 1 ? 2 : Math.max(3, Math.ceil(npc.distance / 2) + 1); }
         }

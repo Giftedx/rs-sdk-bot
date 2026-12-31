@@ -59,6 +59,12 @@ export function assertHoldersNamed(root: string, account: string): void {
     if (n > 1) throw Error(`the rehearsal of ${account} had ${n} suppliers: name one holder for each with --holder <a,b,...>`);
 }
 
+/** The worker of the specialist opened the one rehearsed supplier itself, so a live launch starts no job for its holder. */
+export function workerOpensHolder(root: string, account: string): boolean {
+    const suppliers = rehearsedSuppliers(segmentPath(root, account)).filter((s) => !isTank(s));
+    return suppliers.length === 1 && suppliers[0]!.openedBy === 'worker';
+}
+
 /** One plan for each named holder. The first name takes the first rehearsed supplier, the second name the second one. */
 export function holderPlans(o: {
     readonly root: string;

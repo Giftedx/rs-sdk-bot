@@ -19,7 +19,7 @@ export const NAMES = {
     combat: ['Swordinhand', 'BraveHardon', 'TossTheCaber', 'Swordswallow', 'Unsheathed', 'Hiltsdeep', 'BigSwinger', 'RockSolid', 'FullBlooded', 'HaggisMelee', 'HaggisStr', 'HaggisAttack', 'HaggisSlayer', 'HaggisMaxed', 'HaggisMaxxed', 'HaggisSlays', 'HaggisDef', 'HaggisRange'],
     ranged: ['Shaftshooter', 'Earlyshooter', 'Pullmybow', 'Quiverfull'],
     magic: ['Abracadickra', 'Hocuspokeus', 'Wandwanker', 'CastMyLoad', 'HaggisMagic', 'HaggisMage'],
-    prayer: ['Bigboner', 'BoneToPick', 'Bonezone'],
+    prayer: ['Bigboner', 'HaggisPrayer', 'HaggisBones', 'HaggisBury', 'BoneToPick', 'Bonezone'],
     agility: ['Polevaulter', 'PoleDancer', 'Tightsqueeze', 'HaggisAgile', 'HaggisRunner'],
     firemaking: ['Firecrotch', 'Lightmylog', 'Tinderballs', 'HaggisFire', 'HaggisFlame'],
     fletching: ['Shaftmaker', 'Nockitoff', 'JustTheTip', 'NockAndLoad', 'TipMyShaft'],
