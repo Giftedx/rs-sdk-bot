@@ -11,6 +11,7 @@ import { finish, getWorld, openBot, accountOf } from '../packages/core/src/bot';
 import { disembark, sail } from '../packages/core/src/boat';
 import { countById } from '../packages/core/src/inventory-count';
 import type { Session } from '../packages/core/src/inprocess';
+import { attachOwnKillLootGuard } from '../packages/core/src/loot/own-kill';
 import { waitTicks, waitUntil } from '../packages/core/src/ticks';
 import { goTo } from '../packages/core/src/walk';
 import { xpForLevel } from '../packages/core/src/xp-curve';
@@ -243,6 +244,8 @@ if (import.meta.main) {
     const cap = Number(process.env.CAP ?? 4600);
     let stopFlag = false;
     const s = await openBot(account, { onStop: async () => { stopFlag = true; } });
+    // The two guards of a solo run: only spawns and own piles from the ground, and no shop buy that ends the status.
+    attachOwnKillLootGuard(s);
     const offShop = attachIronmanShopGuard(s, { account: s.name });
     const start = s.tick();
     const stop = () => stopFlag || existsSync(`.practice/stop-${account}`) || existsSync('.practice/stop-all') || s.tick() - start >= cap;
