@@ -59,6 +59,12 @@ function swapHands(s: Session): Record<string, unknown> | undefined {
     return hands && { type: 'useInventoryItem', slot: hands.slot, optionIndex: hands.optionsWithIndex?.find(q => /^wear$/i.test(q.text))?.opIndex ?? 2, reason: 'SDK' };
 }
 
+/** Keeps the text of an action that the client or the server refused. */
+const watch = (sent: Promise<unknown>, n: number, a: Record<string, unknown>, to: string[]) => sent.then(r => {
+    const out = r as { success?: boolean; message?: string } | undefined;
+    if (out?.success === false) to.push(`${n} ${String(a.type)}: ${out.message ?? ''}`);
+}, e => { to.push(`${n} ${String(a.type)}: ${e instanceof Error ? e.message : String(e)}`); });
+
 /** The plan of the woodcutter: the tree, its tile, and the tick of the next roll. `knife` marks a roll that no hit sets. */
 interface Plan { readonly tree: number; readonly stand: Tile; readonly roll: number; readonly knife: boolean }
 
@@ -70,14 +76,20 @@ export class KnifeThrower {
     private attackAt = -1;
     private attacking = false;
     private post?: Tile;
-    private learn = false;
+    /** The tick of the click whose first hit is not seen yet. */
+    private clickAt?: number;
+    readonly refused: string[] = [];
     /**
      * Ticks from the click to the hit: 2 when the server plays the helper before the woodcutter, else 3 (Player.ts processQueue).
      * The server draws a new order each 100 to 150 ticks (PlayerLoop.ts), so each first hit after a click sets it again.
      */
     lead = 2;
+    get aim(): string { return this.post ? `${this.post.x},${this.post.z}` : '-'; }
     flips = 0;
     constructor(readonly s: Session, readonly target: string) {}
+
+    /** No hit came on the tick that needed it: the server has the other order now. */
+    missed(): void { this.lead = 5 - this.lead; this.flips++; }
 
     /** `plan` is new when `fresh` is set. A hit is wanted on the tick after its roll, and then on each second tick. */
     step(n: number, plan: Plan, fresh: boolean, safe: boolean, facing: boolean): Promise<unknown>[] {
@@ -85,14 +97,14 @@ export class KnifeThrower {
         const count = st?.equipment.find(i => i && THROWN.includes(i.id))?.count ?? 0;
         if (this.left !== undefined && count < this.left) this.throwsAt.push(n);
         this.left = count;
-        if (this.learn && facing && n >= this.attackAt + 2) {
-            const lead = (n - this.attackAt) % 2 === 0 ? 2 : 3;
+        if (this.clickAt !== undefined && facing && n >= this.clickAt + 2) {
+            const lead = (n - this.clickAt) % 2 === 0 ? 2 : 3;
             if (lead !== this.lead) this.flips++;
             this.lead = lead;
-            this.learn = false;
+            this.clickAt = undefined;
         }
         if (!at) return acts;
-        const send = (a: Record<string, unknown> | undefined) => { if (a) acts.push(this.s.direct({ ...a, reason: 'SDK' } as never)); };
+        const send = (a: Record<string, unknown> | undefined) => { if (a) acts.push(watch(this.s.direct({ ...a, reason: 'SDK' } as never), n, a, this.refused)); };
         const walk = (to: Tile) => send({ type: 'walkTo', x: to.x, z: to.z, running: true });
         if (!safe) {
             // Without the prayer a knife can do damage.
@@ -106,14 +118,13 @@ export class KnifeThrower {
             else if (this.attacking) send(swapHands(this.s));
             this.attacking = false;
             this.attackAt = plan.roll + 1 - this.lead;
-            this.learn = false;
         }
         if (count && !this.attacking && n >= this.attackAt) {
             const t = st?.nearbyPlayers.find(p => p.name.toLowerCase() === this.target.toLowerCase());
             if (!t) return acts;
             send({ type: 'interactPlayer', playerIndex: t.index, optionIndex: 2 });
-            this.attacking = this.learn = true;
-            this.attackAt = n;
+            this.attacking = true;
+            this.attackAt = this.clickAt = n;
         }
         return acts;
     }
@@ -140,7 +151,7 @@ export async function runOakBeat(s: Session, o: OakBeatOptions): Promise<OakBeat
     const gaps: Record<number, number> = {}, backs: Record<number, number> = {};
     const res = { rolls: 0, logs: 0, hitRolls: 0, knifeRolls: 0, moves: 0, damage: 0, lost: 0, noHit: 0 };
     let expected = 0, last = begin, plan: Plan | undefined, xp = s.sdk.getSkillXp('Woodcutting') ?? 0;
-    const seen = new Set<string>();
+    const seen = new Set<string>(), refused: string[] = [];
     while (!o.stop()) {
         const n = s.tick(), st = s.sdk.getState(), at = pos(s);
         if (!st || !at) { await waitTicks(s, 1); continue; }
@@ -161,7 +172,7 @@ export async function runOakBeat(s: Session, o: OakBeatOptions): Promise<OakBeat
             if (e.type === 'damage_taken' && !seen.has(key)) { seen.add(key); if ((e.tick ?? 0) > begin) res.damage += e.damage ?? 0; }
         }
         const acts: Promise<unknown>[] = [];
-        const send = (a: Record<string, unknown> | undefined) => { if (a) acts.push(s.direct({ ...a, reason: 'SDK' } as never)); };
+        const send = (a: Record<string, unknown> | undefined) => { if (a) acts.push(watch(s.direct({ ...a, reason: 'SDK' } as never), n, a, refused)); };
         const slot = (want: number) => pack.find(i => i.id === want)?.slot;
         let note = '', fresh = false;
         const choose = (from: number, soonest = 0) => {
@@ -211,6 +222,7 @@ export async function runOakBeat(s: Session, o: OakBeatOptions): Promise<OakBeat
         const facing = st.player?.combat?.targetType === 'player';
         if (!plan.knife && n === plan.roll - 1 && !facing) {
             res.noHit++;
+            o.thrower.missed();
             note += ' NOHIT';
             plan = { ...plan, roll: n + 3, knife: true };
             fresh = true;
@@ -249,11 +261,12 @@ export async function runOakBeat(s: Session, o: OakBeatOptions): Promise<OakBeat
         acts.push(...o.thrower.step(n, plan, fresh, missilesOn(s), facing));
         if (n - begin < (o.trace ?? 0)) {
             const h = pos(o.thrower.s);
-            console.log(`OAK ${n - begin} p=${at.x},${at.z} h=${h?.x},${h?.z} L${o.thrower.lead} up=${up.map(u => (u ? 1 : 0)).join('')} lvl=${level}${facing ? ' face' : ''}${note} ${(st.gameMessages ?? []).filter(m => m.tick === n).map(m => m.text).join('|')}`);
+            console.log(`OAK ${n - begin} p=${at.x},${at.z} h=${h?.x},${h?.z} L${o.thrower.lead} up=${up.map(u => (u ? 1 : 0)).join('')} lvl=${level}${facing ? ' face' : ''}${note}${plan.knife ? ` t=${o.thrower.aim}` : ''} ${(st.gameMessages ?? []).filter(m => m.tick === n).map(m => m.text).join('|')}`);
         }
         // An answer can take some ticks, and the next tick cannot wait for it.
         void Promise.allSettled(acts);
         await waitTicks(s, 1);
     }
+    if (o.trace) console.log(`REFUSED main ${refused.slice(0, 30).join(' | ')}\nREFUSED helper ${o.thrower.refused.slice(0, 30).join(' | ')}`);
     return { ...res, expected: Math.round(expected * 10) / 10, ticks: s.tick() - begin, gaps, backs };
 }
