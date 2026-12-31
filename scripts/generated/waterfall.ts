@@ -1265,6 +1265,7 @@ try {
         if (prayerMax() >= 43) goOnInFalls(s);
         if (canPfm() && process.env.PRAYER_GUARD !== '0') giantCover ??= protectSessionPrayer(s.sdk, PROTECT.melee, 'steady');
     };
+    // Bench: extra:waterfall-spiders (12 seeds or more: the altar trip comes in about 1 play of 10).
     // One spider attack on the way to the double door is paid for, two send the account back to the altar (about 255 ticks).
     // So the way in starts after a hit from the rat at the ledge door, which leaves the way back as the only open one.
     // The run from the ledge door to the last spider is 10 ticks, two more than one hit covers. So the first hit covers the
