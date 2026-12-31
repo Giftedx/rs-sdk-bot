@@ -324,10 +324,11 @@ try {
     // swamp shed with the staff worn (quest_zanaris.rs2:89-101).
     if (inEntranaDungeon()) {
         const doorApproach = { x: MAGIC_DOOR.x - 1, z: MAGIC_DOOR.z, tol: 1 };
-        const exitRoute = windBolt ? [
+        // One far point left an account in the east pocket (2867,9736) until the retries ended (hosted run 52917784034).
+        const exitRoute = [
             { x: 2860, z: 9741, tol: 0 }, { x: 2860, z: 9745, tol: 0 },
             { x: 2864, z: 9748, tol: 0 }, { x: 2871, z: 9749, tol: 0 }, doorApproach,
-        ] : [doorApproach];
+        ];
         const traceExit = windBolt && process.env.LOST_CITY_TRACE_EXIT === '1';
         await q.walk('to magic door', exitRoute, traceExit ? line => console.log('LOST_CITY_EXIT ' + line) : undefined);
         await q.step('magic door', () => q.opLoc(MAGIC_DOOR, 1), () => z() < 9000, 8, 4);
