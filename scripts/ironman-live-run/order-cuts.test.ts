@@ -871,7 +871,7 @@ describe('the cuts of an account order', () => {
         expect(texts('wc-3t-draynor', cuts)[0]).toContain('gnome-mine.ts smith');
         expect(texts('wc-3t-draynor', cuts).slice(1)).toEqual(texts('wc-3t-draynor', ['early-lundail']));
         expect(() => texts('knights-sword', ['gnome-mine'])).toThrow('needs the kit of early-lundail');
-        expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('gnome-mine')).map(([name]) => name)).toEqual(['NextSafe', 'SmithOnly', 'SmithLamps', 'SlayOnly', 'RuneOnly', 'PrayOnly']);
+        expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('gnome-mine')).map(([name]) => name)).toEqual(['NextSafe', 'SmithOnly', 'SmithLamps', 'SlayOnly', 'RuneOnly', 'PrayOnly', 'AttackOnly']);
     });
     test('slay-board steals the food of Lost City, and leaves out the river trip and the nail kit', () => {
         const cuts = loadIronmanAccountCuts('SlayOnly'), steps = texts('slayer-99', cuts), at = (part: string) => steps.findIndex(t => t.includes(part));
@@ -905,6 +905,14 @@ describe('the cuts of an account order', () => {
         expect(texts('smith-iron-furnace', loadIronmanAccountCuts('SmithOnly')).some(t => t.includes('LAMP_SKILL'))).toBe(false);
         expect(loadIronmanAccountOrder('SmithLamps')).toEqual(loadIronmanAccountOrder('SmithOnly')!);
         expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('smith-lamps')).map(([name]) => name)).toEqual(['SmithLamps']);
+    });
+    test('attack-board plays four quests, and Fight Arena fights until its reward makes level 99', () => {
+        const rows = loadIronmanAccountOrder('AttackOnly')!.slice(0, 4), cuts = loadIronmanAccountCuts('AttackOnly'), steps = rows.flatMap(row => texts(row, cuts));
+        expect(rows).toEqual(['restless-ghost', 'waterfall', 'tree-gnome-village', 'fight-arena']);
+        expect(steps.map(t => t.split(' ')[0]!.split('/').at(-1))).toEqual(['aio-skiller.ts', 'quest-priest.ts', 'sell-goods.ts', 'aio-quester.ts', 'aio-quester.ts', 'aio-quester.ts']);
+        expect(parseStep(steps.at(-1)!).env.ARENA_ATTACK_XP).toBe('694083');
+        expect(texts('fight-arena', loadIronmanAccountCuts('PrayOnly')).some(t => t.includes('ARENA_ATTACK_XP'))).toBe(false);
+        expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('attack-board')).map(([name]) => name)).toEqual(['AttackOnly']);
     });
     test('prayer-board plays four quests that pay for their own kit, then the bone yard to 99, for PrayOnly alone', () => {
         const rows = loadIronmanAccountOrder('PrayOnly')!.slice(0, 5), cuts = loadIronmanAccountCuts('PrayOnly'), steps = rows.flatMap(row => texts(row, cuts));

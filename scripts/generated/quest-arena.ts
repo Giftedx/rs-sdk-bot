@@ -513,7 +513,7 @@ try {
     }
 
     // Khazard attacks now, and four guards stand beside the way out: with a goal for Attack XP their damage is the XP.
-    const xpShort = (): boolean => q.xp('Attack') < (opts.attackXp ?? 0);
+    const xpShort = (): boolean => q.xp('Attack') < (opts.attackXp ?? Number(process.env.ARENA_ATTACK_XP ?? 0));
     const slay = async (label: string, re: RegExp, reach: number): Promise<void> => {
         const t0 = q.T(), blows0 = blows;
         let gone = 0, prey = -1;
