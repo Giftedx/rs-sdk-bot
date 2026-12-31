@@ -206,7 +206,7 @@ export const WATCHTOWER_DRAGON_BONE_STEP = 'scripts/route/ranged-dragons.ts 99 D
 /** The big bones and bones that respawn in the Wilderness bone yard, to Prayer 99. */
 export const BONE_YARD_STEP = 'scripts/route/bone-yard.ts 99 CAP=12000';
 /** The cakes of a 30 Hitpoints account for one stay in the bone yard to Prayer 99 (the order cut prayer-board). */
-const YARD_CAKES = 15;
+const YARD_CAKES = 15, YARD_CAKES_LEAST = 8;
 /** The bones of Traiborn's key in Demon Slayer (qp-free-late). */
 export const DEMON_BONES = 25;
 /** The dragon camp of ranged-dragons and pray-finish: Ranged 99, then the bones that Prayer 99 needs beside the quest XP
@@ -2184,7 +2184,11 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
             strictSweep('merlin', "Merlin's Crystal"),
         ] }),
         'holy-grail': spec => ({ ...spec, steps: [strictSweep('grail', 'Holy Grail')] }),
-        'pray-finish': spec => ({ ...spec, steps: [{ text: `scripts/route/bone-yard.ts 99 CAP=26000 FOOD_PACK=${YARD_CAKES} YARD_ARMOUR=1`, trains: { skill: 'Prayer', level: 99 } }] }),
+        // A death takes the cakes of the pack, and the row then plays again from its first step.
+        'pray-finish': spec => ({ ...spec, steps: [
+            { text: `scripts/route/stall-cakes.ts ${YARD_CAKES - 3} BANK_PACK=1`, trains: { skill: 'Prayer', level: 99 }, skipIfOwnedIds: [1891, 1901], skipIfOwnedMin: YARD_CAKES_LEAST },
+            { text: `scripts/route/bone-yard.ts 99 CAP=26000 FOOD_PACK=${YARD_CAKES} YARD_ARMOUR=1 YARD_ONLY=1`, trains: { skill: 'Prayer', level: 99 } },
+        ] }),
     },
     // The nails and the adamant axe come from the mine under the Grand Tree, where that quest ends, and from the anvil of
     // Varrock on the way to the willows. The Mining Guild trip after The Knight's Sword goes, and the bank stop for the next

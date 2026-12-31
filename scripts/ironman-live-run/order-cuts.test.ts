@@ -876,7 +876,7 @@ describe('the cuts of an account order', () => {
     test('prayer-board plays four quests that pay for their own kit, then the bone yard to 99, for PrayOnly alone', () => {
         const rows = loadIronmanAccountOrder('PrayOnly')!.slice(0, 5), cuts = loadIronmanAccountCuts('PrayOnly'), steps = rows.flatMap(row => texts(row, cuts));
         expect(rows).toEqual(['restless-ghost', 'waterfall', 'merlins-crystal', 'holy-grail', 'pray-finish']);
-        expect(steps.map(t => t.split(' ')[0]!.split('/').at(-1))).toEqual(['aio-skiller.ts', 'quest-priest.ts', 'sell-goods.ts', 'aio-quester.ts', 'sell-goods.ts', 'stall-cakes.ts', 'aio-quester.ts', 'aio-quester.ts', 'bone-yard.ts']);
+        expect(steps.map(t => t.split(' ')[0]!.split('/').at(-1))).toEqual(['aio-skiller.ts', 'quest-priest.ts', 'sell-goods.ts', 'aio-quester.ts', 'sell-goods.ts', 'stall-cakes.ts', 'aio-quester.ts', 'aio-quester.ts', 'stall-cakes.ts', 'bone-yard.ts']);
         expect(parseStep(steps.at(-1)!).env.FOOD_PACK).toBe(/stall-cakes\.ts (\d+)/.exec(steps[5]!)![1]);
         expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('prayer-board')).map(([name]) => name)).toEqual(['PrayOnly']);
     });
