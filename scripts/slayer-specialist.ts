@@ -205,9 +205,10 @@ async function runLegs(account: string): Promise<void> {
     // The melee leg gets its own settings back in childOf; the other legs keep their defaults.
     for (const key of [...Object.keys(SLAYER_MELEE_ENV), 'CAP']) delete process.env[key];
     const done = readDone(account).slice(), until = process.env.SLAYER_UNTIL ?? 'slayer', held = holdAccount(account);
+    // The walk goes to the camp with the ids of its monsters, and a plan to the bare tile is another plan.
     // The camps of all tasks, from the altar of Lumbridge, from the door of Zanaris, from Chaeldar, from Camelot and from Turael.
     const turael = { x: 2931, z: 3536, level: 0 }, starts = [WARM_HUBS[0]!, { x: 3201, z: 3169, level: 0 }, CHAELDAR_TILE, WARM_HUBS[2]!];
-    const camps = [...Object.values(ALL_SLAYER_CAMPS), ...Object.values(STRONG_SLAYER_CAMPS)].map(c => ({ x: c.x, z: c.z, level: c.level }));
+    const camps = [...Object.values(ALL_SLAYER_CAMPS), ...Object.values(STRONG_SLAYER_CAMPS)];
     const purse = ['dramen_staff', 'necklace_of_minigames_8', 'lawrune', 'airrune', 'waterrune', 'earthrune', 'firerune'];
     // One pair of levels for each set of deadly monsters, from the last tasks back to the end of the duels.
     for (const who of monsterGroups([126, 81], [99, 45])) {
