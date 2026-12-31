@@ -2211,7 +2211,7 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
         ] }),
         waterfall: spec => {
             const paid = PAID_START.waterfall!(spec);
-            return { ...paid, steps: [...paid.steps,
+            return { ...paid, steps: [...paid.steps!.map(step => step.text.endsWith(' betty') ? { ...step, text: `${step.text} rope` } : step),
                 // No meals from the stall: with Defence as the trained skill the account never fell below 10 hitpoints in the east half
                 // (hosted runs 52928558764 and 52929857929). The bank trip cost 250 to 520 ticks and left the scimitar in the bank.
                 { text: 'scripts/iron-crabs.ts -- SKILL=defence CAP=10000', trains: { skill: 'Defence', level: 99 } },
