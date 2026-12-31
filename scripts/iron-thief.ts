@@ -22,9 +22,14 @@ const LEVEL_WARRIORS = 25, LEVEL_BANDITS = 45, LEVEL_THUGS = 65;
 const RELOG_TICKS = 6;
 const TO_GATE = [[3222, 3219], [3235, 3225], [3254, 3226], [3267, 3227]] as const, TO_KARIM = [[3274, 3227], [3277, 3205], [3275, 3190], [3274, 3183]] as const, TO_PALACE = [[3276, 3181], [3291, 3180], [3293, 3174]] as const;
 /** About 20 picks of a warrior fail on the way to level 45, 2 hitpoints each, and a kebab gives 4 or 5. The desert takes some more. */
-const KEBABS = 24, DESERT_MEALS = 4;
-/** A warrior whose pocket was missed can hit once more before the logout. */
-const WARRIOR_DAMAGE = 4;
+const KEBABS = 24, DESERT_MEALS = 7, TOWN_MEALS = 11;
+const WARRIOR_DAMAGE = 2;
+/**
+ * A production server refuses the 5th login of one device in a row with less than 15 seconds between them, and the 30th of one address with
+ * less than 60 (engine World.ts loginDeviceAttempts, loginAddressAttempts; WorldConfig rateLimit*Login). All clients have one device number, so
+ * these leave room for a login of another account. Time offline costs nothing on the board.
+ */
+const LOGIN_CHAINS = [{ most: 3, gapMs: 15_500 }, { most: 24, gapMs: 61_000 }];
 
 export interface IronThiefArgs { account: string; cap: number; from: 'start' | 'quest' | 'bandits' | 'thugs'; goal: number; ticks: number; clock: string }
 export function parseIronThiefArgs(argv: readonly string[]): IronThiefArgs {
@@ -40,7 +45,7 @@ if (import.meta.main) {
     process.env.FLEE_GUARD ??= '0';
     process.env.PRAYER_GUARD ??= '0';
     const { account, cap, from, goal, ticks, clock: clockName } = parseIronThiefArgs(process.argv.slice(2));
-    let stopFlag = false, over = false, relogging = false, token = 0, relogs = 0, past = 0, sessStart = 0, lowest = 99, planned = false;
+    let stopFlag = false, over = false, relogging = false, token = 0, relogs = 0, past = 0, sessStart = 0, lowest = 99, planned = false, paused = 0;
     let main!: Session, clock: Session | undefined;
     const elapsed = () => past + Math.max(0, main.tick() - sessStart);
     const stopped = () => stopFlag || existsSync(`.practice/stop-${account}`) || existsSync('.practice/stop-all') || elapsed() >= cap;
@@ -61,6 +66,15 @@ if (import.meta.main) {
         guardFloor(s);
         return s;
     };
+    const now = () => clock ? clock.tick() * LIVE_TICK_MS : Date.now();
+    const chains = LOGIN_CHAINS.map(() => ({ n: 0, last: -Infinity }));
+    const pauseOffline = async (ms: number) => { if (ms > 0) { if (clock) await waitTicks(clock, Math.ceil(ms / LIVE_TICK_MS)); else await Bun.sleep(ms); } };
+    /** Waits until the login limits of the server take one more login, and counts it. */
+    const paceLogin = async (): Promise<void> => {
+        const pause = Math.max(0, ...chains.map((c, i) => c.n >= LOGIN_CHAINS[i]!.most ? c.last + LOGIN_CHAINS[i]!.gapMs - now() : 0));
+        if (pause > 0) { paused += pause; await pauseOffline(pause); }
+        chains.forEach((c, i) => { c.n = now() - c.last >= LOGIN_CHAINS[i]!.gapMs - 100 ? 1 : c.n + 1; c.last = now(); });
+    };
     const owner: ThiefOwner = {
         session: () => main, check, level,
         relog: async (away = 0) => {
@@ -71,11 +85,13 @@ if (import.meta.main) {
                 past += Math.max(1, main.tick() - sessStart);
                 relogs++;
                 await closeWithin([main], 5000);
-                if (away > 0) { if (clock) await waitTicks(clock, away); else await Bun.sleep(away * LIVE_TICK_MS); }
+                await pauseOffline(away * LIVE_TICK_MS);
                 for (let attempt = 0; ; attempt++) {
+                    await paceLogin();
                     try { main = await openMain(); break; } catch (err) {
-                        if (attempt >= 3 || !/already logged in|try again|econnreset|timeout/i.test(String(err))) throw err;
-                        await Bun.sleep(100);
+                        const limit = /attempts exceeded/i.test(String(err));
+                        if (attempt >= 5 || !(limit || /already logged in|try again|econnreset|timeout/i.test(String(err)))) throw err;
+                        await Bun.sleep(!limit ? 100 : attempt < 2 ? 16_000 : 61_000);
                     }
                 }
                 sessStart = main.tick();
@@ -107,6 +123,7 @@ if (import.meta.main) {
     const stats = { men: thiefStats(), warriors: thiefStats(), bandits: thiefStats(), thugs: thiefStats() };
     try {
         if (clockName) { clock = await openBot(clockName); void keepClock(clock).catch(() => {}); }
+        await paceLogin();
         main = await openMain();
         sessStart = main.tick();
         if (from === 'start') {
@@ -115,6 +132,7 @@ if (import.meta.main) {
             phase('tutorial');
             planned = true;
             await pickAwake(owner, /^(man|woman)$/i, 1, () => (level() >= LEVEL_WARRIORS && coins() >= GATE_COINS + KEBABS) || (starved() && coins() >= GATE_COINS + 8), stats.men);
+            if (coins() < GATE_COINS) throw Error('no meal left, and no coins for the gate');
             planned = false;
             phase('men');
             for (let i = 0; i < 6; i++) {
@@ -141,11 +159,17 @@ if (import.meta.main) {
             offTable();
             phase('palace');
             planned = true;
-            await pickAwake(owner, /^al-kharid warrior$/i, WARRIOR_DAMAGE, () => level() >= LEVEL_BANDITS && coins() >= FEUD_COINS, stats.warriors);
+            const toKarim = () => walkCorners(main, [...[...TO_PALACE].reverse(), [3274, 3183]], 2, stopped);
+            while (!await pickAwake(owner, /^al-kharid warrior$/i, WARRIOR_DAMAGE, () => level() >= LEVEL_BANDITS && coins() >= FEUD_COINS, stats.warriors)) {
+                await toKarim();
+                await buyKebabs(main, Math.min(TOWN_MEALS, coins()), check);
+                if (!mealsLeft(main)) throw Error('no coins for a meal');
+                await walkCorners(main, TO_PALACE, 2, stopped);
+            }
             planned = false;
             if (mealsLeft(main) < DESERT_MEALS) {
-                await walkCorners(main, [...[...TO_PALACE].reverse(), [3274, 3183]], 2, stopped);
-                await buyKebabs(main, 2 * DESERT_MEALS, check);
+                await toKarim();
+                await buyKebabs(main, TOWN_MEALS, check);
             }
             phase('warriors');
         }
@@ -186,7 +210,7 @@ if (import.meta.main) {
     over = true;
     const totalTicks = elapsed(), scored = totalTicks + RELOG_TICKS * relogs;
     console.log(`THIEF_STATS ${JSON.stringify(stats)}`);
-    detail += `level=${level()} xp=${xp()} totalTicks=${totalTicks} relogs=${relogs} scored=${scored} lowestHp=${lowest} meals=${mealsLeft(main)} stageXp=${stageXp} stageTicks=${stageTicks} perTick=${(stageXp / Math.max(1, stageTicks + (from === 'start' || from === 'quest' ? 0 : RELOG_TICKS * relogs))).toFixed(1)}`;
+    detail += `level=${level()} xp=${xp()} totalTicks=${totalTicks} relogs=${relogs} scored=${scored} lowestHp=${lowest} meals=${mealsLeft(main)} loginPauseS=${Math.round(paused / 1000)} stageXp=${stageXp} stageTicks=${stageTicks} perTick=${(stageXp / Math.max(1, stageTicks + (from === 'start' || from === 'quest' ? 0 : RELOG_TICKS * relogs))).toFixed(1)}`;
     const out = await logoutSession(main).catch(String);
     console.log(`THIEF_LOGOUT ${out}`);
     await finish(clock ? [main, clock] : [main], ok, detail);

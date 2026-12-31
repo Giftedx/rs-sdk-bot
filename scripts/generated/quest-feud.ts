@@ -15,7 +15,7 @@ import type { Session } from '../../packages/core/src/inprocess';
 import { openQuest } from './quest-lib';
 import { mealsLeft, Table } from '../iron-thief-lib';
 import { OWN_NPCS } from '../../packages/workers/src/quest/helpers';
-import { BEERS, FEUD_BLACKJACK, FEUD_COMPLETE, FEUD_ITEM as I, FEUD_MULTI_VARP, FEUD_THIEVING, FEUD_VARP, ALI_COINS, LEATHER_GLOVES, feudArmed, feudNeeds, feudState, feudStep, feudWeak, quietVillagers, urchinToHire, villagerLook, wantsDung as townDung, wantsSnake as townSnake, type FeudStep } from '../../packages/workers/src/quest/feud';
+import { BEERS, FEUD_BLACKJACK, FEUD_COMPLETE, FEUD_ITEM as I, FEUD_MULTI_VARP, FEUD_THIEVING, FEUD_VARP, ALI_COINS, LEATHER_GLOVES, feudArmed, feudNeeds, feudState, feudStep, feudWeak, openBandit, quietVillagers, urchinToHire, villagerLook, wantsDung as townDung, wantsSnake as townSnake, type FeudStep } from '../../packages/workers/src/quest/feud';
 import { errandKit, TELEPORT_RUNES, type Spot } from '../route/errand-kit';
 import { inKharidDesert } from '../../packages/workers/src/quest/sweep-plan';
 import { buyFromNpcShop, coinsMissing } from '../../packages/workers/src/quest/prep-utils';
@@ -357,11 +357,11 @@ try {
             await charmKit();
         },
         'ask menaphite': () => talk('ask a Menaphite', NPC.thug, THUG, [], () => (state().asked & 2) > 0 || stage() > 2),
-        'ask bandit': () => talk('ask a bandit', NPC.bandit, BANDIT, [], () => stage() > 2),
+        'ask bandit': () => talk('ask a bandit', NPC.bandit, openBandit(npcs(NPC.bandit)), [], () => stage() > 2),
         camels: () => talk('camel man', NPC.camel, CAMEL_MAN, [/^Are those camels around the side/i, /^What price do you want/i, /^Would 500 gold/i], () => stage() > 3),
         // Its own label: the recorded clicks of 'camel man' (talk-plans.json) buy the camels, and here they answer "I decided to get rid of the camels".
         'lost receipt': () => talk('camel man, lost receipt', NPC.camel, CAMEL_MAN, [/I've lost the receipt/i], () => held(I.receipt) > 0),
-        'receipt bandit': () => talk('receipt for the bandits', NPC.bandit, BANDIT, [], () => (state().paid & 1) > 0 || stage() > 4),
+        'receipt bandit': () => talk('receipt for the bandits', NPC.bandit, openBandit(npcs(NPC.bandit)), [], () => (state().paid & 1) > 0 || stage() > 4),
         'receipt menaphite': async () => { await pour(); await operator('receipt for the Menaphites', () => stage() > 4, [/^Yes, of course, those bandits/i]); },
         join: async () => { await operator('join', () => stage() > 5, [/^Yes, of course, those bandits/i]); await snake(); await dung(); },
         'first pocket': () => pocket('first pocket', 0, () => stage() > 6),

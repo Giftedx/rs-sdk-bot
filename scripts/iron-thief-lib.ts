@@ -56,7 +56,7 @@ const click = (s: Session, n: Npc, op: RegExp): boolean => {
 
 export const BREAD = 2309, SHRIMPS = 315, KEBAB = 1971, WINE = 1993;
 /** The meals of the way, the smallest first. */
-const MEALS = [SHRIMPS, BREAD, KEBAB, WINE];
+const MEALS = [SHRIMPS, BREAD, KEBAB, WINE], KEBAB_LINE = 4;
 export const mealsLeft = (s: Session): number => s.sdk.getInventory().filter(i => MEALS.includes(i.id)).length;
 /** Eats when the next failure could leave no hitpoints. The meal and a click fit in one tick. False: no meal is left. */
 export class Table {
@@ -157,28 +157,36 @@ export async function buyTownKebabs(s: Session, den: Den, count: number, check: 
     if (s.sdk.getDialog()?.isOpen) await s.direct({ type: 'closeModal', reason: 'SDK' });
 }
 
-/** Picks the pockets of people who are awake until `done`. A failed pick costs `damage` hitpoints and a relog. */
-export async function pickAwake(owner: ThiefOwner, name: RegExp, damage: number, done: () => boolean, stats: ThiefStats): Promise<void> {
-    let s = owner.session(), log = new Messages(s), table = new Table(s), sent = -99, target = -1, wait = 0;
+/** The ticks from "You've been stunned!" to the first click that the server takes. */
+const STUN_TICKS = 7;
+/**
+ * Picks the pockets of people who are awake until `done`. A failed pick costs `damage` hitpoints and 8 ticks. A relog costs as much, so
+ * the thief stays and eats. False: he is out of meals, and the next failure could take the last hitpoint.
+ */
+export async function pickAwake(owner: ThiefOwner, name: RegExp, damage: number, done: () => boolean, stats: ThiefStats): Promise<boolean> {
+    let s = owner.session(), log = new Messages(s), sent = -99, target = -1, wait = 0, stunned = -99, blocked = 0;
+    const table = new Table(s);
     while (!done()) {
         owner.check();
         const t = s.tick(), msgs = log.take();
-        if (msgs.some(m => /you fail to pick|been stunned/i.test(m))) {
-            stats.fails++;
-            s = await owner.relog(); log = new Messages(s); table = new Table(s); sent = -99;
-            continue;
-        }
-        if (!table.keep(damage)) throw Error('no meal left for the next failure');
+        if (msgs.some(m => /you fail to pick/i.test(m))) { stats.fails++; stunned = t + 2; }
+        if (msgs.some(m => /been stunned/i.test(m))) stunned = t;
+        const still = t - stunned < STUN_TICKS;
+        // A kebab hurts only a thief with more than 4 hitpoints, and it heals 3 to 7: nothing is wasted at 4.
+        if (!table.keep(still ? Math.max(damage, KEBAB_LINE) : damage) && !table.safe(damage)) return false;
         const picked = msgs.some(m => /^you pick the/i.test(m));
         if (picked) stats.picks++;
+        // Somebody attacks: the server refuses each pick for 8 ticks after a hit, and a logout ends the attack.
+        if (msgs.some(m => /during combat/i.test(m)) && ++blocked >= 2) { stats.combat++; s = await owner.relog(); return pickAwake(owner, name, damage, done, stats); }
         const near = people(s, name).filter(n => n.reachable !== false);
         const npc = near.find(n => n.index === target && n.distance <= 1) ?? near[0];
-        if (!npc || !table.safe(damage)) stats.busy++;
+        if (!npc || still || !table.safe(damage)) stats.busy++;
         else if (picked || t - sent >= wait || npc.index !== target) {
             if (click(s, npc, /^pickpocket$/i)) { sent = t; target = npc.index; wait = npc.distance <= 1 ? 2 : Math.max(3, Math.ceil(npc.distance / 2) + 1); }
         }
         await waitTicks(s, 1);
     }
+    return true;
 }
 
 /** Knocks out one of the gang alone in a closed house and picks his pockets until `done`. */
@@ -205,7 +213,7 @@ export async function knockOutAlone(owner: ThiefOwner, den: Den, done: () => boo
         void s.direct({ type: 'walkTo', x: t.x, z: t.z, running: true, reason: 'SDK' });
     };
     const held = new Set<number>();
-    let misses = 0;
+    let misses = 0, stoodAt: { at: Tile; since: number } | undefined;
     const candidates = (gang: Npc[]) => { const near = gang.filter(x => useful(x) && x.reachable !== false && far(npcTile(x), den.curtain) <= den.reach), free = near.filter(x => !held.has(x.index)); return free.length ? free : near; };
     const useful = (n: Npc) => owner.level() >= (den.pocketLevel[n.combatLevel] ?? 1);
 
@@ -219,7 +227,7 @@ export async function knockOutAlone(owner: ThiefOwner, den: Den, done: () => boo
         if (pages > 0) {
             following = pages >= LURE_PAGES ? n.index : undefined;
             note(`lure ${n.index} pages=${pages} ${following === undefined ? 'refused' : 'follows'}`);
-            pages = 0; lureAt = -99; stop = 0; stopSince = s.tick(); misses = 0;
+            pages = 0; lureAt = -99; stop = 0; stopSince = s.tick(); misses = 0; stoodAt = undefined;
         }
         if (following === n.index) {
             if (far(npcTile(n), me()) <= 7) return true;
@@ -319,10 +327,12 @@ export async function knockOutAlone(owner: ThiefOwner, den: Den, done: () => boo
             if (far(here, spot) > 0) { walk(spot); break step; }
             if (!isOpen()) { pull(den.curtain, 'open'); break step; }
             if (far(npcTile(n), here) > 1) {
-                if (t - stopSince > 8) {
+                const tile = npcTile(n);
+                if (!stoodAt || far(tile, stoodAt.at) > 0) stoodAt = { at: tile, since: t };
+                if (t - stopSince > 8 || t - stoodAt.since >= 4) {
                     stopSince = t; stop = stop === 0 ? 1 : 0;
                     // A table or a plant holds him: another one takes his place.
-                    if (++misses > 1) { note(`held ${n.index}`); held.add(n.index); s = await owner.relog(); reset(); continue; }
+                    if (++misses > 1 || t - stoodAt.since >= 4) { note(`held ${n.index}`); held.add(n.index); s = await owner.relog(); reset(); continue; }
                 }
                 break step;
             }
