@@ -14,16 +14,17 @@ import type { Session } from '../packages/core/src/inprocess';
 import { attachOwnKillLootGuard } from '../packages/core/src/loot/own-kill';
 import { waitTicks, waitUntil } from '../packages/core/src/ticks';
 import { goTo } from '../packages/core/src/walk';
+import { tileKnownBlocked } from '../packages/core/src/world';
 import { xpForLevel } from '../packages/core/src/xp-curve';
 import { DRAYNOR_ENTRY } from '../packages/workers/src/agility/entry';
 import { openShopNpc } from '../packages/workers/src/bank-artisan/amulet-trip';
-import { firemakingOptions, runFiremaking } from '../packages/workers/src/bank-artisan/firemaking';
 import { createFishingDriver, runStagedFishing } from '../packages/workers/src/gather/fishing';
 import { dropSlotsBurst } from '../packages/workers/src/gather/knife-reset';
+import { lightRiverFire } from '../packages/workers/src/gather/river-fire';
 import { attachIronmanShopGuard } from '../packages/workers/src/market/ironman-shop-guard';
 import { runSeaSlugQuest } from './generated/quest-seaslug';
 import { SKILL_MULTI3_MAKE1_A, skipTutorialFast, walkWaypointsSafe } from './gathering-specialist-lib';
-import { chop, LUMBRIDGE_WEST_SITE, LUMBRIDGE_WEST_TREES } from './route/fm-unlock';
+import { chop, LUMBRIDGE_WEST_TREES } from './route/fm-unlock';
 
 const ID = {
     coins: 995, axe: 1351, tinderbox: 590, logs: 1511, knife: 946, tar: 1939, flour: 1933, rawPaste: 1940, paste: 1941,
@@ -111,6 +112,14 @@ export async function runIronFishing(s: Session, stop: () => boolean, cap: numbe
         if (held(id) < goal) throw Error(`${what}: not bought, coins ${held(ID.coins)}`);
     };
 
+    const runOn = () => ((s.client as { var?: number[] } | undefined)?.var?.[173] ?? 0) === 1;
+    let runClick = -10;
+    s.onTick(() => {
+        if (runOn() || s.tick() - runClick < 3 || (s.sdk.getState()?.player?.runEnergy ?? 0) < 5) return;
+        runClick = s.tick();
+        void s.direct({ type: 'clickComponent', componentId: 153, reason: 'SDK' });
+    });
+
     // 1. Firemaking 30 and the tar.
     await skipTutorialFast(s, stop);
     await dropAll(new Set([ID.axe, ID.tinderbox, ID.bread, ...RUNES]));
@@ -122,12 +131,23 @@ export async function runIronFishing(s: Session, stop: () => boolean, cap: numbe
     // The last burned log lights the fire of the paste in Port Sarim, and two lie on the road.
     await chop(s, BURN_LOGS + KNIFE_LOGS - 1);
     mark('chopped');
-    const burn = async (n: number) => {
-        const o = firemakingOptions({ TARGET_LEVEL: '30', LOG: 'normal', TOOL_BUDGET: '0', PACK_ONLY: '1', CAP: '200', MAX_LOGS: String(n), KEEP_LOGS: '1' });
-        const r = await runFiremaking(s, o, LUMBRIDGE_WEST_SITE);
-        if (!r.ok) throw Error(`burn: ${r.failure ?? r.refused ?? r.stop}`);
-    };
-    await burn(BURN_LOGS - 1);
+    const refused = new Set<string>();
+    const fireAt = (x: number, z: number) => (s.sdk.getState()?.nearbyLocs ?? []).find(l => /^fire$/i.test(l.name) && l.x === x && l.z === z);
+    /** Lights one log on the nearest free tile. The fire moves the player one tile west, which is the next tile. */
+    const light = async (): Promise<boolean> => !!await lightRiverFire(s, {
+        log: ID.logs, over: stop, fireAt, refused, lightTicks: 30,
+        tile: (me, plane) => {
+            const locs = s.sdk.getState()?.nearbyLocs ?? [];
+            const free: { x: number; z: number; d: number }[] = [];
+            for (let dx = -4; dx <= 4; dx++) for (let dz = -4; dz <= 4; dz++) {
+                const x = me.x + dx, z = me.z + dz;
+                if (refused.has(`${x},${z}`) || tileKnownBlocked(plane, x, z) || locs.some(l => l.x === x && l.z === z)) continue;
+                free.push({ x, z, d: Math.max(Math.abs(dx), Math.abs(dz)) + (dx > 0 ? 0.5 : 0) });
+            }
+            return free.sort((q, r) => q.d - r.d)[0];
+        },
+    });
+    for (let n = 1; n < BURN_LOGS; n++) if (!await light()) throw Error(`log ${n} did not burn`);
     mark('burned');
 
     // 2. Port Sarim.
@@ -152,14 +172,7 @@ export async function runIronFishing(s: Session, stop: () => boolean, cap: numbe
     if (!await waitUntil(s, () => held(ID.rawPaste) > 0, { timeoutTicks: 4 })) throw Error('no raw paste');
     await via([{ x: 3027, z: 3217, tol: 0 }]);
     const fire = () => (s.sdk.getState()?.nearbyLocs ?? []).filter(l => /^fire$/i.test(l.name) && l.distance <= 6)[0];
-    for (let tries = 0; tries < 4 && !fire(); tries++) {
-        live();
-        if (slot(ID.logs) === undefined) throw Error('no log for the paste');
-        const n = held(ID.logs);
-        await s.direct({ type: 'useItemOnItem', sourceSlot: slot(ID.tinderbox)!, targetSlot: slot(ID.logs)!, reason: 'SDK' });
-        await waitUntil(s, () => !!fire(), { timeoutTicks: 24 });
-        if (!fire() && held(ID.logs) === n) await via([{ x: pos().worldX - 2, z: pos().worldZ, tol: 0 }]);
-    }
+    if (!fire() && !await light()) throw Error('no fire for the paste');
     for (let tries = 0; tries < 4 && !held(ID.paste); tries++) {
         const f = fire();
         if (!f) throw Error('no fire for the paste');
