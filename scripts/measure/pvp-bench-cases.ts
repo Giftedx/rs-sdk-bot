@@ -100,7 +100,7 @@ const DUEL_OPTIONS: Readonly<Record<string, object>> = {
   'stand-off-2': { standOff: 2 }, 'accurate': { meleeStyle: 0 }, 'snap-2': { snapLead: 2 },
 };
 
-const MELEE = { rotation: ['melee'] }, MAGIC = { rotation: ['magic'] };
+const MELEE = { rotation: ['melee'] }, MAGIC = { rotation: ['magic'] }, BOW = { rotation: ['ranged'] };
 const longbow = (below: number) => ({ specReserve: 0, spec: { kit: [itemId('magic_longbow')], bar: 'combat_bow:specbar', cost: 350, below, style: 'ranged' } });
 const whipSpec = { spec: { kit: [itemId('abyssal_whip')], bar: 'combat_whip:specbar', cost: 500, below: 0.65, style: 'melee' } };
 /** name -> [kit, fight options] of a whole duel build. */
@@ -110,6 +110,9 @@ const DUEL_BUILDS: Readonly<Record<string, readonly [string, object]>> = {
   'verac-maul-60': ['duel-verac-maul', { ...MELEE, maulFollow: 0.6, spec: undefined }], 'verac-maul-75': ['duel-verac-maul', { ...MELEE, maulFollow: 0.75, spec: undefined }],
   'whip-melee': ['duel-plate-food', MELEE], 'whip-whipspec': ['duel-plate-food', { ...MELEE, ...whipSpec }],
   'ahrim-blood': ['duel-ahrim-blood', { ...MAGIC, damageSpell: 12929 }], 'ahrim-ice': ['duel-ahrim-ice', { ...MAGIC, damageSpell: 12891 }],
+  'ice-recoil': ['duel-ice-recoil', { ...MAGIC, damageSpell: 12891 }], 'ice-longbow': ['duel-ice-longbow', { ...MAGIC, damageSpell: 12891, ...longbow(1) }], 'ice-kite': ['duel-ahrim-ice', { ...MAGIC, damageSpell: 12891, kiteMelee: 4 }],
+  sara: ['duel-sara', { ...MAGIC, damageSpell: 1190, charge: true }], 'sara-mystic': ['duel-sara-mystic', { ...MAGIC, damageSpell: 1190, charge: true }],
+  'hide-bow': ['duel-hide-bow', { ...BOW, ...longbow(1) }], 'karil-bow': ['duel-karil-bow', { ...BOW, ...longbow(1) }],
   'staff-blood': ['duel-staff-blood', { ...MAGIC, damageSpell: 12929 }], 'hide-blood': ['duel-hide-blood', { ...MAGIC, damageSpell: 12929 }],
 };
 const GUARDS: Readonly<Record<string, object>> = { 0: {}, 10: { mainStyle: 10 }, 15: { mainStyle: 15 }, 20: { mainStyle: 20 }, '10-60': { mainStyle: 10, mainShare: 0.6 }, '15-80': { mainStyle: 15, mainShare: 0.8 } };
@@ -117,7 +120,7 @@ const GUARD_RIVALS: Readonly<Record<string, readonly [string, object]>> = {
   melee: ['duel-verac-food', MELEE], bow: ['duel-verac-food', { rotation: ['ranged'], spec: undefined }], mix: ['duel-verac-food', {}], mage: ['duel-ahrim-blood', { ...MAGIC, damageSpell: 12929 }],
 };
 const DUEL_RIVALS: Readonly<Record<string, readonly [string, object]>> = {
-  verac: ['duel-verac-food', MELEE], plate: ['duel-plate-nostaff', {}], blood: ['duel-ahrim-blood', { ...MAGIC, damageSpell: 12929 }],
+  verac: ['duel-verac-food', MELEE], plate: ['duel-plate-nostaff', {}], ice: ['duel-ahrim-ice', { ...MAGIC, damageSpell: 12891 }], bow: ['duel-hide-bow', { ...BOW, ...longbow(1) }],
 };
 
 export const kitFixture = (kit: string, x: number, z = 3555): SaveConfig => ({

@@ -1,5 +1,6 @@
 // Army tribrid, snare, dragon, and Wave B/C BiS matrix kit definitions.
 import { SPELLS } from '../pk-types';
+import { GOD_LOADOUTS } from './god-specs';
 import { BOOSTS, FREEZE, ICE, itemId, PRAYER_POTS, RUNE, WAVE, type KitSpec } from './model';
 
 const FULL_BOOSTS = [...BOOSTS, '4dose2defense', '4dose2antipoison'];
@@ -58,12 +59,23 @@ const duelSet = (brother: 'verac' | 'guthan' | 'dharok', carried: string[] = [],
 };
 const BLOOD: [string, number][] = [['deathrune', 800], ['bloodrune', 800], ['soulrune', 200]];
 // Ahrim's whole set with a barrage each turn: plate has negative Magic defence, and the set takes 5 Strength off at 1 hit in 4.
-const duelMage = (damageSpell: number, runes: [string, number][], other: Partial<KitSpec['worn']> = {}): KitSpec => {
+const ICE_ALL: [string, number][] = [['deathrune', 800], ['bloodrune', 400], ['waterrune', 1200]];
+const duelMage = (damageSpell: number, runes: [string, number][], other: Partial<KitSpec['worn']> = {}, more: string[] = []): KitSpec => {
     const { shield: _shield, ...worn } = DUEL, weapon = other.weapon ?? 'barrows_ahrim_weapon';
     return { worn: { ...worn, hat: 'barrows_ahrim_head', torso: 'barrows_ahrim_body', legs: 'barrows_ahrim_legs', weapon, ...other },
-        carried: ['magic_shortbow', 'dragon_dagger_p', ...runes, ...PRAYER_POTS], food: 20, foodItem: 'mantaray',
+        carried: ['magic_shortbow', 'dragon_dagger_p', ...runes, ...PRAYER_POTS, ...more], food: 20 - more.length, foodItem: 'mantaray',
         switches: { magic: [weapon, ...(other.shield ? [other.shield] : [])], ranged: ['magic_shortbow'], melee: ['dragon_dagger_p'] },
         options: { rotation: ['magic'], damageSpell, castArmour: 'keep', spec: { ...WHIP_SPEC, kit: [itemId('dragon_dagger_p')] } }, varps: { 439: 1 } };
+};
+const duelStrike = (robes: Partial<KitSpec['worn']>): KitSpec => {
+    const mage = duelMage(SPELLS.saradominStrike, [['bloodrune', 400], ['airrune', 800], ['firerune', 500]], { weapon: 'saradomin_staff', shield: 'dragon_sq_shield', ...robes });
+    return { ...mage, options: { ...mage.options, charge: true }, varps: { 267: 8, [GOD_LOADOUTS.saradomin.castVarp]: 99 } };
+};
+const duelBow = (hide: Partial<KitSpec['worn']>): KitSpec => {
+    const { shield: _shield, ...worn } = DUEL;
+    return { worn: { ...worn, torso: 'black_dragonhide_body', legs: 'black_dragonhide_chaps', hands: 'black_dragon_vambraces', weapon: 'magic_shortbow', ammo: ['rune_arrow', 1000], ...hide },
+        carried: ['magic_longbow', 'dragon_dagger_p', ...PRAYER_POTS], food: 23, foodItem: 'mantaray',
+        switches: { ranged: ['magic_shortbow', 'magic_longbow'], melee: ['dragon_dagger_p'] }, options: { rotation: ['ranged'], spec: { ...WHIP_SPEC, kit: [itemId('dragon_dagger_p')] } } };
 };
 // The robe build of the late game: Ancient Magicks with the staff, the bow and the whip.
 const duelRobes = (damageSpell: number, worn: Partial<KitSpec['worn']> = {}): KitSpec => ({
@@ -99,7 +111,16 @@ export const TRIBRID_KITS: Readonly<Record<string, KitSpec>> = {
     // The one-handed staff and a shield in place of the set effect, and dragonhide for its Magic defence.
     'duel-staff-blood': duelMage(SPELLS.bloodBarrage, BLOOD, { weapon: 'staff_of_zaros', shield: 'dragon_sq_shield' }),
     'duel-hide-blood': duelMage(SPELLS.bloodBarrage, BLOOD, { weapon: 'staff_of_zaros', shield: 'dragon_sq_shield', torso: 'black_dragonhide_body', legs: 'black_dragonhide_chaps' }),
-    'duel-ahrim-ice': duelMage(SPELLS.iceBarrage, [['deathrune', 800], ['bloodrune', 400], ['waterrune', 1200]]),
+    // The normal spellbook, for an account without Desert Treasure: Saradomin Strike hits up to 30 under Charge, the same as
+    // Ice Barrage, with the god staff and the god cape. The second is the same in robes that a shop sells.
+    'duel-sara': duelStrike({}),
+    'duel-sara-mystic': duelStrike({ hat: 'mystic_hat', torso: 'mystic_robe_top', legs: 'mystic_robe_bottom' }),
+    'duel-ice-recoil': duelMage(SPELLS.iceBarrage, ICE_ALL, {}, ['ring_of_recoil', 'ring_of_recoil']),
+    'duel-ice-longbow': duelMage(SPELLS.iceBarrage, ICE_ALL, {}, ['magic_longbow']),
+    // The answer to robes, which have no Ranged defence: the bow each turn, in dragonhide for its Magic defence.
+    'duel-hide-bow': duelBow({}),
+    'duel-karil-bow': duelBow({ hat: 'barrows_karil_head', torso: 'barrows_karil_body', legs: 'barrows_karil_legs' }),
+    'duel-ahrim-ice': duelMage(SPELLS.iceBarrage, ICE_ALL),
     'duel-guthan': duelSet('guthan'),
     'duel-dharok': duelSet('dharok'),
     'duel-robes-ice': duelRobes(SPELLS.iceBarrage),
