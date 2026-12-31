@@ -178,6 +178,8 @@ export async function cookSardines(s: Session, o: CookOptions): Promise<Record<s
                 continue;
             }
             if (raw === undefined) { await waitTicks(s, 1); use.shop++; continue; }
+            // The server refuses each click while a fish cooks (cook_item p_delay).
+            if (!f && t - lastCook < gap) { await waitTicks(s, 1); use.cook++; continue; }
             if (!f) {
                 const p = pos(s)!;
                 const fires = (st?.nearbyLocs ?? []).filter(l => /^fire$/i.test(l.name));
