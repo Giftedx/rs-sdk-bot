@@ -6,6 +6,7 @@
 //   is logged in (npc_retaliate(8)), so the account stays out until that tick has passed.
 // - An awake one of the same gang within five tiles with a line of sight stops the blow, so the house holds one and its curtain is shut.
 import type { Session } from '../packages/core/src/inprocess';
+import { ATTACK_TICKS } from '../packages/core/src/hp-floor';
 import { waitTicks, waitUntil } from '../packages/core/src/ticks';
 import { sessionWalker, walkPath } from '../packages/core/src/walk';
 import { ClientProt } from '../vendor/rs-sdk/server/webclient/src/io/ClientProt';
@@ -64,6 +65,8 @@ const MEALS = [SHRIMPS, BREAD, KEBAB, WINE], KEBAB_LINE = 4;
 export const mealsLeft = (s: Session): number => s.sdk.getInventory().filter(i => MEALS.includes(i.id)).length;
 /** The kebabs in the pack when the last one was clicked. All tables of a session share it. */
 const eating = new WeakMap<Session, { at: number; left: number }>();
+/** The tick when any Table last clicked a kebab in `s`, or -Infinity. */
+export const lastKebabAt = (s: Session): number => eating.get(s)?.at ?? -Infinity;
 const kebabs = (s: Session): number => s.sdk.getInventory().filter(i => i.id === KEBAB).length;
 /** One kebab in 32 takes up to 4 hitpoints and leaves 2, and one in 32 takes 3 (kebab.rs2). */
 const afterBadKebab = (hp: number): number => hp > 2 ? Math.max(2, hp - 4) : hp;
@@ -102,17 +105,86 @@ export function answer(s: Session, tokens: readonly ('R' | number)[]): boolean {
 }
 
 /** Walks corner by corner on a known way, straight on: the way round weak monsters costs more hitpoints than they do. */
-export async function walkCorners(s: Session, corners: readonly (readonly [number, number])[], tol = 2, stop: () => boolean = () => false): Promise<boolean> {
-    const deps = { ...await sessionWalker(s), hunters: () => [], danger: undefined, dangerAsync: undefined, prepare: undefined, planAsync: undefined, plan: (_level: number, _from: { x: number; z: number }, to: { x: number; z: number }) => [to] };
-    const r = await walkPath(deps as Parameters<typeof walkPath>[0], corners.map(([x, z]) => ({ x, z, tol })), { maxTicks: 60 + 25 * corners.length, reclickAt: 10, look: 22, stop });
-    if (!r.ok) console.log(`WARN walk ${JSON.stringify(r)}`);
-    return r.ok;
+export async function walkCorners(
+    s: Session,
+    corners: readonly (readonly [number, number])[],
+    tol = 2,
+    stop: () => boolean = () => false,
+    walker: (s: Session) => Promise<Parameters<typeof walkPath>[0]> = sessionWalker,
+): Promise<boolean> {
+    const base = await walker(s);
+    const common = { ...base, hunters: () => [], danger: undefined, dangerAsync: undefined, prepare: undefined };
+    const straight = { ...common, planAsync: undefined, plan: (_level: number, _from: { x: number; z: number }, to: { x: number; z: number }) => [to] };
+    const r = await walkPath(straight as Parameters<typeof walkPath>[0], corners.map(([x, z]) => ({ x, z, tol })), { maxTicks: 60 + 25 * corners.length, reclickAt: 10, look: 22, stop });
+    if (r.ok) return true;
+    console.log(`WARN walk ${JSON.stringify(r)}`);
+    const goal = corners.at(-1);
+    if (!goal || stop() || /"reason":"hp_floor"/.test(r.detail ?? '')) return false;
+    // A straight line failed on an obstacle or a start off the known road: route to the destination with the session pathfinder.
+    const fb = await walkPath(common as Parameters<typeof walkPath>[0], [{ x: goal[0], z: goal[1], tol }], { maxTicks: 120 + 25 * corners.length, reclickAt: 10, look: 22, stop });
+    if (!fb.ok) console.log(`WARN walk fallback ${JSON.stringify(fb)}`);
+    return fb.ok;
+}
+
+/** East of the Al Kharid toll gate (border_gate.rs2: 3268,3227), including the west shore south of the fence. */
+export const inAlKharid = (p: { x: number; z: number } | null | undefined): boolean =>
+    !!p && (p.x >= 3268 || (p.x >= 3267 && p.z <= 3215));
+
+export const TO_PALACE = [[3276, 3181], [3291, 3180], [3293, 3174]] as const;
+export const insidePalace = (p: { x: number; z: number } | null | undefined): boolean =>
+    !!p && p.x >= 3281 && p.x <= 3304 && p.z >= 3161 && p.z <= 3179;
+export const palaceWay = (p: { x: number; z: number } | null | undefined): readonly (readonly [number, number])[] =>
+    insidePalace(p) ? [[3293, 3174]] : p && p.x >= 3278 ? [[3291, 3180], [3293, 3174]] : TO_PALACE;
+export const karimWay = (p: { x: number; z: number } | null | undefined): readonly (readonly [number, number])[] =>
+    insidePalace(p) ? [[3291, 3180], [3276, 3181], [3274, 3183]] : [[3274, 3183]];
+
+export type StartStage = 'lumbridge' | 'karim' | 'al-kharid-men' | 'palace' | 'after-warriors';
+/** Entry stage for `from=start`, so a login already inside Al Kharid goes on without crossing back to Lumbridge. */
+export function chooseStartStage(s: {
+    pos: { x: number; z: number } | null; buy: boolean; level: number; coins: number; meals: number;
+    warriorLevel: number; banditLevel: number; scimitarCoins: number; feudCoins: number;
+}): StartStage {
+    if (!inAlKharid(s.pos)) return 'lumbridge';
+    const done = s.buy ? s.coins >= s.scimitarCoins : s.level >= s.banditLevel && s.coins >= s.feudCoins;
+    if (done) return 'after-warriors';
+    if (s.level < s.warriorLevel) return s.meals > 0 || s.coins < 1 ? 'al-kharid-men' : 'karim';
+    return s.meals > 0 ? 'palace' : 'karim';
+}
+
+/** Covers the full HP-floor ATTACK_TICKS window after a failed pick, failed blow or bad kebab (~damage_self lands 1-3 ticks after the click). */
+export const FAIL_COVER_TICKS = ATTACK_TICKS + 4;
+
+/** True when a live NPC or player targets this session, matching hp-floor.ts attackersOf. */
+export function underAttack(s: Session): boolean {
+    const st = s.sdk.getState();
+    const selfSlot = (s.client as unknown as { selfSlot?: unknown } | undefined)?.selfSlot;
+    const resolved = typeof selfSlot === 'number' && selfSlot >= 0 ? selfSlot : (st?.player as unknown as { index?: number } | undefined)?.index;
+    const hasSelf = typeof resolved === 'number' && resolved >= 0;
+    const others = (st?.nearbyPlayers ?? []) as unknown as { index?: number; combatTargetType?: string; combatTargetIndex?: number }[];
+    for (const n of (st?.nearbyNpcs ?? []) as unknown as { targetIndex?: number }[]) {
+        if (typeof n?.targetIndex !== 'number' || n.targetIndex < 32768) continue;
+        const slot = n.targetIndex - 32768;
+        if (hasSelf ? slot === resolved : !others.some(p => p?.index === slot)) return true;
+    }
+    for (const q of others) {
+        if (!q || q.combatTargetType !== 'player' || typeof q.combatTargetIndex !== 'number' || q.combatTargetIndex < 0) continue;
+        if (hasSelf ? q.combatTargetIndex === resolved : !others.some(p => p?.index === q.combatTargetIndex)) return true;
+    }
+    return false;
+}
+
+/** True while low Hitpoints belong to the thief's own plan, without hiding a live attacker. */
+export function thiefPlannedLowHp(o: { session: Session; leaving: boolean; planned: boolean; failedAt: number; hp: number; enough: number }): boolean {
+    if (o.leaving) return true;
+    const t = o.session.tick();
+    if (!underAttack(o.session) && (t - o.failedAt <= FAIL_COVER_TICKS || t - lastKebabAt(o.session) <= FAIL_COVER_TICKS)) return true;
+    return o.planned && (mealsLeft(o.session) > 0 || o.hp >= o.enough);
 }
 
 const talking = (s: Session) => { const d = s.sdk.getDialog(); return !!d?.isOpen && !d.isWaiting; };
 /** Pays 10 coins at the gate of Al Kharid. */
 export async function passTollGate(s: Session, check: () => void): Promise<void> {
-    const through = () => (s.sdk.getState()?.player?.worldX ?? 0) >= 3268;
+    const through = () => { const p = s.sdk.getState()?.player; return inAlKharid(p ? { x: p.worldX, z: p.worldZ } : null); };
     for (let i = 0; i < 6 && !through(); i++) {
         check();
         const gate = s.sdk.getState()!.nearbyLocs.filter(l => (l.id === 2882 || l.id === 2883) && l.x === 3268).sort((a, b) => a.distance - b.distance)[0];

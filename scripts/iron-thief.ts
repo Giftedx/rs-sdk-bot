@@ -9,7 +9,7 @@
 import { existsSync } from 'node:fs';
 import type { Session } from '../packages/core/src/inprocess';
 import { finish, logoutSession, OBJ_COINS, openBot, skipTutorialFast } from './gathering-specialist-lib';
-import { BREAD, buyKebabs, buyScimitar, buyTownKebabs, KEBAB, knockOutAlone, mealsLeft, passTollGate, pickAwake, SHRIMPS, Table, thiefStats, walkCorners, type ThiefOwner } from './iron-thief-lib';
+import { BREAD, buyKebabs, buyScimitar, buyTownKebabs, chooseStartStage, insidePalace, karimWay, KEBAB, knockOutAlone, mealsLeft, palaceWay, passTollGate, pickAwake, SHRIMPS, Table, thiefPlannedLowHp, thiefStats, walkCorners, type ThiefOwner } from './iron-thief-lib';
 import { RELOG_GATE_WAIT, RELOG_REOPEN, relogSession } from '../packages/core/src/bot';
 import { setLoginWait } from '../packages/core/src/relog-chain';
 import { gateSoloWorker } from '../packages/core/src/ironman-ground';
@@ -32,9 +32,7 @@ const RELOG_TICKS = 6;
 const HIS_BANDIT_DEN = { ...BANDIT_DEN, away: { x: 3359, z: 2995 } };
 /** A man hits 1 at most, and a logout ends his attack, so a thief without meals still works among them down to this. */
 const MEN_LINE = 2;
-/** The logout after a failed blow, or the stun of a failed pick. */
-const FAIL_COVER_TICKS = 9;
-const TO_GATE = [[3222, 3219], [3235, 3225], [3254, 3226], [3267, 3227]] as const, TO_KARIM = [[3274, 3227], [3277, 3205], [3275, 3190], [3274, 3183]] as const, TO_PALACE = [[3276, 3181], [3291, 3180], [3293, 3174]] as const;
+const TO_GATE = [[3222, 3219], [3235, 3225], [3254, 3226], [3267, 3227]] as const, TO_KARIM = [[3274, 3227], [3277, 3205], [3275, 3190], [3274, 3183]] as const;
 /** About 20 picks of a warrior fail on the way to level 45, 2 hitpoints each, and a kebab gives 4 or 5. The desert takes some more. */
 const KEBABS = 16, DESERT_MEALS = 7, TOWN_MEALS = 11, THUG_MEALS = 20;
 /** The starter sword, the bow and its arrows, and the runes that Waterfall Quest takes: these stay in the pack. */
@@ -85,7 +83,7 @@ if (import.meta.main) {
      */
     const guardFloor = (s: Session) => {
         holdSessionEater(s.sdk);
-        hpFloorOf(s)?.configure({ plannedLowHp: () => leaving || (planned && (mealsLeft(s) > 0 || s.tick() - failedAt <= FAIL_COVER_TICKS || hp() >= enough)) });
+        hpFloorOf(s)?.configure({ plannedLowHp: () => thiefPlannedLowHp({ session: s, leaving, planned, failedAt, hp: hp(), enough }) });
     };
     const openMain = async () => {
         const s = await openBot(account, {
@@ -178,54 +176,71 @@ if (import.meta.main) {
         if (practice && !clock && !(offline = offlineClock({ live: false, tick: () => main.tick() }))) throw Error('this practice world has no save port, so nothing runs it while the thief is offline: give CLOCK=<account>');
         if (from === 'start') {
             await skipTutorialFast(main, stopped);
+            const pos = () => { const p = main.sdk.getState()?.player; return p ? { x: p.worldX, z: p.worldZ } : null; };
+            const toKarim = () => walkCorners(main, karimWay(pos()), 2, stopped);
+            const toPalace = async () => {
+                if (await walkCorners(main, palaceWay(pos()), 2, stopped) || insidePalace(pos()) || stopped()) return;
+                if (hpFloorOf(main)?.escaping()) throw Error('hp floor: the session escapes on the way to Al Kharid palace');
+                throw Error('could not reach Al Kharid palace');
+            };
             const starved = () => !mealsLeft(main) && hp() <= 2;
+            const stage = chooseStartStage({ pos: pos(), buy, level: level(), coins: coins(), meals: mealsLeft(main), warriorLevel: LEVEL_WARRIORS, banditLevel: LEVEL_BANDITS, scimitarCoins: SCIMITAR_COINS, feudCoins: FEUD_COINS });
             phase('tutorial');
-            planned = true; enough = MEN_LINE;
-            await pickAwake(owner, /^(man|woman)$/i, 1, () => (level() >= LEVEL_WARRIORS && coins() >= GATE_COINS + meals) || (starved() && coins() >= GATE_COINS + 8), stats.men);
-            if (coins() < GATE_COINS) throw Error('no meal left, and no coins for the gate');
-            planned = false; enough = Infinity;
-            // Out of meals after many failures: nobody of Lumbridge attacks him, and the kebabs stand 80 tiles away.
-            leaving = starved();
-            phase('men');
-            for (let i = 0; i < 6; i++) {
-                const junk = main.sdk.getInventory().filter(x => ![OBJ_COINS, BREAD, SHRIMPS, KEBAB, ...(buy ? QUEST_KIT : [])].includes(x.id)).slice(0, 5);
-                if (!junk.length) break;
-                await Promise.all(junk.map(x => main.direct({ type: 'dropItem', slot: x.slot, reason: 'SDK' })));
-                await waitTicks(main, 1);
-            }
-            await walkCorners(main, TO_GATE, 2, stopped);
-            await passTollGate(main, check);
-            // With a full pack of kebabs most plays need no second walk to Karim. So the bread and the shrimps go first and leave their places.
-            const snack = new Table(main), offSnack = meals > KEBABS ? main.onTick(() => { snack.keep(6); }) : () => {};
-            await walkCorners(main, TO_KARIM, 2, stopped);
-            offSnack();
-            await buyKebabs(main, Math.min(meals, coins(), 28 - main.sdk.getInventory().length), check);
-            leaving = false;
-            // Bad luck with the first men: those of Al Kharid give the rest, beside the kebabs.
-            if (level() < LEVEL_WARRIORS) {
+            if (stage === 'lumbridge') {
                 planned = true; enough = MEN_LINE;
-                await pickAwake(owner, /^man$/i, 1, () => level() >= LEVEL_WARRIORS && coins() >= KEBABS, stats.men);
+                await pickAwake(owner, /^(man|woman)$/i, 1, () => (level() >= LEVEL_WARRIORS && coins() >= GATE_COINS + meals) || (starved() && coins() >= GATE_COINS + 8), stats.men);
+                if (coins() < GATE_COINS) throw Error('no meal left, and no coins for the gate');
                 planned = false; enough = Infinity;
-                await walkCorners(main, [[3274, 3183]], 2, stopped);
-                await buyKebabs(main, KEBABS, check);
-            }
-            const table = new Table(main), offTable = main.onTick(() => table.keep(6));
-            await walkCorners(main, TO_PALACE, 2, stopped);
-            await waitUntil(main, () => (main.sdk.getState()?.player?.hp ?? 0) > 6 || !mealsLeft(main), { timeoutTicks: 9 });
-            offTable();
-            phase('palace');
-            planned = true;
-            const toKarim = () => walkCorners(main, [...[...TO_PALACE].reverse(), [3274, 3183]], 2, stopped);
-            while (!await pickAwake(owner, /^al-kharid warrior$/i, WARRIOR_DAMAGE, () => buy ? coins() >= SCIMITAR_COINS : level() >= LEVEL_BANDITS && coins() >= FEUD_COINS, stats.warriors, PALACE_SPARE)) {
-                // Nobody attacks him on the way to the kebabs, and without them he cannot go on.
+                // Out of meals after many failures: nobody of Lumbridge attacks him, and the kebabs stand 80 tiles away.
+                leaving = starved();
+                phase('men');
+                for (let i = 0; i < 6; i++) {
+                    const junk = main.sdk.getInventory().filter(x => ![OBJ_COINS, BREAD, SHRIMPS, KEBAB, ...(buy ? QUEST_KIT : [])].includes(x.id)).slice(0, 5);
+                    if (!junk.length) break;
+                    await Promise.all(junk.map(x => main.direct({ type: 'dropItem', slot: x.slot, reason: 'SDK' })));
+                    await waitTicks(main, 1);
+                }
+                await walkCorners(main, TO_GATE, 2, stopped);
+                await passTollGate(main, check);
+                // With a full pack of kebabs most plays need no second walk to Karim. So the bread and the shrimps go first and leave their places.
+                const snack = new Table(main), offSnack = meals > KEBABS ? main.onTick(() => { snack.keep(6); }) : () => {};
+                try { await walkCorners(main, TO_KARIM, 2, stopped); } finally { offSnack(); }
+                await buyKebabs(main, Math.min(meals, coins(), 28 - main.sdk.getInventory().length), check);
+                leaving = false;
+            } else if (stage === 'karim') {
                 leaving = true;
                 await toKarim();
-                await buyKebabs(main, Math.min(TOWN_MEALS, coins(), meals > KEBABS ? mealsToGo(SCIMITAR_COINS - coins()) : TOWN_MEALS), check);
+                const need = buy && meals > KEBABS && level() >= LEVEL_WARRIORS ? mealsToGo(SCIMITAR_COINS - coins()) : meals;
+                await buyKebabs(main, Math.min(meals, need, coins(), 28 - main.sdk.getInventory().length), check);
                 leaving = false;
-                if (!mealsLeft(main)) throw Error('no coins for a meal');
-                await walkCorners(main, TO_PALACE, 2, stopped);
             }
-            planned = false;
+            if (stage !== 'after-warriors') {
+                // Bad luck with the first men: those of Al Kharid give the rest, beside the kebabs.
+                if (level() < LEVEL_WARRIORS) {
+                    planned = true; enough = MEN_LINE;
+                    await pickAwake(owner, /^man$/i, 1, () => level() >= LEVEL_WARRIORS && coins() >= KEBABS, stats.men);
+                    planned = false; enough = Infinity;
+                    await toKarim();
+                    await buyKebabs(main, KEBABS, check);
+                }
+                const table = new Table(main), offTable = main.onTick(() => table.keep(6));
+                try {
+                    await toPalace();
+                    await waitUntil(main, () => (main.sdk.getState()?.player?.hp ?? 0) > 6 || !mealsLeft(main), { timeoutTicks: 9 });
+                } finally { offTable(); }
+                phase('palace');
+                planned = true;
+                while (!await pickAwake(owner, /^al-kharid warrior$/i, WARRIOR_DAMAGE, () => buy ? coins() >= SCIMITAR_COINS : level() >= LEVEL_BANDITS && coins() >= FEUD_COINS, stats.warriors, PALACE_SPARE)) {
+                    // Nobody attacks him on the way to the kebabs, and without them he cannot go on.
+                    leaving = true;
+                    await toKarim();
+                    await buyKebabs(main, Math.min(TOWN_MEALS, coins(), meals > KEBABS ? mealsToGo(SCIMITAR_COINS - coins()) : TOWN_MEALS), check);
+                    leaving = false;
+                    if (!mealsLeft(main)) throw Error('no coins for a meal');
+                    await toPalace();
+                }
+                planned = false;
+            }
             if (!buy && mealsLeft(main) < DESERT_MEALS) {
                 leaving = true;
                 await toKarim();
@@ -238,11 +253,12 @@ if (import.meta.main) {
                 const full = main.sdk.getState()?.player?.maxHp ?? 10;
                 leaving = true;
                 if (hp() < full - 2 && mealsLeft(main) < 2) { await toKarim(); await buyKebabs(main, 3, check); }
-                else await walkCorners(main, [[3291, 3180]], 2, stopped);
+                else if (insidePalace(pos())) await walkCorners(main, [[3291, 3180]], 1, stopped);
                 const plate = new Table(main), offPlate = main.onTick(() => plate.keep(full - 1));
-                await walkCorners(main, [[3288, 3189]], 2, stopped);
-                await waitUntil(main, () => hp() >= full || !mealsLeft(main), { timeoutTicks: 24 });
-                offPlate();
+                try {
+                    await walkCorners(main, [[3288, 3189]], 2, stopped);
+                    await waitUntil(main, () => hp() >= full || !mealsLeft(main), { timeoutTicks: 24 });
+                } finally { offPlate(); }
                 leaving = false;
                 if (!await buyScimitar(main, check)) console.log('WARN Zeke sold no scimitar, so the starter sword stays');
                 else if (meals > KEBABS) {
