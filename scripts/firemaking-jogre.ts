@@ -3,6 +3,7 @@
 // Usage: bun scripts/firemaking-jogre.ts <account> <helper,helper,...>
 //        bun scripts/firemaking-jogre.ts <helper> --supplier <account> --load=<n>   one helper of an external run
 import { existsSync, mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { walkFromBank } from '../packages/core/src/bank-trip';
 import { finish, openBot } from '../packages/core/src/bot';
 import { countById } from '../packages/core/src/inventory-count';
 import type { Session } from '../packages/core/src/inprocess';
@@ -219,9 +220,8 @@ export async function serveJogreLoad(s: Session, mainName: string, n: number, st
                 if (!row || row.count < want) throw Error(`bank short of ${id}`);
                 await s.bot.withdrawItem(row, want, { asNote: false });
             }
-            await s.bot.closeBank();
+            await walkFromBank(s, () => goTo(s, BANK_WAY.at(-1)!, 3, stop));
         }
-        if (l.index >= JOGRE_FM_HELPERS) await goTo(s, BANK_WAY.at(-1)!, 3, stop);
         await goTo(s, l.tiles[0]!, 1, stop);
         await until(() => zero !== undefined && s.tick() - zero >= l.dropTick);
         await layLoad(s, l, stop);
