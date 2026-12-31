@@ -130,6 +130,8 @@ export function jogreLoads(route = buildJogreRoute()): JogreLoad[] {
 
 export const JOGRE_WAIT_TILE = { x: 3226, z: 3221 } as const;
 const DRAYNOR_BANK = { x: 3092, z: 3245 } as const;
+// North of the Draynor jail: its guards attack a low-level helper near 3121,3252.
+const BANK_WAY = [{ x: 3190, z: 3261 }, { x: 3150, z: 3264 }, { x: 3104, z: 3264 }] as const;
 
 /** Save files of the helpers: one load each in the pack. The loads after the eighth lie in the bank of the first helpers. */
 export function buildJogreHelperSaves(): { position: { x: number; z: number; level: number }; inventory: { id: number; count: number }[]; bank: { id: number; count: number }[] }[] {
@@ -203,6 +205,7 @@ export async function serveJogreLoad(s: Session, mainName: string, n: number, st
     for (; k < mine.length && !stop(); k++) {
         const l = mine[k]!;
         if (l.index >= JOGRE_FM_HELPERS) {
+            for (const t of BANK_WAY) await goTo(s, t, 3, stop);
             await goTo(s, DRAYNOR_BANK, 2, stop);
             await s.bot.openBank();
             for (const id of new Set(l.ids)) {
@@ -212,6 +215,7 @@ export async function serveJogreLoad(s: Session, mainName: string, n: number, st
             }
             await s.bot.closeBank();
         }
+        if (l.index >= JOGRE_FM_HELPERS) await goTo(s, BANK_WAY.at(-1)!, 3, stop);
         await goTo(s, l.tiles[0]!, 1, stop);
         await until(() => zero !== undefined && s.tick() - zero >= l.dropTick);
         await layLoad(s, l, stop);
@@ -251,7 +255,7 @@ if (import.meta.main) {
     let stopFlag = false;
     let tail: Promise<unknown> = Promise.resolve();
     if (!externalSupplierName()) {
-        for (const h of names.flatMap(t => t.split(',')).filter(Boolean)) helpers.push(await openBot(h, { onStop: async () => { stopFlag = true; } }));
+        for (const h of names.flatMap(t => t.split(',')).filter(Boolean)) helpers.push(await openBot(h, { onStop: async () => { console.log(`WARN helper ${h} stopped`); } }));
         if (helpers.length < JOGRE_FM_HELPERS) await finish(helpers, false, `needs ${JOGRE_FM_HELPERS} helpers`);
         let left = helpers.length, go!: () => void;
         const ready = new Promise<void>(res => { go = res; });
