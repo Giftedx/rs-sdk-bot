@@ -137,6 +137,8 @@ test('A rehearsal gives the names of the helpers in the order of their saves', (
     const made = Array.from({ length: 9 }, (_, i) => `n${i}`);
     const args = parseKnockoutArgs(['Thief'], { PRACTICE_SUPPLIER: made.join(), CAP: '1700' });
     expect([args.supplier, args.guards, args.crew, args.cap]).toEqual(['n0', ['n1', 'n2', 'n3', 'n4'], ['n5', 'n6', 'n7', 'n8'], 1700]);
+    // A live launch with nine holders gives all names in SUPPLIER (liveJobEnv in tools/specialist-launch.ts).
+    expect(parseKnockoutArgs(['Thief'], { SUPPLIER: made.join(), CAP: '1700' })).toEqual(args);
     expect(parseKnockoutArgs(['Thief'], { SUPPLIER: 's', GUARDS: 'a,b', CREW: 'c,d,e,f' }).supplier).toBe('s');
     expect(knockoutHelperSaves()).toHaveLength(9);
 });
