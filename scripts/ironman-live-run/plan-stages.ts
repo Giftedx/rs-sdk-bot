@@ -2038,8 +2038,8 @@ const EARLY_ROW_COINS = { coins: 8_530, laws: TUTAB_QUEST_LAWS + RUNECRAFT_LAWS,
 const withCasts = (spec: StepRow, casts: readonly string[]): StepRow => ({
     ...spec, steps: spec.steps.map(s => (s.text.startsWith('scripts/route/guild-runes.ts ') ? { ...s, casts } : s)),
 });
-/** The gnome course to Agility 99, about 62 XP a tick. */
-export const AGILITY_99_STEP: RowStep = { text: 'scripts/aio-skiller.ts agility order gnome 99 AGI_POTION=0 AGI_MAX_TICKS=4000', trains: { skill: 'Agility', level: 99 } };
+/** The gnome course to Agility 99: 2,162 XP in a lap of 59 ticks. The quests alone leave about 166,000 XP, or 4,530 ticks, when the Wilderness laps did not run. */
+export const AGILITY_99_STEP: RowStep = { text: 'scripts/aio-skiller.ts agility order gnome 99 AGI_POTION=0 AGI_MAX_TICKS=8000', trains: { skill: 'Agility', level: 99 } };
 /** Laps that failed on the way from Lundail leave Agility short after the last quest that trains it. */
 const agilityTo99 = (spec: StepRow): StepRow => (spec.steps.includes(AGILITY_99_STEP) ? spec : { ...spec, steps: [...spec.steps, AGILITY_99_STEP] });
 /** The rest of the laps of The Grand Tree (quest-grandtree.ts GT_COURSE) after a stop on the course. */
