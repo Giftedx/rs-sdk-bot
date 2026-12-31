@@ -380,7 +380,7 @@ export async function runIronBeat(s: Session, o: IronBeatOptions): Promise<IronB
             // knife goes out at once, before the next swing starts its long timer. A click without a swing was late, and then the server plays this
             // knife after it, or it has started the long timer, in which the knife changes nothing. The next swing tells: without ore it waits for
             // its own roll. So does a row of swings that is longer than bad luck.
-            const late = o.swing !== undefined && !gem && aimed >= 0 && !!locs[aimed] && (waited || (swung && blank) || dry >= ((s.sdk.getSkill('Mining')?.baseLevel ?? 1) >= SURE_LEVEL ? 3 : 7));
+            const late: boolean = o.swing !== undefined && !gem && aimed >= 0 && !!locs[aimed] && (waited || (swung && blank) || dry >= ((s.sdk.getSkill('Mining')?.baseLevel ?? 1) >= SURE_LEVEL ? 3 : 7));
             blank = !swung && !late;
             failed = o.swing === undefined || late;
             if (late) { delay = waitSwing = n + o.swing! + 2; }

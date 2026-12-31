@@ -8,7 +8,7 @@ import { initPathfinding, isTileWalkable } from '../vendor/rs-sdk/sdk/pathfindin
 import { disembark, sail, sendTalkPlan } from '../packages/core/src/boat';
 import { finish, openBot } from '../packages/core/src/bot';
 import { countById } from '../packages/core/src/inventory-count';
-import { attachOwnKillLootGuard } from '../packages/core/src/loot/own-kill';
+import { attachOwnKillLootGuard } from '../packages/core/src/loot';
 import { waitTicks, waitUntil } from '../packages/core/src/ticks';
 import { sessionWalker, walkPath } from '../packages/core/src/walk';
 import { runIronBeat } from '../packages/workers/src/gather/iron-beat-run';

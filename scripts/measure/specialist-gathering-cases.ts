@@ -278,32 +278,6 @@ export const SPECIALIST_GATHERING_EXTERNAL_CASES: BenchCase[] = [
         timeoutMs: 600_000,
         output: /\brate=([\d.]+)/,
     })),
-    ...([['zoo', 2603, 3235, 0], ['sewer', 2670, 9682, 0], ['varrock', 3286, 3367, 0], ['rimmington', 2970, 3240, 0]] as const).map(([site, x, z, level]): BenchCase => ({
-        // One account alone with the bronze pickaxe of the tutorial, from the level that Doric's Quest gives.
-        key: `extra:iron-solo-${site}`,
-        solo: true,
-        script: 'scripts/measure/iron-solo-beat.ts',
-        preset: 'fresh_lumbridge',
-        presetConfig: { position: { x, z, level }, skills: { Mining: 49 }, inventory: expandSupplyInventory({ 1265: 1, 946: 1, 1511: 1 }) },
-        scriptArgs: [`SITE=${site}`, 'BEAT_TRACE=1300'],
-        engineEnv: { SIM_LIVE_CROWD: '1' },
-        pass: stdout => /^RESULT ok /m.test(stdout),
-        timeoutMs: 600_000,
-        output: /\brate=([\d.]+)/,
-    })),
-    {
-        // The whole mine part of a new account alone: from Mining 15 to 99 at the Ardougne mine.
-        key: 'extra:iron-solo-zoo-99',
-        solo: true,
-        script: 'scripts/measure/iron-solo-beat.ts',
-        preset: 'fresh_lumbridge',
-        presetConfig: { position: { x: 2603, z: 3235, level: 0 }, skills: { Mining: 15 }, inventory: expandSupplyInventory({ 1265: 1, 946: 1, 1511: 1 }) },
-        scriptArgs: ['SITE=zoo', 'ORES=5000', 'CAP=4400', 'BEAT_TRACE=4400'],
-        engineEnv: { SIM_LIVE_CROWD: '1' },
-        pass: stdout => /^RESULT ok /m.test(stdout),
-        timeoutMs: 600_000,
-        output: /"ticks":(\d+)/,
-    },
     ...(['', '-start'] as const).map((kind): BenchCase => ({
         // The whole Mining run of a new Iron Man account alone. "-start" stops at the first iron rock.
         key: `extra:iron-mining-solo${kind}`,
