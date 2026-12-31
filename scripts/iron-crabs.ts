@@ -6,12 +6,12 @@ import { finish, openBot } from '../packages/core/src/bot';
 import { sessionWalker, walkPath } from '../packages/core/src/walk';
 import { equipBatchFastOrBot } from '../packages/workers/src/combat/tick-combat';
 import { ensureRangedRapidStyle } from '../packages/workers/src/combat/ranged-dragons';
-import { CRAB_BEACH, HIGHWAYMEN, IdleZones, shootCrabs, WOLF_ROAD_HITPOINTS } from '../packages/workers/src/combat/rock-crabs';
+import { CATHERBY_PEOPLE, CRAB_BEACH, IdleZones, shootCrabs, WOLF_ROAD_HITPOINTS } from '../packages/workers/src/combat/rock-crabs';
 
 /** The best first: a shortbow takes iron arrows at Ranged 1. */
 const ARROWS = [884, 882], BOWS = [853, 849, 843, 841];
 const [account = '', ...args] = process.argv.slice(2);
-const arg = (key: string, fallback: number) => Number(args.find(a => a.startsWith(`${key}=`))?.slice(key.length + 1) ?? fallback);
+const arg = (key: string, fallback: number) => Number(args.find(a => a.startsWith(`${key}=`))?.slice(key.length + 1) ?? process.env[key] ?? fallback);
 const GOAL = arg('GOAL', 99), TICKS = arg('TICKS', Infinity), CAP = arg('CAP', 12_000);
 if (!account || account.includes('=')) { console.log('RESULT fail usage: bun scripts/iron-crabs.ts <account> [GOAL=99] [TICKS=n] [CAP=12000]'); process.exit(2); }
 let stopped = false;
@@ -31,10 +31,10 @@ try {
     if (wear.length) await equipBatchFastOrBot(s as any, wear, { timeoutTicks: 6, stackIds: new Set([arrow]) });
     const at = s.sdk.getState()?.player, hpLevel = () => s.sdk.getSkill('Hitpoints')?.baseLevel ?? 1;
     if (at && at.worldZ < 3560 && hpLevel() < WOLF_ROAD_HITPOINTS) {
-        const road = await walkPath(await sessionWalker(s), [{ ...HIGHWAYMEN.at, tol: 3 }], { stop: over });
-        if (!road.ok) throw Error(`the way to the highwaymen failed: ${road.detail ?? ''}`);
+        const road = await walkPath(await sessionWalker(s), [{ ...CATHERBY_PEOPLE.at, tol: 3 }], { stop: over });
+        if (!road.ok) throw Error(`the way to the people of Catherby failed: ${road.detail ?? ''}`);
         if (!await ensureRangedRapidStyle(s)) throw Error('Rapid is not set');
-        const t = s.tick(), camp = await shootCrabs(s, { arrows: ARROWS, goal: () => hpLevel() >= WOLF_ROAD_HITPOINTS, stop: over, field: HIGHWAYMEN });
+        const t = s.tick(), camp = await shootCrabs(s, { arrows: ARROWS, goal: () => hpLevel() >= WOLF_ROAD_HITPOINTS, stop: over, field: CATHERBY_PEOPLE });
         console.log(`CRABS_ROAD ${JSON.stringify({ ticks: s.tick() - t, walk: road.ticks, hp: hp(), max: hpLevel(), ranged: level(), arrows: arrows(), why: camp.why })}`);
     }
     const way = await walkPath(await sessionWalker(s), [{ x: CRAB_BEACH.x, z: CRAB_BEACH.z, tol: 4 }], { stop: over });

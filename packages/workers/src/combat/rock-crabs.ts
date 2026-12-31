@@ -9,9 +9,9 @@ import { equipBatchFastOrBot } from './tick-combat';
  * at most, and an account with 10 Hitpoints can start here.
  */
 export const CRAB_BEACH = { x: 2706, z: 3720, level: 0 };
-/** Highwaymen (hits up to 1) stand on the road from Catherby to the beach. Past them that road has four tiles in reach of a wolf that hits up to 6, with
- *  walls on the other side. The walk guard wants more than 12 Hitpoints for it, so a new account shoots here first. */
-export const HIGHWAYMEN: CrabField = { ids: new Set([180]), at: { x: 2742, z: 3519 }, holds: t => far(t, { x: 2742, z: 3521 }) <= 14 };
+/** The road from Catherby to the beach has four tiles in reach of a wolf that hits up to 6, with walls on the other side. The walk guard wants more than
+ *  12 Hitpoints for it. So a new account first shoots the people beside the arrow shop: 7 Hitpoints each, hits up to 1, and none attacks first. */
+export const CATHERBY_PEOPLE: CrabField = { ids: new Set([1, 2, 3, 4, 5, 6]), at: { x: 2816, z: 3440 }, holds: t => far(t, { x: 2810, z: 3436 }) <= 14 };
 export const WOLF_ROAD_HITPOINTS = 13;
 export interface CrabField { ids: ReadonlySet<number>; at: CrabTile; holds: (t: CrabTile) => boolean }
 export const CRABS: ReadonlySet<number> = new Set([1265, 1267]), CRAB_ROCKS: ReadonlySet<number> = new Set([1266, 1268]);
@@ -93,7 +93,8 @@ export function crabStep(seen: CrabSeen): CrabStep {
     if (pile && !nearest(me, crabs, SHOOT_FROM)) return { do: 'take', x: pile.x, z: pile.z, id: pile.id };
     const awake = nearest(me, crabs, SHOOT_FROM);
     if (awake) return { do: 'shoot', index: awake.index };
-    const rock = nearest(me, rocks);
+    const rock = nearest(me, rocks), last = rock ? undefined : nearest(me, crabs);
+    if (last) return { do: 'shoot', index: last.index };
     return rock ? { do: 'wake', index: rock.index, x: rock.x, z: rock.z } : far(me, home) > 3 ? { do: 'back', x: home.x, z: home.z } : { do: 'wait' };
 }
 
@@ -110,7 +111,7 @@ const RAPID = 1, LONGRANGE = 2;
 /** A rock counts as dead after this many ticks beside it with no crab, or without a step on the way to it: water shuts some rocks in. */
 const DEAD_ROCK_TICKS = 40, WAKE_TICKS = 5, LOW_QUIVER = 15;
 /** One crab can take 100 ticks at a low level, and the way out of the zones takes about 10. */
-const LEAVE_ZONES_AT = 850, DEAD_ROCKS = 3;
+const LEAVE_ZONES_AT = 850, DEAD_ROCKS = 3, MOST_TAKES = 3;
 
 /** Shoots crabs until `goal` or `stop`, or until no arrow is left. The session's guard eats. */
 export async function shootCrabs(s: Session, o: { arrows: readonly number[]; goal: () => boolean; stop: () => boolean; kite?: boolean; defence?: CrabDefence; zones?: IdleZones; field?: CrabField }): Promise<CrabCamp> {
@@ -121,6 +122,9 @@ export async function shootCrabs(s: Session, o: { arrows: readonly number[]; goa
     const worn = () => s.sdk.getEquipment().find(i => i.slot === 13 && o.arrows.includes(i.id))?.count ?? 0;
     /** Arrows of the pack that join the quiver, or the next kind when the quiver is empty: two small stacks of two kinds change places for ever. */
     const pack = () => { const id = s.sdk.getEquipment().find(i => i.slot === 13)?.id, all = s.sdk.getInventory().filter(i => o.arrows.includes(i.id)); return all.find(i => i.id === id) ?? (worn() === 0 ? o.arrows.map(a => all.find(i => i.id === a)).find(Boolean) : undefined); };
+    /** Takes per pile since the last arrow came in: the Iron Man guard refuses a pile that it did not see the account make. */
+    const refused = new Map<string, number>(), pileKey = (g: { id: number; x: number; z: number }) => `${g.id} ${g.x},${g.z}`;
+    let held = 0;
     const out: CrabCamp = { kills: 0, shots: 0, taken: 0, ticks: 0, idle: 0, lateInFight: 0, lateBetween: 0, why: 'stop' };
     let target: number | undefined, last = '', sentAt = -99, quiver = worn(), shotAt = -99, shotTarget: number | undefined, xp = s.sdk.getSkillXp('Ranged') ?? 0, xpAt = s.tick(), still = 0, was = '', life: number | undefined, styleAt = -99;
     for (;; await waitTicks(s, 1)) {
@@ -144,9 +148,12 @@ export async function shootCrabs(s: Session, o: { arrows: readonly number[]; goa
         quiver = count;
         const gained = s.sdk.getSkillXp('Ranged') ?? 0;
         if (gained > xp) { xp = gained; xpAt = now; }
-        const npcs = (state.nearbyNpcs ?? []).map(n => ({ index: n.index, id: n.id, hp: n.hp, x: n.tileX ?? n.x, z: n.tileZ ?? n.z }));
-        const crabs = npcs.filter(n => field.ids.has(n.id) && n.hp !== 0 && field.holds(n)), rocks = npcs.filter(n => CRAB_ROCKS.has(n.id) && inCrabField(n));
-        const piles = (state.groundItems ?? []).filter(g => o.arrows.includes(g.id) && field.holds(g)).map(g => ({ id: g.id, x: g.x, z: g.z, count: g.count ?? 1 }));
+        const npcs = (state.nearbyNpcs ?? []).map(n => ({ index: n.index, id: n.id, hp: n.hp, shut: n.reachable === false, x: n.tileX ?? n.x, z: n.tileZ ?? n.z }));
+        const crabs = npcs.filter(n => field.ids.has(n.id) && n.hp !== 0 && field.holds(n) && !(o.field && n.shut && n.index !== target)), rocks = npcs.filter(n => CRAB_ROCKS.has(n.id) && inCrabField(n));
+        const all = count + s.sdk.getInventory().filter(i => o.arrows.includes(i.id)).reduce((n, i) => n + (i.count ?? 1), 0);
+        if (all > held) refused.clear();
+        held = all;
+        const piles = (state.groundItems ?? []).filter(g => o.arrows.includes(g.id) && field.holds(g) && (refused.get(pileKey(g)) ?? 0) < MOST_TAKES).map(g => ({ id: g.id, x: g.x, z: g.z, count: g.count ?? 1 }));
         if (target !== undefined && !crabs.some(c => c.index === target)) { out.kills++; target = undefined; last = ''; }
         const spare = pack();
         if (spare && (count < LOW_QUIVER || (target === undefined && spare.count > 20))) {
@@ -176,6 +183,7 @@ export async function shootCrabs(s: Session, o: { arrows: readonly number[]; goa
             await s.direct({ type: 'interactNpc', npcIndex: step.index, optionIndex: op, reason: 'SDK' });
         } else if (step.do === 'take') {
             out.taken++;
+            refused.set(pileKey(step), (refused.get(pileKey(step)) ?? 0) + 1);
             await s.direct({ type: 'pickupItem', x: step.x, z: step.z, itemId: step.id, reason: 'SDK' });
         } else if (step.do === 'back') {
             await s.direct({ type: 'walkTo', x: step.x, z: step.z, running: true, reason: 'SDK' });

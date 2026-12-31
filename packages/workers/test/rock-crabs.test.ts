@@ -25,6 +25,7 @@ test('after a kill the archer shoots a crab that is awake, or takes the arrows, 
     expect(seen({ rocks: [rock, { index: 3, x: 20, z: 10 }] })).toEqual({ do: 'wake', index: 2, x: 14, z: 10 });
     expect(seen({ rocks: [rock], dead: new Set([2]) })).toEqual({ do: 'back', x: CRAB_BEACH.x, z: CRAB_BEACH.z });
     expect(seen({ me: CRAB_BEACH })).toEqual({ do: 'wait' });
+    expect(seen({ crabs: [{ index: 5, x: 19, z: 10 }] })).toEqual({ do: 'shoot', index: 5 });
     expect(seen({ home: { x: 20, z: 10 } })).toEqual({ do: 'back', x: 20, z: 10 });
     expect(CRAB_SPOTS.every(inCrabField)).toBe(true);
     expect(inCrabField({ x: 2687, z: 3724 })).toBe(false);
