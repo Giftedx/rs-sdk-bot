@@ -21,9 +21,14 @@ import { bonesToKeep, boneYardSpawns, keepWaitOver, mealToDrop, nextYardBone, PL
 import { PACK_SLOTS } from '../../packages/workers/src/logistics/loadout-space';
 import { bankCounts, depositAllExcept, fromBank, openBankChecked, prepHandle, unequipAll, withdrawIdsChecked, type QuestPrepHandle } from '../../packages/workers/src/quest/prep-utils';
 import { connectRadar, Radar } from '../../packages/workers/src/pvp/wild-rules';
+import { equipBatchFastOrBot } from '../../packages/workers/src/combat/tick-combat';
 import { openQuest } from '../generated/quest-lib';
+import { runIkovGatherCombat } from './frem-ikov-misc-prep';
 
-const FOOD_PACK = 10;
+const FOOD_PACK = Number(process.env.FOOD_PACK ?? 10);
+/** A young account fights the skeletons in the defensive style up to this level first: at Defence 1 most of their hits land. */
+const YARD_DEFENCE = Number(process.env.YARD_DEFENCE ?? 0), YARD_WEAPON = Number(process.env.YARD_WEAPON ?? 1329);
+const SKELETON = /^skeleton$/i;
 const VARROCK_RUNES = [{ id: 563, amount: 1 }, { id: 556, amount: 3 }, { id: 554, amount: 1 }];
 const YARD_ENTRY = { x: 3229, z: 3741, tol: 6 };
 /** The altar beside the way from the Varrock Teleport to the Wilderness, about 19 ticks more. */
@@ -57,7 +62,10 @@ async function goToYard(q: QuestPrepHandle): Promise<void> {
     const teleport = VARROCK_RUNES.every(r => (owned[r.id] ?? 0) >= r.amount);
     const runes = teleport ? VARROCK_RUNES : [];
     const meals = yardMeals(owned, mealIds(), FOOD_PACK);
-    await withdrawIdsChecked(q, [...runes, ...meals]);
+    const defence = s.sdk.getSkill('Defence')?.baseLevel ?? 1;
+    const weapon = defence < YARD_DEFENCE && (owned[YARD_WEAPON] ?? 0) > 0 ? [{ id: YARD_WEAPON, amount: 1 }] : [];
+    if (weapon.length && meals.length && meals.reduce((sum, m) => sum + m.amount, 0) + runes.length >= PACK_SLOTS) meals.at(-1)!.amount--;
+    await withdrawIdsChecked(q, [...runes, ...weapon, ...meals]);
     console.log(`BONE_YARD_KIT ${JSON.stringify({ meals, teleport, bank: Object.keys(bank).length })}`);
     await fromBank(q, async () => {
         if (teleport && ((q.st() as any)?.prayers?.prayerPoints ?? 0) < YARD_PRAYER) {
@@ -71,13 +79,25 @@ async function goToYard(q: QuestPrepHandle): Promise<void> {
 
 async function yardTrip(q: QuestPrepHandle, targetXp: number, keep: number, deadline: number, result: YardResult, yardClear: () => boolean): Promise<void> {
     const s = q.s, here = q.pos();
+    const xp = () => q.xp('Prayer');
     // A trip that logged out for a hunter stands near the yard with nothing to bank.
     if (here && inWilderness(here.worldX, here.worldZ)) await q.travel('back to the bone yard', YARD_ENTRY);
     else await goToYard(q);
+    const defence = () => s.sdk.getSkill('Defence')?.baseLevel ?? 1;
+    if (defence() < YARD_DEFENCE && (q.has(YARD_WEAPON) || s.sdk.getEquipment().some(i => i.id === YARD_WEAPON))) {
+        const began = s.tick(), hpFrom = q.hp();
+        if (q.has(YARD_WEAPON)) await equipBatchFastOrBot(s, [YARD_WEAPON], { timeoutTicks: 6 });
+        await (q as unknown as { styleOnly(label: string, skill: string): Promise<void> }).styleOnly('bone yard', 'Defence');
+        const kills = await runIkovGatherCombat(s, {
+            inPlace: true, stayAtEnd: true, label: 'yard-defence', bankLabel: 'yard', bankTile: { x: YARD_ENTRY.x, z: YARD_ENTRY.z, level: 0 },
+            spotTile: { x: q.pos()!.worldX, z: q.pos()!.worldZ, level: 0 }, isTargetNpc: n => SKELETON.test(n.name), wantLootId: id => id === PLAIN_BONES,
+            bury: PLAIN_BONES, eatAt: Math.floor((s.sdk.getSkill('Hitpoints')?.baseLevel ?? 10) / 2), expectsDropOnKill: true, nearFinalDrop: () => false, goalMet: () => defence() >= YARD_DEFENCE || xp() >= targetXp,
+        }, s.tick() + 1_500);
+        console.log(`BONE_YARD_DEFENCE ${JSON.stringify({ kills, defence: defence(), ticks: s.tick() - began, hp: [hpFrom, q.hp()], food: q.inv().filter(i => mealIds().includes(i.id)).length })}`);
+    }
 
     const watch = new YardWatch(boneYardSpawns(objSpawns()));
     const spawns = watch.spawns;
-    const xp = () => q.xp('Prayer');
     const at = () => ({ x: q.pos()!.worldX, z: q.pos()!.worldZ });
     const plain = spawns.map(spawn => (spawn.id === PLAIN_BONES ? spawn : { ...spawn, xp: 0 }));
     const toBury = () => q.inv().find(i => i.id !== PLAIN_BONES && spawns.some(spawn => spawn.id === i.id))
@@ -160,7 +180,7 @@ export async function runBoneYard(account: string, level = 99, cap = 12_000, kee
     });
     while (!result.stop && result.trips < MAX_TRIPS) {
         result.trips++;
-        const q = await openQuest({ session: s, ownsSession: false, name: account, cap: cap + 1000, eatAt: 40, food: [...mealIds()], stop: () => hunters.length > 0 });
+        const q = await openQuest({ session: s, ownsSession: false, name: account, cap: cap + 1000, eatAt: Math.min(40, Math.floor((s.sdk.getSkill('Hitpoints')?.baseLevel ?? 99) / 2)), food: [...mealIds()], stop: () => hunters.length > 0 });
         try {
             await yardTrip(prepHandle(q), targetXp, keep, start + cap, result, yardClear);
         } catch (e) {
