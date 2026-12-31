@@ -402,7 +402,7 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
             }];
         },
         planTicks: 118,
-        planSource: 'hosted specialist rehearsals of the Edgeville route: 117-123t, mean 120t, in 15 runs (vs #1 125t)',
+        planSource: 'hosted specialist rehearsals of the Edgeville route with two shells: 116-120t, mean 117t, on 12 seeds (vs #1 126t)',
         targetCap: 122,
     },
     {
@@ -422,7 +422,7 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
             }];
         },
         planTicks: 118,
-        planSource: 'hosted specialist rehearsals of the Edgeville route: 117-123t, mean 120t, in 15 runs (vs #1 125t)',
+        planSource: 'hosted specialist rehearsals of the Edgeville route with two shells: 116-120t, mean 117t, on 12 seeds (vs #1 126t)',
         targetCap: 122,
     },
     {
