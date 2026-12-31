@@ -27,6 +27,8 @@ export interface ThiefOwner {
     session(): Session;
     /** Logs out, stays out for `away` ticks, logs in again, and gives the new session. */
     relog(away?: number): Promise<Session>;
+    /** A pick or a blow failed now: its damage is part of the plan. */
+    failed(): void;
     /** Throws when the run has to stop. */
     check(): void;
     level(): number;
@@ -181,18 +183,20 @@ export async function pickAwake(owner: ThiefOwner, name: RegExp, damage: number,
     while (!done()) {
         owner.check();
         const t = s.tick(), msgs = log.take();
-        if (msgs.some(m => /you fail to pick/i.test(m))) { stats.fails++; stunned = t + 2; }
+        if (msgs.some(m => /you fail to pick/i.test(m))) { stats.fails++; stunned = t + 2; owner.failed(); }
         if (msgs.some(m => /been stunned/i.test(m))) stunned = t;
         const still = t - stunned < STUN_TICKS, ending = t - stunned >= STUN_TICKS && t - stunned <= STUN_TICKS + 2;
         // A kebab hurts only a thief with more than 4 hitpoints, and it heals 3 to 7: nothing is wasted at 4.
-        if (!table.keep(still ? Math.max(damage, KEBAB_LINE) : damage) && !table.safe(damage)) return false;
+        // Without a meal one hitpoint more stays, because the one he robbed can hit back once.
+        const spare = damage + (mealsLeft(s) ? 0 : 1);
+        if (!table.keep(still ? Math.max(damage, KEBAB_LINE) : damage) && !table.safe(spare)) return false;
         const picked = msgs.some(m => /^you pick the/i.test(m));
         if (picked) stats.picks++;
         // Somebody attacks: the server refuses each pick for 8 ticks after a hit, and a logout ends the attack.
         if (msgs.some(m => /during combat/i.test(m)) && ++blocked >= 2) { stats.combat++; s = await owner.relog(); return pickAwake(owner, name, damage, done, stats); }
         const near = people(s, name).filter(n => n.reachable !== false);
         const npc = near.find(n => n.index === target && n.distance <= 1) ?? near[0];
-        if (!npc || still || !table.safe(damage)) stats.busy++;
+        if (!npc || still || !table.safe(spare)) stats.busy++;
         else if (picked || ending || t - sent >= wait || npc.index !== target) {
             if (click(s, npc, /^pickpocket$/i)) { sent = t; target = npc.index; wait = npc.distance <= 1 ? 2 : Math.max(3, Math.ceil(npc.distance / 2) + 1); }
         }
@@ -265,7 +269,7 @@ export async function knockOutAlone(owner: ThiefOwner, den: Den, done: () => boo
         let relog = false, away = 0;
         for (const m of log.take()) {
             if (/render them unconscious/i.test(m)) { stats.blows++; blowAt = t; following = undefined; }
-            else if (/only glances off/i.test(m)) { stats.glances++; relog = true; away = ANGER_TICKS; }
+            else if (/only glances off/i.test(m)) { stats.glances++; relog = true; away = ANGER_TICKS; owner.failed(); }
             else if (/will see me/i.test(m)) { stats.seen++; struckAt = -99; note('seen'); }
             else if (/during combat/i.test(m)) { stats.combat++; relog = true; }
             else if (/^you pick the/i.test(m)) stats.picks++;
