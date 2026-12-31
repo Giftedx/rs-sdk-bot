@@ -554,12 +554,18 @@ export async function receiveSupplyKit(
             await waitTicks(s, 1);
             continue;
         }
+        // trade() repeats a lost request after 8 s, which is 20 ticks on the live server but 900 ticks on a fast practice server.
+        const asked = s.tick();
+        const off = s.onTick(() => {
+            const waited = s.tick() - asked;
+            if (waited > 0 && waited % 20 === 0 && !s.sdk.getTradeState().isOpen) void s.sdk.sendTradeRequest(near.index).catch(() => {});
+        });
         const tr = await s.bot.trade(peerRe, {
             accept: offerSatisfied,
             requestTimeout: opts.timeoutTicks ? 4_000 : 10_000,
             timeout: opts.timeoutTicks ? 6_000 : 45_000,
             retryOnBusy: true,
-        });
+        }).finally(off);
         if (tr.success) {
             await waitUntil(s, () => satisfied(s.sdk.getInventory()) || stop(), { timeoutTicks: 10 });
             if (satisfied(s.sdk.getInventory())) return;
