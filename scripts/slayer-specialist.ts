@@ -191,7 +191,7 @@ export async function warmSlayerTrips(): Promise<void> {
     await warmRoutePlans(starts.map(from => [from, turael] as const).slice(0, -1));
     await warmRoutePlans([...Object.values(ALL_SLAYER_CAMPS), ...Object.values(STRONG_SLAYER_CAMPS)].flatMap(c => starts.map(from => [from, { x: c.x, z: c.z, level: c.level }] as const)));
     // The fares of the ships and gliders that a small purse pays make other ways out of Turael's village.
-    for (const coins of [0, 100, 1_000, 5_000]) await warmRoutePlans(Object.values(ALL_SLAYER_CAMPS).map(c => [turael, { x: c.x, z: c.z, level: c.level }] as const), [], coins);
+    for (const coins of [0, 100, 1_000, 5_000, 15_000]) await warmRoutePlans(Object.values(ALL_SLAYER_CAMPS).map(c => [turael, { x: c.x, z: c.z, level: c.level }] as const), coins === 15_000 ? ['dramen_staff', 'necklace_of_minigames_8', 'lawrune', 'airrune', 'waterrune', 'earthrune', 'firerune'] : [], coins);
 }
 
 /** Plays the legs that the account still lacks on one login. */
