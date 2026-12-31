@@ -110,7 +110,8 @@ export interface RowStep {
     legendsPick?: 'Prayer' | 'Herblore';
     /** The step runs only when the account has this level: runes for spells the account cannot cast are no use. */
     needsLevel?: { skill: string; level: number };
-    /** A coin farm that pays for each later quest of the row, so the farm at the start of the row leaves those quests out. */
+    /** The later quests of the row need no coins before this step: it is a coin farm that pays for them, or they pay no fare. So the
+     *  farm at the start of the row leaves those quests out. */
     fundsRest?: true;
     /** The row is complete without this step: its needsLevel is no gate of the planner row. */
     extra?: true;
@@ -2206,13 +2207,14 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
         'dragon-slayer': spec => stepSetting(spec, 'steel-nails.ts', NAIL_CASTS),
     },
     // A new account that plays for Attack 99 alone: four quests, and the fights of the last one bring Attack to the XP that its reward lacks.
+    // The order walks to Almera and pays no boat, and the rune sale to Betty pays for its kit, so no man is robbed first (fundsRest).
     // Tree Gnome Village needs six logs, and no fire moves the Attack board, so this row cuts the logs alone. The knife
     // (42 ticks) and the gloves of the ghost row are for later quests.
     'attack-board': {
         'restless-ghost': spec => stepReplace(spec, ' GHOST_ROUTE_KNIFE=1', '', ' GHOST_ROUTE_GLOVES=1', ''),
         waterfall: spec => ({ ...spec, steps: [
-            { text: `scripts/route/fm-unlock.ts 1 ${FIRST_LOGS_KIT}`, quest: 'Waterfall Quest', skipIfOwnedIds: [1511], skipIfOwnedMin: 6 },
-            ...spec.steps,
+            { text: `scripts/route/fm-unlock.ts 1 ${FIRST_LOGS_KIT}`, quest: 'Waterfall Quest', skipIfOwnedIds: [1511], skipIfOwnedMin: 6, fundsRest: true },
+            ...spec.steps.map(s => s.text.includes('walk-to 2523 3495') ? { ...s, fundsRest: true as const } : s),
         ] }),
         'fight-arena': spec => stepSetting(spec, ' sweep arena', `ARENA_ATTACK_XP=${ARENA_LAST_XP}`),
     },

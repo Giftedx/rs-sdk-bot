@@ -916,6 +916,8 @@ describe('the cuts of an account order', () => {
         expect(steps.filter(t => !t.includes('aio-quester.ts')).map(t => t.split(' ').slice(0, 2).join(' ').split('/').at(-1))).toEqual(['quest-priest.ts GHOST_ROUTE_LOGS=1', 'fm-unlock.ts 1', 'aio-logistics.ts walk-to']);
         // Six logs for Tree Gnome Village and no fire.
         expect(parseStep(steps[1]!).env.FM_UNLOCK_SPARE_LOGS).toBe('6');
+        // The walk to Almera pays no boat, so no step before the quest asks for coins.
+        expect((planRowSpec('waterfall', rows, cuts) as { steps: RowStep[] }).steps.map(s => s.fundsRest)).toEqual([true, true, undefined]);
         expect(parseStep(steps.at(-1)!).env.ARENA_ATTACK_XP).toBe('694083');
         expect(texts('fight-arena', loadIronmanAccountCuts('PrayOnly')).some(t => t.includes('ARENA_ATTACK_XP'))).toBe(false);
         expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('attack-board')).map(([name]) => name)).toEqual(['AttackOnly']);

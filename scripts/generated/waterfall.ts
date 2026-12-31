@@ -1211,17 +1211,20 @@ try {
     // So the way in starts after a hit from the rat at the ledge door, which leaves the way back as the only open one.
     // The run from the ledge door to the last spider is 10 ticks, two more than one hit covers. So the first hit covers the
     // walk to the edge of the hall with the rat behind, and the run starts there on the second hit, 4 ticks later.
+    const RAT_WAIT = 30;
     const ratShield = async (): Promise<void> => {
         if (MIGHTY || prayerMax() < 43 || prayerPoints() >= WATERFALL_TOMB_PRAYER) return;
         const from = s.tick();
-        let sent = -99, target = -1;
+        let sent = -99, target = -1, clicked = -1;
         // Any attack is a shield. A blocked hit of a rat that walks behind the player often names no attacker.
         const lastHit = (): number => Math.max(-1, ...((st()?.combatEvents ?? []) as any[])
             .filter(e => e.type === 'damage_taken' && e.sourceType === 'npc' && e.tick >= from).map(e => e.tick));
-        while (s.tick() - from < 14 && lastHit() < 0 && !died) {
+        while (lastHit() < 0 && !died && (clicked < 0 ? s.tick() - from < RAT_WAIT : s.tick() - clicked < 14)) {
             await guard('rat shield');
             const rat: any = waterfallShieldRat(st()?.nearbyNpcs ?? [], { x: pos()!.worldX, z: pos()!.worldZ });
-            if (!rat) break;
+            // The rat walks about its spawn beside the door. A run with no shield costs the altar trip (about 255 ticks) in half of the tries.
+            if (!rat) { await waitTicks(s, 1); continue; }
+            if (clicked < 0) clicked = s.tick();
             if (rat.index !== target || s.tick() - sent >= 5) {
                 target = rat.index;
                 sent = s.tick();
