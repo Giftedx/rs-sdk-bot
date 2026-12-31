@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1798690226242,
+ "at": 1798690546458,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -551,22 +551,6 @@
    "repeat": false,
    "goal": "Defence specialist haggisdef: duel tank 1",
    "role": "specialist-tank"
-  },
-  {
-   "account": "Ballspinner",
-   "script": "scripts/chain.ts",
-   "args": [
-    "scripts/generated/waterfall.ts --",
-    "scripts/aio-skiller.ts CAP=1000 TARGET_COUNT=12 -- fishing fishcook",
-    "scripts/aio-fighter.ts DEMAND_ID=mission:mission:pk-squad:item:1333 BATCH_UNITS=1000 -- fire-giant"
-   ],
-   "env": {
-    "ROUNDS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "mission:mission:pk-squad:item:1333",
-   "role": "army"
   }
  ],
  "army": [
@@ -580,6 +564,7 @@
   "Knightstick",
   "Deeppockets",
   "UnderMyKilt",
+  "ballspinner",
   "bigpackage",
   "bowbeforeme",
   "dipstick",
