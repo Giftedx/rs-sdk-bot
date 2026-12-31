@@ -804,7 +804,7 @@ export function loadIronmanSeeds(mode: Mode, path = IRONMAN_SEEDS_FILE): string[
 }
 
 /** New runs that play the stored order of an older run. An entry of the account's own wins. */
-export const IRONMAN_ORDER_OF: Readonly<Record<string, string>> = { HaggisBTW: 'HaggisAgain', HaggisNew: 'HaggisAgain', WeeHaggis: 'HardRockCafe', HaggisLuck: 'NextSafe', HaggisUnluck: 'NextSafe', HaggisIronSm: 'SmithOnly', HaggisIronPr: 'PrayOnly', HaggisIronSl: 'SlayOnly', HaggisIronRc: 'RuneOnly', HaggisIronCk: 'CookOnly', HaggisIronFi: 'FishOnly' };
+export const IRONMAN_ORDER_OF: Readonly<Record<string, string>> = { HaggisBTW: 'HaggisAgain', HaggisNew: 'HaggisAgain', WeeHaggis: 'HardRockCafe', HaggisLuck: 'NextSafe', HaggisUnluck: 'NextSafe', HaggisIronSm: 'SmithOnly', HaggisIronPr: 'PrayOnly', HaggisIronSl: 'SlayOnly', HaggisIronRc: 'RuneOnly', HaggisIronCk: 'CookOnly', HaggisIronFi: 'FishOnly', HaggisIronMa: 'MagicOnly' };
 
 /** The name in the seeds file whose order and cuts `account` plays. Its practice proof in ready-rows.json has this name too. */
 export function ironmanOrderName(account: string, path = IRONMAN_SEEDS_FILE): string {
@@ -1816,6 +1816,12 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
     'fishing-board': { rows: {
         'fish-3t-shilo': ({ minLevel: _levels, coins: _coins, calibration: _calibration, strict: _strict, setupTicks: _setup, train, ...row }) => ({
             ...row, requires: [], train: { skill: 'fishing', toLevel: 99, xpPerTick: { ...train!.xpPerTick, floor: 303, realistic: 293 } },
+        }),
+    } },
+    // An account for the Magic board alone: the knights pay for Curse from 1 to 99 (extra:specialist-iron-magic).
+    'magic-board': { rows: {
+        'magic-curse-99': ({ minLevel: _levels, coins: _coins, calibration: _calibration, strict: _strict, setupTicks: _setup, train, ...row }) => ({
+            ...row, requires: [], train: { skill: 'magic', toLevel: 99, xpPerTick: { ...train!.xpPerTick, floor: 76, realistic: 72 } },
         }),
     } },
     // An account for the Smithing board alone: the two lamps of One Small Favour and its weather vane in place of the iron
