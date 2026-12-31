@@ -172,8 +172,9 @@ const DROP_AHEAD = 155;
 /** The same for load 0. No failed roll comes before its first fire, so a shorter wait is enough. It leaves 30 more ticks for a
  * bad start before the first items go. */
 const FIRST_DROP_AHEAD = 125;
-/** The most ticks between a drop and its fire, for a helper that lays a long part of the line. A run can be 60 ticks later than the plan. */
-const LAST_AHEAD = 235;
+/** The earliest drop before a fire. Other players see the item after 100 ticks. It goes after 300, so a run with many failed
+ * rolls still finds its logs. */
+const LAST_AHEAD = 150;
 /** The ticks from the login to the first click. */
 const TO_LINE_TICKS = 15;
 /** Files between the processes of an external run. A helper renews its stand file, which holds its name, while it waits at its place. The process
