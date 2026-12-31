@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1798720265229,
+ "at": 1798720884682,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -638,23 +638,144 @@
    "role": "specialist-supplier"
   },
   {
-   "account": "DropMyLoad",
-   "script": "scripts/aio-skiller.ts",
+   "account": "Knightstick",
+   "script": "scripts/firemaking-jogre.ts",
    "args": [
-    "woodcutting",
-    "yews"
+    "haggisfire",
+    "--supplier",
+    "--load=1"
    ],
    "env": {
-    "DEMAND_ID": "campaign:haggis:item:1515",
-    "BATCH_UNITS": "28"
+    "LOOT_WATCH": "0",
+    "PRAYER_GUARD": "0",
+    "EAT_GUARD": "0",
+    "STALL_TICKS": "3000",
+    "FLEET_RUN_ID": "specialist-haggisfire-1798720505"
    },
-   "enabled": true,
+   "enabled": false,
    "repeat": false,
-   "goal": "campaign:haggis:item:1515",
-   "role": "helper",
-   "resources": [
-    "edgeville-yews"
-   ]
+   "goal": "Firemaking specialist haggisfire: supplier 2 of 8",
+   "role": "specialist-supplier"
+  },
+  {
+   "account": "BoneToPick",
+   "script": "scripts/firemaking-jogre.ts",
+   "args": [
+    "haggisfire",
+    "--supplier",
+    "--load=2"
+   ],
+   "env": {
+    "LOOT_WATCH": "0",
+    "PRAYER_GUARD": "0",
+    "EAT_GUARD": "0",
+    "STALL_TICKS": "3000",
+    "FLEET_RUN_ID": "specialist-haggisfire-1798720505"
+   },
+   "enabled": false,
+   "repeat": false,
+   "goal": "Firemaking specialist haggisfire: supplier 3 of 8",
+   "role": "specialist-supplier"
+  },
+  {
+   "account": "AFKnight",
+   "script": "scripts/firemaking-jogre.ts",
+   "args": [
+    "haggisfire",
+    "--supplier",
+    "--load=3"
+   ],
+   "env": {
+    "LOOT_WATCH": "0",
+    "PRAYER_GUARD": "0",
+    "EAT_GUARD": "0",
+    "STALL_TICKS": "3000",
+    "FLEET_RUN_ID": "specialist-haggisfire-1798720505"
+   },
+   "enabled": false,
+   "repeat": false,
+   "goal": "Firemaking specialist haggisfire: supplier 4 of 8",
+   "role": "specialist-supplier"
+  },
+  {
+   "account": "Crownjewels",
+   "script": "scripts/firemaking-jogre.ts",
+   "args": [
+    "haggisfire",
+    "--supplier",
+    "--load=4"
+   ],
+   "env": {
+    "LOOT_WATCH": "0",
+    "PRAYER_GUARD": "0",
+    "EAT_GUARD": "0",
+    "STALL_TICKS": "3000",
+    "FLEET_RUN_ID": "specialist-haggisfire-1798720505"
+   },
+   "enabled": false,
+   "repeat": false,
+   "goal": "Firemaking specialist haggisfire: supplier 5 of 8",
+   "role": "specialist-supplier"
+  },
+  {
+   "account": "DropMyLoad",
+   "script": "scripts/firemaking-jogre.ts",
+   "args": [
+    "haggisfire",
+    "--supplier",
+    "--load=5"
+   ],
+   "env": {
+    "LOOT_WATCH": "0",
+    "PRAYER_GUARD": "0",
+    "EAT_GUARD": "0",
+    "STALL_TICKS": "3000",
+    "FLEET_RUN_ID": "specialist-haggisfire-1798720505"
+   },
+   "enabled": false,
+   "repeat": false,
+   "goal": "Firemaking specialist haggisfire: supplier 6 of 8",
+   "role": "specialist-supplier"
+  },
+  {
+   "account": "FullSporran",
+   "script": "scripts/firemaking-jogre.ts",
+   "args": [
+    "haggisfire",
+    "--supplier",
+    "--load=6"
+   ],
+   "env": {
+    "LOOT_WATCH": "0",
+    "PRAYER_GUARD": "0",
+    "EAT_GUARD": "0",
+    "STALL_TICKS": "3000",
+    "FLEET_RUN_ID": "specialist-haggisfire-1798720505"
+   },
+   "enabled": false,
+   "repeat": false,
+   "goal": "Firemaking specialist haggisfire: supplier 7 of 8",
+   "role": "specialist-supplier"
+  },
+  {
+   "account": "Glassblower",
+   "script": "scripts/firemaking-jogre.ts",
+   "args": [
+    "haggisfire",
+    "--supplier",
+    "--load=7"
+   ],
+   "env": {
+    "LOOT_WATCH": "0",
+    "PRAYER_GUARD": "0",
+    "EAT_GUARD": "0",
+    "STALL_TICKS": "3000",
+    "FLEET_RUN_ID": "specialist-haggisfire-1798720505"
+   },
+   "enabled": false,
+   "repeat": false,
+   "goal": "Firemaking specialist haggisfire: supplier 8 of 8",
+   "role": "specialist-supplier"
   }
  ],
  "army": [
