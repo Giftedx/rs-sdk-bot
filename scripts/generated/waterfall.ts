@@ -1320,10 +1320,12 @@ try {
                 await guard('rat shield');
                 const rat: any = waterfallShieldRat(st()?.nearbyNpcs ?? [], { x: pos()!.worldX, z: pos()!.worldZ });
                 if (rat && (rat.index !== target || s.tick() - sent >= 5)) {
+                    // The steady prayer comes first: a boost that the guard turns on for the attack stays on beside a later one, and the
+                    // points then go at up to three times the rate (28 to 8 on the way in, in 3 of 30 bench plays).
+                    coverHall();
+                    if (giantCover && !pfmOn()) { await waitTicks(s, 1); continue; }
                     target = rat.index;
                     sent = s.tick();
-                    // The steady prayer comes first: a boost that the guard turns on for the attack stays on beside a later one.
-                    coverHall();
                     await attackRat(rat);
                 } else if (!rat) {
                     // The rat went on into the hall, and the account does not follow it there.
