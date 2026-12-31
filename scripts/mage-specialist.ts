@@ -81,8 +81,11 @@ export function bestItemSpell(inv: readonly { id: number; slot: number }[], leve
  return note && alch && { slot: note.slot, component: alch.component(), hold: alch.hold };
 }
 
-/** The levels that are worth a drink on the walk: the sapphire enchant, because a level-up does not lift a boosted level, and the ruby enchant. */
-const WALK_DOSE_LEVELS: readonly number[] = [7, 49];
+/**
+ * The levels that are worth a drink on the walk: the sapphire enchant, low alchemy and the ruby enchant. A level-up lifts the current
+ * level only from the base level or below it (addXp in Player.ts), so the drink of the first spell leaves the level 1 or 2 short.
+ */
+const WALK_DOSE_LEVELS: readonly number[] = [7, 21, 49];
 /** The level that is worth a drink in the fight: Fire Wave. */
 const FIGHT_DOSE_LEVELS: readonly number[] = [75];
 /** The drinks that stay for Charge. The level drops by 1 on each 100th tick, so one drink can be lost. */
@@ -206,8 +209,9 @@ async function confuseToLevel7(spec: Session, deadline: number): Promise<void> {
  let xp = 0;
  let target = -1;
  let since = 0;
+ let trace = '';
  while (spec.tick() < deadline) {
-  if (skillLevel(spec, 'Magic') >= 7) return;
+  if (skillLevel(spec, 'Magic') >= 7) { console.log(`FIRSTTRACE ${trace}`); return; }
   const now = skillXp(spec, 'Magic');
   // One target at a time, so the XP belongs to it. A creature that is weak already gives none, and its turn ends after 8 ticks.
   if (target >= 0 && (now > xp || spec.tick() - since > 8)) { used.add(target); target = -1; }
@@ -219,6 +223,7 @@ async function confuseToLevel7(spec: Session, deadline: number): Promise<void> {
    const near = spec.sdk.getNearbyNpcs()
     .filter(n => n.distance <= 9 && n.reachable !== false && n.optionsWithIndex.some(o => /^attack$/i.test(o.text)) && /^(chicken|rat|giant rat|spider|giant spider|goblin|imp|man|woman)$/i.test(n.name));
    const npc = near.find(n => n.index === target) ?? near.filter(n => !used.has(n.index)).sort((a, b) => b.distance - a.distance)[0];
+   trace += `|${skillXp(spec, 'Magic')}/${boosted(spec)} ${npc?.name}#${npc?.index}d${npc?.distance} n${near.length} u${used.size}`;
    if (npc) {
     if (npc.index !== target) { target = npc.index; since = spec.tick(); }
     await spec.direct({ type: 'spellOnNpc', npcIndex: npc.index, spellComponent: confuse, reason: 'SDK' });
@@ -265,7 +270,7 @@ async function loadForWalk(spec: Session, deadline: number): Promise<void> {
   ...withdraw(spec, ITEM_IDS.wizards_mind_bomb, WALK_DOSE_LEVELS.length),
   ...withdraw(spec, ITEM_IDS.sapphire_ring, 7),
   // One slot stays free for the coins of alchemy.
-  ...withdraw(spec, ITEM_IDS.ruby_ring, 12),
+  ...withdraw(spec, ITEM_IDS.ruby_ring, 11),
  ], true);
 }
 
