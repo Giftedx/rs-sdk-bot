@@ -681,9 +681,9 @@ export const SPECIALIST_SPECS: readonly SpecialistSpec[] = [
         ],
     },
     {
-        account: 'magichaggis',
-        board: SPECIALIST_BOARDS.magichaggis!.name,
-        category: SPECIALIST_BOARDS.magichaggis!.category,
+        account: 'haggismage',
+        board: SPECIALIST_BOARDS.haggismage!.name,
+        category: SPECIALIST_BOARDS.haggismage!.category,
         skill: 'magic',
         protectedClock: true,
         status: 'reserved',

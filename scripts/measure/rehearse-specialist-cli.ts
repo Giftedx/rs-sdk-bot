@@ -46,7 +46,7 @@ export const READY_SPECIALIST_ACCOUNTS = [
     'HaggisRange',
     'HaggisMagic',
     'HaggisAttack',
-    'MagicHaggis',
+    'HaggisMage',
 ] as const;
 
 export type ReadySpecialistAccount = (typeof READY_SPECIALIST_ACCOUNTS)[number];
@@ -684,8 +684,8 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
         targetCap: 2607,
     },
     {
-        account: 'MagicHaggis',
-        id: 'magichaggis-magic',
+        account: 'HaggisMage',
+        id: 'haggismage-magic',
         script: 'scripts/mage-specialist.ts',
         env: MAGIC_ARENA_ENV,
         suppliers: () => [{

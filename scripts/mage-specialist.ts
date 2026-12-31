@@ -6,6 +6,7 @@ import { hasSessionPrayerGuard } from '../packages/core/src/prayer-guard';
 import { expandPath, type PathTile } from '../packages/core/src/walk/path';
 import { sessionWalker, walkPath } from '../packages/core/src/walk';
 import { MAGIC_ARENA_GIVE, MAGIC_ARENA_NOTED } from '../packages/workers/src/logistics/specialist-supply';
+import { configureSpecialistGuardEnv } from './combat-quest-specialists';
 import { findLongPath, initPathfinding } from '../vendor/rs-sdk/sdk/pathfinding';
 import {
  countItem,
@@ -499,6 +500,8 @@ export async function runMageExternal(
 }
 
 if (import.meta.main) {
+ // The fight runs on 10 Hitpoints behind Protect from Magic, so the flee guard must not pull the player out of the arena.
+ configureSpecialistGuardEnv();
  const cfg = parseSpecialistArgs(process.argv.slice(2), process.env, { cap: 1100, target: 99, defaultHelpers: 0 });
  await withSingleSpecialist(cfg.account, spec =>
   runMageExternal(spec, parseExternalSuppliers(cfg.env), { cap: cfg.cap, target: cfg.target }),

@@ -31,7 +31,7 @@ export const SPECIALIST_BOARDS: Readonly<Record<string, {name:string; category:n
     haggisrange: {name:'Ranged', category:5},
     haggismagic: {name:'Magic', category:7},
     // The same board again, with casts while it walks.
-    magichaggis: {name:'Magic', category:7},
+    haggismage: {name:'Magic', category:7},
 };
 
 // Specialist accounts that have logged in: the owner recycles them into the fleet. They keep their board row (the
@@ -40,7 +40,7 @@ export const SPECIALIST_BOARDS: Readonly<Record<string, {name:string; category:n
 export const RECYCLED_SPECIALISTS: readonly string[] = ['hiltsdeep', 'shaftshooter', 'lochnessrod', 'mineshafted',
     // Their scored runs are done. A later login keeps the stored time of a level-99 row (LoginServer.ts), so they can trade
     // their whip and other kit to the next run.
-    'haggismelee', 'haggisdef', 'haggisrange', 'haggismagic', 'haggisattack'];
+    'haggismelee', 'haggisdef', 'haggisrange', 'haggismagic', 'haggisattack', 'haggisstr'];
 
 // A specialist account that still waits for its scored launch.
 export function isActiveSpecialist(name: string): boolean {
