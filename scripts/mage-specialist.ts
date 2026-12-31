@@ -75,6 +75,9 @@ export function bestItemSpell(inv: readonly { id: number; slot: number }[], leve
  return note && { slot: note.slot, component: LOW_ALCH.component() };
 }
 
+/** The first wave and the best wave. The two between them add less XP than the item spell that a dose costs. */
+const ARENA_DOSE_LEVELS: readonly number[] = [62, 75];
+
 /** The level after a dose: 4 more than now, and never more than 4 over the base level (stat_change in consume_effects.dbrow). */
 export const afterDose = (base: number, current: number): number => Math.max(current, Math.min(current, base) + BOOST);
 
@@ -83,10 +86,14 @@ export function doseOpensSpell(base: number, current: number, inv: readonly { id
  const needed = [
   ...ENCHANT_TIERS.filter(t => inv.some(i => i.id === t.ringId)).map(t => t.level),
   ...(inv.some(i => i.id === SAPPHIRE_NOTE) ? [LOW_ALCH.level] : []),
-  ...(arena ? WAVES.map(w => w.level) : []),
+  ...(arena ? ARENA_DOSE_LEVELS : []),
  ];
  return needed.some(level => current < level && level <= afterDose(base, current));
 }
+
+/** The Magic doses in the pack. Ids 3040, 3042, 3044 and 3046 hold 4, 3, 2 and 1. */
+export const dosesOf = (inv: readonly { id: number }[]): number =>
+ inv.reduce((sum, i) => sum + (POTION_IDS.includes(i.id) ? (3048 - i.id) / 2 : 0), 0);
 
 const pack = (spec: Session): Item[] => spec.sdk.getInventory() as Item[];
 const boosted = (spec: Session): number => spec.sdk.getSkill('Magic')?.level ?? skillLevel(spec, 'Magic');
@@ -101,6 +108,13 @@ class Caster {
   return this.spec.tick() - this.lastCast >= 3;
  }
 
+ /** One dose. It holds the player as long as a spell does. */
+ drink(slot: number): Promise<unknown> {
+  this.lastDrink = this.spec.tick();
+  this.lastCast = this.spec.tick();
+  return this.spec.direct({ type: 'useInventoryItem', slot, optionIndex: 1, reason: 'SDK' });
+ }
+
  /** One spell, or the dose that opens a better one, or nothing. */
  cast(opts: { arena?: boolean; until?: number } = {}): Promise<unknown>[] {
   const { spec } = this;
@@ -108,10 +122,10 @@ class Caster {
   if (opts.until !== undefined && skillXp(spec, 'Magic') >= xpForLevel(opts.until)) return [];
   const inv = pack(spec);
   const potion = inv.find(i => POTION_IDS.includes(i.id));
-  if (potion && spec.tick() - this.lastDrink >= 3 && doseOpensSpell(skillLevel(spec, 'Magic'), boosted(spec), inv, opts.arena === true)) {
-   this.lastDrink = spec.tick();
-   if (process.env.MAGE_TRACE === '1') console.log(`DRINK id=${potion.id} slot=${potion.slot} lvl=${boosted(spec)}`);
-   return [spec.direct({ type: 'useInventoryItem', slot: potion.slot, optionIndex: 1, reason: 'SDK' })];
+  // Charge needs level 80 at a base level of 76, so the last dose stays.
+  const spare = !opts.arena || dosesOf(inv) > 1;
+  if (potion && spare && spec.tick() - this.lastDrink >= 3 && doseOpensSpell(skillLevel(spec, 'Magic'), boosted(spec), inv, opts.arena === true)) {
+   return [this.drink(potion.slot)];
   }
   const spell = bestItemSpell(inv, boosted(spec));
   if (!spell) return [];
@@ -196,10 +210,9 @@ async function strikeToLevel3(spec: Session, deadline: number): Promise<void> {
   if (boosted(spec) < 5 && potion) {
    await spec.direct({ type: 'useInventoryItem', slot: potion.slot, optionIndex: 1, reason: 'SDK' });
   } else {
-   const near = spec.sdk.getNearbyNpcs()
-    .filter(n => n.reachable !== false && n.optionsWithIndex.some(o => /^attack$/i.test(o.text)) && /^(chicken|rat|giant rat|spider|giant spider|goblin|imp|man|woman)$/i.test(n.name))
-    .sort((a, b) => a.distance - b.distance);
-   const npc = near.find(n => n.distance >= 4 && n.distance <= 8) ?? near[0];
+   const npc = spec.sdk.getNearbyNpcs()
+    .filter(n => n.distance <= 9 && n.reachable !== false && n.optionsWithIndex.some(o => /^attack$/i.test(o.text)) && /^(chicken|rat|giant rat|spider|giant spider|goblin|imp|man|woman)$/i.test(n.name))
+    .sort((a, b) => b.distance - a.distance)[0];
    if (npc) await spec.direct({ type: 'spellOnNpc', npcIndex: npc.index, spellComponent: strike, reason: 'SDK' });
   }
   await waitTicks(spec, 1);
@@ -306,6 +319,21 @@ async function loadForFight(spec: Session, caster: Caster, deadline: number): Pr
    await waitTicks(spec, 1);
   }
  }
+}
+
+/** The XP that sapphire ring notes give on the walks in the chamber. A larger gap is worth a visit to Gundai for dragonstone rings. */
+const CHAMBER_ALCH_XP = 9_000;
+
+async function loadForCharge(spec: Session, deadline: number): Promise<void> {
+ const gap = xpForLevel(CHARGE_BASE) - skillXp(spec, 'Magic');
+ const held = countItem(pack(spec), ITEM_IDS.dragonstone_ring) * 1950;
+ if (gap - held <= CHAMBER_ALCH_XP && dosesOf(pack(spec)) > 0) return;
+ await openGundaiBank(spec, deadline);
+ await sendBankClicks(spec, depositAllBut(spec, new Set([...FIGHT_KEEP, ITEM_IDS.bloodrune, ITEM_IDS.dragonstone_ring])), false);
+ await sendBankClicks(spec, [
+  ...(dosesOf(pack(spec)) > 0 ? [] : withdraw(spec, 3040, 1)),
+  ...withdraw(spec, ITEM_IDS.dragonstone_ring, Math.min(28 - pack(spec).length - 4, Math.max(0, Math.ceil((gap - held) / 1950)))),
+ ], true);
 }
 
 const lastToggle = new WeakMap<Session, number>();
@@ -421,8 +449,14 @@ export async function runMageExternal(
   logPhase(spec, start, 'mage_arena');
   await fightForms(spec, caster, deadline);
   logPhase(spec, start, `mage_kolodion_done lvl=${skillLevel(spec, 'Magic')}`);
-  const finishing = async () => { await Promise.all(caster.cast({ until: CHARGE_BASE })); };
-  await takeCapeAndStaff(spec, start, deadline, finishing);
+  await loadForCharge(spec, deadline);
+  const finishing = async () => {
+   const base = skillLevel(spec, 'Magic');
+   const dose = base >= CHARGE_BASE && boosted(spec) < 80 && caster.free() ? pack(spec).find(i => POTION_IDS.includes(i.id)) : undefined;
+   if (dose) await caster.drink(dose.slot);
+   else await Promise.all(caster.cast({ until: CHARGE_BASE }));
+  };
+  await takeCapeAndStaff(spec, start, deadline, finishing, new Set([NATURE_RUNE, SAPPHIRE_NOTE, ITEM_IDS.dragonstone_ring]));
   while (!stop() && skillLevel(spec, 'Magic') < CHARGE_BASE) {
    await finishing();
    await waitTicks(spec, 1);

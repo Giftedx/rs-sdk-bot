@@ -535,7 +535,7 @@ async function fightKolodion(spec: Session, deadline: number): Promise<void> {
 }
 
 /** Sparkling pool, god cape, then the staff of the guardian, which unlocks Charge. `idle` runs in each tick of the two walks. */
-export async function takeCapeAndStaff(spec: Session, start: number, deadline: number, idle?: () => Promise<void>): Promise<void> {
+export async function takeCapeAndStaff(spec: Session, start: number, deadline: number, idle?: () => Promise<void>, keep?: ReadonlySet<number>): Promise<void> {
  // Disable Protect from Magic once returned to cellar
  if (spec.sdk.getState()?.prayers?.activePrayers?.[PROTECT_FROM_MAGIC_INDEX]) {
   await spec.direct({ type: 'togglePrayer', prayerIndex: PROTECT_FROM_MAGIC_INDEX, reason: 'SDK' });
@@ -557,24 +557,31 @@ export async function takeCapeAndStaff(spec: Session, start: number, deadline: n
  logPhase(spec, start, 'magic_pool_done');
 
  // The cape and the staff each need a free slot. Finished rings and empty glasses give no more XP.
- const junk = arenaJunk(spec.sdk.getInventory());
+ const inv = spec.sdk.getInventory();
+ const junk = arenaJunk(keep ? inv.filter(i => !keep.has(i.id)) : inv);
  await Promise.all(junk.slice(0, 4).map(slot => spec.direct({ type: 'dropItem', slot, reason: 'SDK' })));
  // Path inside Chamber from Sparkling Pool (2509,4689) to Zamorak statue (2516,4720), then pray & pick up cape (2414).
  await spec.direct({ type: 'walkTo', x: 2516, z: 4718, running: true, reason: 'SDK' });
  await walkInChamber(spec, 2516, 4718, idle);
 
  // Pray at Zamorak statue (2874 at 2516,4721) -> click mesbox continues -> pick up cape (2414) off ground
+ // The script of the statue drops the cape before its last page, and a second click on the statue starts the prayer again.
+ let prayedAt = -99;
  while (spec.tick() < deadline && countItem(spec.sdk.getInventory(), 2414) === 0) {
+  const seen = spec.sdk.getState()?.groundItems?.find((g: any) => g.id === 2414);
+  if (seen) {
+   await spec.direct({ type: 'pickupItem', x: seen.x, z: seen.z, itemId: 2414, reason: 'SDK' });
+   await waitTicks(spec, 1);
+   continue;
+  }
   const d = spec.sdk.getDialog();
   if (d?.isOpen) {
    if (!d.isWaiting) await spec.direct({ type: 'clickDialogOption', optionIndex: d.options[0]?.index ?? 0, reason: 'SDK' });
    await waitTicks(spec, 1);
    continue;
   }
-  const groundCape = spec.sdk.getState()?.groundItems?.find((g: any) => g.id === 2414);
-  if (groundCape) {
-   await spec.direct({ type: 'pickupItem', x: groundCape.x, z: groundCape.z, itemId: 2414, reason: 'SDK' });
-  } else {
+  if (spec.tick() - prayedAt >= 12) {
+   prayedAt = spec.tick();
    const statue = findLocBy(spec, l => l.id === 2874);
    if (statue) await spec.direct({ type: 'interactLoc', x: statue.x, z: statue.z, locId: statue.id, optionIndex: 1, reason: 'SDK' });
    else await spec.direct({ type: 'walkTo', x: 2516, z: 4718, running: true, reason: 'SDK' });
@@ -623,9 +630,15 @@ export async function takeCapeAndStaff(spec: Session, start: number, deadline: n
 }
 
 async function walkInChamber(spec: Session, x: number, z: number, idle?: () => Promise<void>): Promise<void> {
- const end = spec.tick() + (idle ? 60 : 25);
+ const end = spec.tick() + 25;
+ // The server drops the steps of a walk packet that comes in the tick of a spell, so no spell goes out in the first tick.
+ let last = '';
  while (spec.tick() < end && !nearTile(spec, x, z, 2, 0)) {
-  await idle?.();
+  const p = playerPos(spec);
+  const now = `${p?.worldX},${p?.worldZ}`;
+  if (idle && now === last) await spec.direct({ type: 'walkTo', x, z, running: true, reason: 'SDK' });
+  else if (idle && last) await idle();
+  last = now;
   await waitTicks(spec, 1);
  }
 }
