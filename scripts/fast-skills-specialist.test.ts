@@ -19,7 +19,7 @@ import {
     type SupplyEntry,
 } from './fast-skills-lib';
 import { HERBLORE_BANK_HELPER_SPOT, HERBLORE_DROP_SUPPLY_BILL, HERBLORE_SUPPLY_BILL } from './herblore-specialist';
-import { bestRing, magicDrink, MAGIC_SUPPLY_BILL, ringRound } from './magic-specialist';
+import { arenaJunk, bestRing, magicDrink, MAGIC_SUPPLY_BILL, ringRound } from './magic-specialist';
 import { SPECIALIST_FAST_SKILLS_CASES, SPECIALIST_FAST_SKILLS_EXTERNAL_CASES } from './measure/specialist-fast-skills-cases';
 import { buryAllBones, PRAYER_BONES_NEEDED, PRAYER_SUPPLY_BILL } from './prayer-specialist';
 import { RUNECRAFT_SUPPLY_BILL } from './runecraft-specialist';
@@ -423,4 +423,11 @@ test('the arena enchants a diamond ring when no dragonstone ring is held, and a 
  expect(magicDrink([bomb], 72)?.adds).toBe(3);
  expect(magicDrink([bomb, { id: ITEM_IDS.magic_potion_4 }], 72)?.adds).toBe(4);
  expect(magicDrink([], 72)).toBeUndefined();
+});
+
+test('the run drops finished rings and glasses before the cape, and keeps runes, rings to enchant and drinks', () => {
+ const keep = [ITEM_IDS.bloodrune, ITEM_IDS.airrune, ITEM_IDS.diamond_ring, ITEM_IDS.wizards_mind_bomb];
+ const ringOfLife = 2570, beerGlass = 1919;
+ const inv = [...keep, ringOfLife, beerGlass].map((id, slot) => ({ id, slot }));
+ expect(arenaJunk(inv)).toEqual([4, 5]);
 });

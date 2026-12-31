@@ -438,6 +438,26 @@ export async function reachMageArena(spec: Session, start: number, deadline: num
 
 }
 
+const ARENA_KEEP: ReadonlySet<number> = new Set([
+ ITEM_IDS.bloodrune,
+ ITEM_IDS.airrune,
+ ITEM_IDS.earthrune,
+ ITEM_IDS.cosmicrune,
+ ITEM_IDS.lawrune,
+ ITEM_IDS.magic_potion_4,
+ 3042,
+ 3044,
+ 3046,
+ ITEM_IDS.wizards_mind_bomb,
+ ITEM_IDS.shark,
+ ...ENCHANT_TIERS.map(t => t.ringId),
+]);
+
+/** The slots of the pack that the rest of the run does not use. */
+export function arenaJunk(inv: readonly { id: number; slot: number }[]): number[] {
+ return inv.filter(i => !ARENA_KEEP.has(i.id)).map(i => i.slot);
+}
+
 async function completeMageArena(spec: Session, start: number, deadline: number): Promise<void> {
  await reachMageArena(spec, start, deadline);
  // Talk Kolodion (905) -> teleported into Arena
@@ -510,6 +530,9 @@ async function completeMageArena(spec: Session, start: number, deadline: number)
  }
  logPhase(spec, start, 'magic_pool_done');
 
+ // The cape and the staff each need a free slot. Finished rings and empty glasses give no more XP.
+ const junk = arenaJunk(spec.sdk.getInventory());
+ await Promise.all(junk.slice(0, 4).map(slot => spec.direct({ type: 'dropItem', slot, reason: 'SDK' })));
  // Path inside Chamber from Sparkling Pool (2509,4689) to Zamorak statue (2516,4720), then pray & pick up cape (2414).
  await spec.direct({ type: 'walkTo', x: 2516, z: 4718, running: true, reason: 'SDK' });
  await waitUntil(spec, () => nearTile(spec, 2516, 4718, 2, 0), { timeoutTicks: 25 });
