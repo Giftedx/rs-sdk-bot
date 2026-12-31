@@ -12,6 +12,7 @@ import { accountOf, finish, getWorld, openBot } from '../../packages/core/src/bo
 import { holdSessionEater } from '../../packages/core/src/sustain';
 import { protectSessionPrayer, PROTECT } from '../../packages/core/src/prayer-guard';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
+import { canStepLocal, type FlagsAt } from '../../packages/core/src/reach';
 import { applyKnownDoorBlocks, goTo, sessionWalker, walkPath, type PathPoint } from '../../packages/core/src/walk';
 import { withDoorPolicy } from '../../packages/core/src/door-policy';
 import { messageTally } from '../../packages/core/src/message-tally';
@@ -41,6 +42,7 @@ const LOC = {
     giantDoor: { id: 2002, x: 2568, z: 9893 },
     puzzleDoor: { id: 2002, x: 2566, z: 9901 },
     pillar: 2004,
+    raisedDoor: { id: 2002, x: 2604, z: 9900 },
     statue: { id: 2006, x: 2565, z: 9916 },
     chalice: { id: 2014, x: 2603, z: 9910 },
 };
@@ -129,6 +131,8 @@ export function waterfallLedgeMissing(held: readonly { id: number; count?: numbe
     return missing;
 }
 
+/** Prayer points in the middle of the hall that pay for one spider attack on the way to the double door: 5 before it, half, 3 after it. */
+const WATERFALL_HALL_PRAYER = 24;
 // The East Ardougne altar is on the way to the tomb, and from the tomb it is a trip of its own (about 140 ticks more). So
 // the points of the tomb and of the crate trip come from the stop before the tomb. The tomb takes about 15 of 47. In the
 // falls three spider attacks halve the rest, and the crossing prays again with 47 points at the start as with 32.
@@ -138,6 +142,8 @@ export const WATERFALL_FALLS_PRAYER = 28;
 const WATERFALL_REWARD_MIN = 300_000;
 /** The points of about 75 ticks with Protect from Melee, a fifth of a point each, and a reserve. */
 const TOMB_STEADY_PRAYER = 20;
+/** The walk from the crate with a skeleton takes 13 to 20 ticks, and a point goes every 5. */
+const SKELETON_WALK = 24;
 // The prayer points that the crossing keeps in reserve: below this the fire giant room is not entered.
 export const WATERFALL_CROSS_PRAYER = 8;
 // Each shadow spider attack takes half the prayer points, hit or miss (shadow_spider.rs2 shadow_spider_drain:
@@ -156,6 +162,32 @@ export function waterfallShieldRat<T extends { name: string }>(npcs: readonly T[
     const x = (n: any): number => n.tileX ?? n.x, z = (n: any): number => n.tileZ ?? n.z;
     const away = (n: T): number => Math.max(Math.abs(x(n) - at.x), Math.abs(z(n) - at.z));
     return npcs.filter(n => /^rat$/i.test(n.name) && z(n) <= 9868 && away(n) <= 7).sort((a, b) => away(a) - away(b))[0] ?? null;
+}
+/** The rat for the shield where no shadow spider is two tiles or less from it or nearer than it: such a spider halves the points before the rat hits. */
+export function waterfallLoneRat<T extends { name: string }>(npcs: readonly T[], at: { x: number; z: number }): T | null {
+    const x = (n: any): number => n.tileX ?? n.x, z = (n: any): number => n.tileZ ?? n.z;
+    const gap = (a: any, b: any): number => Math.max(Math.abs(x(a) - x(b)), Math.abs(z(a) - z(b)));
+    const spiders = npcs.filter(n => /^shadow spider$/i.test(n.name));
+    return waterfallShieldRat(npcs.filter(n => !/^rat$/i.test(n.name) || !spiders.some(p => gap(p, n) <= 2 || gap(p, at) < gap(n, at))), at);
+}
+/** Whether the walk with the skeleton goes on: to its end tile, there until a fresh hit, and never past its ticks or its floor of points. */
+export function skeletonWalkGoesOn({ ticks, points, age, there }: { ticks: number; points: number; age: number; there: boolean }): boolean {
+    return ticks < SKELETON_WALK && points >= WATERFALL_CROSS_PRAYER && (there ? age > 1 && age < 7 : age < 7);
+}
+/**
+ * The next move of that walk. A skeleton hits every 4 ticks when it is one tile away. A rat, a spider or the door can hold it up behind the
+ * corner of the hall: the account stood two tiles away until the last hit was 7 ticks old, and four of six plays of hosted run 52965806652
+ * then paid for the altar. So with the next hit due it goes back beside the skeleton.
+ */
+export function skeletonWalkMove(gap: number, age: number): 'on' | 'wait' | 'back' {
+    if (age >= 4) return gap > 1 ? 'back' : 'wait';
+    return gap <= 2 ? 'on' : 'wait';
+}
+/** One step on the way from the crate in the east to the hall, for a walk with a skeleton beside the player. */
+export function crateWayStep(x: number, z: number): { x: number; z: number } {
+    if (z > 9881) return { x: Math.min(2589, x + 1), z: z - 1 };
+    if (z > 9877) return { x: Math.max(2585, x - 1), z: z - 1 };
+    return { x: x - 1, z: 9876 };
 }
 // A resume outside the falls prays at the East Ardougne altar before the raft when two spider attacks on the way to the
 // double door would leave less than the reserve: a trip back out from the door costs the ledge exit and a second entry.
@@ -448,6 +480,11 @@ export interface WaterfallOptions {
 
 export async function runWaterfall(opts: WaterfallOptions = {}): Promise<{ attackXp: number; strengthXp: number; ticks: number }> {
 const MIGHTY = opts.mighty ?? process.env.WF_MIGHTY === '1';
+/**
+ * WATERFALL_QUIET=1: the way through the falls hall between the spiders, the rat as a shield up to the middle of the hall, and the level
+ * pages closed at once. An order asks for it by name (StrengthOnly). Each other player keeps the way that its own runs proved.
+ */
+const QUIET = process.env.WATERFALL_QUIET === '1';
 const RESUME_HUDON = opts.resumeHudon ?? process.env.WF_RESUME_HUDON === '1';
 if (RESUME_HUDON && !MIGHTY) throw new Error('WF_RESUME_HUDON requires WF_MIGHTY=1');
 const CAP = opts.cap ?? 4000;
@@ -776,6 +813,17 @@ try {
     // Client-routed run through waypoints: one walk click per leg, sent again when the bot stands still for 2 ticks or
     // an eat landed. bot.walkTo stalled 26 ticks at 2581,9875 among the falls spiders (MEASURED practice).
     // Falls back to bot.walkTo for a leg the client cannot route.
+    let drainFrom = Infinity;
+    /** The tick of the last attack of a spider that took prayer points. */
+    let drainTick = -99;
+    const noteDrain = (label: string): void => {
+        const points = prayerPoints();
+        if (Number.isFinite(drainFrom) && points < drainFrom - 1) {
+            if (points < drainFrom - 2) drainTick = s.tick();
+            console.log(`WATERFALL_DRAIN ${drainFrom}->${points} tick=${s.tick()} at=${pos()?.worldX},${pos()?.worldZ} on=${label}`);
+        }
+        drainFrom = points;
+    };
     const dash = async (label: string, pts: [number, number][], stop?: () => boolean): Promise<void> => {
         const end = pts[pts.length - 1]!;
         if (near(end[0], end[1], 1)) return;
@@ -783,6 +831,7 @@ try {
             let sent = -99, prev = '', still = 0;
             for (let i = 0; i < 40 && !near(x, z, 0); i++) {
                 await guard(`dash ${label}`);
+                if (QUIET) noteDrain(label);
                 if (stop?.()) return;
                 const at = `${pos()?.worldX},${pos()?.worldZ}`;
                 still = at === prev ? still + 1 : 0;
@@ -799,6 +848,47 @@ try {
             }
             if (!near(x, z, 1)) await fail(`dash ${label} ${x},${z}`);
         }
+    };
+    /** A run through the hall whose ticks end away from the spiders (quietWay). Without the scene of the client it is a plain dash. */
+    const hallScene = () => {
+        const c = s.client as { ensureCollision?: () => void; collision?: ({ flags: ArrayLike<number> } | null)[]; minusedlevel?: number; mapBuildBaseX?: number; mapBuildBaseZ?: number } | undefined;
+        c?.ensureCollision?.();
+        const flags = c?.collision?.[c.minusedlevel ?? 0]?.flags, base = { x: c?.mapBuildBaseX ?? NaN, z: c?.mapBuildBaseZ ?? NaN };
+        return flags && Number.isFinite(base.x + base.z) ? { base, at: (lx: number, lz: number) => (lx >= 0 && lz >= 0 && lx < 104 && lz < 104 ? flags[lx * 104 + lz] ?? null : null) } : undefined;
+    };
+    const quietRun = async (label: string, x: number, z: number, stop?: () => boolean, price = 20): Promise<void> => {
+        const c = s.client as { ensureCollision?: () => void; collision?: ({ flags: ArrayLike<number> } | null)[]; minusedlevel?: number; mapBuildBaseX?: number; mapBuildBaseZ?: number } | undefined;
+        const was = new Map<number, { x: number; z: number }>(), from = s.tick();
+        let waits = 0;
+        for (let i = 0; i < 40 && !near(x, z, 0); i++) {
+            await guard(`run ${label}`);
+            noteDrain(label);
+            if (stop?.()) return;
+            c?.ensureCollision?.();
+            const flags = c?.collision?.[c.minusedlevel ?? 0]?.flags, base = { x: c?.mapBuildBaseX ?? NaN, z: c?.mapBuildBaseZ ?? NaN };
+            const me = { x: pos()!.worldX, z: pos()!.worldZ };
+            const spiders = ((st()?.nearbyNpcs ?? []) as any[]).filter(n => /^shadow spider$/i.test(n.name)).map(n => {
+                const at = { x: n.tileX ?? n.x, z: n.tileZ ?? n.z }, old = was.get(n.index) ?? at;
+                was.set(n.index, at);
+                return { ...at, dx: Math.sign(at.x - old.x), dz: Math.sign(at.z - old.z) };
+            });
+            // A hit keeps each other spider off for 8 ticks, and its event comes one tick after it.
+            const hit = Math.max(-99, ...((st()?.combatEvents ?? []) as any[]).filter(e => e.type === 'damage_taken' && e.sourceType === 'npc').map(e => e.tick));
+            // After a hit the account runs on: the spider that hit it keeps the others off, and hits again when the account waits. A second
+            // attack takes the reserve of the giant room when fewer than 20 points are left, and a wait must leave that reserve too.
+            const age = s.tick() - hit, points = prayerPoints(), away = Math.max(Math.abs(x - me.x), Math.abs(z - me.z));
+            const mayWait = Math.min(12, (points - WATERFALL_CROSS_PRAYER) * 5 - away / 2 - 4);
+            const cost = age < 7 || waits >= mayWait ? 0 : points < 20 ? 2 * price : price;
+            const to = flags && Number.isFinite(base.x + base.z)
+                ? quietStep((lx, lz) => (lx >= 0 && lz >= 0 && lx < 104 && lz < 104 ? flags[lx * 104 + lz] ?? null : null), base, me, { x, z }, spiders, { price: cost, shield: Math.max(0, 5 - age) }) : undefined;
+            if (!to) { console.log(`WATERFALL_QUIET ${label} no way at=${me.x},${me.z}`); return dash(label, [[x, z]], stop); }
+            if (to.x === me.x && to.z === me.z) waits++;
+            else await s.direct({ type: 'walkTo', x: to.x, z: to.z, running: true, reason: 'SDK' });
+            await waitTicks(s, 1);
+        }
+        console.log(`WATERFALL_QUIET ${label} tick=${s.tick()} ticks=${s.tick() - from} waits=${waits} points=${prayerPoints()} at=${pos()?.worldX},${pos()?.worldZ}`);
+        // The spiders left no quiet way in time: the plain run is the last one.
+        if (!near(x, z, 1)) await dash(label, [[x, z]], stop);
     };
     // Walk maze corridors with look=4 using mazeWalker so outer-hedge danger boxes cannot bend the path outside the fence.
     const walkMazeLeg = async (label: string, x: number, z: number, tol: number): Promise<void> => {
@@ -1247,11 +1337,142 @@ try {
         }
         console.log(`WATERFALL_RAT_SHIELD first=${first} last=${lastHit()} now=${s.tick()} ticks=${s.tick() - from} points=${prayerPoints()} at=${pos()?.worldX},${pos()?.worldZ}`);
     };
-    if (!inRoom) coverHall();
+    // Bench: extra:waterfall-spiders (12 seeds or more: the altar trip comes in about 1 play of 10).
+    // The rat is away for more than 50 ticks in 11 of 100 plays and for more than 150 in 3 (its walk on the hall map), and half of the
+    // plays with no rat paid for the altar trip of 310 ticks. The skeleton now covers the way back, so a play without the rat has the
+    // points for one spider, and a longer wait costs more than it saves.
+    const QUIET_RAT_WAIT = 110;
+    /** The attacks to expect on the way in with which the account starts without the rat. An attack there costs the altar trip in about half of
+     * the plays, so the first ticks take only a clear hall, and later a longer wait costs more than the risk. */
+    const quietStart = (waited: number): number => (waited < 40 ? 0.1 : waited < 75 ? 0.3 : 0.5);
+    // Any attack is a shield. A blocked hit of a rat that walks behind the player often names no attacker.
+    const hitSince = (from: number) => (): number => Math.max(-1, ...((st()?.combatEvents ?? []) as any[])
+        .filter(e => e.type === 'damage_taken' && e.sourceType === 'npc' && e.tick >= from).map(e => e.tick));
+    const attackRat = (rat: any): Promise<unknown> => s.direct({ type: 'interactNpc', npcIndex: rat.index, optionIndex: rat.optionsWithIndex?.find((o: any) => /^attack$/i.test(o.text))?.opIndex ?? 2, reason: 'SDK' });
+    /** Goes a tile at a time while the rat is beside the player, up to the tile where the run starts, or until its last hit wears off. */
+    const leadRat = async (label: string, target: number, to: { x: number; z: number }, next: (x: number, z: number) => { x: number; z: number }, lastHit: () => number, done?: () => boolean): Promise<void> => {
+        const from = s.tick();
+        let still = 0, was = '', behind = 0, held = 0;
+        for (let i = 0; i < 40 && !died; i++) {
+            await guard(label);
+            noteDrain(label);
+            const now = s.tick(), me = pos()!, age = now - lastHit(), there = near(to.x, to.z, 0);
+            // Few points left: no more slow steps beside the spiders (a death at 2577,9876 in a bench play).
+            // A spider that took points keeps the others off, but the next one is due 8 ticks later: the account runs on.
+            if (done?.() || (!done && drainTick > from) || age >= (there ? 5 : 7) || (there && age <= 1) || prayerPoints() < WATERFALL_CROSS_PRAYER) break;
+            const rat: any = (st()?.nearbyNpcs ?? []).find((n: any) => n.index === target);
+            const gap = rat ? Math.max(Math.abs((rat.tileX ?? rat.x) - me.worldX), Math.abs((rat.tileZ ?? rat.z) - me.worldZ)) : 0;
+            behind = gap > 1 ? behind + 1 : 0;
+            if (behind) held++;
+            // A spider on its tile can hold it for good: 40 ticks of steps to and fro took 5 points and brought it no nearer.
+            if (held > 12) break;
+            // A corner or a spider can hold the rat up. It hits again when the account is beside it, and no hit comes from a wait.
+            if (behind >= 2 && gap <= 4) {
+                await s.direct({ type: 'walkTo', x: me.worldX + Math.sign((rat.tileX ?? rat.x) - me.worldX), z: me.worldZ + Math.sign((rat.tileZ ?? rat.z) - me.worldZ), running: true, reason: 'SDK' });
+                await waitTicks(s, 1);
+                continue;
+            }
+            still = was === `${me.worldX},${me.worldZ}` && gap <= 1 ? still + 1 : 0;
+            was = `${me.worldX},${me.worldZ}`;
+            if (gap <= 1 && !there) {
+                const goal = next(me.worldX, me.worldZ), dx = Math.sign(goal.x - me.worldX), dz = Math.sign(goal.z - me.worldZ);
+                // A corner can shut the slanted step.
+                const [sx, sz] = still < 2 || !dx || !dz ? [dx, dz] : still % 2 ? [dx, 0] : [0, dz];
+                await s.direct({ type: 'walkTo', x: me.worldX + sx, z: me.worldZ + sz, running: true, reason: 'SDK' });
+            }
+            await waitTicks(s, 1);
+        }
+    };
+    const quietShield = async (): Promise<void> => {
+        if (MIGHTY || prayerMax() < 43 || prayerPoints() >= WATERFALL_TOMB_PRAYER) return coverHall();
+        // From the ledge the way past the last spider takes 9 ticks, one more than a hit covers. So the rat comes along to the middle of
+        // the hall: the player goes a tile at a time while it is beside him, and it hits every 4 ticks on the way.
+        const EDGE = { x: 2576, z: 9875 };
+        const laneX = (z: number): number => z <= 9863 ? 2575 : z <= 9865 ? 2574 : z <= 9868 ? 2573 : z <= 9873 ? 2574 : z === 9874 ? 2575 : EDGE.x;
+        const start = s.tick();
+        const seen = new Map<number, { x: number; z: number }>();
+        let tries = 0, first = -1, lastHit = hitSince(start);
+        const log = (end: string): void => console.log(`WATERFALL_RAT_SHIELD ${end} tries=${tries} first=${first} last=${lastHit()} now=${s.tick()} ticks=${s.tick() - start} points=${prayerPoints()} at=${pos()?.worldX},${pos()?.worldZ}`);
+        // A run without the rat met two spiders in most plays, and the altar trip takes about 260 ticks. So the account waits for the rat at
+        // the ledge door, where no spider comes, and goes back there when the rat is lost (a hit can kill it, and it is back after 4 ticks).
+        // The prayer is off while no rat is near.
+        while (s.tick() - start < QUIET_RAT_WAIT && !died) {
+            lastHit = hitSince(s.tick());
+            let sent = -99, target = -1;
+            for (const from = s.tick(); lastHit() < 0 && !died && s.tick() - start < QUIET_RAT_WAIT && s.tick() - from < 40;) {
+                await guard('rat shield');
+                const rat: any = waterfallLoneRat(st()?.nearbyNpcs ?? [], { x: pos()!.worldX, z: pos()!.worldZ });
+                if (rat && (rat.index !== target || s.tick() - sent >= 5)) {
+                    // The steady prayer comes first: a boost that the guard turns on for the attack stays on beside a later one, and the
+                    // points then go at up to three times the rate (28 to 8 on the way in, in 3 of 30 bench plays).
+                    coverHall();
+                    if (giantCover && !pfmOn()) { await waitTicks(s, 1); continue; }
+                    target = rat.index;
+                    sent = s.tick();
+                    await attackRat(rat);
+                } else if (!rat && near(2575, 9862, 1)) {
+                    // A start with no rat, while the spiders stand and walk away from the way: it saves the 24 ticks of the walk with it.
+                    const spiders = ((st()?.nearbyNpcs ?? []) as any[]).filter(n => /^shadow spider$/i.test(n.name)).map(n => {
+                        const at = { x: n.tileX ?? n.x, z: n.tileZ ?? n.z }, old = seen.get(n.index) ?? at;
+                        seen.set(n.index, at);
+                        return { ...at, dx: Math.sign(at.x - old.x), dz: Math.sign(at.z - old.z) };
+                    });
+                    const scene = hallScene(), way = scene && quietWay(scene.at, scene.base, { x: pos()!.worldX, z: pos()!.worldZ }, { x: 2581, z: 9876 }, spiders);
+                    if (way && spiders.length >= 4 && way.attacks <= quietStart(s.tick() - start)) { coverHall(); return log(`quiet attacks=${way.attacks.toFixed(2)}`); }
+                    if (giantCover) { giantCover.release(); giantCover = undefined; }
+                } else if (!rat) {
+                    // The rat went on into the hall, and the account does not follow it there.
+                    if ((pos()?.worldZ ?? 0) > 9866) await dash('back to the ledge door', [[2575, 9862]]);
+                    giantCover?.release();
+                    giantCover = undefined;
+                }
+                await waitTicks(s, 1);
+            }
+            if (lastHit() < 0) continue;
+            tries++;
+            if (first < 0) first = lastHit();
+            await leadRat('hall edge', target, EDGE, (_x, z) => ({ x: laneX(z + 1), z: z + 1 }), lastHit);
+            if (near(EDGE.x, EDGE.z, 0) || drainTick > start) return log('led');
+            const rat: any = (st()?.nearbyNpcs ?? []).find((n: any) => n.index === target);
+            log(`lost rat=${rat ? `${rat.tileX ?? rat.x},${rat.tileZ ?? rat.z}` : 'gone'}`);
+            if (prayerPoints() < WATERFALL_HALL_PRAYER) return;
+            await dash('back to the ledge door', [[2575, 9862]]);
+            giantCover?.release();
+            giantCover = undefined;
+        }
+        log('none');
+        coverHall();
+    };
+    // The door east of the spiders is shut. A walk click through it is refused, and the walker then opened it with a tick to spare
+    // beside the last spider, whose attack came in the first tick after the rat's hit wore off (6 of 6 plays of run 52929119425
+    // that were drained on the way in). So the door click starts the run, and the next click goes out as soon as the door is open.
+    const openHallDoor = async (): Promise<void> => {
+        const shut = () => findLoc(l => l.id === 1519 && l.x === 2582 && l.z === 9876);
+        const door = shut();
+        if (!door) return;
+        // A click on the door itself walks. A run that is under way goes on after it, so the run comes first.
+        await s.direct({ type: 'walkTo', x: 2581, z: 9876, running: true, reason: 'SDK' });
+        let sent = -99;
+        for (let i = 0; i < 20 && shut(); i++) {
+            await guard('hall door');
+            noteDrain('hall door');
+            if (s.tick() - sent >= 5 && (near(2581, 9876, 3) || i >= 8)) { sent = s.tick(); await opLoc(door, opIndex(door, /^open$/i)); }
+            await waitTicks(s, 1);
+        }
+        console.log(`WATERFALL_HALL_DOOR open tick=${s.tick()} at=${pos()?.worldX},${pos()?.worldZ}`);
+    };
+    if (!inRoom && (!QUIET || has(ITEM.baxKey))) coverHall();
     if (!inRoom && !has(ITEM.baxKey)) {
-        await ratShield();
-        await dash('falls crate', [[2574, 9873], [2584, 9876]]);
-        await dash('falls crate', [[2589, 9887]]);
+        if (QUIET) {
+            await quietShield();
+            await quietRun('hall door', 2581, 9876);
+            await openHallDoor();
+            await quietRun('falls crate', 2589, 9887);
+        } else {
+            await ratShield();
+            await dash('falls crate', [[2574, 9873], [2584, 9876]]);
+            await dash('falls crate', [[2589, 9887]]);
+        }
         const spare = inv().length >= 28 ? inv().find(x => x.id === FOOD.id) : undefined;
         if (spare) { // The crate puts the key on the ground when the pack is full.
             void s.direct({ type: 'dropItem', slot: spare.slot, reason: 'SDK' });
@@ -1286,7 +1507,9 @@ try {
     // direct client path across the hall and leave before opening the door if low.
     const leaveHall = async () => {
         goOnInFalls(s);
-        await dash('return to ledge exit', [[2575,9863]]);
+        // The points of the way out buy nothing more, so the quiet way waits for few spiders.
+        if (QUIET) await quietRun('return to ledge exit', 2575, 9863, undefined, 5);
+        else await dash('return to ledge exit', [[2575,9863]]);
         await step('falls exit', () => opLoc({ id: 2000, x: 2575, z: 9861 }), () => near(2511,3463,3), 15, 4);
         giantCover?.release();
         giantCover = undefined;
@@ -1306,7 +1529,8 @@ try {
         await rechargeAtAltar('door');
         await enterFalls();
         coverHall();
-        await dash('return with key', [approachDoor]);
+        if (QUIET) await quietRun('return with key', ...approachDoor);
+        else await dash('return with key', [approachDoor]);
     };
     // quest_waterfall.rs2:392 returns the raised chamber to the original room; door 2000:287 exits to the ledge, and
     // barrel:291 washes safely to 2527,3413. A giant hits up to 11 of 10 Hitpoints, no point comes back in the room, and a
@@ -1314,6 +1538,15 @@ try {
     // with few left the prayer waits for the open door, and with none the account runs.
     const exitFalls = async (): Promise<void> => {
         goOnInFalls(s);
+        // The reward opens a page for the Attack level and one for the Strength level, and the server keeps the door shut while a page is
+        // open. The step below clicks a page away only after its 20 ticks, so all twelve plays of hosted runs 52953241451 and 52953245704
+        // lost 35 ticks here. No monster is in this room.
+        for (let i = 0, sent = false; QUIET && i < 24 && inBox(...WATERFALL_RAISED_ROOM) && !died; i++) {
+            const page: any = s.sdk.getDialog();
+            if (page?.isOpen) { sent = false; if (!page.isWaiting) void s.sdk.sendClickDialog(0); }
+            else if (!sent) { sent = true; void useOnLoc(ITEM.baxKey, LOC.raisedDoor); }
+            await waitTicks(s, 1);
+        }
         if (inBox(...WATERFALL_RAISED_ROOM)) await step('raised room key exit', () => useOnLoc(ITEM.baxKey, { id: 2002, x: 2604, z: 9900 }), () => inBox(2562,9894,2572,9901), 20, 4);
         console.log(`MILESTONE return-crossing ${T()} ${prayerHp()}`);
         const cover = (): void => { if (prayerMax() >= 43 && prayerPoints() > 0 && process.env.PRAYER_GUARD !== '0') giantCover ??= protectSessionPrayer(s.sdk, PROTECT.melee, 'steady'); };
@@ -1339,7 +1572,55 @@ try {
     }
     // The last spider on the way stands beside the ledge exit. With too few points left the account turns back there, not at
     // the door.
-    if (!inRoom) await dash('double door', near(2589,9887,3) ? [[2584,9876], approachDoor] : [approachDoor], reserveLow);
+    if (!inRoom && !QUIET) await dash('double door', near(2589,9887,3) ? [[2584,9876], approachDoor] : [approachDoor], reserveLow);
+    // The first attack of a spider takes half of the points. Its next ones take none while they come within 8 ticks (shadow_spider.rs2
+    // npc_retal_ready), and no other spider attacks in that time. From the east half of the hall the run to the door takes longer than
+    // that, so the account first walks on with the spider beside it until its next attack, and runs then.
+    const drainedFar = (): boolean => s.tick() - drainTick <= 1 && (pos()?.worldX ?? 0) > 2574;
+    // A skeleton comes to the crate in nearly each play, hits nothing through the prayer, and keeps the spiders off for 8 ticks as the rat
+    // does. It follows for 11 tiles from its place. So the account walks to the hall with it, and runs to the door on a fresh hit.
+    if (!inRoom && QUIET && !MIGHTY && canPfm() && near(2589, 9887, 3)) {
+        const from = s.tick(), hit = hitSince(from - 6), points = prayerPoints();
+        const skeletons = (): any[] => (st()?.nearbyNpcs ?? []).filter((n: any) => /^skeleton$/i.test(n.name) && (n.tileZ ?? n.z) <= 9889 && (n.tileX ?? n.x) >= 2578)
+            .map((n: any) => ({ index: n.index, x: n.tileX ?? n.x, z: n.tileZ ?? n.z })).sort((a: any, b: any) => gapTo(a) - gapTo(b));
+        const gapTo = (n: { x: number; z: number }): number => Math.max(Math.abs(n.x - pos()!.worldX), Math.abs(n.z - pos()!.worldZ));
+        // It attacks a player one tile away, so the account goes to the nearest one when none has come.
+        const age = (): number => s.tick() - hit();
+        for (let near1 = skeletons()[0]; near1 && s.tick() - from < 10 && !died && (age() > 4 || gapTo(near1) > 2); near1 = skeletons()[0]) {
+            await guard('skeleton shield');
+            if (gapTo(near1) > 1) await s.direct({ type: 'walkTo', x: near1.x, z: near1.z, running: true, reason: 'SDK' });
+            await waitTicks(s, 1);
+        }
+        // It walks a tile a tick, and each hit costs it one: two tiles behind it still comes up for the next hit in time. Another one often
+        // takes its place, so any skeleton counts. The account never goes back for one: with an old hit it runs on.
+        const led = age() <= 4;
+        // A tile off the line has no way on by single steps, and each hit starts the 8 ticks again: a play of hosted run 52963521649 stood
+        // there for 153 ticks until its points and its Hitpoints were gone. So the walk has an end, a floor of points, and a way back to the line.
+        // After a way back the account runs on the hit that it got there, from the door of the hall: a further walk would lose the skeleton again.
+        let was = '', still = 0, back = false;
+        for (const start = s.tick(); led && !died;) {
+            await guard('hall from the east');
+            noteDrain('hall from the east');
+            const next = skeletons()[0], there = near(2579, 9876, 0) || (back && pos()!.worldX <= 2584 && pos()!.worldZ <= 9877);
+            if (!skeletonWalkGoesOn({ ticks: s.tick() - start, points: prayerPoints(), age: age(), there })) break;
+            const here = `${pos()!.worldX},${pos()!.worldZ}`;
+            still = here === was && age() < 4 ? still + 1 : 0;
+            was = here;
+            const move = next ? skeletonWalkMove(gapTo(next), age()) : 'wait';
+            if (move === 'back') { back = true; await s.direct({ type: 'walkTo', x: pos()!.worldX + Math.sign(next.x - pos()!.worldX), z: pos()!.worldZ + Math.sign(next.z - pos()!.worldZ), running: true, reason: 'SDK' }); }
+            if (!there && move === 'on') { const to = still >= 2 ? { x: 2584, z: 9876 } : crateWayStep(pos()!.worldX, pos()!.worldZ); await s.direct({ type: 'walkTo', x: to.x, z: to.z, running: true, reason: 'SDK' }); }
+            await waitTicks(s, 1);
+        }
+        console.log(`WATERFALL_SKELETON_LEAD ${led ? 'led' : 'none'} ticks=${s.tick() - from} hit=${hit() - from} points=${points}->${prayerPoints()} at=${pos()?.worldX},${pos()?.worldZ} hp=${hp()}`);
+    }
+    if (!inRoom && QUIET) await quietRun('double door', ...approachDoor, () => reserveLow() || drainedFar());
+    if (!inRoom && QUIET && drainedFar() && !reserveLow()) {
+        const from = s.tick(), hit = hitSince(from), me = { x: pos()!.worldX, z: pos()!.worldZ };
+        const spider: any = (st()?.nearbyNpcs ?? []).filter((n: any) => /^shadow spider$/i.test(n.name)).sort((a: any, b: any) => a.distance - b.distance)[0];
+        if (spider) await leadRat('double door', spider.index, { x: 2570, z: 9875 }, (x, z) => x > 2583 && z > 9877 ? { x: 2584, z: z - 1 } : { x: x - 1, z: x <= 2577 ? 9875 : z <= 9874 ? 9874 : 9876 }, () => Math.max(hit(), from), () => hit() > from + 1);
+        console.log(`WATERFALL_SPIDER_LEAD ticks=${s.tick() - from} hit=${hit() - from} from=${me.x},${me.z} at=${pos()?.worldX},${pos()?.worldZ} points=${prayerPoints()} hp=${hp()}`);
+        await quietRun('double door', ...approachDoor, reserveLow);
+    }
     while (!inRoom) {
         if (reserveLow()) {
             await restoreAndReturn();
@@ -1494,6 +1775,95 @@ try {
 }
 
 }
+// The way through the hall of Waterfall Quest between the shadow spiders. A spider takes half the prayer points with each attack and
+// takes a player as its target only from one tile away (server all.npc: shadow_spider huntrange=1), so a run whose ticks end two tiles
+// or more from each spider costs no point. The spiders walk nearly all the time: with a chance of 1 in 8 a tick each takes a new tile
+// within 10 tiles of its place and walks there in a straight line (server Npc.ts wander). So the search asks where each spider can be at
+// the end of each tick to come, not where it stands now.
+type Spot = { x: number; z: number };
+/** A spider and its last step, 0,0 when it stood still. */
+export type Spider = Spot & { dx: number; dz: number };
+const DIRS = [[-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [1, -1], [-1, 1], [1, 1]] as const;
+/** The five spiders have their places round this tile (server maps/m40_154.jm2). */
+const PLACE = { x: 2576, z: 9876 }, WANDER = 10, NEW_TILE = 1 / 8;
+const SAMPLES = 160;
+
+/** The chance that a spider ends each of the next ticks one tile or less from a tile: `[tick - 1].get(key)`. */
+function forecast(open: (x: number, z: number, dx: number, dz: number) => boolean, key: (x: number, z: number) => number, spiders: readonly Spider[], ticks: number): Map<number, number>[] {
+    // A fixed row of numbers, so the same hall gives the same way.
+    let seed = 1;
+    const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+    const near = Array.from({ length: ticks }, () => new Map<number, number>());
+    const place = () => ({ x: PLACE.x + Math.round(random() * 2 * WANDER - WANDER), z: PLACE.z + Math.round(random() * 2 * WANDER - WANDER) });
+    for (const spider of spiders) for (let n = 0; n < SAMPLES; n++) {
+        let { x, z } = spider, to = { x, z };
+        if (spider.dx || spider.dz) for (let i = 0; i < 20; i++) {
+            to = place();
+            if (Math.sign(to.x - x) === spider.dx && Math.sign(to.z - z) === spider.dz) break;
+        }
+        for (const tick of near) {
+            if (random() < NEW_TILE) to = place();
+            const dx = Math.sign(to.x - x), dz = Math.sign(to.z - z);
+            if (dx && dz && open(x, z, dx, dz)) { x += dx; z += dz; }
+            else if (dx && open(x, z, dx, 0)) x += dx;
+            else if (dz && open(x, z, 0, dz)) z += dz;
+            for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) { const k = key(x + i, z + j); tick.set(k, (tick.get(k) ?? 0) + 1 / SAMPLES); }
+        }
+    }
+    return near;
+}
+
+/**
+ * The tile where the next tick should end: a step, two steps, or the own tile to let a spider pass. `flags` has scene tiles, `base` is the
+ * world tile of scene tile 0,0, `price` is the price of one attack in ticks, and no spider attacks at the end of the
+ * next `shield` ticks. Undefined when no way leads to the goal in `maxTicks`.
+ */
+export function quietStep(flags: FlagsAt, base: Spot, from: Spot, goal: Spot, spiders: readonly Spider[], opts: QuietOptions = {}): Spot | undefined {
+    return quietWay(flags, base, from, goal, spiders, opts)?.first;
+}
+
+type QuietOptions = { price?: number; shield?: number; maxTicks?: number };
+
+/** The same search with the ticks of its way and the attacks to expect on it, to choose the moment of the start. */
+export function quietWay(flags: FlagsAt, base: Spot, from: Spot, goal: Spot, spiders: readonly Spider[], { price = 20, shield = 0, maxTicks = 34 }: QuietOptions = {}): { first?: Spot; ticks: number; attacks: number } | undefined {
+    const key = (x: number, z: number) => x * 16384 + z;
+    const steps = new Map<number, boolean>();
+    const open = (x: number, z: number, dx: number, dz: number): boolean => {
+        const k = key(x, z) * 9 + (dx + 1) * 3 + dz + 1;
+        let ok = steps.get(k);
+        if (ok === undefined) steps.set(k, ok = canStepLocal(flags, x - base.x, z - base.z, dx, dz));
+        return ok;
+    };
+    const near = forecast(open, key, spiders, maxTicks);
+    const ways = new Map<number, Spot[]>();
+    const ends = (x: number, z: number): Spot[] => {
+        const k = key(x, z), old = ways.get(k);
+        if (old) return old;
+        const seen = new Map<number, Spot>([[k, { x, z }]]);
+        for (let step = 0; step < 2; step++) for (const e of [...seen.values()]) for (const [dx, dz] of DIRS)
+            if (!seen.has(key(e.x + dx, e.z + dz)) && open(e.x, e.z, dx, dz)) seen.set(key(e.x + dx, e.z + dz), { x: e.x + dx, z: e.z + dz });
+        ways.set(k, [...seen.values()]);
+        return ways.get(k)!;
+    };
+    // One layer for each tick: the cheapest way to stand on a tile at its end.
+    let layer = new Map<number, { x: number; z: number; cost: number; first?: Spot }>([[key(from.x, from.z), { ...from, cost: 0 }]]);
+    let best: { cost: number; ticks: number; first?: Spot } | undefined;
+    for (let tick = 1; tick <= maxTicks; tick++) {
+        const next = new Map<number, { x: number; z: number; cost: number; first?: Spot }>();
+        for (const at of layer.values()) {
+            if (best && at.cost >= best.cost) continue;
+            for (const e of ends(at.x, at.z)) {
+                const k = key(e.x, e.z), cost = at.cost + 1 + (tick > shield ? price * (near[tick - 1]!.get(k) ?? 0) : 0), old = next.get(k);
+                if (!old || cost < old.cost) next.set(k, { ...e, cost, first: at.first ?? e });
+            }
+        }
+        const done = next.get(key(goal.x, goal.z));
+        if (done && (!best || done.cost < best.cost)) best = { cost: done.cost, first: done.first, ticks: tick };
+        layer = next;
+    }
+    return best && { first: best.first, ticks: best.ticks, attacks: (best.cost - best.ticks) / price };
+}
+
 if (import.meta.main) await runWaterfall();
 // From quest-sweep: Protect from Melee in the dungeons (the strict account has no lobsters), and the barrel out of the
 // falls so the next quest starts on the river bank (2527,3413), not in Baxtorian's chamber.

@@ -804,7 +804,7 @@ export function loadIronmanSeeds(mode: Mode, path = IRONMAN_SEEDS_FILE): string[
 }
 
 /** New runs that play the stored order of an older run. An entry of the account's own wins. */
-export const IRONMAN_ORDER_OF: Readonly<Record<string, string>> = { HaggisBTW: 'HaggisAgain', HaggisNew: 'HaggisAgain', WeeHaggis: 'HardRockCafe', HaggisLuck: 'NextSafe', HaggisUnluck: 'NextSafe', HaggisIronSm: 'SmithOnly', HaggisIronPr: 'PrayOnly', HaggisIronSl: 'SlayOnly', HaggisIronRc: 'RuneOnly', HaggisIronCk: 'CookOnly', HaggisIronFi: 'FishOnly', HaggisIronAt: 'AttackOnly', HaggisSneak: 'SneakOnly', HaggisIronDf: 'DefenceOnly', HaggisFeWood: 'WoodOnly', HaggisFeMine: 'MineOnly', HaggisIronMa: 'MagicOnly', HaggisIronRa: 'RangeOnly', HaggisIronHe: 'HerbOnly', HaggisIronFm: 'FireOnly' };
+export const IRONMAN_ORDER_OF: Readonly<Record<string, string>> = { HaggisBTW: 'HaggisAgain', HaggisNew: 'HaggisAgain', WeeHaggis: 'HardRockCafe', HaggisLuck: 'NextSafe', HaggisUnluck: 'NextSafe', HaggisIronSm: 'SmithOnly', HaggisIronPr: 'PrayOnly', HaggisIronSl: 'SlayOnly', HaggisIronRc: 'RuneOnly', HaggisIronCk: 'CookOnly', HaggisIronFi: 'FishOnly', HaggisIronAt: 'AttackOnly', HaggisSneak: 'SneakOnly', HaggisIronDf: 'DefenceOnly', HaggisIronSt: 'StrengthOnly', HaggisFeWood: 'WoodOnly', HaggisFeMine: 'MineOnly', HaggisIronMa: 'MagicOnly', HaggisIronRa: 'RangeOnly', HaggisIronHe: 'HerbOnly', HaggisIronFm: 'FireOnly' };
 
 /** The name in the seeds file whose order and cuts `account` plays. Its practice proof in ready-rows.json has this name too. */
 export function ironmanOrderName(account: string, path = IRONMAN_SEEDS_FILE): string {
@@ -1820,6 +1820,14 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
     // level 99 (scripts/iron-crabs.ts).
     'defence-board': { rows: {
         waterfall: ({ coins: _, minLevel: _levels, ...row }) => ({ ...row, xp: { ...row.xp, defence: 1_000_000 } }),
+        'merlins-crystal': ({ coins: _, minLevel: _levels, ...row }) => row,
+        'holy-grail': ({ coins: _, minLevel: _levels, ...row }) => row,
+        'pray-finish': row => ({ ...row, requires: ['holy-grail'] }),
+    } },
+    // An account for the Strength board alone: Attack and Strength from Waterfall Quest, then the rock crabs north of Rellekka to
+    // level 99 (scripts/iron-crabs.ts).
+    'strength-board': { rows: {
+        waterfall: ({ coins: _, minLevel: _levels, ...row }) => ({ ...row, xp: { ...row.xp, strength: 1_000_000 } }),
         'merlins-crystal': ({ coins: _, minLevel: _levels, ...row }) => row,
         'holy-grail': ({ coins: _, minLevel: _levels, ...row }) => row,
         'pray-finish': row => ({ ...row, requires: ['holy-grail'] }),
