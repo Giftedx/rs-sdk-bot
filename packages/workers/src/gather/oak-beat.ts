@@ -112,6 +112,8 @@ export class KnifeThrower {
     lead = 2;
     get aim(): string { return this.post ? `${this.post.x},${this.post.z}` : '-'; }
     flips = 0;
+    /** What the helper did in this tick, for the trace: T for a throw that left since the last tick, A for the click to attack, S for a stop. */
+    did = '';
     constructor(readonly s: Session, readonly target: string) {}
 
     /** No hit came on the tick that needed it: the server has the other order now. */
@@ -124,7 +126,8 @@ export class KnifeThrower {
     step(n: number, plan: Plan, fresh: boolean, safe: boolean, facing: boolean): Promise<unknown>[] {
         const st = this.s.sdk.getState(), at = pos(this.s), acts: Promise<unknown>[] = [];
         const count = st?.equipment.find(i => i && THROWN.includes(i.id))?.count ?? 0;
-        if (this.left !== undefined && count < this.left) this.throwsAt.push(n);
+        this.did = '';
+        if (this.left !== undefined && count < this.left) { this.throwsAt.push(n); this.did += 'T'; }
         this.left = count;
         if (this.clickAt !== undefined && facing && n >= this.clickAt + 2) {
             const lead = (n - this.clickAt) % 2 === 0 ? 2 : 3;
@@ -137,7 +140,7 @@ export class KnifeThrower {
         const walk = (to: Tile) => send({ type: 'walkTo', x: to.x, z: to.z, running: true });
         if (!safe) {
             // Without the prayer a knife can do damage.
-            if (this.attacking) { this.holds++; send(swapHands(this.s)); this.attacking = false; }
+            if (this.attacking) { this.holds++; send(swapHands(this.s)); this.attacking = false; this.did += 'S'; }
             this.attackAt = n + 1;
             // The helper follows the woodcutter, so it stands right when the prayer starts.
             if (fresh) this.post = throwTile(plan.stand, at);
@@ -147,7 +150,7 @@ export class KnifeThrower {
         if (fresh && plan.knife) {
             this.post = throwTile(plan.stand, at);
             if (this.post && !sameTile(this.post, at)) walk(this.post);
-            else if (this.attacking) send(swapHands(this.s));
+            else if (this.attacking) { send(swapHands(this.s)); this.did += 'S'; }
             this.attacking = false;
         }
         if (plan.knife && !this.attacking) this.attackAt = plan.roll + 1 - this.lead;
@@ -158,6 +161,7 @@ export class KnifeThrower {
             if (!t) return acts;
             send({ type: 'interactPlayer', playerIndex: t.index, optionIndex: 2, approach: false });
             this.attacking = true;
+            this.did += 'A';
             this.attackAt = this.clickAt = n;
         }
         return acts;
@@ -343,7 +347,7 @@ async function playOakBeat(s: Session, o: OakBeatOptions, prayer: () => Record<s
         clock.sent();
         if (n - begin < (o.trace ?? 0)) {
             const h = pos(o.thrower.s);
-            console.log(`OAK ${n - begin} p=${at.x},${at.z} h=${h?.x},${h?.z} L${o.thrower.lead} up=${up.map(u => (u ? 1 : 0)).join('')} lvl=${level}${facing ? ' face' : ''}${note}${plan.knife ? ` t=${o.thrower.aim}` : ''} ${(st.gameMessages ?? []).filter(m => m.tick === n).map(m => m.text).join('|')}`);
+            console.log(`OAK ${n - begin} p=${at.x},${at.z} h=${h?.x},${h?.z} L${o.thrower.lead} k=${o.thrower.did} up=${up.map(u => (u ? 1 : 0)).join('')} lvl=${level}${facing ? ' face' : ''}${note}${plan.knife ? ` t=${o.thrower.aim}` : ''} ${(st.gameMessages ?? []).filter(m => m.tick === n).map(m => m.text).join('|')}`);
         }
         // An answer can take some ticks, and the next tick cannot wait for it.
         void Promise.allSettled(acts);
