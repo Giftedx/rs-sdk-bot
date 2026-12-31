@@ -85,9 +85,11 @@ if (import.meta.main) {
     let online = 0, peak = 0;
     const gone = new Set<Session>();
     const left = (s: Session) => { if (!gone.has(s)) { gone.add(s); online--; } };
-    const openHelper = async (name: string): Promise<Session> => {
+    /** `inStep`: the session waits for ticks from its first one until this is true. With no such wait, practice holds the tick of a helper for two seconds. */
+    const openHelper = async (name: string, inStep: () => boolean = () => false): Promise<Session> => {
         const s = await openBot(name, { onSessionEnd: async (ended, detail) => { left(ended); if (!over) console.log(`HELPER_END ${detail}`); } });
         peak = Math.max(peak, ++online);
+        void waitUntil(s, inStep, { timeoutTicks: 2 * cap }).catch(() => {});
         return s;
     };
     /** A helper leaves his fight and logs out. His lines get a mark, because the receipt of a run counts the lines LOGOUT and RESULT of the thief. */
@@ -105,8 +107,6 @@ if (import.meta.main) {
                 for (const name of crewNames) {
                     const h = await openHelper(name);
                     sessions.push(h); helpers.push(h);
-                    // Each session stays in step until its logout.
-                    void waitUntil(h, () => false, { timeoutTicks: 2 * cap }).catch(() => {});
                 }
                 const crew = new KnockoutCrew(BANDIT_DEN, sessions, [], sendHome);
                 crew.start();
@@ -160,15 +160,14 @@ if (import.meta.main) {
         phase('reward');
     };
 
-    let ok = false, detail = '', marketDone = () => {}, stopRunning = () => {}, closeThugs = async () => {};
-    const inProcess = fromQuest ? undefined : await openHelper(supplierName);
+    let ok = false, opened = false, detail = '', marketDone = () => {}, stopRunning = () => {}, closeThugs = async () => {};
+    const inProcess = fromQuest ? undefined : await openHelper(supplierName, () => opened);
     let supplierDone: Promise<void> | undefined;
     const settleSupplier = () => supplierDone ??= inProcess ? sendHome(inProcess) : Promise.resolve();
     try {
         const fighters: Session[] = [];
         if (!fromQuest) for (const name of guards) fighters.push(await openHelper(name));
         helpers.push(...fighters);
-        for (const h of fighters) void waitUntil(h, () => false, { timeoutTicks: 2 * cap }).catch(() => {});
         const watch = new MarketWatch(fighters);
         watch.start();
         marketDone = () => {
@@ -176,6 +175,7 @@ if (import.meta.main) {
             void Promise.all([settleSupplier(), ...fighters.map(sendHome)]).then(() => { if (until !== 'totem') void openBandits(); });
         };
         main = await openMain();
+        opened = true;
         sessStart = main.tick();
         if (fromQuest) stopRunning = keepRunning(main);
         else {
