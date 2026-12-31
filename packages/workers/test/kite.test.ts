@@ -32,3 +32,10 @@ test('in the open the player shoots every three or five ticks, and the monster n
         expect(shots).toBeGreaterThanOrEqual(Math.floor(120 / speed) - 4);
     }
 });
+
+test('beside the monster with a shot ready the player steps away first', () => {
+    const me = { x: 10, z: 10 }, foe = { x: 11, z: 10 };
+    expect(kiteShotSafe({ me, foe, size: 1, canStep: open })).toBe(false);
+    const to = kiteMove({ me, foe, size: 1, ready: 0, range: 6, canStep: open });
+    expect(kiteGap(to, foe, 1)).toBe(3);
+});

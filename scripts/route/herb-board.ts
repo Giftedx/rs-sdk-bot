@@ -106,7 +106,8 @@ async function hunt(q: Quest, prey: Prey): Promise<void> {
             if (strike) await s.direct({ type: 'spellOnNpc', npcIndex: foe.index, spellComponent: componentId(strike.spell), reason: 'SDK' });
             else await s.direct({ type: 'interactNpc', npcIndex: foe.index, optionIndex: (foe.optionsWithIndex ?? []).find(o => /^attack$/i.test(o.text))?.opIndex ?? 2, reason: 'SDK' });
         };
-        if (!prey.kite) {
+        // A long fight with a small animal costs Hitpoints too: at 7 the account steps away between the shots.
+        if (!prey.kite && level('Hitpoints') > 7) {
             if (ready <= 0 && now - Math.max(clicked, lastShot) >= BOW_TICKS + 1) { clicked = now; await shoot(); }
         } else if (ready <= 0 && (shots === 0 || kiteShotSafe({ me: here, foe: at, size, canStep }) || kiteGap(here, at, size) > BOW_RANGE)) {
             await shoot();

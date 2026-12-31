@@ -55,13 +55,15 @@ const KITE_SAFE_GAP = 3;
 
 /**
  * Where to stand after this tick, `ready` ticks before the next shot. The search plays the ticks to the shot and the two
- * after it, and takes the way with the fewest ticks beside the monster, then the one that ends in reach of it.
+ * after it, and takes the way with the fewest ticks beside the monster, then the one that ends in reach of it. The first
+ * tick is always a step: a shot that is ready but not safe (kiteShotSafe) waits for it.
  */
 export function kiteMove(o: { me: KiteTile; foe: KiteTile; size: number; ready: number; range: number; canStep: CanStep }): KiteTile {
     type Way = { first: KiteTile; me: KiteTile; foe: KiteTile; cost: number };
     let ways: Way[] = [{ first: o.me, me: o.me, foe: o.foe, cost: 0 }];
-    for (let t = 0; t < o.ready + 2; t++) {
-        const next = new Map<string, Way>(), shot = t === o.ready;
+    const ready = Math.max(1, o.ready);
+    for (let t = 0; t < ready + 2; t++) {
+        const next = new Map<string, Way>(), shot = t === ready;
         for (const w of ways) {
             const foe = kiteFoeStep(w.me, w.foe, o.size, o.canStep), hit = kiteTouches(w.me, foe, o.size) ? 10 : 0;
             for (const me of shot ? [w.me] : kiteReach(w.me, o.canStep)) {
