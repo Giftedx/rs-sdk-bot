@@ -8,6 +8,10 @@ import { RETALIATE_OFF, RETALIATE_ON } from '../../../core/src/retaliate';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { CAST_TICKS, IronBeatPlan, type Spot } from './iron-beat';
 
+/** The helper casts only on a miner within this many tiles north or south of its own row. */
+const CAST_Z = 2;
+/** The miner never stands where the helper does not cast. */
+const NO_STAND: ReadonlySet<string> = new Set(Array.from({ length: 12 }, (_, i) => 3094 + i).flatMap(x => [3762, 3763, 3764, 3770, 3771].map(z => `${x},${z}`)));
 export const IRON_BEAT_ROCKS: readonly Spot[] = [[3099, 3765], [3099, 3766], [3099, 3767], [3099, 3768], [3100, 3765], [3100, 3766], [3101, 3765], [3101, 3768]]
     .map(([x, z]) => ({ x: x!, z: z! }));
 /** The miner takes its first cast at MEET, where no monster comes. Row 3767 is clear from there to START, so the helper sees the miner all the way. */
@@ -16,7 +20,8 @@ export const MEET: Spot = { x: 3126, z: 3767 }, START: Spot = { x: 3100, z: 3767
 export const MEET_FROM: Spot = { x: 3117, z: 3767 }, CAST_FROM: Spot = { x: 3107, z: 3767 };
 const KNIFE = 946, LOG = 1511, IRON_ORE = 440, IRON_ROCKS = [2092, 2093], AIR_RUNE = 556, MIND_RUNE = 558, FOOD = [385, 379, 361];
 /** npc_check_notcombat and the hunt: a monster may start a fight on the 8th tick after the last cast. */
-const LOCK_TICKS = 7;
+// A monster can attack 8 ticks after the last hit (npc_combat.rs2). At 6 ticks a cast that reaches the server one tick late still holds it off.
+const LOCK_TICKS = 6;
 const AFK_COUNT = 1_000;
 
 const pos = (s: Session): Spot | undefined => {
@@ -135,7 +140,7 @@ export class IronBeatCaster {
     /** One cast. A cast from more than 9 tiles moves the helper out of its squares, and then the monsters hunt it again. */
     cast(): boolean {
         const t = this.target(), at = pos(this.s), n = this.s.tick();
-        if (!t || !at || n + 1 < this.castTick + CAST_TICKS || cheb(t, at) > 9 || Math.abs(t.z - MEET.z) > 2) return false;
+        if (!t || !at || n + 1 < this.castTick + CAST_TICKS || cheb(t, at) > 9 || Math.abs(t.z - MEET.z) > CAST_Z) return false;
         this.castTick = n + 1;
         this.casts++;
         void this.s.direct({ type: 'spellOnPlayer', playerIndex: t.index, spellComponent: this.spell, reason: 'SDK' });
@@ -270,13 +275,14 @@ export interface IronBeatResult { made: number; ticks: number; rate: number; mis
 
 export async function runIronBeat(s: Session, o: IronBeatOptions): Promise<IronBeatResult> {
     const ROCKS = IRON_BEAT_ROCKS, begin = s.tick(), makeOne = componentId('skill_multi3:make1_a');
-    let respawn = o.respawn ?? 13, plan = new IronBeatPlan(ROCKS, respawn);
+    let respawn = o.respawn ?? 13, plan = new IronBeatPlan(ROCKS, respawn, NO_STAND);
     const back = ROCKS.map(() => -Infinity), wasUp = ROCKS.map(() => true), downAt = ROCKS.map(() => -Infinity);
     const dropAt = new Map<number, number>(), gaps: Record<number, number> = {}, backs: Record<number, number> = {};
     // `delay` is the tick on which %action_delay lets a click roll. A click goes out one tick before.
     let delay = -Infinity, last = begin, clickAt = Infinity, walkEnd = -Infinity, first = -1;
     let made = 0, damage = 0, misses = 0, pairs = 0, minHp = 99, flips = 0;
     let silent = 0, silentAt = -Infinity;
+    let left: { tick: number; at: Spot } | undefined;
     let lead: 1 | 2 = 1, facing = s.sdk.getState()?.player?.combat?.targetType === 'player', waitTo = -99, castTick = begin - 1;
     let lastXp = s.sdk.getSkillXp('Mining') ?? 0;
 
@@ -298,7 +304,7 @@ export async function runIronBeat(s: Session, o: IronBeatOptions): Promise<IronB
                 if (took > 0 && took < 40) {
                     backs[took] = (backs[took] ?? 0) + 1;
                     // The number of players online sets the time of each rock (player_count.rs2).
-                    if (took !== respawn && took >= 8 && took <= 20) { respawn = took; plan = new IronBeatPlan(ROCKS, respawn); }
+                    if (took !== respawn && took >= 8 && took <= 20) { respawn = took; plan = new IronBeatPlan(ROCKS, respawn, NO_STAND); }
                 }
                 back[i] = -Infinity;
             }
@@ -306,7 +312,10 @@ export async function runIronBeat(s: Session, o: IronBeatOptions): Promise<IronB
             wasUp[i] = up;
         });
         const xp = s.sdk.getSkillXp('Mining') ?? 0;
-        let ore = false, failed = false;
+        let ore = false, failed = false, late = false;
+        // The walk and the knife go out together. No step on the next tick: both reach the server one tick late.
+        if (left && n === left.tick + 1 && cheb(at, left.at) === 0) { if (delay > n) delay++; walkEnd++; }
+        left = undefined;
         if (n >= clickAt) {
             if (xp > lastXp) {
                 ore = true;
@@ -316,9 +325,9 @@ export async function runIronBeat(s: Session, o: IronBeatOptions): Promise<IronB
                 last = n;
             } else {
                 misses++;
-                // A swing without ore was a roll. Without a swing the delay was over, and the click set a full swing of 2 ticks.
-                if (st.gameMessages?.some(m => m.tick === n && /swing your pick/i.test(m.text))) failed = true;
-                else delay = n + 2;
+                // A swing without ore was a roll. Without a swing the click is late or the delay was over. The knife starts again in each case.
+                failed = true;
+                late = !st.gameMessages?.some(m => m.tick === n && /swing your pick/i.test(m.text));
             }
             clickAt = Infinity;
         }
@@ -371,7 +380,7 @@ export async function runIronBeat(s: Session, o: IronBeatOptions): Promise<IronB
             }
         } else if (delay <= n) {
             const from = failed || ore ? n : Math.max(last, n - 1);
-            const next = plan.next(from, at, back, 4, lead === 1 && from === n ? castAt : Infinity, 1);
+            const next = plan.next(from, at, back, 4, lead === 1 && from === n && !late ? castAt : Infinity, 1);
             if (next?.hit) { aim(); drop(3); note = ' cast1'; }
             else if (waitTo > n) { drop(2); note = ' wait'; }
             else if (next) {
@@ -379,6 +388,7 @@ export async function runIronBeat(s: Session, o: IronBeatOptions): Promise<IronB
                 if (steps > 0) {
                     send({ type: 'walkTo', x: next.stand.x, z: next.stand.z, running: true });
                     walkEnd = n + Math.ceil(steps / 2);
+                    left = { tick: n, at };
                 }
                 const knife = slotOf(s, KNIFE), log = slotOf(s, LOG);
                 if (cut && knife !== undefined && log !== undefined) {
