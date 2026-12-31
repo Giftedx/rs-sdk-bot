@@ -2900,7 +2900,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       scriptArgs: [...(ticks ? [`TICKS=${ticks}`] : []), ...(/def(\d+)/.exec(how)?.slice(1).map(d => `DEFENCE=${d}`) ?? []), ...(how.includes('cows') ? ['COWS=43'] : []), 'CAP=12000'], pass: (s: string) => ok(s) && /iron-crabs level=\d+/.test(s) && /^CRABS_COWS /m.test(s) === how.includes('cows'),
       timeoutMs: ticks ? 600_000 : 1_800_000, output: ticks ? /xpPerTick=([\d.]+)/ : / ticks=(\d+)/,
       presetConfig: { position: how.includes('cows') ? { x: 2614, z: 3293, level: 0 } : { x: 2704, z: 3727, level: 0 }, skills: { Ranged: level, Hitpoints: hp },
-        equipment: [{ id: 841, count: 1, slot: 3 }, { id: 884, count: ticks ? 600 : 120, slot: 13 }], inventory: [...(ticks ? [] : [{ id: 882, count: 500 }]), ...Array.from({ length: how ? 4 : 26 }, () => ({ id: 1891, count: 1 }))] },
+        equipment: [{ id: 841, count: 1, slot: 3 }, { id: 884, count: ticks ? 600 : 120, slot: 13 }], inventory: [...(ticks ? [] : [{ id: 882, count: 500 }]), ...Array.from({ length: how.includes('cows') ? 3 : how ? 4 : 26 }, () => ({ id: 1891, count: 1 }))] },
     })),
     // The other half of extra:ranged-dragons-whole-babies at the Edgeville giants: 223,000 XP from the Falador bank and back.
     ...(['', '-now'] as const).map((now): BenchCase => ({
