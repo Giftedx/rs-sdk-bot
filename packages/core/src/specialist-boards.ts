@@ -32,6 +32,7 @@ export const SPECIALIST_BOARDS: Readonly<Record<string, {name:string; category:n
     haggismagic: {name:'Magic', category:7},
     // The same board again, with casts while it walks.
     haggismage: {name:'Magic', category:7},
+    haggismining: {name:'Mining', category:15},
     haggisherb: {name:'Herblore', category:16},
     haggissmith: {name:'Smithing', category:14},
 };
