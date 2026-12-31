@@ -6,12 +6,10 @@ import type { Session } from '../../../core/src/inprocess';
 import { componentId } from '../../../core/src/logout';
 import { RETALIATE_OFF, RETALIATE_ON } from '../../../core/src/retaliate';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
-import { CAST_TICKS, guardNow, IronBeatPlan, LOCK_TICKS, type CastClock, type Spot } from './iron-beat';
+import { CAST_TICKS, IronBeatPlan, GUARD_TICKS, LOCK_TICKS, type CastClock, type Spot } from './iron-beat';
 
-/** The helper casts only on a miner within this many tiles north or south of its own row. */
-const CAST_Z = 2;
-/** The miner never stands where the helper does not cast. */
-const NO_STAND: ReadonlySet<string> = new Set(Array.from({ length: 12 }, (_, i) => 3094 + i).flatMap(x => [3762, 3763, 3764, 3770, 3771].map(z => `${x},${z}`)));
+/** The tiles beside the rocks are at most 3 tiles north or south of the row of the helper, and it sees each of them. */
+const CAST_Z = 3;
 export const IRON_BEAT_ROCKS: readonly Spot[] = [[3099, 3765], [3099, 3766], [3099, 3767], [3099, 3768], [3100, 3765], [3100, 3766], [3101, 3765], [3101, 3768]]
     .map(([x, z]) => ({ x: x!, z: z! }));
 /** The miner takes its first cast at MEET, where no monster comes. Row 3767 is clear from there to START, so the helper sees the miner all the way. */
@@ -272,7 +270,7 @@ export interface IronBeatResult { made: number; ticks: number; rate: number; mis
 
 export async function runIronBeat(s: Session, o: IronBeatOptions): Promise<IronBeatResult> {
     const ROCKS = IRON_BEAT_ROCKS, begin = s.tick(), makeOne = componentId('skill_multi3:make1_a');
-    let respawn = o.respawn ?? 13, plan = new IronBeatPlan(ROCKS, respawn, NO_STAND);
+    let respawn = o.respawn ?? 13, plan = new IronBeatPlan(ROCKS, respawn);
     const back = ROCKS.map(() => -Infinity), wasUp = ROCKS.map(() => true), downAt = ROCKS.map(() => -Infinity);
     const dropAt = new Map<number, number>(), gaps: Record<number, number> = {}, backs: Record<number, number> = {};
     // `delay` is the tick on which %action_delay lets a click roll. A click goes out one tick before.
@@ -280,8 +278,8 @@ export async function runIronBeat(s: Session, o: IronBeatOptions): Promise<IronB
     let made = 0, damage = 0, misses = 0, pairs = 0, minHp = 99, flips = 0;
     let silent = 0, silentAt = -Infinity;
     let left: { tick: number; at: Spot } | undefined;
-    /** The tick of the next cast for a roll in the plan. */
-    let aimAt: number | undefined;
+    /** The tick of the next cast in the plan. */
+    let castAt: number | undefined;
     let lead: 1 | 2 = 1, facing = s.sdk.getState()?.player?.combat?.targetType === 'player', waitTo = -99, castTick = begin - 1;
     let lastXp = s.sdk.getSkillXp('Mining') ?? 0;
 
@@ -303,7 +301,7 @@ export async function runIronBeat(s: Session, o: IronBeatOptions): Promise<IronB
                 if (took > 0 && took < 40) {
                     backs[took] = (backs[took] ?? 0) + 1;
                     // The number of players online sets the time of each rock (player_count.rs2).
-                    if (took !== respawn && took >= 8 && took <= 20) { respawn = took; plan = new IronBeatPlan(ROCKS, respawn, NO_STAND); }
+                    if (took !== respawn && took >= 8 && took <= 20) { respawn = took; plan = new IronBeatPlan(ROCKS, respawn); }
                 }
                 back[i] = -Infinity;
             }
@@ -374,15 +372,15 @@ export async function runIronBeat(s: Session, o: IronBeatOptions): Promise<IronB
                     // The helper plays after the miner: its cast goes out with the click, and its hit comes on the tick after the roll.
                     const then = [...back];
                     then[i] = n + 1 + respawn;
-                    const next = plan.next(n + 1, at, then, 4, clock(true));
-                    aimAt = next?.aim;
+                    const next = plan.next(n + 1, at, then, clock(true));
+                    castAt = next?.cast;
                     if (next?.hit) { aim(); note += ' cast2'; }
                 }
             }
         } else if (delay <= n) {
             const from = ore ? n : Math.max(last, n - 1);
-            const next = plan.next(from, at, back, 4, clock(lead === 1 && ore));
-            aimAt = next?.aim;
+            const next = plan.next(from, at, back, clock(lead === 1 && ore));
+            castAt = next?.cast;
             if (next?.hit) { aim(); drop(3); note = ' cast1'; }
             else if (waitTo > n) { drop(2); note = ' wait'; }
             else if (next) {
@@ -403,8 +401,9 @@ export async function runIronBeat(s: Session, o: IronBeatOptions): Promise<IronB
                 note = ` go ${next.stand.x},${next.stand.z} r=${next.roll}`;
             }
         } else if (!failed) drop(2);
-        // The guard casts hold the monsters off the miner between the casts for a roll.
-        if (o.link && wanted !== n && guardNow(n + 1, castTick, silent < 3 ? aimAt : undefined)) { cast(); note += ' guard'; }
+        // The guard casts of the plan hold the monsters off the miner. Without a plan one goes out in time.
+        const gap = n + 1 - castTick;
+        if (o.link && wanted !== n && gap >= CAST_TICKS && (gap >= LOCK_TICKS || castAt === n + 1 || (gap >= GUARD_TICKS && (castAt ?? 0) <= n))) { cast(); note += ' guard'; }
         o.link?.signal(n, wanted === n);
         if (n - begin < (o.trace ?? 0)) console.log(`BEAT ${n - begin} p=${at.x},${at.z} ${ore ? 'ORE' : failed ? 'FAIL' : '-'}${hit ? ' HIT' : ''} L${lead} d=${delay - n} up=${locs.map(u => (u ? 1 : 0)).join('')} made=${made}${note} ${(st.gameMessages ?? []).filter(m => m.tick === n).map(m => m.text).join('|')}`);
         await Promise.all(acts);
