@@ -1,6 +1,7 @@
 // Bench cases for the fresh-clock gathering specialists, with the helper in process and with an external supplier.
 import type { BenchCase } from './bench-case-types';
-import type { SaveConfig } from '../../packages/practice/src/presets';
+import { PRESETS, type SaveConfig } from '../../packages/practice/src/presets';
+import { STRICT_SWEEP_CASE_ENV } from './quest-sweep-cases';
 import { COOKING_SPECIALIST_SUPPLIES } from '../cooking-specialist';
 import { buildFiremakingSupplierConfigs } from '../firemaking-specialist';
 import { FLETCHING_SPECIALIST_SUPPLIES } from '../fletching-specialist';
@@ -255,7 +256,19 @@ const crabCase = (key: string, presetConfig: SaveConfig, scriptArgs: string[]): 
     pass: stdout => /^RESULT ok /m.test(stdout), timeoutMs: 1_800_000,
 });
 const CRAB_CAKE = (count: number) => Array.from({ length: count }, () => ({ id: 1891, count: 1 }));
+/** Treus Dayth for an account with the starter sword and 12 cakes, without prayer. Agility and Crafting stay at 1: the scripts of
+ *  the quest name levels 15 and 35 in the journal only (hauntedmine_journal.rs2), and this case shows if a step refuses the account. */
+const TREUS_SWORD_CASE: BenchCase = {
+    key: 'extra:iron-treus-sword', script: 'scripts/aio-quester.ts', preset: 'quest_hauntedmine', timeoutMs: 900_000,
+    scriptArgs: ['sweep', 'hauntedmine', ...STRICT_SWEEP_CASE_ENV], output: /\bticks=(\d+)/,
+    presetConfig: { ...PRESETS.quest_hauntedmine!, position: { x: 2782, z: 4456, level: 0 }, coins: 0, bank: [],
+        skills: { Attack: 83, Strength: 86, Defence: 1, Hitpoints: 50, Prayer: 1, Magic: 1, Agility: 1, Crafting: 1 },
+        varps: { ...PRESETS.quest_hauntedmine!.varps, 382: 8, 383: (1 << 10) | (1 << 22) }, equipment: [{ id: 1277, count: 1, slot: 3 }],
+        inventory: [{ id: 1755, count: 1 }, { id: 4078, count: 1 }, { id: 4075, count: 1 }, ...Array.from({ length: 12 }, () => ({ id: 1891, count: 1 }))] },
+    pass: s => /^RESULT ok /m.test(s) && /^MILESTONE 11 /m.test(s) && !/died=true/.test(s),
+};
 export const IRON_CRAB_CASES: BenchCase[] = [
+    TREUS_SWORD_CASE,
     crabCase('extra:iron-crabs-defence', { position: { x: 2673, z: 3712, level: 0 }, skills: { Attack: 83, Strength: 83, Defence: 85, Prayer: 60, Hitpoints: 10 },
         equipment: [{ id: 35, count: 1, slot: 3 }], inventory: CRAB_CAKE(8) }, ['SKILL=defence', 'TICKS=1000']),
     crabCase('extra:iron-crabs-strength', { position: { x: 2673, z: 3712, level: 0 }, skills: { Attack: 83, Strength: 83, Hitpoints: 10 },

@@ -70,7 +70,8 @@ const COM: Record<number, [string, boolean]> = {
 const ITEM = { liftKey: 4078, rewardKey: 4077, fungus: 4075, chisel: 1755, shard: 4082 };
 
 const food = [...mealIds()];
-const q = await openQuest({ cap: 4500, eatAt: 55, food, burst: true });
+// The hardest hit is 15 (hauntedmine_boss_ghost.rs2). Below 60 Hitpoints a line of 55 would eat at each scratch.
+const q = await openQuest({ cap: 4500, eatAt: (max: number) => max < 60 ? 26 : 55, food, burst: true });
 try {
     let questDone = false;
     const off = q.s.onTick(() => { if (q.msgCount(/completed a quest|quest complete/i) > 0) questDone = true; });
