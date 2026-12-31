@@ -3196,6 +3196,13 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                     console.log(`QUEST_SWEEP_DEPOSIT ${JSON.stringify({ id: d.id, count: d.count, success: r?.success, message: r?.message, free: 28 - (st()?.inventory?.length ?? 0) })}`);
                 }
             }
+            // The plan counted the meals of the pack, and the deposits above can have banked them. QUEST_MEALS is the least number to leave with.
+            const least = viewRows ? 0 : Number(process.env.QUEST_MEALS ?? 0), mealId = least > 0 ? [...food.keys()].find(id => isMeal(id)) : undefined;
+            if (mealId !== undefined) {
+                const banked = countItems(rows(), mealId), had = countItems(pack(), mealId), row = p.withdraw.find((w) => w.id === mealId);
+                const count = Math.min(banked, least - had);
+                if (count > (row?.count ?? 0)) p.withdraw = [...p.withdraw.filter((w) => w !== row), { id: mealId, count }];
+            }
             console.log(`QUEST_SWEEP_BANK_PASS ${JSON.stringify({ withdraw: p.withdraw, slots, free: 28 - pack().length })}`);
             const carryBank = rows();
             const keptStack = (id: number) => keep(id) || inputRows().some((i) => i.id === id);
