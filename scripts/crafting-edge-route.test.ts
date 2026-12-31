@@ -9,13 +9,14 @@ test('the supplier hands over the kit that the route expects', () => {
     expect(resolveSupplierKitPlan('crafting-edge').legs[0]!.kit.map(k => ({ id: k.id, count: k.count }))).toEqual([...EDGE_GIVE]);
 });
 
-test('each gem tier is unlocked by the tiers before it, and the ladder passes level 99', () => {
+test('each gem tier is unlocked by the tiers before it, and the ladder passes level 99 with a stone to spare', () => {
     let xp = xpForLevel(15);
     for (const g of EDGE_GEMS) {
         expect(levelForXp(xp)).toBeGreaterThanOrEqual(g.level);
         xp += g.xp * g.count;
     }
-    expect(xp).toBeGreaterThanOrEqual(goalXp());
+    // One lost dragonstone must not end the run below 99.
+    expect(xp - EDGE_GEMS.at(-1)!.xp).toBeGreaterThanOrEqual(goalXp());
 });
 
 test('the bank click goes only on a tick that leaves no level message in the queue', () => {

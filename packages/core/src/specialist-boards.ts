@@ -44,11 +44,11 @@ export const SPECIALIST_BOARDS: Readonly<Record<string, {name:string; category:n
 };
 
 /**
- * The two stones of the Crafting run that decide its length and its price. Each pair must pass 99 from level 43.
- * 80 and 222 take 1 tick more than 10 and 278. 105 and 206 take 2 ticks more, and 160 and 160 take 5.
+ * The two stones of the Crafting run that decide its length and its price. Each pair passes 99 with one stone lost: two of the diamonds are spare.
+ * Other pairs: 107 and 206, or 145 and 173. Each takes a few ticks more than 82 and 222.
  */
 export const CRAFTING_EDGE_STONES = {
-    diamond: 80,
+    diamond: 82,
     dragonstone: 222,
 } as const;
 
