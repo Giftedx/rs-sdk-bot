@@ -168,15 +168,17 @@ test('A pocket in the tick of the next blow counts only with the race', () => {
     expect([false, true].map(race => sleep.sleeps(1, end + SLEEP_TICKS, end + 1, race))).toEqual([false, true]);
 });
 
-test('A lost race stops the next ones until the helpers win in a new order', () => {
+test('The race is open only while the thief knows that a helper comes before him', () => {
     const order = new PlayerOrder();
     order.struck(0, 5, true); order.struck(1, 5, false);
-    order.lost(6);
-    expect(order.open(7)).toBe(false);
+    expect(order.open).toBe(false);
+    order.probed(true);
     order.struck(1, 10, false); order.struck(0, 10, true);
-    expect(order.open(11)).toBe(false);
-    order.struck(0, 15, false); order.struck(1, 15, true);
-    expect(order.open(16)).toBe(true);
-    order.lost(20);
-    expect([order.open(119), order.open(120)]).toEqual([false, true]);
+    // A blow of helper 1 with no word of helper 0 tells nothing.
+    order.struck(1, 15, true);
+    expect(order.open).toBe(true);
+    order.struck(0, 20, false); order.struck(1, 20, true);
+    expect(order.open).toBe(false);
+    order.probed(true); order.probed(false);
+    expect(order.open).toBe(false);
 });

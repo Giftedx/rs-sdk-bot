@@ -169,34 +169,34 @@ export class Sleepers {
     }
 }
 
-/** The server gives all players a new random order each 100 to 150 ticks (PlayerLoop.ts). After a lost race the thief waits so long for a new one. */
-const RACE_PAUSE = 100;
 /** A failed pocket costs 5 hitpoints. */
 const RACE_HITPOINTS = 8;
 /**
- * The order in which the server runs the players of a tick, as far as the crew sees it. All helpers strike in the tick in which a sleep
- * ends, and the first of them wins. When one who lost against another one wins against him, the order is new.
+ * The order in which the server runs the players of a tick, as far as the crew sees it. The server makes a new random one each 100 to
+ * 150 ticks (PlayerLoop.ts). All helpers strike in the tick in which a sleep ends, and the first of them wins. When one who lost against
+ * another one wins against him, the order is new. The thief learns his own place from a Lure in the tick of a blow (`probed`).
  */
 export class PlayerOrder {
     private readonly before = new Set<string>();
     private tick = -1;
     private first: number | undefined;
     private readonly late: number[] = [];
-    private lostUntil = -Infinity;
+    /** True when a helper comes before the thief, undefined when nobody knows. */
+    private last: boolean | undefined;
     /** Helper `i` struck in `tick`, or found that another one had struck before him. */
     struck(i: number, tick: number, won: boolean): void {
         if (tick !== this.tick) { this.tick = tick; this.first = undefined; this.late.length = 0; }
         if (won) this.first = i; else this.late.push(i);
         if (this.first === undefined) return;
         for (const l of this.late.splice(0)) {
-            if (this.before.has(`${l},${this.first}`)) { this.before.clear(); this.lostUntil = -Infinity; }
+            if (this.before.has(`${l},${this.first}`)) { this.before.clear(); this.last = undefined; }
             this.before.add(`${this.first},${l}`);
         }
     }
-    /** The thief came before all helpers. */
-    lost(tick: number): void { this.lostUntil = tick + RACE_PAUSE; }
-    /** True when a pocket in the tick of a blow is worth a try. */
-    open(tick: number): boolean { return tick >= this.lostUntil; }
+    /** The thief found the thug asleep in the tick of a blow, or he came before all helpers. */
+    probed(asleep: boolean): void { this.last = asleep; }
+    /** True when a pocket in the tick of a blow is safe. */
+    get open(): boolean { return this.last === true; }
 }
 
 /** KNOCKOUT_TRACE=1 prints the steps of the helpers and, for each tick, what the thief sees. */
@@ -381,7 +381,7 @@ export class KnockoutCrew {
     note(text: string): void { if (TRACE && this.lines++ < TRACE_LINES) console.log(`KO ${text}`); }
     /** True when the thief can take a pocket in the tick of the next blow: one thug, and at least two helpers beside him. */
     race(tick: number, inside: number): boolean {
-        return inside === 1 && this.order.open(tick) && [...this.ready.values()].filter(t => tick - t <= 1).length >= 2;
+        return inside === 1 && this.order.open && [...this.ready.values()].filter(t => tick - t <= 1).length >= 2;
     }
 
     /**
@@ -422,7 +422,7 @@ export class KnockoutCrew {
         const { den, sleep } = this;
         // The lines of the house before are old news.
         let lastMessage = Math.max(-1, ...((s.sdk.getState() as any)?.gameMessages ?? []).map((m: any) => m.observationId ?? -1)), struck: number | undefined, moved = -99;
-        let stuck = 0, stop = 0, waited = 0, ledAt = -99, ate = -99, stunned = -99, outAt = -99, shown = '';
+        let stuck = 0, stop = 0, waited = 0, stays = 0, ledAt = -99, ate = -99, stunned = -99, outAt = -99, shown = '';
         const st = () => s.sdk.getState() as any;
         const thugsSeen = (): Npc[] => (st()?.nearbyNpcs ?? []).filter((n: Npc) => den.npc.test(n.name));
         const me = (): Tile => ({ x: st().player.worldX, z: st().player.worldZ });
@@ -487,10 +487,18 @@ export class KnockoutCrew {
                 stuck = 0;
                 if (far(me(), spot) > 0) { walk(spot); return; }
                 if (far(npcTile(mine), me()) > 1) {
-                    if (++waited > 5) { waited = 0; stuck = GUIDE_TICKS; say(`${mine.index} is caught at ${npcTile(mine).x},${npcTile(mine).z}`); }
+                    if (++waited > 5) {
+                        waited = 0; stuck = GUIDE_TICKS;
+                        say(`${mine.index} is caught at ${npcTile(mine).x},${npcTile(mine).z}`);
+                        // One who stands near the curtain and does not come needs a new talk, and after that another one takes his place.
+                        if (this.toCurtain(npcTile(mine)) <= 2) {
+                            lure.following = undefined;
+                            if (++stays > 1) { stays = 0; this.caught.set(mine.index, this.now(s) + 100); this.thugs[slot] = undefined; say(`${mine.index} stays`); }
+                        }
+                    }
                     return;
                 }
-                waited = 0;
+                waited = 0; stays = 0;
                 if (++stop < den.approach.length) { walk(den.approach[stop]!); return; }
                 stop = 0;
                 this.leading[slot] = true; ledAt = s.tick();
@@ -742,7 +750,7 @@ export function planPocket(me: Tile, tick: number, sleepers: readonly Sleeper[],
 
 /** The thief: one pocket each two ticks, always from a thug that still sleeps when the server runs the click. */
 export function pickSleepers(s: Session, crew: KnockoutCrew, onPick: (tick: number) => void = () => {}): { stop: () => void } {
-    let lastMessage = -1, last = -99, sent = -99, ate = -99, raced = -99, target: number | undefined;
+    let lastMessage = -1, last = -99, sent = -99, ate = -99, raced = -99, asked = -99, target: number | undefined;
     const map = stepMap(undefined), { furniture } = crew.den;
     const room: CanStep = (from, dx, dz) => {
         const to = at(from.x + dx, from.z + dz);
@@ -759,10 +767,11 @@ export function pickSleepers(s: Session, crew: KnockoutCrew, onPick: (tick: numb
         for (const m of (state.gameMessages ?? []).filter((x: any) => (x.observationId ?? 0) > lastMessage).sort((a: any, b: any) => a.observationId - b.observationId)) {
             lastMessage = m.observationId;
             if (/^you attempt to pick/i.test(m.text)) { last = t; crew.stats.picks++; onPick(t); }
+            else if (/i can't do that\. they're unconscious/i.test(m.text)) { if (asked === t) crew.order.probed(true); }
             else if (/i can't reach that/i.test(m.text)) { sent = -99; crew.note(`t=${t} thief: ${m.text}`); }
             else if (/been stunned|you fail to pick/i.test(m.text)) {
                 crew.stats.stuns++; crew.note(`t=${t} thief: ${m.text}`);
-                if (raced === last) { raced = -99; crew.order.lost(t); }
+                if (raced === last) { raced = -99; crew.order.probed(false); }
             }
         }
         const me = { x: state.player.worldX, z: state.player.worldZ };
@@ -782,7 +791,16 @@ export function pickSleepers(s: Session, crew: KnockoutCrew, onPick: (tick: numb
             safe: (tick: number) => crew.sleep.sleeps(n.index, tick, next + 1, race) && (!slack || crew.sleep.sleeps(n.index, tick + 1, next + 1) && crew.sleep.sleeps(n.index, tick - 1, next + 1)),
         }));
         const move = planPocket(me, next, sleepers, room);
-        if (!move) { idleAt = t; return; }
+        if (!move) {
+            idleAt = t;
+            // Nothing else to do in the tick of the next blow, so he asks for his place in the order. When he comes first, a talk opens, and the next click ends it.
+            const one = near.filter(n => inDen(crew.den, npcTile(n))), op = one[0]?.optionsWithIndex.find(o => /^lure$/i.test(o.text));
+            if (one.length === 1 && op && !slack && !crew.order.open && crew.sleep.until(one[0]!.index) === next && beside(npcTile(one[0]!), me)) {
+                asked = next;
+                void s.direct({ type: 'interactNpc', npcIndex: one[0]!.index, optionIndex: op.opIndex, reason: 'SDK' });
+            }
+            return;
+        }
         if (again && !('pick' in move)) return;
         if ('step' in move) { void s.direct({ type: 'walkTo', x: move.step.x, z: move.step.z, running: true, reason: 'SDK' }); return; }
         const open = near.find(n => n.index === move.pick)!, op = open.optionsWithIndex.find(o => /^pickpocket$/i.test(o.text));

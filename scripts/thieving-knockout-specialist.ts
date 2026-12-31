@@ -105,8 +105,8 @@ if (import.meta.main) {
                 for (const name of crewNames) {
                     const h = await openHelper(name);
                     sessions.push(h); helpers.push(h);
-                    // Each session stays in step until the end.
-                    void waitUntil(h, () => over, { timeoutTicks: 2 * cap }).catch(() => {});
+                    // Each session stays in step until its logout.
+                    void waitUntil(h, () => false, { timeoutTicks: 2 * cap }).catch(() => {});
                 }
                 const crew = new KnockoutCrew(BANDIT_DEN, sessions, [], sendHome);
                 crew.start();
@@ -168,7 +168,7 @@ if (import.meta.main) {
         const fighters: Session[] = [];
         if (!fromQuest) for (const name of guards) fighters.push(await openHelper(name));
         helpers.push(...fighters);
-        for (const h of fighters) void waitUntil(h, () => over, { timeoutTicks: 2 * cap }).catch(() => {});
+        for (const h of fighters) void waitUntil(h, () => false, { timeoutTicks: 2 * cap }).catch(() => {});
         const watch = new MarketWatch(fighters);
         watch.start();
         marketDone = () => {
