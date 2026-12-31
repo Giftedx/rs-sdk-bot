@@ -911,6 +911,8 @@ describe('the cuts of an account order', () => {
         expect(rows).toEqual(['restless-ghost', 'waterfall', 'tree-gnome-village', 'fight-arena']);
         expect(planOrderFor('AttackOnly').slice(0, 4)).toEqual(rows);
         expect(orderRefusal('AttackOnly', false)).toBeNull();
+        // The imps of the next row give the XP that a short arena fight leaves open.
+        expect(texts(planOrderFor('AttackOnly')[4]!, cuts)[0]).toContain('STRICT_IMP_ATTACK=99');
         expect(steps.map(t => t.split(' ')[0]!.split('/').at(-1))).toEqual(['aio-skiller.ts', 'quest-priest.ts', 'sell-goods.ts', 'aio-quester.ts', 'aio-quester.ts', 'aio-quester.ts']);
         expect(parseStep(steps.at(-1)!).env.ARENA_ATTACK_XP).toBe('694083');
         expect(texts('fight-arena', loadIronmanAccountCuts('PrayOnly')).some(t => t.includes('ARENA_ATTACK_XP'))).toBe(false);
