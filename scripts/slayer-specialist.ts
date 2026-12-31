@@ -182,7 +182,7 @@ export function childOf(leg: SlayerLeg, account: string): { args: string[]; env:
     switch (leg) {
         case 'melee': return { args: ['scripts/defence-specialist.ts', account], env: { ...SLAYER_MELEE_ENV } };
         case 'logs': return { args: ['scripts/generated/woodcutting.ts', account], env: { TARGET: String(SLAYER_LEG_LEVELS.Woodcutting), CAP: '900', WC_SITE: 'lumbridge', WC_BURY: '0' } };
-        case 'lost-city': return { args: ['scripts/aio-quester.ts', account, 'zanaris'], env: {} };
+        case 'lost-city': return { args: ['scripts/aio-quester.ts', account, 'zanaris'], env: { LOST_CITY_EAT_AT: '32' } };
         case 'key': return { args: ['scripts/aio-quester.ts', account, 'dusty-key'], env: {} };
         case 'slayer': return { args: ['scripts/route/slayer-training.ts', account, '99', 'CAP=150000'], env: {} };
         default: return { args: ['scripts/slayer-specialist.ts', account, leg], env: {} };

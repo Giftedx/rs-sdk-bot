@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
-import { callSpiritAgain, ENTRANA_ALTAR, ENTRANA_VIAL, ENTRANA_VIAL_MAX_PACK, entranaAltarWanted, lostCityRoute, wantsEntranaVial } from './quest-zanaris-plan';
+import { callSpiritAgain, ENTRANA_ALTAR, ENTRANA_VIAL, ENTRANA_VIAL_MAX_PACK, entranaAltarWanted, lostCityEatAt, lostCityRoute, wantsEntranaVial } from './quest-zanaris-plan';
 
 test('Lost City takes the Entrana vial only for an open Hero\'s Quest with no vial and pack room', () => {
     expect(wantsEntranaVial('not started', 0, 10)).toBe(true);
@@ -52,4 +52,10 @@ test('the Prayer 1 route preserves 40 casts for the spirit', () => {
         food: 385, eatAt: 32, windBolt: { axeCasts: 80, spiritCasts: 40, sharks: 21 },
     });
     expect(() => lostCityRoute('unknown')).toThrow('Invalid LOST_CITY_ROUTE');
+});
+
+test('an account with few Hitpoints eats later, and the level stays over the floor and one hit of the tree spirit', () => {
+    expect(lostCityEatAt(45, undefined)).toBe(45);
+    expect(lostCityEatAt(45, '32')).toBe(32);
+    for (const bad of ['27', '46', '', 'x', '30.5']) expect(() => lostCityEatAt(45, bad)).toThrow('Invalid LOST_CITY_EAT_AT');
 });

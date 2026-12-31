@@ -7,7 +7,7 @@
 // areas/area_port_sarim/scripts/monk_of_entrana.rs2, areas/area_entrana/scripts/cave_monk.rs2 and entrana_dungeon.rs2,
 // drop tables/scripts/zombie.rs2:102-111 (the Entrana zombie drops a bronze axe 50/128).
 import { componentId } from '../../packages/core/src/logout';
-import { callSpiritAgain, ENTRANA_ALTAR, ENTRANA_VIAL, VIAL_IDS, entranaAltarWanted, lostCityRoute, wantsEntranaVial } from '../quest-zanaris-plan';
+import { callSpiritAgain, ENTRANA_ALTAR, ENTRANA_VIAL, VIAL_IDS, entranaAltarWanted, lostCityEatAt, lostCityRoute, wantsEntranaVial } from '../quest-zanaris-plan';
 import { questFlags } from '../../packages/core/src/quest-status';
 import { OWN_NPCS } from '../../packages/workers/src/quest/helpers';
 import { openQuest, readQuestJournalStage, type JournalQuestReader } from './quest-lib';
@@ -82,7 +82,7 @@ async function runLostCity(): Promise<void> {
 const route = lostCityRoute(process.env.LOST_CITY_ROUTE);
 const windBolt = route.windBolt;
 // The default route eats lobster, swordfish or shark, whichever the pack holds (the sweep packs the best meals banked).
-const q = await openQuest({ cap: 3000, eatAt: route.eatAt, food: windBolt ? [route.food] : [route.food, 373, 385], lumbridgeOk: true, burst: true });
+const q = await openQuest({ cap: 3000, eatAt: lostCityEatAt(route.eatAt, process.env.LOST_CITY_EAT_AT), food: windBolt ? [route.food] : [route.food, 373, 385], lumbridgeOk: true, burst: true });
 try {
     if (windBolt) {
         const casts = windBolt.axeCasts + windBolt.spiritCasts;
