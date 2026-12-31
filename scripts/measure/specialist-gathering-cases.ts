@@ -174,12 +174,12 @@ const blackjackHelper = (x: number, z: number, feud: Record<number, number>, bla
     position: { x, z, level: 0 }, skills: { Thieving: 99, Hitpoints: 90 }, varps: { ...feud, 172: 1, 173: 1 },
     equipment: [{ id: blackjack, count: 1, slot: 3 }],
 });
-const KNOCKOUT_HELPERS: [number, number][] = [[3350, 2948], [3351, 2948], [3350, 2954], [3350, 2955], [3349, 2955]];
+const KNOCKOUT_HELPERS: [number, number][] = [[3350, 2961], [3351, 2960], [3350, 2955], [3350, 2954], [3351, 2955]];
 const knockoutCase = (key: string, feud = FEUD_POCKETS, blackjack = 4599): BenchCase => ({
     key,
     script: 'scripts/measure/knockout-picks.ts',
     preset: 'fresh_lumbridge',
-    presetConfig: { position: { x: 3351, z: 2956, level: 0 }, skills: { Thieving: 65, Hitpoints: 30 }, varps: { ...FEUD_POCKETS, 173: 1 } },
+    presetConfig: { position: { x: 3349, z: 2956, level: 0 }, skills: { Thieving: 65, Hitpoints: 30 }, varps: { ...FEUD_POCKETS, 173: 1 } },
     scriptArgs: [...KNOCKOUT_HELPERS.map((_, i) => `{bot:${'bcdef'[i]}}`), 'TICKS=200', 'KNOCKOUT_TRACE=1'],
     companions: KNOCKOUT_HELPERS.map(([x, z], i) => ({ suffix: 'bcdef'[i]!, preset: 'fresh_lumbridge', presetConfig: blackjackHelper(x, z, feud, blackjack) })),
     pass: stdout => /^RESULT ok /m.test(stdout),

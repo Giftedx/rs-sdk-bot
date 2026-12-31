@@ -13,13 +13,13 @@ const CURTAIN_SHUT = 1528, CURTAIN_OPEN = 1529;
 export const BLACKJACK_OAK = 4599, BLACKJACK_WILLOW = 4600;
 
 export type Tile = { x: number; z: number };
-/** A house with one open curtain. `within` is the tile behind the curtain, `outside` the tile in front of it. */
-export interface Den { npc: RegExp; min: Tile; max: Tile; curtain: Tile; within: Tile; outside: Tile; stage: Tile; deep: Tile; reach: number }
+/** A room with one curtain to the street and maybe one to a back room (`inner`). `within` is the tile behind the curtain, `outside` the tile in front of it. */
+export interface Den { npc: RegExp; min: Tile; max: Tile; curtain: Tile; inner?: Tile; within: Tile; outside: Tile; stage: Tile; deep: Tile; reach: number }
 export const MENAPHITE_DEN: Den = {
     npc: /^menaphite thug$/i,
     min: { x: 3348, z: 2953 }, max: { x: 3351, z: 2956 },
-    curtain: { x: 3350, z: 2952 }, within: { x: 3350, z: 2953 }, outside: { x: 3350, z: 2952 },
-    stage: { x: 3350, z: 2948 }, deep: { x: 3350, z: 2956 }, reach: 16,
+    curtain: { x: 3350, z: 2957 }, inner: { x: 3350, z: 2952 }, within: { x: 3350, z: 2956 }, outside: { x: 3350, z: 2957 },
+    stage: { x: 3350, z: 2961 }, deep: { x: 3350, z: 2953 }, reach: 16,
 };
 
 type Npc = { index: number; name: string; x: number; z: number; tileX?: number; tileZ?: number; distance: number; animId: number; reachable?: boolean; optionsWithIndex: { text: string; opIndex: number }[] };
@@ -127,7 +127,13 @@ export class KnockoutCrew {
             moved = s.tick();
             void s.direct({ type: 'walkTo', x: t.x, z: t.z, running: true, reason: 'SDK' });
         };
-        const curtain = () => (st()?.nearbyLocs ?? []).find((l: any) => l.x === den.curtain.x && l.z === den.curtain.z && (l.id === CURTAIN_SHUT || l.id === CURTAIN_OPEN));
+        const curtain = (at: Tile = den.curtain) => (st()?.nearbyLocs ?? []).find((l: any) => l.x === at.x && l.z === at.z && (l.id === CURTAIN_SHUT || l.id === CURTAIN_OPEN));
+        const pull = (at: Tile, want: 'open' | 'shut'): boolean => {
+            const c = curtain(at), op = c?.optionsWithIndex.find((o: any) => /open|close/i.test(o.text));
+            if (!op || (c.id === CURTAIN_SHUT) === (want === 'shut')) return false;
+            void s.direct({ type: 'interactLoc', x: c.x, z: c.z, locId: c.id, optionIndex: op.opIndex, reason: 'SDK' });
+            return true;
+        };
         const isShut = () => curtain()?.id === CURTAIN_SHUT;
 
         const strike = (index: number): boolean => {
@@ -197,24 +203,23 @@ export class KnockoutCrew {
             const inside = (index: number | undefined) => { const n = index === undefined ? undefined : seen.find(x => x.index === index); return !!n && inDen(den, npcTile(n)); };
             const aDown = a !== undefined && watch.since.has(a), bDown = b !== undefined && watch.since.has(b);
 
+            if (i === 1 && !this.go && inside(b)) { this.go = true; this.note(`${b} came in early`); }
             // The second thug comes in right after a blow on the first one.
             if (i === 1 && !this.go && !bDown && a !== undefined && b !== undefined && following === b && watch.since.get(a) === t && isShut()) {
                 const n = seen.find(x => x.index === b);
-                if (n && far(npcTile(n), den.outside) === 0) { this.go = true; this.curtainWanted = 'open'; this.note(`open for ${b}`); }
+                if (n && far(npcTile(n), den.outside) <= 1) { this.go = true; this.curtainWanted = 'open'; this.note(`open for ${b}`); }
             }
             if (i === 2) {
                 if (this.go && inside(b)) this.curtainWanted = 'shut';
                 if (bDown && aDown) this.curtainWanted = 'shut';
-                const c = curtain();
-                if (c && (c.id === CURTAIN_SHUT) !== (this.curtainWanted === 'shut')) {
-                    const op = c.optionsWithIndex.find((o: any) => /open|close/i.test(o.text));
-                    if (op) { void s.direct({ type: 'interactLoc', x: c.x, z: c.z, locId: c.id, optionIndex: op.opIndex, reason: 'SDK' }); return; }
-                }
+                if (pull(den.curtain, this.curtainWanted)) return;
                 // Both awake in sight of each other: no blow can land. The second one goes out again.
                 this.bothAwake = this.go && !aDown && !bDown ? this.bothAwake + 1 : 0;
                 if (this.bothAwake > 6) { this.bothAwake = 0; this.go = false; this.entering = false; this.curtainWanted = 'open'; this.stats.resets++; this.note('both awake, start again'); }
             }
             const order = [a, b].filter((x): x is number => x !== undefined && inside(x) && (x === a || this.go));
+            // A curtain goes back to its first state after 200 ticks (misc_locs.rs2), and the inner one starts open.
+            if (i === 3 && den.inner && inDen(den, me()) && pull(den.inner, 'shut')) return;
             if (TRACE) this.trace(i, state, [a, b], watch, following);
             const next = t + 1;
             const target = order.find(x => watch.due(x, next)) ?? order.find(x => this.mayWakeEarly(x, this.mainTick() + 1));
