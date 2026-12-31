@@ -830,8 +830,8 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
         script: 'scripts/thieving-knockout-specialist.ts',
         env: { CAP: '1900' },
         suppliers: knockoutSuppliers,
-        planTicks: 1400,
-        planSource: 'PLAN_SOURCE',
+        planTicks: 1416,
+        planSource: 'mean of all 24 hosted runs of extra:thieving-knockout-route on this code, board ticks with relogs: seeds 7-18 1371-1451t (52939153130), seeds 7-18 with late clicks 1352-1522t (52939156097); #1 1490t',
         targetCap: 1460,
     },
 ];

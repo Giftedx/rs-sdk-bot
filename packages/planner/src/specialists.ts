@@ -627,7 +627,7 @@ export const SPECIALIST_SPECS: readonly SpecialistSpec[] = [
         // Besides the supplier it needs GUARDS and CREW: the names of four and four helpers who stand in their places. At most five helpers are online at one time.
         script: 'scripts/thieving-knockout-specialist.ts',
         defaultEnv: { CAP: '1900' },
-        planTicks: 1400,
+        planTicks: 1416,
         weight: 1.0,
         defaultStagingHolder: null,
         requiredSupplies: [
