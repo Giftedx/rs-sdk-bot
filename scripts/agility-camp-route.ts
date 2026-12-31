@@ -180,10 +180,11 @@ export async function runCampRoute(s: Session, crew: CampCrew, tools: Tools, cap
             const click = () => { before = now; shut = !now; sent = s.tick(); planned = false; still = 0; opened = false; o.send(); };
             const scripted = !!(o.mash || o.plan || o.pats);
             if (!q.dialogOpen()) shut = true;
-            if (q.dialogOpen() && sent >= 0 && s.tick() > sent && (shut || now !== before)) {
+            if (q.dialogOpen() && sent >= 0 && s.tick() > sent && (!scripted || shut || now !== before)) {
                 still = 0;
                 opened = true;
-                if (!scripted) { closePage(); click(); }
+                // A page of a new level: the click closes it.
+                if (!scripted) click();
                 else if (o.mash) q.sendPlan(o.mash);
                 else if (o.plan && !planned) {
                     planned = true;
@@ -224,16 +225,16 @@ export async function runCampRoute(s: Session, crew: CampCrew, tools: Tools, cap
         step('prayer and fletching');
 
         const teleport = async (label: string, ids: readonly number[], choice: number, to: Tile): Promise<void> => {
-            const RUB = /^you rub the/i, rubs = q.msgCount(RUB);
-            let rubbed = -1;
+            const RUB = /^you rub the/i;
+            let rubs = q.msgCount(RUB), rubbed = -99;
             for (let t = 0; t < 45; t++) {
                 await q.guard(label);
                 if (cheb(me(), to) <= 8) return step(label);
-                if (rubbed < 0 && q.msgCount(RUB) > rubs) rubbed = s.tick();
+                if (q.msgCount(RUB) > rubs) { rubs = q.msgCount(RUB); rubbed = s.tick(); }
                 const jewel = find(...ids);
                 // The rub fails while the account still smiths or reads a new level, so it goes out in each tick until it works.
-                if (rubbed >= 0 && s.tick() - rubbed < 10) { if (q.dialogOpen()) q.sendPlan([choice]); }
-                else if (jewel) { closePage(); send({ type: 'useInventoryItem', slot: jewel.slot, optionIndex: 4, reason: 'SDK' }); }
+                if (s.tick() - rubbed < 9) { if (q.dialogOpen()) q.sendPlan([choice]); }
+                else if (jewel) send({ type: 'useInventoryItem', slot: jewel.slot, optionIndex: 4, reason: 'SDK' });
                 else { closePage(); takeOff(ids); }
                 await waitTicks(s, 1);
             }
