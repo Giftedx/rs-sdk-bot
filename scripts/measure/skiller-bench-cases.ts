@@ -2542,6 +2542,13 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
           ...Array.from({ length: 15 }, () => ({ id: 333, count: 1 }))],
         bank: [{ id: 333, count: 60 }, { id: 564, count: 11 }, { id: 1617, count: 3 }, { id: 1759, count: 1 }, { id: 1755, count: 1 }, { id: 1265, count: 1 }, { id: 4156, count: 1 }] } },
     // The rune pickaxe goes to Nurmof from the inside of the Body altar, with the pack of the last trip of the Runecraft loop.
+    { key: 'extra:off-atoll', solo: true, script: 'scripts/chain.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['scripts/route/off-atoll.ts'], timeoutMs: 600_000,
+      pass: s => ok(s) && /OFF_ATOLL .*"home":true/.test(s), output: /OFF_ATOLL .*"ticks":(\d+)/,
+      presetConfig: { position: { x: 2761, z: 2775, level: 0 }, varps: { 111: 9, 150: 160, ...PRESETS.quest_mm_s130!.varps, 365: 10 },
+        skills: { Attack: 99, Strength: 99, Defence: 97, Hitpoints: 98, Prayer: 53, Magic: 90 }, current: { Hitpoints: 86 },
+        equipment: [{ id: 4031, count: 1, slot: 3 }, { id: 4021, count: 1, slot: 2 }],
+        inventory: [{ id: 995, count: 91_150 }, { id: 772, count: 1 }, { id: 563, count: 194 }, { id: 556, count: 12 }, { id: 554, count: 2 }, { id: 333, count: 2 }] } },
     { key: 'extra:pickaxe-sale-nurmof', script: 'scripts/route/spare-alch.ts', preset: 'fresh_lumbridge', scriptArgs: ['1275', 'nurmof'], timeoutMs: 60_000,
       pass: (s: string) => /^RESULT ok spare-alch .*"sold":1275,"coins":19[2-9]\d\d/m.test(s), output: /spare-alch .*"ticks":(\d+)/,
       presetConfig: { position: { x: 2523, z: 4838, level: 0 }, skills: { Magic: 99, Agility: 99, Runecraft: 99, Mining: 99, Smithing: 99, Attack: 99 },
