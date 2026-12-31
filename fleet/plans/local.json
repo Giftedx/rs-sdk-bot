@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1798753734068,
+ "at": 1798754352283,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -913,21 +913,6 @@
    "repeat": false,
    "goal": "Slayer specialist haggisslayer: hand over the slayer-run kit",
    "role": "specialist-supplier"
-  },
-  {
-   "account": "TheFullMonty",
-   "script": "scripts/chain.ts",
-   "args": [
-    "scripts/generated/waterfall.ts --",
-    "scripts/aio-fighter.ts DEMAND_ID=mission:mission:pk-squad:item:1333 BATCH_UNITS=1000 -- fire-giant"
-   ],
-   "env": {
-    "ROUNDS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "mission:mission:pk-squad:item:1333",
-   "role": "army"
   }
  ],
  "army": [
@@ -962,6 +947,7 @@
   "sausagefest",
   "sporrandip",
   "swordinhand",
+  "thefullmonty",
   "woodpecker",
   "yewfirst"
  ],
