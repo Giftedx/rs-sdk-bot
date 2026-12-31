@@ -9,6 +9,7 @@ import {
  CASTER_RUNES,
  giverOfLoad,
  parseSmithStock,
+ preloadRelay,
  RELAY_BARS,
  relayTotals,
  runRelayHelper,
@@ -132,6 +133,7 @@ if (import.meta.main) {
  const cfg = parseSpecialistArgs(process.argv.slice(2), process.env, { cap: 1350, target: 99, defaultHelpers: SMITH_GIVERS });
  const suppliers = parseExternalSuppliers(cfg.env);
  const opts = { cap: cfg.cap, target: cfg.target, loads: smithLoads(parseSmithStock(cfg.env.SMITH_STOCK)) };
+ await preloadRelay();
  if (suppliers.length > 0) await withSingleSpecialist(cfg.account, spec => runSmith(spec, suppliers, opts));
  else await withSpecialistFleet(cfg.account, cfg.helpers, (spec, helpers) => runSmithingFleet(spec, helpers, opts));
 }

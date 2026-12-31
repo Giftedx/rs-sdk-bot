@@ -4,6 +4,7 @@
 import type { Session } from '../../../core/src/inprocess';
 import { countById, sumCounts } from '../../../core/src/inventory-count';
 import { componentId } from '../../../core/src/logout';
+import { loadPathfinding } from '../../../core/src/pathcache';
 import { waitTicks } from '../../../core/src/ticks';
 import { sessionWalker, walkPath } from '../../../core/src/walk';
 import { xpForLevel } from '../../../core/src/xp-curve';
@@ -146,6 +147,11 @@ const SMITHY_DOOR_WAY: readonly Corner[] = [{ x: 2710, z: 3486, tol: 1 }, { x: 2
 const CAMELOT_TO_SEERS: readonly Corner[] = [{ x: 2741, z: 3478, tol: 2 }, { x: 2731, z: 3484, tol: 2 }];
 const BANK_DOOR: Corner = { x: 2725, z: 3486, tol: 1 };
 const ANVIL_TO_BANK: readonly Corner[] = [{ x: 2709, z: 3491, tol: 0 }, { x: 2708, z: 3491, tol: 0 }, { x: 2708, z: 3489, tol: 0 }, { x: 2710, z: 3486, tol: 1 }, BANK_DOOR];
+
+/** Load the path data before the login. The first walk would load it otherwise and hold a tick for 150 to 550 ms. */
+export async function preloadRelay(): Promise<void> {
+    await Promise.all([loadPathfinding(), import('../../../core/src/danger'), import('../../../core/src/reach')]);
+}
 
 async function runWay(s: Session, way: readonly Corner[], to: { x: number; z: number }, stop: () => boolean): Promise<void> {
     const RUN_ON = 153, RUN_VARP = 173;

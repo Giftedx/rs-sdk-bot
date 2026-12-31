@@ -9,7 +9,7 @@ import {
 import { LUMBRIDGE_SAFE_SPOT, MAGIC_BATCHES } from '../magic-specialist';
 import { PRAYER_RUNNER_COUNT } from '../prayer-specialist';
 import { BODY_RUNNER_COUNT } from '../runecraft-specialist';
-import { CASTER_INDEX, CASTER_RUNES, deliveryOf, helperTotals, SEERS_BANK_SPOT, SMITH_GIVERS, smithLoads } from '../../packages/workers/src/logistics/smithing-relay';
+import { CASTER_INDEX, CASTER_RUNES, deliveryOf, helperTotals, parseSmithStock, SEERS_BANK_SPOT, SMITH_GIVERS, smithLoads } from '../../packages/workers/src/logistics/smithing-relay';
 import type { BenchCase } from './bench-case-types';
 
 const SUFFIXES = 'bcdefghijklmnopqrstuvwxyz0123456789';
@@ -55,8 +55,8 @@ const okSpecialist = (stdout: string) =>
  /\bRESULT ok\b/.test(stdout) && /\blevel=99\b/.test(stdout) && !/\bRESULT fail\b/.test(stdout);
 
 /** The start of one smithing helper: load 1 in the backpack at Seers' Village, or the caster in Lumbridge. */
-export function smithingHelperSave(index: number): SaveConfig {
- const loads = smithLoads();
+export function smithingHelperSave(index: number, stock?: string): SaveConfig {
+ const loads = smithLoads(parseSmithStock(stock));
  const caster = index === CASTER_INDEX;
  const pack = caster ? CASTER_RUNES : deliveryOf(loads, index);
  const bank = helperTotals(loads, index)

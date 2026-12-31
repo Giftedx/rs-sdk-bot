@@ -230,6 +230,11 @@ test('all ready specialists construct valid --specialist segments matching board
         expect(caster!.save.position).toEqual({ x: 3222, z: 3223, level: 0 });
         expect(caster!.save.skills).toEqual({ Magic: 90 });
     }
+    const fallback = resolveSpecialistSegment('HaggisSmith', { env: { SMITH_STOCK: '200,200,345' } });
+    expect(fallback.env?.SMITH_STOCK).toBe('200,200,345');
+    for (const s of fallback.suppliers!) expect(s.args).toContain('--stock=200,200,345');
+    const mithril = fallback.suppliers!.flatMap(s => [...s.save.inventory!, ...s.save.bank!]).filter(i => i.id === 2359);
+    expect(mithril.reduce((n, i) => n + i.count, 0)).toBe(200);
 });
 
 test('account lookup is case-insensitive and rejects unknown accounts or invalid overrides', () => {

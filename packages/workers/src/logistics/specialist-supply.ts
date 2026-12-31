@@ -15,7 +15,7 @@ import { RESERVED_ACCOUNTS } from '../../../core/src/specialist-boards';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { goTo, sessionWalker, walkPath, walkRoute, withoutTeleports } from '../../../core/src/walk';
 import { ACCOUNT_NAME_RE } from './admission';
-import { CASTER_INDEX, CASTER_RUNES, deliveryOf, parseSmithStock, relayTotals, runRelayHelper, SEERS_BANK_SPOT, SMITH_GIVERS, smithLoads } from './smithing-relay';
+import { CASTER_INDEX, CASTER_RUNES, deliveryOf, parseSmithStock, preloadRelay, relayTotals, runRelayHelper, SEERS_BANK_SPOT, SMITH_GIVERS, smithLoads } from './smithing-relay';
 import { REPO_ROOT } from './types';
 
 export const EDGEVILLE_BANK = { x: 3094, z: 3491, level: 0 } as const;
@@ -1395,6 +1395,7 @@ export async function runSpecialistServe(args: readonly string[], env: Record<st
     const stopFile = () => existsSync(join(REPO_ROOT, '.practice', `stop-${holder}`)) || (!isLocalServer(serverHost) && existsSync(join(REPO_ROOT, '.practice', 'stop-swarm')));
     const bankTile = { x: parsed.bankX ?? DEFAULT_STAGE_BANK.x, z: parsed.bankZ ?? DEFAULT_STAGE_BANK.z, level: 0 };
 
+    if (plan.name === 'smithing') await preloadRelay();
     const s = await openBot(holder);
     const stop = () => stopFile();
     try {

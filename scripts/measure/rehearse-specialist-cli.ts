@@ -198,7 +198,7 @@ interface SpecialistSpecDefinition {
     readonly args?: readonly string[];
     readonly env: Readonly<Record<string, string>>;
     readonly supplier?: SpecialistSupplierDef;
-    readonly suppliers?: () => readonly SpecialistSupplierDef[];
+    readonly suppliers?: (env?: Readonly<Record<string, string>>) => readonly SpecialistSupplierDef[];
     readonly defaultSeed?: number;
     readonly planTicks: number;
     readonly planSource: string;
@@ -211,10 +211,11 @@ interface SpecialistSpecDefinition {
 }
 
 // Helper 0 brings the odd loads. Helper 1 casts Teleother and brings the even loads.
-const smithingSuppliers = (): readonly SpecialistSupplierDef[] => [0, 1].map((i): SpecialistSupplierDef => ({
+// SMITH_STOCK=steel,mithril,adamantite rehearses the plan for other bar counts.
+const smithingSuppliers = (env: Readonly<Record<string, string>> = {}): readonly SpecialistSupplierDef[] => [0, 1].map((i): SpecialistSupplierDef => ({
     script: 'scripts/aio-logistics.ts',
-    args: ['specialist-supplier', '{ACTOR}', '--kit=smithing', `--runner=${i}/2`, '2000'],
-    save: () => loadMod<typeof import('./specialist-fast-skills-cases')>('./specialist-fast-skills-cases').smithingHelperSave(i),
+    args: ['specialist-supplier', '{ACTOR}', '--kit=smithing', `--runner=${i}/2`, ...(env.SMITH_STOCK ? [`--stock=${env.SMITH_STOCK}`] : []), '2000'],
+    save: () => loadMod<typeof import('./specialist-fast-skills-cases')>('./specialist-fast-skills-cases').smithingHelperSave(i, env.SMITH_STOCK),
 }));
 
 const herbloreSuppliers = (): readonly SpecialistSupplierDef[] => [{
@@ -707,7 +708,7 @@ export function resolveSpecialistSegment(
     const supplierDefs = scim
         ? combatPvpSuppliers(scim.mode)
         : def.suppliers
-          ? def.suppliers()
+          ? def.suppliers(opts?.env)
           : undefined;
     const seg: SpecialistSegmentSpec = {
         id: def.id,
