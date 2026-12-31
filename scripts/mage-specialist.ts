@@ -56,11 +56,10 @@ export const CHARGE_BASE = 77;
 
 type Item = { id: number; slot: number; count: number };
 
-/** The waves, best first. The staff of fire gives the fire runes. */
+/** The waves, best first. The staff of fire gives the fire runes. Water Wave stays out, because its runes take the slot of a ring. */
 const WAVES = [
  { level: 75, spell: 'magic:fire_wave', runes: [] },
  { level: 70, spell: 'magic:earth_wave', runes: [ITEM_IDS.earthrune] },
- { level: 65, spell: 'magic:water_wave', runes: [ITEM_IDS.waterrune] },
  { level: 62, spell: 'magic:wind_wave', runes: [] },
 ] as const;
 
@@ -82,10 +81,10 @@ export function bestItemSpell(inv: readonly { id: number; slot: number }[], leve
  return note && alch && { slot: note.slot, component: alch.component(), hold: alch.hold };
 }
 
-/** The level that is worth a drink on the walk: the ruby enchant. */
-const WALK_DOSE_LEVEL = 49;
-/** The levels that are worth a drink in the fight: Earth Wave and Fire Wave. */
-const FIGHT_DOSE_LEVELS: readonly number[] = [70, 75];
+/** The levels that are worth a drink on the walk: the sapphire enchant, because a level-up does not lift a boosted level, and the ruby enchant. */
+const WALK_DOSE_LEVELS: readonly number[] = [7, 49];
+/** The level that is worth a drink in the fight: Fire Wave. */
+const FIGHT_DOSE_LEVELS: readonly number[] = [75];
 /** The drinks that stay for Charge. The level drops by 1 on each 100th tick, so one drink can be lost. */
 const CHARGE_DRINKS = 2;
 
@@ -112,14 +111,14 @@ class Caster {
  }
 
  /** One spell, or the drink that opens the level `dose`, or nothing. */
- cast(opts: { dose?: number | undefined; until?: number; maxHold?: number } = {}): Promise<unknown>[] {
+ cast(opts: { doses?: readonly number[]; until?: number; maxHold?: number } = {}): Promise<unknown>[] {
   const { spec } = this;
   if (!this.free()) return [];
   if (opts.until !== undefined && skillXp(spec, 'Magic') >= xpForLevel(opts.until)) return [];
   const inv = pack(spec);
   const base = skillLevel(spec, 'Magic');
   const drink = magicDrink(inv, base);
-  if (drink && opts.dose !== undefined && doseOpens(base, boosted(spec), drink.adds, opts.dose)) return [this.drink(drink.item.slot)];
+  if (drink && opts.doses?.some(level => doseOpens(base, boosted(spec), drink.adds, level))) return [this.drink(drink.item.slot)];
   const spell = bestItemSpell(inv, boosted(spec), opts.maxHold);
   if (!spell) return [];
   this.freeAt = spec.tick() + spell.hold;
@@ -169,7 +168,9 @@ async function castWalk(spec: Session, caster: Caster, points: readonly PathTile
   if (d8(p, tiles[end]!) <= 1) { console.log(`WALKTRACE ${trace}`); return; }
   if (still >= 10) break;
   if (caster.free()) {
-   if (sent === 0 || (sent < end && sent - at <= 12) || still >= 3) {
+   // The steps must last for the hold of the next spell, at 2 tiles a tick.
+   const reach = 2 * (boosted(spec) >= HIGH_ALCH.level ? HIGH_ALCH.hold : HOLD) + 2;
+   if (sent === 0 || (sent < end && sent - at <= reach) || still >= 3) {
     // The client routes inside its loaded scene, and it refuses a target that it cannot route to.
     wear = true;
     for (const look of [60, 45, 30, 20, 12]) {
@@ -183,7 +184,7 @@ async function castWalk(spec: Session, caster: Caster, points: readonly PathTile
     if (ring) acts.push(spec.direct({ type: 'useInventoryItem', slot: ring.slot, optionIndex: 2, reason: 'SDK' }));
     wear = false;
     const n = acts.length;
-    acts.push(...caster.cast({ until, dose: WALK_DOSE_LEVEL }));
+    acts.push(...caster.cast({ until, doses: WALK_DOSE_LEVELS }));
     trace += `${ring ? 'R' : ''}${acts.length > n ? 'C' : 'x'}`;
     await Promise.all(acts);
    }
@@ -261,10 +262,10 @@ async function loadForWalk(spec: Session, deadline: number): Promise<void> {
  if (!notes) throw Error('no sapphire ring notes at Castle Wars');
  await sendBankClicks(spec, [...[5, 1, 1].map((amount): BankClick => ({ type: 'bankDeposit', slot: notes.slot, amount, reason: 'SDK' })), ...depositAllBut(spec, WALK_KEEP)], false);
  await sendBankClicks(spec, [
-  ...withdraw(spec, ITEM_IDS.wizards_mind_bomb, 1),
+  ...withdraw(spec, ITEM_IDS.wizards_mind_bomb, WALK_DOSE_LEVELS.length),
   ...withdraw(spec, ITEM_IDS.sapphire_ring, 7),
   // One slot stays free for the coins of alchemy.
-  ...withdraw(spec, ITEM_IDS.ruby_ring, 13),
+  ...withdraw(spec, ITEM_IDS.ruby_ring, 12),
  ], true);
 }
 
@@ -286,7 +287,7 @@ async function openGundaiBank(spec: Session, deadline: number): Promise<void> {
 }
 
 const FIGHT_KEEP: ReadonlySet<number> = new Set([
- ITEM_IDS.cosmicrune, ITEM_IDS.waterrune, ITEM_IDS.airrune, ITEM_IDS.earthrune, NATURE_RUNE, SAPPHIRE_NOTE, ITEM_IDS.wizards_mind_bomb, ITEM_IDS.diamond_ring,
+ ITEM_IDS.cosmicrune, ITEM_IDS.airrune, ITEM_IDS.earthrune, NATURE_RUNE, SAPPHIRE_NOTE, ITEM_IDS.wizards_mind_bomb, ITEM_IDS.diamond_ring,
 ]);
 
 const DIAMOND_LEVEL = 57;
@@ -299,14 +300,16 @@ async function loadForFight(spec: Session, caster: Caster, deadline: number): Pr
   await sendBankClicks(spec, depositAllBut(spec, FIGHT_KEEP), false);
   const free = 28 - pack(spec).length;
   if (missing() <= 0) {
+   // One for the first wave, then the drinks of the fight and of Charge.
+   const bombs = 1 + FIGHT_DOSE_LEVELS.length + CHARGE_DRINKS - countItem(pack(spec), ITEM_IDS.wizards_mind_bomb);
+   const stacks = [ITEM_IDS.airrune, ITEM_IDS.bloodrune, ITEM_IDS.prayer_potion_4].filter(id => countItem(pack(spec), id) === 0).length;
    await sendBankClicks(spec, [
     ...withdraw(spec, ITEM_IDS.airrune, 1e9),
     ...withdraw(spec, ITEM_IDS.bloodrune, 1e9),
     ...withdraw(spec, ITEM_IDS.prayer_potion_4, 1),
-    // One for the first wave, then the drinks of the fight and of Charge.
-    ...withdraw(spec, ITEM_IDS.wizards_mind_bomb, 1 + FIGHT_DOSE_LEVELS.length + CHARGE_DRINKS - countItem(pack(spec), ITEM_IDS.wizards_mind_bomb)),
+    ...withdraw(spec, ITEM_IDS.wizards_mind_bomb, bombs),
     // One slot stays free for the coins of alchemy.
-    ...withdraw(spec, ITEM_IDS.diamond_ring, free - 9),
+    ...withdraw(spec, ITEM_IDS.diamond_ring, free - stacks - bombs - 1),
    ], true);
    // Kolodion hits 10 on 10 Hitpoints, so the prayer and the drink come before the talk.
    await keepProtection(spec);
@@ -369,11 +372,12 @@ async function fightForms(spec: Session, caster: Caster, deadline: number): Prom
  let lastWave = -99;
  let waves = 0;
  let lastPray = -99;
+ let trace = `rings=${countItem(pack(spec), ITEM_IDS.diamond_ring)} `;
+ let xp0 = skillXp(spec, 'Magic');
  while (spec.tick() < deadline && (playerPos(spec)?.worldZ ?? 0) < 4500) {
   const inv = pack(spec);
-  const base = skillLevel(spec, 'Magic');
-  const bomb = countItem(inv, ITEM_IDS.wizards_mind_bomb) > CHARGE_DRINKS ? magicDrink(inv, base) : undefined;
-  const dose = bomb && FIGHT_DOSE_LEVELS.find(level => doseOpens(base, boosted(spec), bomb.adds, level));
+  { const x = skillXp(spec, 'Magic'); trace += x > xp0 ? `+${Math.round(x - xp0)}` : '.'; xp0 = x; if (!spec.sdk.getNearbyNpcs().some(n => FORM_IDS.includes(n.id))) trace += '_'; }
+  const doses = countItem(inv, ITEM_IDS.wizards_mind_bomb) > CHARGE_DRINKS ? FIGHT_DOSE_LEVELS : [];
   const left = countItem(inv, ITEM_IDS.bloodrune);
   if (left < blood) { blood = left; lastWave = spec.tick() - 1; waves++; }
   const prayers = spec.sdk.getState()?.prayers;
@@ -388,7 +392,7 @@ async function fightForms(spec: Session, caster: Caster, deadline: number): Prom
   if (boss && since >= 4) {
    const wave = bestWave(boosted(spec), inv);
    if (!wave) {
-    acts.push(...caster.cast({ dose, until: CHARGE_BASE, maxHold: HOLD }));
+    acts.push(...caster.cast({ doses, until: CHARGE_BASE, maxHold: HOLD }));
     await Promise.all(acts);
     await waitTicks(spec, 1);
     continue;
@@ -396,12 +400,13 @@ async function fightForms(spec: Session, caster: Caster, deadline: number): Prom
    if (spec.sdk.getState()?.dialog?.isOpen) acts.push(spec.direct({ type: 'closeModal', reason: 'SDK' }));
    acts.push(spec.direct({ type: 'spellOnNpc', npcIndex: boss.index, spellComponent: componentId(wave), reason: 'SDK' }));
   } else if (!boss || since === 1 || since === 2) {
-   acts.push(...caster.cast({ dose, until: CHARGE_BASE, maxHold: HOLD }));
+   acts.push(...caster.cast({ doses, until: CHARGE_BASE, maxHold: HOLD }));
   }
   await Promise.all(acts);
   await waitTicks(spec, 1);
  }
  console.log(`MAGE_WAVES ${waves}`);
+ console.log(`FIGHTTRACE ${trace}`);
 }
 
 export async function runMageExternal(

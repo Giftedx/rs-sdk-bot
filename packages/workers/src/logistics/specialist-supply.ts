@@ -754,7 +754,7 @@ export const MAGIC_ARENA_GIVE: readonly { id: number; count: number }[] = [
     { id: SPECIALIST_ITEM_IDS.knife, count: 1 },
     { id: SPECIALIST_ITEM_IDS.bodyrune, count: 4 },
     { id: SPECIALIST_ITEM_IDS.cosmicrune, count: 120 },
-    { id: SPECIALIST_ITEM_IDS.waterrune, count: 450 },
+    { id: SPECIALIST_ITEM_IDS.waterrune, count: 40 },
     { id: SPECIALIST_ITEM_IDS.airrune, count: 1200 },
     { id: SPECIALIST_ITEM_IDS.earthrune, count: 1100 },
     { id: SPECIALIST_ITEM_IDS.naturerune, count: 150 },
