@@ -281,10 +281,11 @@ export async function runIronBeat(s: Session, o: IronBeatOptions): Promise<IronB
                 send({ type: 'dropItem', slot: i.slot });
             }
         };
-        // Three casts without a hit: the helper is gone or behind. The knife sets the rolls, and each 60 ticks one cast tries again.
+        // Three casts for a roll without a hit: the helper is gone or behind. The knife sets the rolls, and each 60 ticks one cast tries again.
         if (silent >= 3 && n - silentAt >= 60) silent = 2;
         const castAt = o.link && silent < 3 ? castTick + CAST_TICKS : Infinity;
-        const cast = () => { o.link!.cast(); castTick = n + 1; silent++; silentAt = n; };
+        const cast = () => { o.link!.cast(); castTick = n + 1; };
+        const aim = () => { cast(); waitTo = n + 2; silent++; silentAt = n; };
         const beside = (r: Spot) => Math.abs(r.x - at.x) + Math.abs(r.z - at.z) === 1;
         let note = '';
         if (delay === n + 1 && n >= walkEnd) {
@@ -300,13 +301,13 @@ export async function runIronBeat(s: Session, o: IronBeatOptions): Promise<IronB
                     // The helper plays after the miner: its cast goes out with the click, and its hit comes on the tick after the roll.
                     const then = [...back];
                     then[i] = n + 1 + respawn;
-                    if (plan.next(n + 1, at, then, 4, castAt, 2)?.hit) { cast(); waitTo = n + 2; note += ' cast2'; }
+                    if (plan.next(n + 1, at, then, 4, castAt, 2)?.hit) { aim(); note += ' cast2'; }
                 }
             }
         } else if (delay <= n) {
             const from = failed || ore ? n : Math.max(last, n - 1);
             const next = plan.next(from, at, back, 4, lead === 1 && from === n ? castAt : Infinity, 1);
-            if (next?.hit) { cast(); waitTo = n + 2; drop(3); note = ' cast1'; }
+            if (next?.hit) { aim(); drop(3); note = ' cast1'; }
             else if (waitTo > n) { drop(2); note = ' wait'; }
             else if (next) {
                 const steps = plan.stepsFrom(at).get(`${next.stand.x},${next.stand.z}`) ?? 0, cut = next.roll - n <= 3;

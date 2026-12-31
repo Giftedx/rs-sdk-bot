@@ -183,7 +183,7 @@ export const SPECIALIST_GATHERING_EXTERNAL_CASES: BenchCase[] = [
             skills: { Mining: 64 },
             inventory: expandSupplyInventory({ 1275: 1, 946: 1, 1511: 1, 841: 1 }),
         },
-        scriptArgs: ['{bot:b}', ...(mode === 'knife' ? ['HITS=0'] : [])],
+        scriptArgs: ['{bot:b}', 'BEAT_TRACE=700', ...(mode === 'knife' ? ['HITS=0'] : [])],
         companions: [{
             suffix: 'b',
             preset: 'fresh_lumbridge',
@@ -200,7 +200,7 @@ export const SPECIALIST_GATHERING_EXTERNAL_CASES: BenchCase[] = [
         script: 'scripts/mining-specialist.ts',
         preset: 'fresh_lumbridge',
         presetConfig: FRESH_TUTORIAL_START,
-        scriptArgs: ['{bot:b}', 'IRON_BEAT=1', 'LIVE=1', 'CASTER={bot:c}'],
+        scriptArgs: ['{bot:b}', 'IRON_BEAT=1', 'LIVE=1', 'CASTER={bot:c}', 'BEAT_TRACE=4000'],
         companions: [
             { suffix: 'b', preset: 'fresh_lumbridge', presetConfig: helperBesideLumbridge(MINING_BEAT_SUPPLIES) },
             { suffix: 'c', preset: 'fresh_lumbridge', presetConfig: QUIET_CASTER },
