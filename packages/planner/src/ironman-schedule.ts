@@ -1815,7 +1815,7 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
     // An account for the Slayer board alone: the quests that open One Small Favour, Monkey Madness and Lost City, then Slayer.
     // The river gives the food, so the row needs no Cooking 99.
     'slay-board': { rows: {
-        'slayer-99': row => ({ ...work(LOST_CITY_TICKS)(row), requires: ['monkey-madness', 'shilo-village', 'knights-sword', 'rune-mysteries', 'wc-36-unlock', 'lundail-runes'] }),
+        'slayer-99': row => ({ ...setup(LOST_CITY_TICKS)(row), requires: ['monkey-madness', 'shilo-village', 'knights-sword', 'rune-mysteries', 'wc-36-unlock', 'lundail-runes'] }),
     } },
     // 38 laws at Lundail, and those of the later rows from Tutab inside Monkey Madness.
     'tutab-laws': { rows: { 'lundail-runes': row => ({ ...row, coins: { ...row.coins!, cost: Math.max(0, (row.coins!.cost ?? 0) - TUTAB_LAWS_LUNDAIL_COINS) } }),
