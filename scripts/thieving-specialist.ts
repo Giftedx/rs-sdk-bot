@@ -250,6 +250,9 @@ const msgMark = (m: { observationId?: number; tick: number }) => m.observationId
 const latestMark = (msgs: readonly { observationId?: number; tick: number }[], fallback: number) =>
     msgs.reduce((max, m) => Math.max(max, msgMark(m)), fallback);
 
+/** The stun of each pocket of the tiers above (pickpocket.dbrow stun_ticks). */
+const STUN_TICKS = 8;
+
 /** Runs Ardougne stun-relog pickpocketing from current Thieving level until goalLevel or stop/cap. */
 export async function runArdougneStunRelogThieving(opts: {
     main: Session;
@@ -257,7 +260,8 @@ export async function runArdougneStunRelogThieving(opts: {
     initialTicks?: number;
     goalLevel?: number;
     refill?: (session: Session, stop: () => boolean) => Promise<boolean>;
-    relogSession: (current: Session) => Promise<Session>;
+    /** Clears a stun with a relog. Without it the thief waits for the end of the stun: the board adds 6 ticks to each relog (relog-cost.ts). */
+    relogSession?: (current: Session) => Promise<Session>;
     isStopped: () => boolean;
     /** Ends the run with success before the goal level, for example at a coin target. */
     enough?: (s: Session) => boolean;
@@ -278,6 +282,7 @@ export async function runArdougneStunRelogThieving(opts: {
     let lastPickTarget = -1;
     let pickPending = false;
     let pickXpBefore = -1;
+    let stunUntil = 0;
     let stallCooldownUntil = 0;
     let prevHp = main.sdk.getState()?.player?.hp ?? 10;
     const loggedLevels = new Set<number>();
@@ -359,7 +364,20 @@ export async function runArdougneStunRelogThieving(opts: {
             lastPickTick = -99;
             continue;
         }
-        if (newMsgs.some(m => /you fail to pick|you've been stunned/i.test(m.text))) {
+        if (!opts.relogSession) {
+            // The script of the failed pick runs 2 more ticks, then the stun starts (thieving.rs2 fail_pick_pocket).
+            const failed = newMsgs.some(m => /you fail to pick/i.test(m.text)), stunned = newMsgs.some(m => /you've been stunned/i.test(m.text));
+            if (failed) stuns++;
+            // A click goes out one tick before the server reads it.
+            if (stunned) stunUntil = main.tick() + STUN_TICKS - 1;
+            else if (failed) stunUntil = main.tick() + 2;
+            if (main.tick() < stunUntil) {
+                pickPending = false;
+                lastPickTick = -99;
+                await waitTicks(main, 1);
+                continue;
+            }
+        } else if (newMsgs.some(m => /you fail to pick|you've been stunned/i.test(m.text))) {
             stuns++;
             pickPending = false;
             const bites = foodBitesCount(main);

@@ -1,14 +1,13 @@
 // Iron Man, new account to 99 Cooking with no supply from another player.
 // 1. Pickpocket men in Lumbridge for 60 coins. They pay the two boat fares.
 // 2. Sail Port Sarim, Musa Point, Brimhaven, Ardougne. Pickpocket warriors, guards and knights for the fish money.
-//    The food comes from the Baker's stall, 8 cakes at first and 4 at a time later (baker-tuck.ts).
+//    The food comes from the Baker's stall, 24 cakes at first and 8 at a time later (baker-tuck.ts).
 // 3. Sail back to Port Sarim with the coins.
 // 4. Chop normal logs beside Gerrant's shop, and cook his raw sardines on a fire inside the shop. Each sardine is 40 XP before the 25x rate at level 1 (cooking_generic.dbrow raw_sardine).
 // It starts at the step that the place and the coins of the account give, so a stopped run goes on where it stands.
 // Usage: bun scripts/ironman-cooking-specialist.ts <account> [CAP=7000]
 import { existsSync } from 'node:fs';
 import { disembark, sail } from '../packages/core/src/boat';
-import { relogSession } from '../packages/core/src/bot/relog';
 import { hasIronmanLossGate } from '../packages/core/src/ironman-loss-gate';
 import type { Session } from '../packages/core/src/inprocess';
 import { waitUntil } from '../packages/core/src/ticks';
@@ -289,8 +288,8 @@ if (import.meta.main) {
     const elapsed = () => done + Math.max(0, main.tick() - start);
     const stop = () => stopFlag || existsSync(`.practice/stop-${account}`) || existsSync('.practice/stop-all') || elapsed() >= cap;
     let loads = 0, nextCake = 0;
-    const firstLoad = Number(setting('CAKES', '8'));
-    const nextLoad = Number(setting('MORE_CAKES', '4'));
+    const firstLoad = Number(setting('CAKES', '24'));
+    const nextLoad = Number(setting('MORE_CAKES', '8'));
     // The thief goes back while he still holds food: at the end of it the Hitpoints floor takes over the clicks.
     const stealFood = async (s: Session, halt: () => boolean) => {
         const bites = foodBitesCount(s);
@@ -301,7 +300,7 @@ if (import.meta.main) {
         return got;
     };
     const thieve = async (enough: (s: Session) => boolean, food: boolean) => {
-        const r = await runArdougneStunRelogThieving({ main, cap, initialTicks: elapsed(), isStopped: () => stopFlag, relogSession: s => relogSession(s), enough, refill: food ? stealFood : undefined, noStallFood: true });
+        const r = await runArdougneStunRelogThieving({ main, cap, initialTicks: elapsed(), isStopped: () => stopFlag, enough, refill: food ? stealFood : undefined, noStallFood: true });
         main = r.session; done = r.totalTicks; start = main.tick();
         console.log(`THIEVE coins=${itemQty(main, COINS)} level=${r.finalLevel} relogs=${r.relogs} stuns=${r.stuns} attempts=${r.attempts}`);
     };
