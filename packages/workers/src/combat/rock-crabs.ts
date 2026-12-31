@@ -11,10 +11,11 @@ import { equipBatchFastOrBot } from './tick-combat';
 export const CRAB_BEACH = { x: 2706, z: 3720, level: 0 };
 export const CRABS: ReadonlySet<number> = new Set([1265, 1267]), CRAB_ROCKS: ReadonlySet<number> = new Set([1266, 1268]);
 export interface CrabTile { x: number; z: number }
-/** The rocks of the field, from its west edge (hobgoblins walk west of it) to the east, and three tiles south of it: the way out of the idle zones. */
-export const CRAB_SPOTS: readonly CrabTile[] = [[2681, 3727], [2684, 3720], [2687, 3724], [2694, 3724], [2700, 3718], [2701, 3728], [2703, 3716], [2704, 3727], [2705, 3725],
+/** The rocks of the field and three tiles south of it: the way out of the idle zones. */
+export const CRAB_SPOTS: readonly CrabTile[] = [[2694, 3724], [2700, 3718], [2701, 3728], [2703, 3716], [2704, 3727], [2705, 3725],
     [2708, 3719], [2711, 3715], [2712, 3719], [2712, 3725], [2715, 3729], [2716, 3721], [2719, 3719], [2700, 3702], [2706, 3702], [2712, 3702]].map(([x, z]) => ({ x: x!, z: z! }));
-const FIELD = 22;
+/** Water ends the field in the west: the rock at 2687,3724 is 19 tiles from the beach, and the way to it is 181 tiles long. */
+export const inCrabField = (t: CrabTile): boolean => t.x >= 2690 && far(t, CRAB_BEACH) <= 22;
 
 /**
  * The server's idle zones (Player.ts updateAfkZones): two squares of 21 tiles, around the last two tiles where the player left both. After
@@ -86,7 +87,7 @@ export function crabStep(seen: CrabSeen): CrabStep {
     const awake = nearest(me, crabs, SHOOT_FROM);
     if (awake) return { do: 'shoot', index: awake.index };
     const rock = nearest(me, rocks);
-    return rock ? { do: 'wake', index: rock.index, x: rock.x, z: rock.z } : { do: 'wait' };
+    return rock ? { do: 'wake', index: rock.index, x: rock.x, z: rock.z } : far(me, CRAB_BEACH) > 3 ? { do: 'back', x: CRAB_BEACH.x, z: CRAB_BEACH.z } : { do: 'wait' };
 }
 
 export interface CrabCamp { kills: number; shots: number; taken: number; ticks: number; idle: number; /** Ticks past the 3 of the bow: in a fight, and from the last shot at a crab to the first at the next. */ lateInFight: number; lateBetween: number; why: 'goal' | 'stop' | 'arrows' | 'ended' }
@@ -136,8 +137,8 @@ export async function shootCrabs(s: Session, o: { arrows: readonly number[]; goa
         const gained = s.sdk.getSkillXp('Ranged') ?? 0;
         if (gained > xp) { xp = gained; xpAt = now; }
         const npcs = (state.nearbyNpcs ?? []).map(n => ({ index: n.index, id: n.id, hp: n.hp, x: n.tileX ?? n.x, z: n.tileZ ?? n.z }));
-        const crabs = npcs.filter(n => CRABS.has(n.id) && n.hp !== 0), rocks = npcs.filter(n => CRAB_ROCKS.has(n.id) && far(n, CRAB_BEACH) <= FIELD);
-        const piles = (state.groundItems ?? []).filter(g => o.arrows.includes(g.id)).map(g => ({ id: g.id, x: g.x, z: g.z, count: g.count ?? 1 }));
+        const crabs = npcs.filter(n => CRABS.has(n.id) && n.hp !== 0 && inCrabField(n)), rocks = npcs.filter(n => CRAB_ROCKS.has(n.id) && inCrabField(n));
+        const piles = (state.groundItems ?? []).filter(g => o.arrows.includes(g.id) && inCrabField(g)).map(g => ({ id: g.id, x: g.x, z: g.z, count: g.count ?? 1 }));
         if (target !== undefined && !crabs.some(c => c.index === target)) { out.kills++; target = undefined; last = ''; }
         const spare = pack();
         if (spare && (count < LOW_QUIVER || (target === undefined && spare.count > 20))) {

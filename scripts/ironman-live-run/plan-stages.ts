@@ -550,7 +550,7 @@ export const RANGED_30_ARROW_STEP: RowStep = {
     skipIfOwnedIds: [882], skipIfOwnedMin: RANGED_30_ARROWS, skipAtLevel: { skill: 'Ranged', level: 30 },
 };
 /** The cakes and the arrows of a new account at the rock crabs (cut `ranged-board`). Hickton in Catherby sells both kinds of arrow. */
-const CRAB_CAKES = 4, CRAB_IRON_ARROWS = 120, CRAB_BRONZE_ARROWS = 500;
+const CRAB_CAKES = 4, CRAB_IRON_ARROWS = 120, CRAB_BRONZE_ARROWS = 480;
 const crabArrows = (id: number, count: number): RowStep => ({
     text: `scripts/route/shelf-buy.ts SHELF_SHOP=hicktons-archery-emporium SHELF_ITEM=${id} SHELF_COUNT=${count}`,
     trains: { skill: 'Ranged', level: 99 }, skipIfOwnedIds: [id], skipIfOwnedMin: count,
