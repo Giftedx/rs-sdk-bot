@@ -2237,6 +2237,13 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { position: { x, z, level: 0 }, skills: { ...PURSE_SKILLS, Herblore: 70 }, varps: { 80: 4, 175: stage }, inventory: [...inventory],
         bank: [{ id: 995, count: 25_000 }, ...PURSE_EXIT_RUNES] },
     })),
+    // The Iron Man Herblore board: an account with combat 3 and 10 Hitpoints after Jungle Potion. The first case is the
+    // loop at the wall alone to 99, the second one is the way through the cave of the jogres.
+    ...([['new-wall', 2850, 9478, 43, 99], ['new-way', 2824, 3120, 43, 45]] as const).map(([name, x, z, herblore, level]): BenchCase => ({
+      key: `extra:herb-purse-${name}`, script: 'scripts/route/herb-purse.ts', preset: 'fresh_lumbridge', scriptArgs: [`TARGET_LEVEL=${level}`, 'CAP=19000', 'EXIT=stay'], timeoutMs: 900_000,
+      pass: (s: string) => ok(s) && /"stop":"target"/.test(s), output: /RESULT .*"ticks":(\d+)/,
+      presetConfig: { position: { x, z, level: 0 }, skills: { Herblore: herblore }, varps: { 80: 4, 175: 12 }, inventory: [{ id: 995, count: 60 }] },
+    })),
     // A troll task from Chaeldar with no law runes, as live NotHaggis had it: the camp is reached on foot from Burthorpe.
     // The target is above the XP of the task, so the way back to a master is part of the ticks.
     ...([['', 57, 57], ['-short', 5, 26], ['-arena', 5, 26]] as const).map(([name, left, target]): BenchCase => ({

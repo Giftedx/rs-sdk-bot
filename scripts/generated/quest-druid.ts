@@ -21,6 +21,7 @@ const DOOR = { id: 2143, x: 2889, z: 9831 };                 // cauldrondoor (21
 const CAULDRON = { id: 2142, x: 2893, z: 9831 };             // cauldron_of_thunder
 const RAW = [2132, 2134, 2136, 2138];                        // beef, rat, bear, chicken
 const ENCH = [522, 523, 524, 525];
+const CABBAGE = 1965, CABBAGE_LOC = 1161;
 
 const KAQEMEEX_1_PLAN = ['R', 'R', 2472, 'R', 'R', 'R', 'R', 2471, 'R', 'R', 'R'] as const;
 const SANFEW_1_PLAN = ['R', 2461, 'R', 'R', 'R', 2462, 'R', 'R'] as const;
@@ -31,6 +32,18 @@ const q = await openQuest({ cap: 1500, burst: true });
 try {
     const herb0 = q.xp('Herblore');
     const inDungeon = () => (q.pos()?.worldZ ?? 0) > 9000;
+    // The two suits of armour hit an account of 10 Hitpoints on the way through the door. DRUID_CABBAGES=<count> takes food
+    // from the field beside Sanfew's house (maps/m45_53.jm2).
+    const pickCabbages = async () => {
+        const want = Number(process.env.DRUID_CABBAGES ?? 0);
+        for (let n = 0; n < want * 2 && q.cnt(CABBAGE) < want; n++) {
+            const l = q.findLoc(k => k.id === CABBAGE_LOC);
+            if (!l) { if (n === 0) { await q.walk('to cabbages', [{ x: 2903, z: 3420, tol: 2 }]); continue; } break; }
+            const before = q.cnt(CABBAGE);
+            await q.opLoc(l, q.opIndex(l, /pick/i));
+            await q.waitUntil(() => q.cnt(CABBAGE) > before, 8);
+        }
+    };
     const inside = () => inDungeon() && (q.pos()?.worldX ?? 0) >= 2889;
     const stage = async (): Promise<number> => {
         if (process.env.DRUID_FROM !== undefined || (q.s as { questFrom?: number }).questFrom !== undefined) return q.stageFrom('DRUID_FROM');
@@ -78,6 +91,7 @@ try {
         if (q.lvl() === 1) await q.climb('stairs down', () => q.locAt(STAIRS_TOP.x, STAIRS_TOP.z), /climb-down/i, () => q.lvl() === 0);
         if (!inDungeon()) {
             await digKit();
+            await pickCabbages();
             await q.walk('to dungeon ladder', [{ x: LADDER_DOWN.x + 1, z: LADDER_DOWN.z + 1, tol: 4 }]);
             await q.climb('ladder down', () => q.locAt(LADDER_DOWN.x, LADDER_DOWN.z), /climb-down/i, inDungeon);
         }

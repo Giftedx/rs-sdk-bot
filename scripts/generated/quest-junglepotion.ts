@@ -5,7 +5,9 @@
 // (trufitus.rs2:361-397), which sets the next get stage; 11 after the Rogues purse; the last talk queues completion
 // (:421-423). The herbs cannot come from a helper: a herb picked before its stage leaves the stage unchanged.
 import { openQuest } from './quest-lib';
+import { QUIET_WALL } from '../../packages/workers/src/bank-artisan/purse';
 import { leaveJogreCave } from './jogre-cave';
+import { quietWay } from './quiet-way';
 
 const TRUFITUS = { x: 2809, z: 3086 };
 const POTHOLE = { id: 2584, x: 2824, z: 3118 };            // pothole_cave_entrance, jump to 2830,9520
@@ -17,6 +19,15 @@ const HERBS: Array<[string, number, { x: number; z: number }, number, number]> =
     ['volencia moss', 2581, { x: 2851, z: 3035 }, 1531, 1532], // rock (m44_47)
     ['rogues purse', 2583, { x: 2869, z: 9517 }, 1533, 1534], // fungus covered cavern wall (m44_148)
 ];
+
+// JP_LOW_COMBAT=1: the quiet walk for an account that the jungle can kill. The way to the snake weed keeps clear of the
+// tribesmen (poison for 11, spawns 2771,3014 and 2773,3017 in maps/m43_47.jm2) and comes to the vine from the south, round
+// the west side of the village (the houses and fences close the middle). The
+// sito foil lies 7 tiles from a third one, and the purse comes from the wall that no jogre reaches.
+const SNAKE_WEED_WAY = [{ x: 2772, z: 3060 }, { x: 2789, z: 3042 }, { x: 2782, z: 3021 }, { x: 2779, z: 3009 }, { x: 2767, z: 3004 }, { x: 2761, z: 3010 }];
+const SITO_WAY = [{ x: 2786, z: 3067 }];
+const CAVE_IN = { x: 2831, z: 9521 };
+const LOW_COMBAT = process.env.JP_LOW_COMBAT === '1';
 
 const q = await openQuest({ cap: 3000, burst: true });
 try {
@@ -50,13 +61,17 @@ try {
         // Search the nearest full loc (the picked one turns empty for 100 ticks, :67-72).
         const full = () => q.findLoc(l => l.id === locId);
         if (!picked) {
-            await q.walk(`to ${label}`, [{ x: spot.x, z: spot.z, tol: 3 }]);
+            const way = !LOW_COMBAT ? undefined : i === 0 ? SNAKE_WEED_WAY : i === 2 ? SITO_WAY : cave ? [QUIET_WALL] : undefined;
+            if (way) await quietWay(q, `to ${label}`, way); else await q.walk(`to ${label}`, [{ x: spot.x, z: spot.z, tol: 3 }]);
             await q.step(`search ${label}`, () => { const l = full(); return l ? q.opLoc(l, 2) : q.waitTicks(1); }, () => q.has(unid), 12, 5);
         }
         if (q.dialogOpen()) await q.converse([], () => !q.dialogOpen(), 4);
         const unidSlot = q.slot(unid);
         if (unidSlot !== undefined) await q.s.direct({ type: 'useInventoryItem', slot: unidSlot, optionIndex: 1, reason: 'SDK' });
-        if (z() > 9000) await leaveJogreCave(q);
+        if (z() > 9000) {
+            if (LOW_COMBAT) await quietWay(q, 'out of the cave', [CAVE_IN], 1);
+            await leaveJogreCave(q);
+        } else if (LOW_COMBAT && (i === 0 || i === 2)) await quietWay(q, `back from ${label}`, [...(i === 0 ? SNAKE_WEED_WAY.slice(0, -1).toReversed() : []), { x: TRUFITUS.x - 1, z: TRUFITUS.z }], 3);
         // identify_herb (herblore.rs2:2-7) has 0 p_delay: walk back on the same tick instead of firing a duplicate same-tick OpHeld.
         else if (!q.near(TRUFITUS.x, TRUFITUS.z, 6)) await q.walk(`back from ${label}`, [{ x: TRUFITUS.x, z: TRUFITUS.z, tol: 5 }]);
         if (!q.has(clean)) await q.step(`identify ${label}`, () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(unid)!, optionIndex: 1, reason: 'SDK' }), () => q.has(clean), 4, 4);
