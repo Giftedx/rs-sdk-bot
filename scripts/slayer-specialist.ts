@@ -200,15 +200,18 @@ export function monsterGroups(combat: readonly [number, number], hits: readonly 
 }
 
 /** Plans the walks to all camps before the login. The levels open doors, and each set of open doors has its own plans. */
-export async function warmSlayerTrips(skills: Record<string, number> = { strength: 70 }): Promise<void> {
+export async function warmSlayerTrips(skills: Record<string, number> = { strength: 70 }, tools: readonly string[] = []): Promise<void> {
+    // The walk goes to the camp with the ids of its monsters, and a plan to the bare tile is another plan.
     // The camps of all tasks, from the altar of Lumbridge, from the door of Zanaris, from Chaeldar, from Camelot and from Turael.
     const turael = { x: 2931, z: 3536, level: 0 }, starts = [WARM_HUBS[0]!, { x: 3201, z: 3169, level: 0 }, CHAELDAR_TILE, WARM_HUBS[2]!];
-    const camps = [...Object.values(ALL_SLAYER_CAMPS), ...Object.values(STRONG_SLAYER_CAMPS)].map(c => ({ x: c.x, z: c.z, level: c.level }));
-    const purse = ['dramen_staff', 'necklace_of_minigames_8', 'lawrune', 'airrune', 'waterrune', 'earthrune', 'firerune'];
+    const camps = [...Object.values(ALL_SLAYER_CAMPS), ...Object.values(STRONG_SLAYER_CAMPS)];
+    const purse = [...tools, 'dramen_staff', 'necklace_of_minigames_8', 'lawrune', 'airrune', 'waterrune', 'earthrune', 'firerune'];
     // One pair of levels for each set of deadly monsters, from the last tasks back to the end of the duels.
     for (const who of monsterGroups([126, 81], [99, 45])) {
         await warmRoutePlans([...WARM_HUBS.map(to => [turael, to] as const), ...starts.map(from => [from, turael] as const), ...camps.map(to => [turael, to] as const)], purse, { ...who, skills, coins: 15_000 });
         await warmRoutePlans(starts.flatMap(from => camps.map(to => [from, to] as const)), purse, { ...who, skills, coins: 15_000 });
+        // The pack can hold the pass of the Kharidian Desert, which opens the camps behind the gate.
+        if (tools.length) await warmRoutePlans(camps.map(to => [turael, to] as const), [...purse, 'shantay_pass'], { ...who, skills, coins: 15_000 });
     }
     await warmRoutePlans();
 }

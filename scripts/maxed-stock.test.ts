@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import { MAXED_BANK_KIT, MAXED_START_KIT } from '../packages/workers/src/logistics/maxed-kit';
 import { MAXED_SPECIALIST_SUPPLIES } from '../packages/planner/src/specialists';
+import { chargePack } from './maxed-specialist';
 import { maxedBars, maxedGems, maxedHerbs } from './maxed-stock';
 
 /** Superheat makes about 96 iron bars on the way from Magic 53 to 75. */
@@ -21,4 +22,11 @@ test('the kit covers the gems, the herbs and the bars of the job lists', () => {
 test('the supply list of the board has each item of the kit', () => {
     const listed = new Set(MAXED_SPECIALIST_SUPPLIES.map(s => s.itemId));
     expect([...kit.keys()].filter(id => !listed.has(id))).toEqual([]);
+});
+
+test('the pack for Charge has 14 spare casts, and takes no more blood runes than the bank has', () => {
+    const blood = (xp: number, banked: number) => chargePack(xp, banked).find(i => i.id === 565)!.amount;
+    // 998,458 XP at 4,500 a cast: 148,458 XP are 33 casts, and 14 more make 47 casts of 3 runes.
+    expect(blood(850_000, 570)).toBe(141);
+    expect(blood(850_000, 120)).toBe(120);
 });

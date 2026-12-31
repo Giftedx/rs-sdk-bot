@@ -17,6 +17,9 @@ import { hasStopFile } from '../packages/core/src/practice-paths';
 import { warmRoutePlans } from '../packages/core/src/route-plan';
 import { waitTicks, waitUntil } from '../packages/core/src/ticks';
 import { xpForLevel } from '../packages/planner/src/curve';
+import { rechargePrayerNearest } from '../packages/core/src/altar';
+import { PRAYER_ALTARS } from '../packages/core/src/altar-catalog';
+import { getWorld } from '../packages/core/src/bot';
 import { DUEL_RANGED_ENV } from '../packages/planner/src/specialists';
 import { withdrawItemsBatchFast } from '../packages/workers/src/bank-artisan/burst';
 import { equipBatchFastOrBot, unequipBatchFastOrBot } from '../packages/workers/src/combat/tick-combat';
@@ -50,8 +53,8 @@ const OPENING: BankOpening = {
 /** The bows of the duels, the ring to the Duel Arena and the glory back. */
 export const MAXED_DUEL_PACK = items([[841, 1], [857, 1], [861, 1], [884, 500], [892, 1500], [1731, 1], [2552, 1], [1712, 1]]);
 /** The long walks of the quest legs, whose first plan holds a tick for more than 0.2 s. */
-const LONG_WALKS = [[[3222, 3219], [3259, 3382]], [[3222, 3219], [2749, 3497, 1]], [[3222, 3219], [2694, 3461]], [[3222, 3219], [2617, 3308]], [[3222, 3219], [2607, 3209]],
-    [[3092, 3244], [2566, 3197]], [[3308, 3120], [2522, 3494]], [[2884, 3398], [2889, 3509, 1]], [[2884, 3398], [2617, 3308]], [[2931, 3536], [3095, 3469]], [[2442, 4429], [2511, 3494]]] as const;
+const LONG_WALKS = [[[3222, 3218], [3243, 3208]],
+    [[3092, 3244], [2566, 3197]], [[3308, 3120], [2522, 3494]], [[2884, 3398], [3259, 3382]], [[2931, 3536], [3095, 3469]], [[2442, 4429], [2511, 3494]]] as const;
 /** The planner makes other legs for another purse and for other teleport items, so each walk is planned with its pack. */
 const RUNES = ['airrune', 'firerune', 'waterrune', 'staff_of_fire'], KEYS = ['dramen_staff', 'lawrune', 'airrune', 'firerune', 'dusty_key'];
 const LATE = { magic: 99, ranged: 99, strength: 60, agility: 99, mining: 99, fishing: 99 };
@@ -61,8 +64,12 @@ const WALK_PACKS: readonly { from: readonly number[]; items: readonly string[]; 
 ];
 const tile = ([x, z, level = 0]: readonly [number, number, number?]) => ({ x, z, level });
 const BLOOD_RUNE = 565, CHARGE_XP = 180 * 25;
-/** One cast of Charge takes 3 blood runes. The pack has the runes up to Magic 99, and 2 casts more. */
-const chargePack = (magicXp: number) => magePack.map(i => i.id === BLOOD_RUNE ? { ...i, amount: 3 * (Math.ceil((xpForLevel(99) - magicXp) / CHARGE_XP) + 2) } : i);
+/**
+ * One cast of Charge takes 3 blood runes. A long fight with Kolodion takes more blood runes than its XP saves, and 2 spare casts were too few
+ * in one of six runs. So the pack has 14 spare casts, or all blood runes of the bank.
+ */
+export const chargePack = (magicXp: number, banked: number) => magePack.map(i => i.id === BLOOD_RUNE
+    ? { ...i, amount: Math.min(banked, 3 * (Math.ceil((xpForLevel(99) - magicXp) / CHARGE_XP) + 14)) } : i);
 /** Only food goes into the Wilderness, so a death there costs the way back and nothing else. */
 export const MAXED_WILD_FOOD = items([[385, 12]]);
 /** From the bank of Edgeville to the gate of the Wilderness course. */
@@ -145,6 +152,12 @@ const kit: Play = async (s, stop) => {
 };
 
 const worker = (name: string, script: string, args: string[] = [], env: Record<string, string> = {}): Leg => ({ name, script, args, env });
+/** The key trip ends with no points and with the runes of the Varrock Teleport. One named altar needs one plan, and the search over all altars holds a tick for 1.5 s. */
+async function prayAtVarrock(s: Session): Promise<string> {
+    const altar = await rechargePrayerNearest(s, await getWorld(), { altars: PRAYER_ALTARS.filter(a => a.name === 'Varrock South-East Chaos Altar') });
+    if (!altar.ok) throw Error('altar ' + altar.detail);
+    return `prayer=${altar.after}`;
+}
 const quest = (name: string, env: Record<string, string> = {}) =>
     worker(name, 'scripts/aio-quester.ts', ['sweep', name], { QUEST_SWEEP_STRICT_SOURCES: '1', ...env });
 const opening = (step: OpeningStep): Leg => ({ name: step, cap: 4_000, play: (s, stop, cap) => bankOpening(s, stop, cap, OPENING, step) });
@@ -163,7 +176,7 @@ export const MAXED_LEGS: readonly Leg[] = [
     quest('arena'),
     { name: 'knight-pack', cap: 320, play: knightPackLeg },
     worker('knights', 'scripts/aio-skiller.ts', ['thieving', 'knights', 'TARGET_LEVEL=99', 'TICKS=6000', 'STUN_RELOG=0', 'STUN_SUPERHEAT_IRON=to80']),
-    { name: 'charge', cap: 1_600, play: (s, stop, cap) => chargeLeg(s, stop, s.tick() + cap, chargePack(s.sdk.getSkillXp('Magic') ?? 0)) },
+    { name: 'charge', cap: 1_600, play: (s, stop, cap) => chargeLeg(s, stop, s.tick() + cap, banked => chargePack(s.sdk.getSkillXp('Magic') ?? 0, banked(BLOOD_RUNE))) },
     quest('desertrescue', { TOURIST_TRAP_PICKS: 'agility,agility', TOURIST_TRAP_STRENGTH: '1' }),
     quest('waterfall'),
     worker('mine', 'scripts/route/zoo-iron.ts', ['99']),
@@ -172,9 +185,10 @@ export const MAXED_LEGS: readonly Leg[] = [
     { name: 'to-course', cap: 900, play: toCourse },
     worker('agility', 'scripts/aio-skiller.ts', ['agility', 'order', 'wilderness', '99', 'AGI_POTION=0', 'AGI_MAX_LAPS=100', 'AGI_MAX_TICKS=8500', 'AGI_PROGRESS_TICKS=150', 'AGI_ENTRY_TICKS=400']),
     { name: 'ridge-exit', cap: 600, play: ridgeExitLeg },
-    quest('zanaris'),
+    quest('zanaris', { QUEST_PRAYER_POTION: '1' }),
     { name: 'slayer-pack', cap: 400, play: slayerPackLeg },
     worker('dusty-key', 'scripts/aio-quester.ts', ['dusty-key']),
+    { name: 'pray', cap: 300, play: prayAtVarrock },
     worker('slayer', 'scripts/route/slayer-training.ts', ['99', 'CAP=150000'], { SLAYER_VIALS_FIRST: '1' }),
 ];
 
@@ -209,10 +223,10 @@ async function runLegs(account: string): Promise<void> {
     for (const key of ['CAP', 'TARGET']) delete process.env[key];
     const from = process.env.MAXED_FROM ?? MAXED_LEGS[0]!.name, until = process.env.MAXED_UNTIL ?? 'slayer';
     const done = readDone(account).slice(), held = holdAccount(account, { danger });
-    await warmSlayerTrips(LATE);
+    await warmSlayerTrips(LATE, ['rope', 'glarials_amulet_waterfall_quest', 'dusty_key']);
     const walks = LONG_WALKS.map(([a, b]) => [tile(a), tile(b)] as const);
     // The key trip ends with no Prayer points. Combat 80 to 90 with Hitpoints 60 to 96: the levels from the end of the Ranged leg to the first Slayer task.
-    for (const w of WALK_PACKS) for (const who of w.drained ? monsterGroups([90, 85], [92, 78], 0) : monsterGroups([88, 80], [96, 60])) {
+    for (const w of WALK_PACKS) for (const who of w.drained ? monsterGroups([90, 85], [92, 45], 0) : monsterGroups([88, 80], [96, 60])) {
         await warmRoutePlans(walks.filter(([from]) => w.from.some(x => x === from.x)), w.items, { ...who, coins: w.coins, prayer: w.drained ? 0 : 90, skills: w.skills });
     }
     let total = 0;

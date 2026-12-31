@@ -36,6 +36,7 @@ import { withdrawItemsBatchFast } from '../../packages/workers/src/bank-artisan/
 import { equipBatchFastOrBot, unequipBatchFastOrBot } from '../../packages/workers/src/combat/tick-combat';
 import { castTeleport } from '../../packages/workers/src/runecraft/teleport-loop';
 import { rechargePrayerNearest } from '../../packages/core/src/altar';
+import { PRAYER_ALTARS } from '../../packages/core/src/altar-catalog';
 import { getWorld } from '../../packages/core/src/bot';
 import { openBankOrChest } from '../../packages/core/src/bank-trip';
 import { carrierAltar } from '../../packages/workers/src/runecraft/altars';
@@ -1080,7 +1081,8 @@ export async function impLeg(main: Session, stop: () => boolean, left: number): 
 }
 
 /** Ardougne bank, the Mage Arena, Charge to 99 and the altar of Lumbridge. */
-export async function chargeLeg(main: Session, stop: () => boolean, deadline: number, pack: readonly { id: number; amount: number }[] = magePack): Promise<void> {
+export async function chargeLeg(main: Session, stop: () => boolean, deadline: number,
+    wanted: readonly { id: number; amount: number }[] | ((banked: (id: number) => number) => readonly { id: number; amount: number }[]) = magePack): Promise<void> {
     const start = main.tick();
     await walkWaypointsSafe(main, [[2654, 3283, 2]], stop);
     const worn = main.sdk.getEquipment().filter(item => item.id !== 1387);
@@ -1092,6 +1094,7 @@ export async function chargeLeg(main: Session, stop: () => boolean, deadline: nu
     if (!await unequipBatchFastOrBot(main, worn, { stop })) throw Error('Mage Arena equipment still worn');
     console.log(`MAGE_BANK occupied=${occupied} removed=${worn.map(i => i.id)}`);
     await depositAllOpenBank(main, meter(main, 'Magic'), stop);
+    const pack = typeof wanted === 'function' ? wanted(id => main.sdk.getState()?.bank?.items.find(b => b.id === id)?.count ?? 0) : wanted;
     const take = await withdrawItemsBatchFast(main, pack, { stop });
     const missing = pack.filter(i => countId(main, i.id) !== i.amount);
     if (!take.ok || missing.length) throw Error('Mage pack ' + JSON.stringify({ take, missing }));
@@ -1107,7 +1110,7 @@ export async function chargeLeg(main: Session, stop: () => boolean, deadline: nu
     console.log(`CHARGE bank=${bank - start} arena=${arena - bank} charge=${main.tick() - arena}`);
     if (!await castTeleport(main, { spell: 'magic:lumbridge_teleport', x: 3222, z: 3218 }, stop)) throw Error('Mage Arena exit');
     // Kolodion leaves about 22 points. The guard spares them, and the captain of The Tourist Trap wins (hosted run 52912840985).
-    const prayed = main.tick(), altar = await rechargePrayerNearest(main, await getWorld());
+    const prayed = main.tick(), altar = await rechargePrayerNearest(main, await getWorld(), { altars: PRAYER_ALTARS.filter(a => a.name === 'Lumbridge Church Altar') });
     console.log(`CHURCH ok=${altar.ok} ticks=${main.tick() - prayed} ${altar.detail}`);
     if (!altar.ok) throw Error('Lumbridge altar ' + altar.detail);
 }
