@@ -1804,6 +1804,12 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
         'holy-grail': ({ coins: _, minLevel: _levels, ...row }) => row,
         'pray-finish': row => ({ ...row, requires: ['holy-grail'], train: { ...row.train!, xpPerTick: { ...row.train!.xpPerTick, floor: 31, realistic: 31 } } }),
     } },
+    // An account for the Smithing board alone: the two lamps of One Small Favour and its weather vane in place of the iron
+    // (plan-stages.ts smith-lamps). The rate is the XP that is left after the two desert picks over the ticks of the row.
+    'smith-lamps': { rows: {
+        'smith-iron-furnace': ({ side: _side, setupTicks: _setup, ...row }) => ({ ...row, train: { ...row.train!, xpPerTick: { floor: 40, realistic: 38, evidence: 'ESTIMATE',
+            source: 'extra:favour-iron-smith (hosted run 52912554287): 4,957 to 6,380 ticks for the quest, and about 6,000 on paper for the quests that open it' } } }),
+    } },
     // 38 laws at Lundail, and those of the later rows from Tutab inside Monkey Madness.
     'tutab-laws': { rows: { 'lundail-runes': row => ({ ...row, coins: { ...row.coins!, cost: Math.max(0, (row.coins!.cost ?? 0) - TUTAB_LAWS_LUNDAIL_COINS) } }),
         'monkey-madness': row => ({ ...row, coins: { ...row.coins!, cost: (row.coins!.cost ?? 0) + TUTAB_LAWS_MM_COINS } }) } },

@@ -906,6 +906,7 @@ const LATE_LAW_STEP: RowStep = {
 /** One Small Favour with both reward lamps on Slayer (scripts/generated/quest-favour.ts). LAMP_SKILL names the skill, and its level must be 30 or more. */
 export const FAVOUR_STEP_TEXT = 'scripts/generated/quest-favour.ts LAMP_SKILL=slayer';
 export const FAVOUR_RUNECRAFT_STEP = 'scripts/generated/quest-favour.ts LAMP_SKILL=runecraft';
+export const FAVOUR_SMITHING_STEP = 'scripts/generated/quest-favour.ts LAMP_SKILL=smithing';
 
 /** The workers for each planner row id. */
 export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
@@ -2031,6 +2032,12 @@ const agilityTo99 = (spec: StepRow): StepRow => (spec.steps.includes(AGILITY_99_
 export const AGILITY_25_STEP: RowStep = {
     text: 'scripts/aio-skiller.ts agility order gnome 25 AGI_POTION=0 AGI_MAX_TICKS=4000 AGI_END_GROUND=1', trains: { skill: 'Agility', level: 25 }, onGnomeCourse: true,
 };
+/** The gnome course to the ladder of One Small Favour (favour_ladder_agility). Shilo Village needs 32 of it. */
+export const AGILITY_36_STEP: RowStep = {
+    text: 'scripts/aio-skiller.ts agility order gnome 36 AGI_POTION=0 AGI_MAX_TICKS=4000 AGI_END_GROUND=1', trains: { skill: 'Agility', level: 36 },
+};
+/** The coins of One Small Favour at Crafting 25 to 40: the fares, and the landing lights whose gems break at 500 coins each. */
+const LAMP_COINS = 3_000;
 /** Fishing 74 to 99 and Cooking 99 at the Lumbridge river, with the cooks on fires of its own beside it (research/gathering-tricks.md). */
 const RIVER_FISH = 'scripts/aio-skiller.ts fishing staged fly 4000 30000 FISH_KNIFE=1 FISH_BANK=lumbridge FISH_UNTIL_LEVEL=99 FISH_COOK_99=1';
 /** The rod and the feathers of that row. Gerrant is on the way from the boat to the Wizards' Tower, and the bank stop for the
@@ -2190,6 +2197,25 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
             { text: `scripts/route/stall-cakes.ts ${YARD_CAKES} BANK_PACK=1`, trains: { skill: 'Prayer', level: 99 }, skipIfOwnedIds: [1891, 1901], skipIfOwnedMin: YARD_CAKES_LEAST },
             { text: `scripts/route/bone-yard.ts 99 CAP=26000 FOOD_PACK=${YARD_CAKES} YARD_ARMOUR=1 YARD_ONLY=1`, trains: { skill: 'Prayer', level: 99 } },
         ] }),
+    },
+    // An account that plays for Smithing 99 alone: the quests that open One Small Favour, then both of its lamps, in place of the
+    // iron. Sheep Shearer and its wool give Crafting 25, Druidic Ritual gives Herblore 28, and the gnome course gives Agility 36.
+    // The furnace loop stays behind them for the XP that an account with one Smithing pick in the desert still lacks.
+    'smith-lamps': {
+        'smith-iron-furnace': spec => ({
+            ...spec, fundingBank: 'nearest',
+            steps: [
+                quester('runemysteries', 'Rune Mysteries Quest'),
+                ...(PLAN_ROWS['sheep-shearer'] as StepRow).steps,
+                sweep('druid', 'Druidic Ritual'),
+                AGILITY_36_STEP,
+                ...(PLAN_ROWS['shilo-village'] as StepRow).steps.filter(s => s !== SHILO_VIAL_STEP),
+                { text: FAVOUR_SMITHING_STEP, trains: { skill: 'Smithing', level: 99 }, needsQuests: FAVOUR_QUESTS, tries: 2, mustPass: true, coins: LAMP_COINS },
+                ...spec.steps.map(({ trainsOutputs: _, ...step }) => step),
+            ],
+            evidence: 'extra:smith-lamps-row plays the row from the state of a live account at its furnace, and extra:favour-iron-smith the quest alone',
+            checkSaves: smithCheck('smith-iron-furnace', 0, 0),
+        }),
     },
     // The nails and the adamant axe come from the mine under the Grand Tree, where that quest ends, and from the anvil of
     // Varrock on the way to the willows. The Mining Guild trip after The Knight's Sword goes, and the bank stop for the next
