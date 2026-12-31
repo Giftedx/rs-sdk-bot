@@ -33,6 +33,8 @@ export async function prepareCaster(s: Session, stop: () => boolean): Promise<vo
 async function run([helper, miner, , cap = '6000', stopFile]: string[]): Promise<void> {
     if (!helper || !miner) throw Error('usage: bun scripts/companion-caster.ts <helper> <miner>|--prepare [post] [cap] [stopFile]');
     let stopped = false;
+    // The helper stands still for about 1,000 ticks. The default stall limit is 900.
+    process.env.STALL_TICKS ??= '3000';
     const s = await openBot(helper, { onStop: async () => { stopped = true; } });
     const t0 = s.tick();
     const stop = () => stopped || s.tick() - t0 >= Number(cap) || existsSync(`.practice/stop-${helper}`) || (!!stopFile && existsSync(stopFile));

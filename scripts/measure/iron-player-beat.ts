@@ -3,7 +3,7 @@
 // The miner's and the helper's loops are in packages/workers/src/gather/iron-beat-run.ts.
 import { finish } from '../../packages/core/src/bot';
 import { waitTicks } from '../../packages/core/src/ticks';
-import { enterMine, IronBeatCaster, MEET, readyMiner, runIronBeat, settleCaster } from '../../packages/workers/src/gather/iron-beat-run';
+import { enterMine, IronBeatCaster, MEET, readyMiner, runIronBeat } from '../../packages/workers/src/gather/iron-beat-run';
 import { openHelperAndMain, walkWaypointsSafe } from '../gathering-specialist-lib';
 import { wearCasterArmour } from '../companion-caster';
 
@@ -19,7 +19,6 @@ let ok = false, detail = '', end = Infinity;
 const stop = () => stopped() || main.tick() >= end;
 try {
     await wearCasterArmour(helper);
-    await settleCaster(helper, stop);
     await readyMiner(main);
     const caster = new IronBeatCaster(helper, main.name), link = { cast: () => void caster.cast(), close: () => {} };
     const off = helper.onTick(() => void caster.step());

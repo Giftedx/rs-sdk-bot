@@ -5,7 +5,7 @@ import { xpForLevel } from '../packages/planner/src/curve';
 import { finish, openBot } from '../packages/core/src/bot';
 import type { Session } from '../packages/core/src/inprocess';
 import { miningProfiles, MINING_SITES, incidentalMiningGems, runRotationMining, siteTiles } from '../packages/workers/src/gather';
-import { dialCaster, enterMine, IronBeatCaster, leaveMine, MEET, readyMiner, runIronBeat, settleCaster, type CasterLink } from '../packages/workers/src/gather/iron-beat-run';
+import { dialCaster, enterMine, IronBeatCaster, leaveMine, MEET, readyMiner, runIronBeat, type CasterLink } from '../packages/workers/src/gather/iron-beat-run';
 import { wearCasterArmour } from './companion-caster';
 import {
     openHelperAndMain,
@@ -197,7 +197,6 @@ if (import.meta.main) {
         process.env.STALL_TICKS ??= '3000';
         caster = await openBot(process.env.CASTER, {});
         await wearCasterArmour(caster);
-        await settleCaster(caster, () => false);
     }
     const { main, helper, stopped } = await openHelperAndMain(account, helperName);
     const t0 = main.tick();

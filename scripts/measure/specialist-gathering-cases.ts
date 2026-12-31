@@ -137,6 +137,13 @@ const externalCase = (skill: string, supplies: Readonly<Record<number, number>>,
     output,
 });
 
+/** The helper of the iron mine as `companion-caster.ts --prepare` leaves it: no monster hunts it (iron-beat-run.ts settleCaster). */
+export const QUIET_CASTER: SaveConfig = {
+    position: { x: 3130, z: 3771, level: 0 },
+    inventory: expandSupplyInventory(CASTER_KIT),
+    quiet: [{ x: 3112, z: 3767 }, { x: 3123, z: 3771 }],
+};
+
 export const SPECIALIST_GATHERING_EXTERNAL_CASES: BenchCase[] = [
     externalCase('fletching', FLETCHING_SPECIALIST_SUPPLIES, /\bticks=(\d+)/),
     externalCase('fishing', FISHING_SPECIALIST_SUPPLIES, /\bticks=(\d+)/),
@@ -180,10 +187,7 @@ export const SPECIALIST_GATHERING_EXTERNAL_CASES: BenchCase[] = [
         companions: [{
             suffix: 'b',
             preset: 'fresh_lumbridge',
-            presetConfig: {
-                position: { x: 3117, z: 3767, level: 0 },
-                inventory: expandSupplyInventory(CASTER_KIT),
-            },
+            presetConfig: QUIET_CASTER,
         }],
         engineEnv: { SIM_LIVE_CROWD: '1' },
         pass: stdout => /^RESULT ok /m.test(stdout),
@@ -199,10 +203,21 @@ export const SPECIALIST_GATHERING_EXTERNAL_CASES: BenchCase[] = [
         scriptArgs: ['{bot:b}', 'IRON_BEAT=1', 'LIVE=1', 'CASTER={bot:c}'],
         companions: [
             { suffix: 'b', preset: 'fresh_lumbridge', presetConfig: helperBesideLumbridge(MINING_BEAT_SUPPLIES) },
-            { suffix: 'c', preset: 'fresh_lumbridge', presetConfig: { position: { x: 3117, z: 3767, level: 0 }, inventory: expandSupplyInventory(CASTER_KIT) } },
+            { suffix: 'c', preset: 'fresh_lumbridge', presetConfig: QUIET_CASTER },
         ],
         engineEnv: { SIM_LIVE_CROWD: '1' },
         pass: specialistPass,
+        timeoutMs: 600_000,
+        output: /\bticks=(\d+)/,
+    },
+    {
+        key: 'extra:iron-caster-prepare',
+        script: 'scripts/companion-caster.ts',
+        preset: 'fresh_lumbridge',
+        presetConfig: { position: { x: 3223, z: 3222, level: 0 }, inventory: expandSupplyInventory({ ...CASTER_KIT, 1712: 1 }) },
+        scriptArgs: ['--prepare'],
+        engineEnv: { SIM_LIVE_CROWD: '1' },
+        pass: stdout => /^RESULT ok helper ready/m.test(stdout),
         timeoutMs: 600_000,
         output: /\bticks=(\d+)/,
     },

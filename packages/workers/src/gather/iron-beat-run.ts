@@ -14,7 +14,6 @@ export const IRON_BEAT_ROCKS: readonly Spot[] = [[3099, 3765], [3099, 3766], [30
 export const MEET: Spot = { x: 3126, z: 3767 }, START: Spot = { x: 3100, z: 3767 };
 /** CAST_FROM is 7 tiles from the last rock, the reach of a shortbow: the miner turns to the helper after a hit and does not walk. */
 export const MEET_FROM: Spot = { x: 3117, z: 3767 }, CAST_FROM: Spot = { x: 3107, z: 3767 };
-const EAST: Spot = { x: 3139, z: 3760 };
 const KNIFE = 946, LOG = 1511, IRON_ORE = 440, IRON_ROCKS = [2092, 2093], AIR_RUNE = 556, MIND_RUNE = 558, FOOD = [385, 379, 361];
 /** npc_check_notcombat and the hunt: a monster may start a fight on the 8th tick after the last cast. */
 const LOCK_TICKS = 7;
@@ -48,16 +47,17 @@ export class AfkSquares {
     get last(): Spot | undefined { return this.squares[0]; }
 }
 
-/** The tile 11 steps from the last square's centre from which MEET_FROM is 11 steps too, or undefined. */
-export function squareStep(last: Spot): Spot | undefined {
-    if (last.x < MEET_FROM.x + 11 || last.x > MEET_FROM.x + 22) return undefined;
-    const x = MEET_FROM.x + 11;
-    return [last.z - 11, last.z + 11].map(z => ({ x, z })).filter(s => Math.abs(s.z - MEET_FROM.z) <= 8)
-        .sort((a, b) => Math.abs(a.z - MEET_FROM.z) - Math.abs(b.z - MEET_FROM.z))[0];
+/** The middle of the helper's tiles CAST_FROM and MEET_FROM. A square with its centre within 4 tiles of it holds both. */
+const HOME: Spot = { x: 3112, z: 3767 };
+/** Tiles 11 steps apart in x: each one starts a new square. `last` is the centre of the newest square, east of the mine. */
+export function squareSteps(last: Spot): { mid: Spot; home: Spot; wait: Spot } | undefined {
+    const mid = { x: last.x - 11, z: Math.max(last.z - 11, Math.min(last.z + 11, 3771)) }, home = { x: mid.x - 11, z: HOME.z };
+    if (Math.abs(home.x - HOME.x) > 3 || Math.abs(mid.z - HOME.z) > 6) return undefined;
+    return { mid, home, wait: { x: mid.x + 7, z: mid.z } };
 }
 
-/** Waits near the mine until no monster hunts the helper, and leaves it at MEET_FROM. The helper comes from the east side of the mine. */
-export async function settleCaster(s: Session, stop: () => boolean, log: (line: string) => void = console.log): Promise<void> {
+/** Waits near the mine until no monster hunts the helper, and leaves it at the quiet tile east of the mine. The helper comes from the east side. */
+export async function settleCaster(s: Session, stop: () => boolean, log: (line: string) => void = console.log): Promise<Spot> {
     // The save can hold older squares, but a teleport or the first login makes a new one, and two walks of 24 tiles replace both.
     const afk = new AfkSquares();
     let seen = -1;
@@ -69,23 +69,34 @@ export async function settleCaster(s: Session, stop: () => boolean, log: (line: 
         }
         return cheb(pos(s) ?? MEET, to) === 0;
     };
+    const pace = (run: boolean) => s.direct({ type: 'clickComponent', componentId: run ? 153 : 152, reason: 'SDK' });
     try {
         await retaliate(s, false);
-        for (let tries = 0; tries < 8 && !stop(); tries++) {
-            // Two squares far from the last ones first, so the next squares are known. Then one step of 11 tiles for each square.
-            await reach({ x: EAST.x + 24, z: EAST.z - 12 }, true);
-            await reach({ x: EAST.x - tries, z: EAST.z }, true);
-            const from = afk.last, mid = from && squareStep(from);
-            if (!from || !mid) { log(`CASTER squares again: last=${JSON.stringify(from)}`); continue; }
-            await s.direct({ type: 'clickComponent', componentId: 152, reason: 'SDK' });
-            const placed = await reach(from, false) && await reach(mid, false) && cheb(afk.last!, mid) === 0 && await reach(MEET_FROM, false) && cheb(afk.last!, MEET_FROM) === 0;
-            await s.direct({ type: 'clickComponent', componentId: 153, reason: 'SDK' });
+        for (let tries = 0; tries < 12 && !stop(); tries++) {
+            await reach({ x: 3160 - tries, z: 3748 }, true);
+            await reach({ x: 3136, z: 3760 }, true);
+            // Walk on until the newest square starts at a tile from which the next two fall right.
+            let steps = afk.last && squareSteps(afk.last);
+            for (let x = 3135; !steps && x >= 3130 && !stop(); x--) { await reach({ x, z: 3760 }, false); steps = afk.last && squareSteps(afk.last); }
+            if (!steps) { log(`CASTER squares again: last=${JSON.stringify(afk.last)}`); continue; }
+            const from = afk.last!;
+            await pace(false);
+            const placed = await reach(from, false) && await reach(steps.mid, false) && await reach(steps.home, false)
+                && cheb(afk.squares[0]!, steps.home) <= 1 && cheb(afk.squares[1]!, steps.mid) <= 1;
+            await pace(true);
             if (!placed) { log(`CASTER squares again: ${JSON.stringify(afk.squares)}`); continue; }
-            const wait = { x: mid.x + 5, z: mid.z };
-            await reach(wait, true);
-            log(`CASTER waits at ${wait.x},${wait.z} squares=${JSON.stringify(afk.squares)}`);
-            for (let i = 0; afk.count < AFK_COUNT && i < 1_200 && !stop(); i++) { await eat(s); await waitTicks(s, 1); }
-            if (afk.count >= AFK_COUNT && await reach(MEET_FROM, true)) return;
+            await reach(steps.wait, true);
+            log(`CASTER waits at ${steps.wait.x},${steps.wait.z} squares=${JSON.stringify(afk.squares)}`);
+            for (let i = 0; i < AFK_COUNT + 20 && !stop(); i++) { await eat(s); await waitTicks(s, 1); }
+            // The proof: monsters walk beside the helper for 60 ticks and leave it alone.
+            const hit = () => (s.sdk.getState()?.combatEvents ?? []).some(e => e.type === 'damage_taken' && e.tick > proof);
+            const proof = s.tick();
+            await reach(CAST_FROM, true);
+            const hurt = await waitUntil(s, () => hit() || stop(), { timeoutTicks: 60 });
+            await reach(steps.wait, true);
+            if (stop()) break;
+            if (!hurt) return steps.wait;
+            log('CASTER a monster hit the helper: squares again');
         }
         throw Error('the helper found no quiet square');
     } finally { if (typeof off === 'function') off(); }
@@ -103,6 +114,7 @@ export class IronBeatCaster {
     private castTick = -99;
     private xp = 0;
     private landed = false;
+    private was?: Spot;
     private readonly spell = componentId('magic:wind_strike');
 
     constructor(readonly s: Session, readonly miner: string) { this.xp = s.sdk.getSkillXp('Magic') ?? 0; }
@@ -125,6 +137,10 @@ export class IronBeatCaster {
         if (!at) return;
         if (xp > this.xp) { this.xp = xp; this.landed = true; }
         await eat(this.s);
+        // A miner that still walks does not turn to the helper, so the first cast waits until it stands.
+        const stands = !!t && !!this.was && cheb(t, this.was) === 0;
+        this.was = t && { x: t.x, z: t.z };
+        if (!this.landed && !stands) { if (cheb(at, MEET_FROM) > 0) await go(this.s, MEET_FROM); return; }
         const settled = !!t && t.x <= START.x + 1 && at.x === CAST_FROM.x;
         if (n + 1 >= this.castTick + (settled ? LOCK_TICKS : CAST_TICKS) && this.cast()) return;
         const post = this.landed ? CAST_FROM : MEET_FROM;
