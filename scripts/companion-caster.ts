@@ -1,15 +1,15 @@
 // Usage: bun scripts/companion-caster.ts <helper> <miner> [post] [cap] [stopFile]   or   bun scripts/companion-caster.ts <helper> --prepare
 // The helper of an iron run at the hobgoblin mine (packages/workers/src/gather/iron-beat-run.ts). A new account does it: its combat level must
 // stay at 34 or lower to reach a level 3 miner, so it trains no combat skill but Magic.
-// --prepare: start in Lumbridge with the kit and an amulet of glory in the pack, go to the mine, wait until no monster hunts the helper, and log
-// out there. The save keeps that state.
+// --prepare: a new account takes the kit iron-caster from SUPPLIER=<holder> in Lumbridge (scripts/aio-logistics.ts specialist-supplier), goes to
+// the mine, waits until no monster hunts it, and logs out there. The save keeps that state.
 // Without --prepare the helper logs in at that place and casts for the miner until the miner leaves, the cap or the stop file.
 import { existsSync } from 'node:fs';
 import { finish, openBot } from '../packages/core/src/bot';
 import type { Session } from '../packages/core/src/inprocess';
 import { waitTicks } from '../packages/core/src/ticks';
-import { answerCaster, IronBeatCaster, MEET, settleCaster } from '../packages/workers/src/gather/iron-beat-run';
-import { rubTeleport, walkWaypointsSafe } from './gathering-specialist-lib';
+import { answerCaster, CASTER_KIT, IronBeatCaster, MEET, settleCaster } from '../packages/workers/src/gather/iron-beat-run';
+import { dropTutorialJunk, itemQty, receiveTradeFast, rubTeleport, skipTutorialFast, walkWaypointsSafe } from './gathering-specialist-lib';
 
 const GLORY_IDS = [1712, 1710, 1708, 1706];
 
@@ -22,6 +22,11 @@ export async function wearCasterArmour(s: Session): Promise<void> {
 }
 
 export async function prepareCaster(s: Session, stop: () => boolean): Promise<void> {
+    if (itemQty(s, 556) === 0) {
+        await skipTutorialFast(s, stop);
+        await dropTutorialJunk(s, stop, 13);
+        await receiveTradeFast(s, undefined, { ...CASTER_KIT, [GLORY_IDS[0]!]: 1 }, stop, undefined, { [GLORY_IDS[0]!]: GLORY_IDS });
+    }
     await wearCasterArmour(s);
     if ((s.sdk.getState()?.player?.worldZ ?? 0) < 3520) {
         await rubTeleport(s, GLORY_IDS, 1, p => p.worldX >= 3070 && p.worldX <= 3110 && p.worldZ >= 3480 && p.worldZ <= 3515, stop);
@@ -46,7 +51,7 @@ async function run([helper, miner, , cap = '6000', stopFile]: string[]): Promise
     // A rehearsal starts from a new save, so the helper does the wait itself when it does not stand at the mine.
     if (process.env.CASTER_SETTLE === '1') await prepareCaster(s, stop);
     const caster = new IronBeatCaster(s, miner);
-    const close = await answerCaster(miner, () => void caster.cast());
+    const close = await answerCaster(caster);
     const p = s.sdk.getState()?.player;
     console.log(`COMPANION_READY ${JSON.stringify({ role: 'caster', name: s.name, at: { x: p?.worldX, z: p?.worldZ, level: p?.level } })}`);
     let seen = -1, inMine = false;

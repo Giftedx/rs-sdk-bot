@@ -117,6 +117,9 @@ export class IronBeatCaster {
     private was?: Spot;
     private readonly spell = componentId('magic:wind_strike');
 
+    /** Gets the ticks since the last cast after each signal and each cast: 0 for a cast on the next tick. */
+    tell: (ago: number) => void = () => {};
+
     constructor(readonly s: Session, readonly miner: string) { this.xp = s.sdk.getSkillXp('Magic') ?? 0; }
 
     target() { return this.s.sdk.getState()?.nearbyPlayers.find(p => p.name.toLowerCase() === this.miner.toLowerCase()); }
@@ -124,9 +127,13 @@ export class IronBeatCaster {
     /** One cast. A cast from more than 9 tiles moves the helper out of its squares, and then the monsters hunt it again. */
     cast(): boolean {
         const t = this.target(), at = pos(this.s), n = this.s.tick();
-        if (!t || !at || n + 1 < this.castTick + CAST_TICKS || cheb(t, at) > 9 || Math.abs(t.z - MEET.z) > 2) return false;
+        if (!t || !at || n + 1 < this.castTick + CAST_TICKS || cheb(t, at) > 9 || Math.abs(t.z - MEET.z) > 2) {
+            this.tell(n + 1 - this.castTick);
+            return false;
+        }
         this.castTick = n + 1;
         this.casts++;
+        this.tell(0);
         void this.s.direct({ type: 'spellOnPlayer', playerIndex: t.index, spellComponent: this.spell, reason: 'SDK' });
         return true;
     }
@@ -154,17 +161,26 @@ export function casterPort(miner: string): number {
     for (const c of miner.toLowerCase()) h = (h * 31 + c.charCodeAt(0)) % 3_000;
     return 42_000 + h;
 }
-export interface CasterLink { cast(): void; close(): void }
+export interface CasterLink { cast(): void; listen(heard: (ago: number) => void): void; close(): void }
+export function localCaster(caster: IronBeatCaster): CasterLink {
+    return { cast: () => void caster.cast(), listen: heard => { caster.tell = heard; }, close: () => {} };
+}
 export function dialCaster(miner: string): CasterLink {
     const socket = createSocket('udp4'), port = casterPort(miner);
     socket.on('error', () => {});
     socket.unref();
-    return { cast: () => socket.send('cast', port, '127.0.0.1', () => {}), close: () => socket.close() };
+    return {
+        cast: () => socket.send('cast', port, '127.0.0.1', () => {}),
+        listen: heard => { socket.on('message', m => { const ago = Number(m.toString()); if (Number.isSafeInteger(ago) && ago >= 0) heard(ago); }); },
+        close: () => socket.close(),
+    };
 }
-export async function answerCaster(miner: string, onCast: () => void): Promise<() => void> {
+export async function answerCaster(caster: IronBeatCaster): Promise<() => void> {
     const socket = createSocket('udp4');
-    socket.on('message', m => { if (m.toString() === 'cast') onCast(); });
-    await new Promise<void>((ok, bad) => { socket.once('error', bad); socket.bind(casterPort(miner), '127.0.0.1', ok); });
+    let miner = 0;
+    caster.tell = ago => { if (miner) socket.send(String(ago), miner, '127.0.0.1', () => {}); };
+    socket.on('message', (m, from) => { if (m.toString() === 'cast') { miner = from.port; caster.cast(); } });
+    await new Promise<void>((ok, bad) => { socket.once('error', bad); socket.bind(casterPort(caster.miner), '127.0.0.1', ok); });
     return () => socket.close();
 }
 
@@ -182,10 +198,15 @@ export async function readyMiner(s: Session): Promise<void> {
     const wield = bow?.optionsWithIndex?.find(o => /^wield$/i.test(o.text))?.opIndex;
     if (bow && wield !== undefined) {
         await s.direct({ type: 'useInventoryItem', slot: bow.slot, optionIndex: wield, reason: 'SDK' });
-        await waitTicks(s, 1);
+        await waitUntil(s, st => /shortbow/i.test(st?.combatStyle?.weaponName ?? ''), { timeoutTicks: 5 });
     }
-    await s.direct({ type: 'setCombatStyle', style: 1, reason: 'SDK' });
+    const rapid = () => s.sdk.getState()?.combatStyle?.currentStyle === 1;
+    for (let i = 0; i < 5; i++) {
+        await s.direct({ type: 'setCombatStyle', style: 1, reason: 'SDK' });
+        if (await waitUntil(s, rapid, { timeoutTicks: 3 })) break;
+    }
     await retaliate(s, true);
+    console.log(`IRON_BEAT_READY ${JSON.stringify({ weapon: s.sdk.getState()?.combatStyle?.weaponName, style: s.sdk.getState()?.combatStyle?.currentStyle })}`);
 }
 
 /** From MEET to the first tile, after the first hit of the helper. */
@@ -221,6 +242,11 @@ export async function runIronBeat(s: Session, o: IronBeatOptions): Promise<IronB
     let lead: 1 | 2 = 1, facing = s.sdk.getState()?.player?.combat?.targetType === 'player', waitTo = -99, castTick = begin - 1;
     let lastXp = s.sdk.getSkillXp('Mining') ?? 0;
 
+    o.link?.listen(ago => {
+        castTick = s.tick() + 1 - ago;
+        // The helper refused the cast, so no hit comes.
+        if (ago > 0 && waitTo > s.tick()) { waitTo = -99; silent = Math.max(0, silent - 1); }
+    });
     while (!o.stop() && !o.done(made)) {
         const n = s.tick(), st = s.sdk.getState(), at = pos(s);
         if (!st || !at) { await waitTicks(s, 1); continue; }
@@ -284,8 +310,8 @@ export async function runIronBeat(s: Session, o: IronBeatOptions): Promise<IronB
         // Three casts for a roll without a hit: the helper is gone or behind. The knife sets the rolls, and each 60 ticks one cast tries again.
         if (silent >= 3 && n - silentAt >= 60) silent = 2;
         const castAt = o.link && silent < 3 ? castTick + CAST_TICKS : Infinity;
-        const cast = () => { o.link!.cast(); castTick = n + 1; };
-        const aim = () => { cast(); waitTo = n + 2; silent++; silentAt = n; };
+        const cast = () => { castTick = n + 1; o.link!.cast(); };
+        const aim = () => { waitTo = n + 2; silent++; silentAt = n; cast(); };
         const beside = (r: Spot) => Math.abs(r.x - at.x) + Math.abs(r.z - at.z) === 1;
         let note = '';
         if (delay === n + 1 && n >= walkEnd) {
