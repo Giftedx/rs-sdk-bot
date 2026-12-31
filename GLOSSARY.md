@@ -599,6 +599,258 @@ The local fleet web page (port 3100): live accounts, maps, the 3D world viewer a
 _Avoid_: UI, client
 _Source_: `packages/dashboard/server.ts`, `packages/dashboard/publish.ts`
 
+### rs-sdk and sessions
+
+**Gateway**:
+The rs-sdk service that passes messages between a script and the game client of its bot. It finds the client by the account name. A script never talks to the game server directly.
+_Source_: `docs/fleet-operations.md`, `vendor/rs-sdk/server/gateway/gateway.ts`
+
+**Lite client**:
+The rs-sdk game client that runs with no browser. One process plays one bot.
+_Also called_: headless client
+_Source_: `packages/core/src/bridgefix.ts`, `vendor/rs-sdk/server/webclient/src/lite/runner.ts`
+
+**BotSDK**:
+The low-level rs-sdk class. It reads the world state and sends single actions. A successful send proves only that the client sent the action, not that the game did it.
+_Also called_: `sdk`
+_Source_: `packages/core/src/inprocess/connect.ts`, `vendor/rs-sdk/sdk/index.ts`
+
+**BotActions**:
+The high-level rs-sdk class, with actions such as chop a tree or open a shop. Each action waits for its effect in the game.
+_Also called_: `bot`
+_Source_: `packages/core/src/inprocess/connect.ts`, `vendor/rs-sdk/sdk/actions.ts`
+
+**World state**:
+The snapshot of the game that the client gives to a script: the player, skills, items, and nearby things. It holds only what the client can see.
+_Also called_: bot state, `BotWorldState`
+_Source_: `packages/core/src/session-stand.ts`, `vendor/rs-sdk/server/webclient/src/bot/StateCollector.ts`
+
+**bot.env**:
+The file with the login, the server and the options of one bot. It holds a password, so it never goes into git.
+_Source_: [Safety](README.md#safety), `vendor/rs-sdk/bots/_template/bot.env`
+
+**Collision data**:
+The rs-sdk table of map tiles that block a step. The path finder reads it. After a map change, an old copy gives wrong paths.
+_Also called_: collision map
+_Source_: `packages/core/src/collision-lazy.ts`, `vendor/rs-sdk/sdk/collision-data.json`
+
+**Content scripts**:
+The game rules of the server, in `.rs2` files. They decide what each click, item, spell and quest step does. Read them before you trust a fact from another version of the game.
+_Source_: `packages/core/src/pvp-threat.ts`, `vendor/rs-sdk/server/content/scripts/`
+
+**Script delay**:
+A wait that a content script puts on the player (`p_delay`). The server refuses most actions of the player until it ends. An action with `p_delay(n)` accepts the next input n + 2 ticks later.
+_Also called_: `p_delay`
+_Source_: `research/tick-tricks-web.md`, `vendor/rs-sdk/server/engine/src/engine/script/handlers/PlayerOps.ts`
+
+**Action delay**:
+The one timer that attacks and many skills share (`%action_delay`). It holds the tick of the next attack or skill roll. Unlike a script delay, it does not block other actions.
+_Also called_: skill clock, `%action_delay`
+_Source_: `research/tick-tricks-web.md`, `vendor/rs-sdk/server/content/scripts/skill_mining/scripts/mining.rs2`
+
+**Input limit**:
+The server reads at most five player actions from one client in one tick. Later actions wait for the next tick.
+_Also called_: inputs per tick
+_Source_: `packages/core/src/prayer-guard.ts`, `vendor/rs-sdk/server/engine/src/network/game/client/ClientGameProtCategory.ts`
+
+**Player order**:
+The order in which the server handles players in a tick. The first player wins a race for the same thing. The order is random, and the server draws it again every 100 to 150 ticks.
+_Also called_: PID
+_Source_: `packages/core/src/gather/respawn-race.ts`, `vendor/rs-sdk/server/engine/src/engine/PlayerLoop.ts`
+
+**Takeover**:
+A login to an account whose player is still in the world. The new client gets that player as it is, and the server loads no save.
+_Source_: `patches/rs-sdk.md`, `vendor/rs-sdk/server/engine/src/engine/World.ts`
+
+**XP rate**:
+The number by which the server multiplies the XP of an action. The rs-sdk default is 25. Slayer has its own rate.
+_Source_: `packages/core/src/content-facts.ts`, `vendor/rs-sdk/server/engine/src/util/WorldConfig.ts`
+
+**Iron Man status**:
+The mark that the server keeps on an account that plays alone. Every new account starts with it. A trade, a Grand Exchange offer or another forbidden act removes it for good, with no message in the game.
+_Source_: `packages/core/src/ironman-status.ts`, `vendor/rs-sdk/server/engine/src/engine/entity/Ironman.ts`
+
+**Grand Exchange**:
+The player market that rs-sdk adds to the game. A bot trades at a table or a teller beside the Varrock west bank. A server can turn it off.
+_Also called_: GE
+_Source_: `research/supply-logistics.md`, `vendor/rs-sdk/sdk/MARKET.md`
+
+**Delayed flag**:
+A value that our rs-sdk fork adds to the world state (`player.delayed`). It is true while a script delay holds the player. The live server does not send it, so there the value is absent.
+_Also called_: `bot_delayed`
+_Source_: `patches/rs-sdk.md` (item 15), `packages/core/src/eat-guard.ts`
+
+**In-process session**:
+A bot whose script and lite client run in one process, with no gateway between them.
+_Source_: `packages/core/src/inprocess/connect.ts`
+
+**Run record**:
+A file with each state change, command and result of one session, tick by tick. A replay runs changed code against it and shows the first different command.
+_Also called_: tick record
+_Source_: `packages/core/src/tick-record.ts`, `packages/core/src/replay.ts`
+
+**Prayer guard**:
+The shared code that turns protection and attack prayers on when they help and off when they do not.
+_Source_: `packages/core/src/prayer-guard.ts`
+
+**Spar**:
+A practice fight between two of our own accounts. It measures a change to the fight options.
+_Source_: `packages/workers/src/pvp/pk-spar.ts`
+
+**Wait filler**:
+Useful bank work that an account does while it must stay online and wait for a known event.
+_Source_: `packages/workers/src/wait-filler.ts`
+
+## Words players say
+
+Player slang that this project uses. The last line of each entry compares the word with the server code of MaxBittker/rs-sdk. A `_Source_:` path under `vendor/rs-sdk` names a file that upstream also has.
+
+**1t**:
+One game tick, the smallest step of game time. A number before the `t` counts ticks.
+_Also called_: tick, 1-tick
+_Source_: `packages/workers/src/combat/tick-combat.ts`, `vendor/rs-sdk/server/engine/src/util/Environment.ts`
+_In rs-sdk_: Changed. A tick is 400 ms by default, and each server can set its own length.
+
+**3-tick**:
+To gather with one roll every three ticks. A knife used on a log resets the skill timer between rolls.
+_Also called_: 3t
+_Source_: `packages/workers/src/gather/knife-reset.ts`, `vendor/rs-sdk/server/content/scripts/skill_fletching/scripts/cut_logs.rs2`
+_In rs-sdk_: Yes. The knife sets the shared action delay two ticks ahead, and woodcutting and fly fishing roll on that tick.
+
+**Flick**:
+To turn a prayer on only for the ticks that need it.
+_Also called_: prayer flicking, pray flicking
+_Source_: `packages/core/src/prayer-guard.ts`, `vendor/rs-sdk/server/content/scripts/skill_prayer/scripts/prayer.rs2`
+_In rs-sdk_: Changed. A prayer drains on the tick that turns it on and on each later tick. Off and on again in one tick saves nothing. Only ticks with the prayer off save points.
+
+**Overhead**:
+A protection prayer, which shows an icon above the head of the player.
+_Also called_: overhead prayer, protection prayer
+_Source_: `packages/workers/src/pvp/fight.ts`, `vendor/rs-sdk/server/content/scripts/skill_combat/scripts/pvp/pvp_combat_damage.rs2`
+_In rs-sdk_: Yes. It stops normal melee and ranged hits of monsters, and it cuts the maximum hit of another player by 40%.
+
+**Smite**:
+The prayer that drains the prayer points of an opponent. This project also uses the word in the name of a fight option, `smiteBurst`.
+_Source_: `research/pvp-fight-loop.md`, `vendor/rs-sdk/server/content/scripts/skill_prayer/configs/prayers.constant`
+_In rs-sdk_: No. The prayer list ends at Protect from Melee and has no Smite.
+
+**Spec**:
+The special attack of a weapon. It spends special energy.
+_Also called_: special attack
+_Source_: `packages/workers/src/pvp/fight.ts`, `vendor/rs-sdk/server/content/scripts/skill_combat/scripts/player/specwep.rs2`
+_In rs-sdk_: Yes. Energy comes back at 10% every 50 ticks.
+
+**DDS**:
+The dragon dagger and its special attack of two hits.
+_Also called_: dragon dagger
+_Source_: `packages/core/src/pk-kits/kits-builds.ts`, `vendor/rs-sdk/server/content/scripts/skill_combat/scripts/pvp/specs/scripts/pvp_dragon_dagger.rs2`
+_In rs-sdk_: Changed. The second hit comes one tick after the first.
+
+**MSB**:
+The magic shortbow. Its special attack shoots two arrows.
+_Also called_: magic shortbow
+_Source_: `packages/workers/src/pvp/fight.ts`, `vendor/rs-sdk/server/content/scripts/skill_combat/scripts/pvp/specs/scripts/pvp_magic_shortbow.rs2`
+_In rs-sdk_: Yes. Each arrow has its own hit roll, and the special needs two arrows.
+
+**Whip**:
+The abyssal whip, a one-handed melee weapon.
+_Also called_: abyssal whip
+_Source_: `packages/workers/src/pvp/zero-risk.ts`, `vendor/rs-sdk/server/content/scripts/skill_combat/scripts/pvp/specs/scripts/pvp_abyssal_whip.rs2`
+_In rs-sdk_: Changed. Its special attack on a player hits the maximum or nothing.
+
+**Gear switch**:
+To change worn items in a fight, often to another combat style.
+_Also called_: gear switching
+_Source_: `packages/workers/src/pvp/fight.ts`, `vendor/rs-sdk/server/content/scripts/player/scripts/equip.rs2`
+_In rs-sdk_: Changed. An equip has no delay, but the server reads at most five player actions in one tick.
+
+**Fakie**:
+A weapon shown for a moment so that the opponent picks the wrong protection prayer.
+_Also called_: decoy weapon
+_Source_: `packages/core/src/pk-types.ts`
+_In rs-sdk_: Not checked. We did not read when other players see a weapon change.
+
+**Combo eat**:
+To eat a normal food and a cooked karambwan in the same tick.
+_Also called_: combo-eating
+_Source_: `packages/core/src/sustain.ts`, `vendor/rs-sdk/server/content/scripts/player/scripts/consumption/consume.rs2`
+_In rs-sdk_: Changed. The karambwan ignores the food delay, but it then holds the player with a script delay, so eat it last.
+
+**Freeze**:
+A spell that stops an opponent from walking, such as Entangle or Ice Barrage.
+_Also called_: hold
+_Source_: `packages/workers/src/pvp/fight.ts`, `vendor/rs-sdk/server/content/scripts/skill_combat/scripts/pvp/pvp_magic.rs2`
+_In rs-sdk_: Yes. After it ends, the target is immune for five ticks. Protect from Magic halves the time of the Bind spells but not of the ice spells.
+
+**Teleblock**:
+A spell that stops another player from using teleports in the Wilderness.
+_Also called_: Tele Block
+_Source_: `packages/workers/src/pvp/fight.ts`, `vendor/rs-sdk/server/content/scripts/skill_combat/scripts/pvp/spells/scripts/tele_block.rs2`
+_In rs-sdk_: Changed. Protect from Magic does not shorten it. It ends when the target leaves the Wilderness.
+
+**Skull**:
+The mark on a player who attacked another player first. A skulled player keeps no items at death, except one with Protect Item.
+_Also called_: skulled, PK skull
+_Source_: `packages/workers/src/pvp/never-skull.ts`, `vendor/rs-sdk/server/content/scripts/skill_combat/scripts/pvp/pk_skull.rs2`
+_In rs-sdk_: Yes. It lasts 2,000 ticks, and a logout stops its clock.
+
+**PK**:
+To kill other players in the Wilderness. A PKer is a player who does this.
+_Also called_: pking, pker
+_Source_: `research/owner-requests.md`, `vendor/rs-sdk/server/content/scripts/skill_combat/scripts/pvp/pvp_combat.rs2`
+_In rs-sdk_: Yes. The level difference must not be above the Wilderness level of either player.
+
+**Multi**:
+An area where more than one attacker can fight the same target. In a single-way area only one can.
+_Also called_: multizone, multiway
+_Source_: `packages/workers/src/pvp/fight.ts`, `vendor/rs-sdk/server/content/scripts/skill_combat/scripts/pvp/pvp_combat.rs2`
+_In rs-sdk_: Yes. In a single-way area, a fight blocks other attackers for eight ticks after the last hit.
+
+**Tribrid**:
+An account or kit that fights with melee, Ranged and Magic in one fight.
+_Source_: `research/owner-requests.md`, `vendor/rs-sdk/server/content/scripts/skill_combat/scripts/pvp/pvp_combat.rs2`
+_In rs-sdk_: Yes. The server picks the style from the worn weapon or the spell at each attack, and an equip has no delay.
+
+**Pure**:
+An account that keeps Defence low so that its combat level stays low for its damage.
+_Source_: `research/owner-requests.md`, `vendor/rs-sdk/server/content/scripts/skill_combat/scripts/pvp/pvp_combat.rs2`
+_In rs-sdk_: Yes. The aggressive melee style trains Strength and Hitpoints, not Defence.
+
+**Kiting**:
+To step away between attacks so that a melee opponent must walk for each hit.
+_Also called_: kite
+_Source_: `research/pvp-fight-loop.md`
+_In rs-sdk_: Not checked. We did not follow the movement and attack order of the engine.
+
+**Safespot**:
+A tile from which you can hit a monster that cannot reach you.
+_Also called_: safe spot
+_Source_: `packages/workers/src/combat/ranged-dragons.ts`, `vendor/rs-sdk/server/engine/src/engine/entity/PathingEntity.ts`
+_In rs-sdk_: Yes. A monster that chases a player uses a simple path finder and not the full one that finds a way around walls.
+
+**Splash**:
+A combat spell that misses.
+_Source_: `packages/workers/src/combat/magic.ts`, `vendor/rs-sdk/server/content/scripts/skill_combat/scripts/player/player_magic.rs2`
+_In rs-sdk_: Yes. The runes are spent, and the caster still gets the base XP of the spell.
+
+**Alch**:
+To turn an item into coins with a spell. High alch pays more than low alch.
+_Also called_: high alch, high alchemy
+_Source_: `packages/workers/src/combat/magic.ts`, `vendor/rs-sdk/server/content/scripts/skill_magic/scripts/spells/alchemy.rs2`
+_In rs-sdk_: Changed. The spell holds the player with a script delay, so no other action works until it ends.
+
+**Telegrab**:
+To take an item from a distance with the Telekinetic Grab spell.
+_Also called_: Telekinetic Grab
+_Source_: `packages/workers/src/combat/survivability.ts`, `vendor/rs-sdk/server/content/scripts/skill_magic/scripts/spells/telegrab.rs2`
+_In rs-sdk_: Yes. If the item goes before the spell lands, the runes are still spent.
+
+**Glory**:
+The amulet of glory, which holds four teleports.
+_Also called_: amulet of glory
+_Source_: `packages/workers/src/pvp/fight.ts`, `vendor/rs-sdk/server/content/scripts/general/scripts/enchanted_jewellry/amulet_of_glory.rs2`
+_In rs-sdk_: Yes. It works up to level 30 Wilderness.
+
 ## Unresolved terms
 
 These names appear in code or notes, but no source defines them. Do not rely on a meaning until a source does.
@@ -610,3 +862,5 @@ _Source_: `scripts/cloud-recover.ts`, `tools/practice-hygiene.ts`
 **Mock run**:
 UNRESOLVED. A live practice of the Haggis route on another account (the WeeQuickie run), one block at a time. Its runner and block list are in the main checkout's `.practice/mock-run/`, outside git. Tracked code names it only in comments. It is not a Rehearsal: a rehearsal runs on the practice engine.
 _Source_: `scripts/route-stage.ts`, `scripts/eat-to-full.ts`
+
+<!-- glossary-project: 8b06f17a-df88-4b57-a33b-deeb2b2f5d03 -->
