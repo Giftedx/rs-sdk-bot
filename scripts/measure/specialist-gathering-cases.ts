@@ -265,19 +265,19 @@ const marketFighter = (i: number): SaveConfig => ({
     position: { x: 2660 + 4 * i, z: 3307, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99 }, varps: { 173: 1 },
     equipment: [{ id: 4151, count: 1, slot: 3 }], inventory: Array.from({ length: 5 }, () => ({ id: 385, count: 1 })),
 });
-/** The supplier, the two fighters of the market, the four helpers of the bandits and the four of the thugs, each where he logs in. */
+/** The supplier, the two fighters of the market and the four helpers of Pollnivneach, each where he logs in. */
 export const knockoutHelperSaves = (): SaveConfig[] => [
     helperBesideLumbridge(KNOCKOUT_THIEF_KIT),
     ...[0, 1].map(marketFighter),
-    // All eight stand in the street by the house of the Menaphites.
-    ...Array.from({ length: 8 }, (_, i) => blackjackHelper(3351 + (i & 1), 2961 + ((i >> 1) & 1), FEUD_POCKETS, 4599)),
+    // All four stand in the street by the house of the Menaphites.
+    ...Array.from({ length: 4 }, (_, i) => blackjackHelper(3351 + (i & 1), 2961 + ((i >> 1) & 1), FEUD_POCKETS, 4599)),
 ];
-/** The whole route: two fighters in the market (k and l), the thief, the supplier in Lumbridge (b), four helpers for the bandits (c to f) and four for the thugs (g to j). */
+/** The whole route: two fighters in the market (k and l), the thief, the supplier in Lumbridge (b) and four helpers for the bandits and the thugs (c to f). */
 const routeCase = (key: string, presetConfig: SaveConfig, extra: string[] = []): BenchCase => ({
     key, script: 'scripts/thieving-knockout-specialist.ts', preset: 'fresh_lumbridge', presetConfig,
-    scriptArgs: ['{bot:b}', 'GUARDS={bot:k},{bot:l}', 'BANDITS={bot:c},{bot:d},{bot:e},{bot:f}', 'THUGS={bot:g},{bot:h},{bot:i},{bot:j}', 'KNOCKOUT_TRACE=1', ...extra],
+    scriptArgs: ['{bot:b}', 'GUARDS={bot:k},{bot:l}', 'CREW={bot:c},{bot:d},{bot:e},{bot:f}', 'KNOCKOUT_TRACE=1', ...extra],
     companions: [
-        ...knockoutHelperSaves().map((presetConfig, i) => ({ suffix: 'bklcdefghij'[i]!, preset: 'fresh_lumbridge' as const, presetConfig })),
+        ...knockoutHelperSaves().map((presetConfig, i) => ({ suffix: 'bklcdef'[i]!, preset: 'fresh_lumbridge' as const, presetConfig })),
     ],
     pass: specialistPass, timeoutMs: 1_200_000, output: /\bscored=(\d+)/,
 });

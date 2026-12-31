@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { clickTile, followStep, leadStep, stepMap, stepsFrom, type CanStep } from './npc-lead';
-import { BANDIT_DEN, inDen, MENAPHITE_DEN, SLEEP_TICKS, planPocket, Sleepers, townBase } from './thieving-knockout-lib';
+import { deputy, BANDIT_DEN, inDen, MENAPHITE_DEN, SLEEP_TICKS, planPocket, Sleepers, townBase } from './thieving-knockout-lib';
 import { knockoutHelperSaves } from './measure/specialist-gathering-cases';
 import { KNOCKOUT_THIEF_KIT, parseKnockoutArgs } from './thieving-knockout-specialist';
 import { nextStop, stepsTo, type Stop } from './thieving-market-lib';
@@ -121,10 +121,10 @@ test('The steps of the market go round a wall', () => {
     expect(steps.get(2664 * 4096 + 3300)!).toBeGreaterThan(4);
 });
 
-test('The arguments need four helpers for each house and one part for each account', () => {
-    const crew = ['BANDITS=a,b,c,d', 'THUGS=e,f,g,h'];
-    expect(parseKnockoutArgs(['thief', 'supplier', ...crew])).toMatchObject({ account: 'thief', supplier: 'supplier', bandits: ['a', 'b', 'c', 'd'], thugs: ['e', 'f', 'g', 'h'] });
-    expect(() => parseKnockoutArgs(['thief', 'supplier', 'BANDITS=a,b,c', 'THUGS=e,f,g,h'])).toThrow('usage');
+test('The arguments need four helpers for the two houses and one part for each account', () => {
+    const crew = ['CREW=a,b,c,d'];
+    expect(parseKnockoutArgs(['thief', 'supplier', ...crew])).toMatchObject({ account: 'thief', supplier: 'supplier', crew: ['a', 'b', 'c', 'd'] });
+    expect(() => parseKnockoutArgs(['thief', 'supplier', 'CREW=a,b,c'])).toThrow('usage');
     expect(() => parseKnockoutArgs(['a', 'supplier', ...crew])).toThrow('one part');
 });
 
@@ -134,9 +134,16 @@ test('The kit of the thief leaves five places for Tribal Totem', () => {
 });
 
 test('A rehearsal gives the names of the helpers in the order of their saves', () => {
-    const made = Array.from({ length: 11 }, (_, i) => `n${i}`);
+    const made = Array.from({ length: 7 }, (_, i) => `n${i}`);
     const args = parseKnockoutArgs(['Thief'], { PRACTICE_SUPPLIER: made.join(), CAP: '1700' });
-    expect([args.supplier, args.guards, args.bandits, args.thugs, args.cap]).toEqual(['n0', ['n1', 'n2'], ['n3', 'n4', 'n5', 'n6'], ['n7', 'n8', 'n9', 'n10'], 1700]);
-    expect(parseKnockoutArgs(['Thief'], { SUPPLIER: 's', GUARDS: 'a,b', BANDITS: 'c,d,e,f', THUGS: 'g,h,i,j' }).supplier).toBe('s');
-    expect(knockoutHelperSaves()).toHaveLength(11);
+    expect([args.supplier, args.guards, args.crew, args.cap]).toEqual(['n0', ['n1', 'n2'], ['n3', 'n4', 'n5', 'n6'], 1700]);
+    expect(parseKnockoutArgs(['Thief'], { SUPPLIER: 's', GUARDS: 'a,b', CREW: 'c,d,e,f' }).supplier).toBe('s');
+    expect(knockoutHelperSaves()).toHaveLength(7);
+});
+
+test('The last helper of the crew does the job of one who left or is not there yet', () => {
+    expect(deputy(2, 4, new Set())).toBe(2);
+    expect(deputy(0, 4, new Set([0]))).toBe(3);
+    expect(deputy(3, 4, new Set([3]))).toBe(2);
+    expect(deputy(1, 4, new Set([1, 3]))).toBe(2);
 });

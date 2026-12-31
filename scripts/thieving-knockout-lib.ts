@@ -5,7 +5,7 @@
 //   of k+5 starts the next sleep, so the thug does not get up. The pockets of ticks k+1 to k+4 are safe.
 // - Another awake thug within five tiles with a line of sight stops the blow. One that sleeps does not. The curtains and the
 //   walls of the house stop the sight, and they keep the two thugs beside each other.
-import type { Session } from '../packages/core/src/bot';
+import type { Session } from '../packages/core/src/inprocess';
 import { plannedWait } from '../packages/core/src/session-stand';
 import { waitTicks, waitUntil } from '../packages/core/src/ticks';
 import { initPathfinding } from '../vendor/rs-sdk/sdk/pathfinding';
@@ -240,6 +240,16 @@ export function leadBanditSouth(s: Session): { at: () => Tile | undefined; stop:
 
 export interface KnockoutStats { blows: number; glances: number; seen: number; lures: number; evicted: number; picks: number; stuns: number; meals: number }
 
+/** A helper leaves with this much food, so that he has some for the way out. */
+const LAST_FOOD = 3;
+const sharks = (s: Session): number => (s.sdk.getInventory() ?? []).filter((x: { id: number }) => x.id === SHARK).length;
+/** Who does the job of helper `i` in a crew of `count`: himself, or the last one who is there. */
+export function deputy(i: number, count: number, absent: ReadonlySet<number>): number {
+    if (!absent.has(i)) return i;
+    for (let k = count - 1; k >= 0; k--) if (!absent.has(k)) return k;
+    return i;
+}
+
 /** The helpers: 0 and 1 lure a thug each, 2 moves the curtain, 3 the inner one, the last one leads a thug too many out, and all of them strike. */
 export class KnockoutCrew {
     readonly stats: KnockoutStats = { blows: 0, glances: 0, seen: 0, lures: 0, evicted: 0, picks: 0, stuns: 0, meals: 0 };
@@ -265,6 +275,8 @@ export class KnockoutCrew {
     /** The tick in which the curtain was last seen going shut. */
     private shutAt: number | undefined;
     private closed = false;
+    /** Helpers who are not in the crew yet or left it, because their food ran low. */
+    private readonly absent = new Set<number>();
     private bothAwake = 0;
     private lines = 0;
     private readonly offs: (() => void)[] = [];
@@ -273,7 +285,14 @@ export class KnockoutCrew {
     private readonly starts = new Map<number, { tick: number; seen: Map<Session, number> }>();
     private readonly shown = new Map<Session, Set<number>>();
 
-    constructor(readonly den: Den, readonly helpers: readonly Session[]) {}
+    /** `late` names the helpers who come after the start (`join`). `quit` takes a helper whose food ran low out of the game. */
+    constructor(readonly den: Den, readonly helpers: readonly Session[], late: readonly number[] = [], private readonly quit: (s: Session) => Promise<unknown> = async () => {}) {
+        for (const i of late) this.absent.add(i);
+    }
+    /** A late helper starts his work. */
+    join(i: number): void { this.absent.delete(i); }
+    /** The helper who does the job of helper `i`: himself, or else the last one of the crew. */
+    private worker(i: number): number { return deputy(i, this.helpers.length, this.absent); }
 
     start(): void {
         initPathfinding();
@@ -282,7 +301,8 @@ export class KnockoutCrew {
             const step = this.helper(s, i);
             let failed = false;
             this.offs.push(s.onTick(() => {
-                if (this.closed) return;
+                if (this.closed || this.absent.has(i)) return;
+                if (sharks(s) <= LAST_FOOD) { this.sendAway(s, i); return; }
                 try { step(); } catch (e) { if (!failed) console.log(`WARN knock-out helper ${i}: ${String((e as Error)?.stack ?? e)}`); failed = true; }
             }));
         });
@@ -292,6 +312,14 @@ export class KnockoutCrew {
         const { den } = this, can = stepMap(undefined, occupied);
         const within = (t: Tile) => inDen(den, t) || (!!den.back && inBox(t, den.back.min, den.back.max));
         return (from, dx, dz) => within(from) === within({ x: from.x + dx, z: from.z + dz }) && can(from, dx, dz);
+    }
+    /** Nobody stays with a thug when his food runs low. The others do his work. */
+    private sendAway(s: Session, i: number): void {
+        this.absent.add(i);
+        // The curtain stays open for him.
+        this.outsiders.add(i);
+        console.log(`HELPER_LOW_FOOD helper=${i} left=${sharks(s)}`);
+        void this.leave([s], async one => { this.outsiders.delete(i); await this.quit(one); }, 10).catch(err => { console.log(`WARN helper ${i} leaves: ${String(err)}`); }).finally(() => this.outsiders.delete(i));
     }
     stop(): void { this.closed = true; for (const off of this.offs) off(); }
 
@@ -338,7 +366,7 @@ export class KnockoutCrew {
     }
 
     private helper(s: Session, i: number): () => void {
-        const { den, sleep } = this, evictor = this.helpers.length - 1;
+        const { den, sleep } = this;
         let lastMessage = -1, struck: number | undefined, moved = -99;
         let stuck = 0, stop = 0, waited = 0, ledAt = -99, ate = -99, stunned = -99, outAt = -99, shown = '';
         const st = () => s.sdk.getState() as any;
@@ -444,14 +472,15 @@ export class KnockoutCrew {
             const tileOf = (index: number | undefined) => { const n = index === undefined ? undefined : seen.find(x => x.index === index); return n && npcTile(n); };
             const inside = (index: number | undefined) => { const p = tileOf(index); return !!p && inRoom(p); };
             const [a, b] = this.thugs;
+            const evictor = this.worker(this.helpers.length - 1), porter = this.worker(2);
             if (inDen(den, me())) this.outsiders.delete(i);
             if (TRACE) {
                 const line = `at ${me().x},${me().z} thug ${this.thugs[i as 0 | 1]} lead=${this.leading} go=${this.go} evict=${this.evict} door=${curtain()?.id}`;
                 if (line !== shown) say(line);
                 shown = line;
             }
-            if (i === 2) this.direct(t, a, b, seen, inside, tileOf);
-            if (i === 2) {
+            if (i === porter) this.direct(t, a, b, seen, inside, tileOf);
+            if (i === porter) {
                 if (!isShut()) this.shutAt = undefined; else this.shutAt ??= t;
                 const want = this.wanted(a, b, inside);
                 if (inDen(den, me()) && pull(den.curtain, want)) return;
@@ -463,10 +492,10 @@ export class KnockoutCrew {
                 }
             }
             // A curtain goes back to its first state after 200 ticks (misc_locs.rs2), and the inner one starts open.
-            if (i === 3 && den.inner && inDen(den, me()) && !seen.some(n => far(npcTile(n), den.inner!) === 0) && pull(den.inner, 'shut')) return;
+            if (i === this.worker(3) && den.inner && inDen(den, me()) && !seen.some(n => far(npcTile(n), den.inner!) === 0) && pull(den.inner, 'shut')) return;
 
             // The second leader takes his own thug out again, the last helper any other one.
-            if (this.evict !== undefined && i === (this.evict === b ? 1 : evictor)) {
+            if (this.evict !== undefined && i === (this.evict === b ? this.worker(1) : evictor)) {
                 const n = seen.find(x => x.index === this.evict);
                 if (!n || !inDen(den, npcTile(n)) && far(npcTile(n), den.curtain) >= 2) {
                     this.evict = undefined; this.evicting = false; this.stats.evicted++; this.leading[1] = false;
@@ -488,12 +517,12 @@ export class KnockoutCrew {
                 return;
             }
             if (this.evict === undefined) {
-                if (i === 0 && !inside(a)) { fetch(0); return; }
-                if (i === 1 && !inside(b) && inside(a)) { fetch(1); return; }
+                if (i === this.worker(0) && !inside(a)) { fetch(0); return; }
+                if (i === this.worker(1) && !inside(b) && inside(a)) { fetch(1); return; }
             }
             // The first one has to lie where nobody in the street sees him before the second one comes in: his leader takes him back there.
             const shift = this.evict === undefined && !inside(b) && this.leading[1] && this.go === undefined && inside(a) && !this.hides(tileOf(a)!);
-            if (i === 0 && inside(a) && !inside(b) && inDen(den, me())) {
+            if (i === this.worker(0) && inside(a) && !inside(b) && inDen(den, me())) {
                 if (lure.following === a && this.leading[0]) {
                     if (far(me(), den.deep[0]) > 0) walk(den.deep[0]);
                     else if (this.hides(tileOf(a)!) || s.tick() - ledAt > LEAD_TICKS) { this.leading[0] = false; lure.following = undefined; }
@@ -503,13 +532,13 @@ export class KnockoutCrew {
                     return;
                 }
             }
-            if (i === 1 && !inside(b)) return;
+            if (i === this.worker(1) && !inside(b)) return;
             if (!inDen(den, me())) {
                 if (far(me(), den.curtain) > 8) { walk(den.approach[0]!); return; }
                 this.outsiders.add(i);
                 if (!isShut()) walk(den.within);
                 // Helper 2 opens it from within. When he is outside too, only the first of the others does, because two clicks shut it again.
-                else if (this.outsiders.has(2) && i === Math.min(...[...this.outsiders].filter(x => x !== 2))) pull(den.curtain, 'open');
+                else if (this.outsiders.has(porter) && i === Math.min(...[...this.outsiders].filter(x => x !== porter))) pull(den.curtain, 'open');
                 return;
             }
 
@@ -517,7 +546,7 @@ export class KnockoutCrew {
             // Helper 2 takes the one who gets up first, and everybody helps with one who is awake.
             const order = [a, b].filter((x): x is number => inside(x));
             if (!order.length) { plannedWait(s); return; }
-            const own = i === 2 ? [...order].sort((x, y) => (sleep.until(x) ?? -1) - (sleep.until(y) ?? -1))[0]! : order.find(x => x === (i % 3 === 0 ? a : b)) ?? order[0]!;
+            const own = i === porter ? [...order].sort((x, y) => (sleep.until(x) ?? -1) - (sleep.until(y) ?? -1))[0]! : order.find(x => x === (i % 3 === 0 ? a : b)) ?? order[0]!;
             const target = shift || t < stunned || (this.leading[0] && !inside(b)) ? undefined : [own, ...order.filter(x => x !== own)].find(x =>
                 sleep.due(x, order.find(o => o !== x), next) && (x === own || beside(tileOf(x)!, me()) || sleep.awake(x, t)));
             const n = target === undefined ? undefined : seen.find(x => x.index === target);
@@ -525,17 +554,20 @@ export class KnockoutCrew {
             const p = tileOf(own)!;
             // The second thug comes straight in, so nobody stands in his way.
             const entry = !inside(b) && this.leading[1];
-            if (beside(p, me()) && !(entry && i !== 2 && me().x === den.curtain.x)) return;
+            if (beside(p, me()) && !(entry && i !== porter && me().x === den.curtain.x)) return;
             const spot = spotBeside(den, p, me(), order.map(x => tileOf(x)!), entry);
             if (spot) walk(spot);
         };
     }
 
     /** Takes the helpers away from thugs who are awake, and logs them out. */
-    async retire(leave: (s: Session) => Promise<unknown>): Promise<void> {
+    async retire(leave: (s: Session, i: number) => Promise<unknown>): Promise<void> {
         this.stop();
+        await this.leave(this.helpers.filter((_, i) => !this.absent.has(i)), leave);
+    }
+    private async leave(crew: readonly Session[], then: (s: Session, i: number) => Promise<unknown>, openAfter = 0): Promise<void> {
         let opened = -99;
-        await Promise.all(this.helpers.map(async s => {
+        await Promise.all(crew.map(async s => {
             const stopEating = s.onTick(() => {
                 const state = s.sdk.getState() as any, meal = (state?.inventory ?? []).find((x: any) => x?.id === SHARK);
                 if ((state?.player?.hp ?? 99) < EAT_UNDER && meal) void s.direct({ type: 'useInventoryItem', slot: meal.slot, optionIndex: 1, reason: 'SDK' });
@@ -549,13 +581,13 @@ export class KnockoutCrew {
                 const shut = s.sdk.getState()!.nearbyLocs.find(l => l.x === den.curtain.x && l.z === den.curtain.z && l.id === CURTAIN_SHUT);
                 if (shut && inDen(den, me)) {
                     // One of those within opens the curtain, because a second click shuts it again.
-                    const first = this.helpers.find(x => { const p = tile(x); return !!p && inDen(den, p); });
+                    const first = crew.find(x => { const p = tile(x); return !!p && inDen(den, p); });
                     const open = shut.optionsWithIndex.find(o => /open/i.test(o.text));
-                    if (s === first && open && this.now(s) - opened >= 3) { opened = this.now(s); void s.direct({ type: 'interactLoc', x: shut.x, z: shut.z, locId: shut.id, optionIndex: open.opIndex, reason: 'SDK' }); }
+                    if (s === first && open && i >= openAfter && this.now(s) - opened >= 3) { opened = this.now(s); void s.direct({ type: 'interactLoc', x: shut.x, z: shut.z, locId: shut.id, optionIndex: open.opIndex, reason: 'SDK' }); }
                 } else if (i % 2 === 0) void s.direct({ type: 'walkTo', x: gone.x, z: gone.z, running: true, reason: 'SDK' });
                 await waitUntil(s, () => false, { timeoutTicks: 1 });
             }
-            try { await leave(s); } finally { stopEating(); }
+            try { await then(s, this.helpers.indexOf(s)); } finally { stopEating(); }
         }));
     }
 

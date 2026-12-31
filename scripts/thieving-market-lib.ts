@@ -2,7 +2,7 @@
 // Rules (skill_thieving stealing.rs2, thieving.rs2 steal_from_stall): a guard within 5 tiles who sees the thief and is in no fight attacks, and
 // the owner within 5 tiles who sees the thief refuses. A steal never fails in another way. A stall comes back after 8 ticks (cakes) or 16 ticks (silk).
 // The silk stall at 2662,3314 has no owner: the only silk merchant stands at 2656,3301 (m41_51.jm2).
-import type { Session } from '../packages/core/src/bot';
+import type { Session } from '../packages/core/src/inprocess';
 import { waitUntil } from '../packages/core/src/ticks';
 import { BAKER_EAST_BLOCKERS } from '../packages/workers/src/gather/baker-tuck';
 import { geometricStallSight, stallRecipes, tileWatchedNextTick, type StallSight } from '../packages/workers/src/gather/stall-sight';

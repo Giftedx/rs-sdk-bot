@@ -1,8 +1,9 @@
 // Thieving 1 to 99 for a new account with helpers: men to level 5, Tribal Totem (level 55) with the bakers' stalls of East Ardougne in
 // between, the bandits of Pollnivneach to level 65, The Feud until the second pocket and the Menaphite Thugs to level 99. Bandits and thugs
 // sleep under the blackjacks of the helpers (scripts/thieving-knockout-lib.ts). A bandit has his pocket before the quest, a thug after it.
-// Usage: bun scripts/thieving-knockout-specialist.ts <thief> <supplier> GUARDS=<2 names> BANDITS=<4 names> THUGS=<4 names> [CAP=1900] [FROM=quest] [UNTIL=totem]
-// The supplier stands in Lumbridge with the kit of the thief. The two of GUARDS fight the guards of the market.
+// Usage: bun scripts/thieving-knockout-specialist.ts <thief> <supplier> GUARDS=<2 names> CREW=<4 names> [CAP=1900] [FROM=quest] [UNTIL=totem]
+// The supplier stands in Lumbridge with the kit of the thief. The two of GUARDS fight the guards of the market. The four of CREW strike the
+// bandits and then the thugs. They log in after the three others logged out, so at most four helpers are online at one time (HELPERS_ONLINE).
 // FROM=quest starts a thief of level 45 or more at the Duel Arena with the kit in its pack. UNTIL=totem ends at level 55.
 import { existsSync } from 'node:fs';
 import type { Session } from '../packages/core/src/inprocess';
@@ -11,7 +12,7 @@ import {
     closeWithin, dropTutorialJunk, finish, logoutSession, OBJ_COINS, OBJ_DUELING_8, OBJ_SHARK, openBot, receiveTradeFast, RING_OF_DUELING_IDS,
     rubTeleport, settleHelper, skipTutorialFast, startHelperTradeArm, waitTicks,
 } from './gathering-specialist-lib';
-import { BANDIT_DEN, KnockoutCrew, leadBanditSouth, MENAPHITE_DEN, passCurtain, pickSleepers, type Den } from './thieving-knockout-lib';
+import { BANDIT_DEN, KnockoutCrew, leadBanditSouth, MENAPHITE_DEN, passCurtain, pickSleepers } from './thieving-knockout-lib';
 import { completeTotem } from './generated/quest-totem';
 import { openQuest } from './generated/quest-lib';
 import { MarketWatch, stealMarket } from './thieving-market-lib';
@@ -31,26 +32,23 @@ const FEUD_VARP = 435, FEUD_ASKED = 3, FEUD_PAID = 5;
 /** The logged-in ticks that the board adds for one relog. */
 const RELOG_TICKS = 6;
 
-export interface KnockoutArgs { account: string; supplier: string; guards: string[]; bandits: string[]; thugs: string[]; cap: number; fromQuest: boolean; until: string }
-/** The names come from the arguments, from SUPPLIER, GUARDS, BANDITS and THUGS, or in a rehearsal from PRACTICE_SUPPLIER: the supplier, two fighters, four and four helpers. */
+export interface KnockoutArgs { account: string; supplier: string; guards: string[]; crew: string[]; cap: number; fromQuest: boolean; until: string }
+/** The names come from the arguments, from SUPPLIER, GUARDS and CREW, or in a rehearsal from PRACTICE_SUPPLIER: the supplier, two fighters and four helpers. */
 export function parseKnockoutArgs(argv: readonly string[], env: Readonly<Record<string, string | undefined>> = {}): KnockoutArgs {
     const names = argv.filter(a => !a.includes('=') && !a.startsWith('-'));
     const made = (env.PRACTICE_SUPPLIER ?? '').split(',').map(n => n.trim()).filter(Boolean);
-    const practice: Record<string, string> = made.length === 11 ? { SUPPLIER: made[0]!, GUARDS: made.slice(1, 3).join(), BANDITS: made.slice(3, 7).join(), THUGS: made.slice(7).join() } : {};
+    const practice: Record<string, string> = made.length === 7 ? { SUPPLIER: made[0]!, GUARDS: made.slice(1, 3).join(), CREW: made.slice(3).join() } : {};
     const opt = (key: string) => argv.find(a => a.startsWith(`${key}=`))?.slice(key.length + 1) ?? practice[key] ?? env[key];
     const list = (key: string) => (opt(key) ?? '').split(',').map(n => n.trim()).filter(Boolean);
-    const args = { account: names[0] ?? '', supplier: names[1] ?? opt('SUPPLIER') ?? '', guards: list('GUARDS'), bandits: list('BANDITS'), thugs: list('THUGS'), cap: Number(opt('CAP') ?? 1900), fromQuest: opt('FROM') === 'quest', until: opt('UNTIL') ?? '' };
-    if (!args.account || args.bandits.length < 4 || args.thugs.length < 4) throw Error('usage: <thief> <supplier> BANDITS=<4 names> THUGS=<4 names>');
-    const all = [args.account, ...args.guards, ...args.bandits, ...args.thugs].map(n => n.toLowerCase());
+    const args = { account: names[0] ?? '', supplier: names[1] ?? opt('SUPPLIER') ?? '', guards: list('GUARDS'), crew: list('CREW'), cap: Number(opt('CAP') ?? 1900), fromQuest: opt('FROM') === 'quest', until: opt('UNTIL') ?? '' };
+    if (!args.account || args.crew.length < 4) throw Error('usage: <thief> <supplier> GUARDS=<2 names> CREW=<4 names>');
+    const all = [args.account, args.supplier, ...args.guards, ...args.crew].filter(Boolean).map(n => n.toLowerCase());
     if (new Set(all).size !== all.length) throw Error('each account has one part');
     return args;
 }
 
 if (import.meta.main) {
-    process.env.EAT_GUARD ??= '0';
-    process.env.FLEE_GUARD ??= '0';
-    process.env.PRAYER_GUARD ??= '0';
-    const { account, supplier: supplierName, guards, bandits, thugs, cap, fromQuest, until } = parseKnockoutArgs(process.argv.slice(2), process.env);
+    const { account, supplier: supplierName, guards, crew: crewNames, cap, fromQuest, until } = parseKnockoutArgs(process.argv.slice(2), process.env);
     // A helper who waits or keeps a door gets no experience and no items. The cap of this script ends the run instead.
     process.env.STALL_TICKS ??= String(cap);
     let stopFlag = false, over = false, relogging = false, token = 0, relogs = 0, past = 0, sessStart = 0;
@@ -84,19 +82,27 @@ if (import.meta.main) {
         } finally { relogging = false; }
     };
     /** A helper logs out while the thief goes on. */
-    const openHelper = (name: string) => openBot(name, { onSessionEnd: async (_s, detail) => { if (!over) console.log(`HELPER_END ${detail}`); } });
-    /** Opens the helpers of one house and keeps their sessions in step until the end. */
-    const openCrew = async (den: Den, names: readonly string[]): Promise<KnockoutCrew> => {
-        const crew: Session[] = [];
-        for (const name of names) crew.push(await openHelper(name));
-        helpers.push(...crew);
-        for (const h of crew) void waitUntil(h, () => over, { timeoutTicks: 2 * cap }).catch(() => {});
-        return new KnockoutCrew(den, crew);
+    let online = 0, peak = 0;
+    const openHelper = async (name: string): Promise<Session> => {
+        const s = await openBot(name, { onSessionEnd: async (_s, detail) => { online--; if (!over) console.log(`HELPER_END ${detail}`); } });
+        peak = Math.max(peak, ++online);
+        return s;
     };
     let banditsIn: Promise<KnockoutCrew> | undefined;
     const openBandits = (): Promise<KnockoutCrew> => {
         if (!banditsIn) {
-            banditsIn = openCrew(BANDIT_DEN, bandits).then(crew => { crew.start(); return crew; });
+            banditsIn = (async () => {
+                const sessions: Session[] = [];
+                for (const name of crewNames) {
+                    const h = await openHelper(name);
+                    sessions.push(h); helpers.push(h);
+                    // Each session stays in step until the end.
+                    void waitUntil(h, () => over, { timeoutTicks: 2 * cap }).catch(() => {});
+                }
+                const crew = new KnockoutCrew(BANDIT_DEN, sessions, [], s => logoutSession(s));
+                crew.start();
+                return crew;
+            })();
             // A failure shows where the thief needs the crew.
             banditsIn.catch(() => {});
         }
@@ -146,7 +152,7 @@ if (import.meta.main) {
     };
 
     let ok = false, detail = '', marketDone = () => {}, stopRunning = () => {}, closeThugs = async () => {};
-    const inProcess = fromQuest ? undefined : await openBot(supplierName);
+    const inProcess = fromQuest ? undefined : await openHelper(supplierName);
     let supplierDone: Promise<void> | undefined;
     const settleSupplier = () => supplierDone ??= settleHelper(inProcess).catch(err => { console.log(`WARN supplier settle: ${String(err)}`); });
     try {
@@ -158,7 +164,7 @@ if (import.meta.main) {
         watch.start();
         marketDone = () => {
             watch.stop();
-            void Promise.all(fighters.map(h => logoutSession(h).catch(err => { console.log(`WARN fighter: ${String(err)}`); }))).then(() => { if (until !== 'totem') void openBandits(); });
+            void Promise.all([settleSupplier(), ...fighters.map(h => logoutSession(h).catch(err => { console.log(`WARN fighter: ${String(err)}`); }))]).then(() => { if (until !== 'totem') void openBandits(); });
         };
         main = await openMain();
         sessStart = main.tick();
@@ -187,17 +193,9 @@ if (import.meta.main) {
             await rubTeleport(main, RING_OF_DUELING_IDS, /duel arena/i, p => p.level === 0 && p.worldX >= 3300 && p.worldX <= 3330 && p.worldZ >= 3220 && p.worldZ <= 3250, stopped);
         }
         check();
-        // The fighters of the market are gone, so at most eight helpers are online at one time. The thugs go to sleep when the thief needs no talk with them.
         const feudStage = () => ((main.client as unknown as { var?: number[] }).var?.[FEUD_VARP] ?? 0) & 31;
         openBandits();
-        const thugsIn = openCrew(MENAPHITE_DEN, thugs).then(async crew => {
-            closeThugs = () => crew.retire(s => logoutSession(s));
-            await waitUntil(main, () => feudStage() >= FEUD_ASKED || over, { timeoutTicks: cap });
-            crew.start();
-            return crew;
-        });
-        // A failure shows at the await below.
-        thugsIn.catch(() => {});
+        let thugCrew: KnockoutCrew | undefined, atThugs: Promise<void> | undefined;
         // The quest keeps this session logged in and hands it back (quest-feud.ts, UNTIL=pockets).
         const handoff = globalThis as { QUEST_SESSION?: Session; FEUD_ON_ARRIVAL?: () => Promise<void>; FEUD_BANDIT?: () => { x: number; z: number } | undefined };
         handoff.QUEST_SESSION = main;
@@ -210,24 +208,31 @@ if (import.meta.main) {
             await pickUntil(crew, LEVEL_THUGS);
             phase('bandits done');
             await passCurtain(main, crew, 'out');
-            // One helper stays until the bandits have their receipt.
-            const guide = crew.helpers.at(-1)!;
-            void crew.retire(async s => {
-                if (s === guide) {
+            // The same four go on to the thugs. The last one first leads a bandit to the thief, until the bandits have their receipt.
+            const next = new KnockoutCrew(MENAPHITE_DEN, crew.helpers, crew.helpers.map((_, i) => i), s => logoutSession(s)), last = crew.helpers.length - 1;
+            thugCrew = next;
+            closeThugs = () => next.retire(s => logoutSession(s));
+            next.start();
+            atThugs = crew.retire(async (s, i) => {
+                if (i === last) {
                     const lead = leadBanditSouth(s);
                     handoff.FEUD_BANDIT = lead.at;
                     await waitUntil(main, () => feudStage() >= FEUD_PAID || over, { timeoutTicks: cap });
                     lead.stop();
                     handoff.FEUD_BANDIT = undefined;
                 }
-                await logoutSession(s);
-            }).catch(err => { console.log(`WARN bandit crew: ${String(err)}`); });
+                await walkDirectNoDetour(s, [[MENAPHITE_DEN.away.x, MENAPHITE_DEN.away.z, 2]], () => over);
+                // The thugs go to sleep when the thief needs no talk with them.
+                await waitUntil(main, () => feudStage() >= FEUD_ASKED || over, { timeoutTicks: cap });
+                next.join(i);
+            }).catch(err => { console.log(`WARN way to the thugs: ${String(err)}`); });
         };
         process.argv.push('UNTIL=pockets');
         await import('./generated/quest-feud');
         handoff.QUEST_SESSION = undefined;
         check(); phase('quest');
-        const thugCrew = await thugsIn;
+        await atThugs;
+        if (!thugCrew) throw Error('no crew for the thugs');
         await walkDirectNoDetour(main, [[3350, 2960, 2]], stopped);
         if (!await passCurtain(main, thugCrew, 'in')) throw Error('no way into the house of the Menaphites');
         stopRunning();
@@ -245,5 +250,6 @@ if (import.meta.main) {
     console.log(`THIEF_LOGOUT ${out}`);
     if (!fromQuest) await settleSupplier();
     await closeThugs().catch(err => { console.log(`WARN thug crew: ${String(err)}`); });
+    console.log(`HELPERS_ONLINE peak=${peak}`);
     await finish([main, ...helpers], ok, detail);
 }

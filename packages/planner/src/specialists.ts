@@ -566,7 +566,7 @@ export const SPECIALIST_SPECS: readonly SpecialistSpec[] = [
         protectedClock: true,
         status: 'reserved',
         variant: 'solo',
-        // Besides the supplier it needs GUARDS, BANDITS and THUGS: the names of two, four and four helpers who stand in their places.
+        // Besides the supplier it needs GUARDS and CREW: the names of two and four helpers who stand in their places. At most four helpers are online at one time.
         script: 'scripts/thieving-knockout-specialist.ts',
         defaultEnv: { CAP: '1900' },
         planTicks: 1400,

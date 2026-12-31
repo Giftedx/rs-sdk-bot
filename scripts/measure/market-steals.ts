@@ -1,6 +1,6 @@
 // The ticks of the stall round of East Ardougne (scripts/thieving-market-lib.ts).
 // Usage: bun scripts/measure/market-steals.ts <thief> [helper ...] [GOAL=21] [CAP=600] [TRACE=1]
-import { finish, openBot, type Session } from '../../packages/core/src/bot';
+import { finish, openBot, type Session } from '../../packages/core/src/inprocess';
 import { waitUntil } from '../../packages/core/src/ticks';
 import { MarketWatch, stealMarket } from '../thieving-market-lib';
 
