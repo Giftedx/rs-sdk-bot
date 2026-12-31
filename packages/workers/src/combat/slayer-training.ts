@@ -203,7 +203,7 @@ export const GROWN_DRAGON_LEAVE_HP = 45;
  *  the fire does no damage. */
 export const ANTIFIRE_IDS = [2452, 2454, 2456, 2458] as const;
 const FALADOR_WEST_BANK: Point = { x: 2946, z: 3368, level: 0 };
-const ANTIFIRE_NEXT: Record<number, number> = { 2452: 2454, 2454: 2456, 2456: 2458, 2458: 229 }, ANTIFIRE_TICKS = 600, ANTIFIRE_VIALS = 2, ANTIFIRE_LOW = 4;
+const ANTIFIRE_NEXT: Record<number, number> = { 2452: 2454, 2454: 2456, 2456: 2458, 2458: 229 }, ANTIFIRE_TICKS = 600, ANTIFIRE_VIALS = 1, ANTIFIRE_LOW = 4;
 export const antifireDoses = (rows: Stock): number => ANTIFIRE_IDS.reduce((n, id, i) => n + countById(rows, id) * (4 - i), 0);
 /** With SLAYER_GROWN_DRAGONS=1 a whip and Antifire potions take the blue dragon tasks to the grown dragons: 77 rows gave 15 Slayer XP a tick at
  *  the babies, against 19 for the whole row. Without a dose the task goes on at the babies. */
@@ -2145,6 +2145,7 @@ export class SlayerShelfEmpty extends Error {
 /** The empty shelf with wait number `waits` of growingWait, or a plain stop when no wait is left (0). */
 export const shelfEnd = (e: SlayerShelfEmpty, waits: number): Error => waits ? new SlayerShelfEmpty(e.id, e.want, e.stock, waits) : Error(`shelf of ${e.id} stayed empty after ${SHELF_WAITS} waits`);
 
+let fetchedOnce = false;
 export async function slayerSupplies(s: Session, name: SlayerTaskName, walk: Walk, stop: () => boolean, left = 12, poison?: PoisonState) {
     const held = (id: number) => countById(s.sdk.getInventory(), id);
     const worn = (id: number) => s.sdk.getEquipment().some(i => i.id === id);
@@ -2297,7 +2298,7 @@ export async function slayerSupplies(s: Session, name: SlayerTaskName, walk: Wal
         const antiBudget = taverleyAntipoisonBudget(name, canTeleExit, inHellhoundChambers(s.sdk.getState()?.player));
         const needAntipoison = () => antiBudget > 0 && cover(s.sdk.getInventory()) < antiBudget;
         // The west bank of Falador is on the way from Chaeldar to Taverley. The pack takes the vials that fit.
-        const antifires = name === 'blue dragons' && antifireDoses(s.sdk.getInventory()) < ANTIFIRE_LOW && s.sdk.getInventory().length < 28 && grownDragonsPay({ whip: worn(WHIP), doses: antifireDoses(s.bankView?.() ?? []) });
+        const antifires = !fetchedOnce && name === 'blue dragons' && antifireDoses(s.sdk.getInventory()) < ANTIFIRE_LOW && s.sdk.getInventory().length < 28 && grownDragonsPay({ whip: worn(WHIP), doses: antifireDoses(s.bankView?.() ?? []) });
         if (needKey || needShield || antifires || (needAntipoison() && (cover(s.bankView?.() ?? []) > 0 || s.sdk.getInventory().length > 24))) {
             const onlyFire = antifires && !needKey && !needShield && !needAntipoison();
             await leaveCamp(s, walk, stop, false, onlyFire);
@@ -2324,7 +2325,7 @@ export async function slayerSupplies(s: Session, name: SlayerTaskName, walk: Wal
                         const amount = Math.min(room, countById(bank, id));
                         if (amount > 0) { reqs.push({ id, amount }); room -= amount; }
                     }
-                    console.log('SLAYER_ANTIFIRE_PACK ' + JSON.stringify({ reqs, pack: s.sdk.getInventory().length, bank: antifireDoses(bank) }));
+                    fetchedOnce = true; console.log('SLAYER_ANTIFIRE_PACK ' + JSON.stringify({ reqs, pack: s.sdk.getInventory().length, bank: antifireDoses(bank) }));
                 }
                 if (reqs.length) await withdrawFastOrBot(s, reqs);
             } finally { if (s.sdk.getState()?.bank.isOpen) await s.bot.closeBank(); }
