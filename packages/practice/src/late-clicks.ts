@@ -27,7 +27,7 @@ export const LIVE_LATE_SHARE = 0.008;
 
 /**
  * SIM_LATE_CLICKS=live: the share grows with the time from the packets of a tick to the answer of the bot. Points are [ms, share]. Measured
- * live on 2026-12-31 from this PC: one account changed its attack style on each of 600 ticks, a set delay after the tick packet. 120 sends
+ * on the live line from this PC: one account changed its attack style on each of 600 ticks, a set delay after the tick packet. 120 sends
  * without a delay gave 1 late one, 109 sends after 60 and 90 ms 5, 170 ms 26 of 52, and 200 ms 57 of 60. The server is busy for the rest.
  */
 export const LIVE_LATE_CURVE: readonly (readonly [number, number])[] = [[0, LIVE_LATE_SHARE], [30, LIVE_LATE_SHARE], [75, 0.046], [120, 0.16], [140, 0.25], [155, 0.33], [170, 0.5], [185, 0.7], [200, 0.95], [215, 1]];

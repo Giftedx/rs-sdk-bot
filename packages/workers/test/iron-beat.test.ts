@@ -48,7 +48,7 @@ test('one late cast still holds the monsters off', () => {
 });
 
 test('the search gives the same roll as the search with objects did', () => {
-    // Taken from the code of 2026-12-30: stand x, stand z, rock, roll, hit, cast.
+    // The choices of the search with objects: stand x, stand z, rock, roll, hit, cast.
     const plan = new IronBeatPlan(ROCKS, 13), never = -Infinity, seen: unknown[] = [];
     for (const [at, back, clock] of [
         [[3098, 3765], [113, never, never, never, 105, 104, 110, never], { last: 96, lead: 2 }],
