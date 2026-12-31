@@ -776,6 +776,12 @@ try {
     // Client-routed run through waypoints: one walk click per leg, sent again when the bot stands still for 2 ticks or
     // an eat landed. bot.walkTo stalled 26 ticks at 2581,9875 among the falls spiders (MEASURED practice).
     // Falls back to bot.walkTo for a leg the client cannot route.
+    let drainFrom = Infinity;
+    const noteDrain = (label: string): void => {
+        const points = prayerPoints();
+        if (points < drainFrom - 1) console.log(`WATERFALL_DRAIN ${drainFrom}->${points} tick=${s.tick()} at=${pos()?.worldX},${pos()?.worldZ} on=${label}`);
+        drainFrom = points;
+    };
     const dash = async (label: string, pts: [number, number][], stop?: () => boolean): Promise<void> => {
         const end = pts[pts.length - 1]!;
         if (near(end[0], end[1], 1)) return;
@@ -783,6 +789,7 @@ try {
             let sent = -99, prev = '', still = 0;
             for (let i = 0; i < 40 && !near(x, z, 0); i++) {
                 await guard(`dash ${label}`);
+                noteDrain(label);
                 if (stop?.()) return;
                 const at = `${pos()?.worldX},${pos()?.worldZ}`;
                 still = at === prev ? still + 1 : 0;
@@ -1236,7 +1243,8 @@ try {
         }
         const first = lastHit();
         if (first >= 0) {
-            await dash('hall edge', [[2574, 9871]]);
+            // Two tiles further on the rat came late or not at all (3 of 5 plays of bench 52934909297).
+            await dash('hall edge', [[2574, 9869]]);
             await waitUntil(s, () => lastHit() > first || died, { timeoutTicks: Math.max(1, first + 8 - s.tick()) });
         }
         console.log(`WATERFALL_RAT_SHIELD first=${first} last=${lastHit()} now=${s.tick()} ticks=${s.tick() - from} points=${prayerPoints()} at=${pos()?.worldX},${pos()?.worldZ}`);
@@ -1251,6 +1259,7 @@ try {
         let sent = -99;
         for (let i = 0; i < 20 && shut(); i++) {
             await guard('hall door');
+            noteDrain('hall door');
             if (s.tick() - sent >= 9) { sent = s.tick(); await opLoc(door, opIndex(door, /^open$/i)); }
             await waitTicks(s, 1);
         }
