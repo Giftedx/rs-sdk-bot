@@ -57,6 +57,23 @@ const TOURIST_COMPANION = {
     },
 };
 
+// Helpers of the mining camp (scripts/agility-camp-helpers.ts): all have the skills of an old account. The captain helper
+// has The Tourist Trap complete (varp 197 = 30), the mages have no quest.
+const campHelper = (suffix: string, x: number, z: number, varps?: Record<number, number>) => ({
+    suffix,
+    preset: 'fresh_lumbridge',
+    presetConfig: {
+        position: { x, z, level: 0 },
+        skills: { Hitpoints: 99, Defence: 99, Prayer: 43, Magic: 99 },
+        ...(varps ? { varps } : {}),
+        inventory: [
+            { id: ITEMS.fireStaff, count: 1 }, { id: ITEMS.airRune, count: 3000 }, { id: 558, count: 1000 }, { id: 565, count: 500 },
+            ...Array.from({ length: 8 }, () => ({ id: ITEMS.waterskin4, count: 1 })),
+            ...Array.from({ length: 12 }, () => ({ id: ITEMS.shark, count: 1 })),
+        ],
+    },
+});
+
 export const SPECIALIST_AGILITY_CASES: BenchCase[] = [
     {
         key: 'skiller:agility:specialist',
@@ -102,6 +119,17 @@ export const SPECIALIST_AGILITY_CASES: BenchCase[] = [
         scriptArgs: ['AGI_ROUTE=laps', 'AGI_POTION=1', 'AGI_PRAY=1', 'AGI_PIPE_ALIGN=1'],
         pass: (out: string) => /^RESULT ok route=laps agility=99\b/m.test(out),
         timeoutMs: 900_000,
+    },
+    {
+        // The metal key with a helper at the captain, and the two mercenaries at the slave killed from outside the rocks.
+        key: 'extra:agility-specialist-camp',
+        script: 'scripts/measure/agility-camp-case.ts',
+        preset: 'fresh_lumbridge',
+        presetConfig: { position: { x: 3273, z: 3034, level: 0 }, skills: { Prayer: 43 }, varps: { 281: 1000, 197: 1 } },
+        scriptArgs: ['{bot:c}', '{bot:m}', '{bot:n}'],
+        companions: [campHelper('c', 3269, 3034, { 281: 1000, 197: 30 }), campHelper('m', 3308, 3008), campHelper('n', 3312, 3015)],
+        pass: (out: string) => /^RESULT ok keyTicks=/m.test(out),
+        timeoutMs: 600_000,
     },
     {
         key: 'extra:agility-specialist-monkeybars',

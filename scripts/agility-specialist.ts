@@ -331,7 +331,7 @@ function traceTicks(s: Session): void {
     tickTraceOff = s.onTick(() => {
         const p = posOf(s), d: any = s.sdk.getDialog();
         const page = d?.isOpen ? `${d.isWaiting ? 'wait ' : ''}${(d.options ?? []).length}:${String((d.allComponents ?? []).map((c: any) => c.text).filter(Boolean).at(-1) ?? d.text ?? '').slice(0, 40)}` : '-';
-        const msg = String((s.sdk.getState()?.gameMessages ?? []).at(0)?.text ?? '').slice(0, 50);
+        const msg = String((s.sdk.getState()?.gameMessages ?? []).at(-1)?.text ?? '').slice(0, 50);
         trace(s, `tick anim=${p?.animId} run=${p?.runEnergy} dlg=${page}${msg !== last ? ` msg=${msg}` : ''}`);
         last = msg;
     });
