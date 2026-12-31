@@ -55,6 +55,8 @@ export class SleepWatch {
     }
 }
 
+/** KNOCKOUT_TRACE=1 prints each change of what a helper sees. */
+const TRACE = process.env.KNOCKOUT_TRACE === '1' || process.argv.includes('KNOCKOUT_TRACE=1');
 const RETALIATE_FROM = 8, RETALIATE_TO = 12;
 
 export interface KnockoutStats { blows: number; glances: number; seen: number; lures: number; resets: number; picks: number; stuns: number; log: string[] }
@@ -78,7 +80,11 @@ export class KnockoutCrew {
     start(): void {
         this.helpers.forEach((s, i) => {
             const step = this.helper(s, i);
-            this.offs.push(s.onTick(() => { if (!this.closed) step(); }));
+            let failed = false;
+            this.offs.push(s.onTick(() => {
+                if (this.closed) return;
+                try { step(); } catch (e) { if (!failed) this.note(`h${i} error ${String((e as Error)?.stack ?? e)}`); failed = true; }
+            }));
         });
     }
     stop(): void { this.closed = true; for (const off of this.offs) off(); }
@@ -88,6 +94,19 @@ export class KnockoutCrew {
     mayWakeEarly(index: number, mainTick: number): boolean {
         const f = this.angry.get(index);
         return f !== undefined && mainTick >= f + RETALIATE_FROM && mainTick <= f + RETALIATE_TO;
+    }
+
+    private readonly last: string[] = [];
+    private trace(i: number, state: any, pair: (number | undefined)[], watch: SleepWatch, following: number | undefined): void {
+        const p = state.player, near = (state.nearbyNpcs as Npc[]).filter(n => this.den.npc.test(n.name));
+        const thug = (x: number | undefined) => { const n = near.find(q => q.index === x); return n ? `${x}@${npcTile(n).x},${npcTile(n).z}${watch.since.has(n.index) ? 'z' : ''}` : String(x); };
+        const closest = near.sort((a, b) => a.distance - b.distance)[0];
+        const door = (state.nearbyLocs ?? []).find((l: any) => l.x === this.den.curtain.x && l.z === this.den.curtain.z && /curtain/i.test(l.name))?.id;
+        const line = `h${i} at=${p.worldX},${p.worldZ} a=${thug(pair[0])} b=${thug(pair[1])} follow=${following} go=${this.go} want=${this.curtainWanted} door=${door} talk=${JSON.stringify(state.dialog?.isOpen ? String(state.dialog.text ?? '').slice(0, 60) : '')} near=${near.length}:${closest ? `${closest.index}@${npcTile(closest).x},${npcTile(closest).z} r=${closest.reachable} ${closest.optionsWithIndex.map(o => o.text).join('/')}` : ''}`;
+        const key = line.replace(/ near=.*/, '');
+        if (this.last[i] === key) return;
+        this.last[i] = key;
+        if (this.stats.log.length < 400) this.note(line);
     }
 
     private helper(s: Session, i: number): () => void {
@@ -196,6 +215,7 @@ export class KnockoutCrew {
                 if (this.bothAwake > 6) { this.bothAwake = 0; this.go = false; this.entering = false; this.curtainWanted = 'open'; this.stats.resets++; this.note('both awake, start again'); }
             }
             const order = [a, b].filter((x): x is number => x !== undefined && inside(x) && (x === a || this.go));
+            if (TRACE) this.trace(i, state, [a, b], watch, following);
             const next = t + 1;
             const target = order.find(x => watch.due(x, next)) ?? order.find(x => this.mayWakeEarly(x, this.mainTick() + 1));
             if (i === 0 && (a === undefined || !inside(a))) { lure(0); return; }
