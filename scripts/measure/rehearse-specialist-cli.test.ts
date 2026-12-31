@@ -155,6 +155,9 @@ test('all ready specialists construct valid --specialist segments matching board
         HaggisGems: CRAFTING_EDGE_SUPPLY_BILL.map(b => ({ id: b.itemId, count: b.count })),
         HaggisThief: Object.entries(KNOCKOUT_THIEF_KIT).map(([id, count]) => ({ id: Number(id), count })),
         HaggisSwipe: Object.entries(KNOCKOUT_THIEF_KIT).map(([id, count]) => ({ id: Number(id), count })),
+        HaggisPrayer: PRAYER_EDGEVILLE_KIT.give.map(k => ({ id: k.id, count: k.count })),
+        HaggisBones: PRAYER_EDGEVILLE_KIT.give.map(k => ({ id: k.id, count: k.count })),
+        HaggisBury: PRAYER_EDGEVILLE_KIT.give.map(k => ({ id: k.id, count: k.count })),
     };
 
     const expectedTargets: Record<string, number> = {
@@ -202,6 +205,9 @@ test('all ready specialists construct valid --specialist segments matching board
         HaggisGems: 122,
         HaggisThief: 1460,
         HaggisSwipe: 1460,
+        HaggisPrayer: 1148,
+        HaggisBones: 1148,
+        HaggisBury: 1148,
     };
 
     const pvpCombatAccounts = new Set(['Shaftshooter', 'HiltsDeep', 'RockSolid', 'BigSwinger', 'FullBlooded', 'HaggisMelee', 'HaggisStr', 'HaggisDef', 'HaggisRange']);

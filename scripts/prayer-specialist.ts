@@ -695,7 +695,11 @@ async function runPrayerWithSupplier(account: string, supplier: string, opts: { 
     const helper = await openBot(supplier, { log: supplierLog, onStop: async () => {}, onSessionEnd: async () => {} });
     let spec: Session | null = null, ok = false, detail = 'the account did not log in', final = false;
     try {
-        spec = await openBot(account);
+        // The supplier waits tick by tick during the second login: with no open wait, a practice tick stands still for 2 s.
+        let arrived = false;
+        const idle = (async () => { while (!arrived) await waitTicks(helper, 1); })().catch(() => {});
+        try { spec = await openBot(account); } finally { arrived = true; }
+        void idle;
         ({ ok, detail } = await runPrayerSpecialist(spec, [helper], opts));
     } catch (error) {
         ok = false;
