@@ -9,6 +9,8 @@ import { depositPack } from '../../../core/src/deposit';
 import { PLAIN_FOOD } from '../../../core/src/eat-guard';
 import { hpFloorOf } from '../../../core/src/hp-floor';
 import type { Session } from '../../../core/src/inprocess';
+import { accountForSdk } from '../../../core/src/door-policy';
+import { planTripOffThreadOutcome } from '../../../core/src/route-plan';
 import { countById } from '../../../core/src/inventory-count';
 import { canSessionLootGroundItem } from '../../../core/src/loot';
 import { componentId } from '../../../core/src/logout';
@@ -24,14 +26,14 @@ import { splatReader } from '../../../core/src/own-hitsplats';
 import { npcAttackStyles } from '../../../knowledge/src/npc-attack-styles';
 import { npcThreat } from '../../../knowledge/src/npc-threat';
 import { questFlags } from '../../../core/src/quest-status';
-import { inShiloVillage, isMorytaniaSurfaceTile } from '../../../core/src/trip';
+import { bankStock, inShiloVillage, isMorytaniaSurfaceTile } from '../../../core/src/trip';
 import { isInputDelayed, observeSpecialAttackInputDelay } from '../../../core/src/sustain';
 import { inferWeaponSpeedTicks } from '../../../core/src/weapon-speed';
 import { isLevelUpDialog } from '../../../core/src/tick-burst';
 import { locWhenShown, waitTicks, waitUntil } from '../../../core/src/ticks';
 import { clearWaits, growingWait, nextWait, offlineClock, waitOfflineText, waitRestockText } from '../../../core/src/wait-offline';
 import { isLiveWorld } from '../../../core/src/websocket-proxy';
-import { eatBeforeWalk, expandPath, goTo, sessionWalker, walkPath, type PathDeps } from '../../../core/src/walk';
+import { canBankStop, eatBeforeWalk, expandPath, goTo, sessionWalker, walkerServer, walkPath, type PathDeps } from '../../../core/src/walk';
 import { xpForLevel } from '../../../core/src/xp-curve';
 import type { CombatEvent, NearbyNpc } from '../../../../vendor/rs-sdk/sdk/types';
 import { isStopFilePresent, watchWorkerStop } from '../stop';
@@ -1869,7 +1871,53 @@ async function topUpSlayerPrayer(s: Session, walk: Walk, stop: () => boolean): P
     });
 }
 
+/** The budgets of a plan that is made in parts, one part a tick. The worker keeps the measured legs, so each part goes on where the last one ended. */
+export const PLAN_PARTS_MS: readonly number[] = [100, 100, 100, 100, 100, 100, 150, 200, 250, 300];
+
+/**
+ * Plans the walks that can follow a task of Turael while the account goes to him and talks. The first plan to the jungle of Karamja measures
+ * 400 legs in 1.0 to 1.3 s, 3 ticks in which the account stands. No warm-up before the login can make it: the finished quests open the legs.
+ * It plans from the tile of the account until `done`, and it plans again only from a new tile.
+ */
+export async function planAhead(o: {
+    at: () => Point | undefined; to: readonly Point[]; done: () => boolean;
+    plan: (from: Point, to: Point, budgetMs: number) => Promise<'budget' | string>; tick: () => Promise<unknown>;
+}): Promise<number> {
+    let parts = 0;
+    const ready = o.to.map(() => ''), part = o.to.map(() => 0);
+    while (!o.done()) {
+        const from = o.at(), key = from ? `${from.x},${from.z},${from.level ?? 0}` : '';
+        const i = from ? ready.findIndex((k, n) => k !== key && part[n]! < PLAN_PARTS_MS.length) : -1;
+        if (from && i >= 0) {
+            parts++;
+            if (await o.plan(from, o.to[i]!, PLAN_PARTS_MS[part[i]!]!) === 'budget') part[i]!++;
+            else { ready[i] = key; part[i] = 0; }
+        }
+        await o.tick();
+    }
+    return parts;
+}
+
+/** The tasks of Turael whose first plan is slow: the jungle of Karamja twice, and the skeletons below Edgeville. */
+const TURAEL_WALKS: readonly Point[] = [ALL_SLAYER_CAMPS.monkeys, ALL_SLAYER_CAMPS.spiders, { x: 3095, z: 3469, level: 0 }];
+
 async function talkToMaster(s: Session, masterKey: MasterKey, walk: Walk, stop: () => boolean, skip = false): Promise<Task> {
+    if (masterKey !== 'turael') return await askMaster(s, masterKey, walk, stop, skip);
+    let done = false;
+    const beside = () => { const p = s.sdk.getState()?.player; return p && p.level === 0 && Math.max(Math.abs(p.worldX - TURAEL.x), Math.abs(p.worldZ - TURAEL.z)) <= 8 ? { x: p.worldX, z: p.worldZ, level: 0 } : TURAEL; };
+    void planAhead({
+        at: beside, to: TURAEL_WALKS, done: () => done || stop(), tick: () => waitTicks(s, 1),
+        plan: async (from, to, ms) => {
+            // The walk itself also plans a stop at a bank, so the bank belongs to the plan. A plan that used its whole budget is not complete.
+            const stock = canBankStop(s) && s.name ? bankStock(s.name, { server: walkerServer(s) }) : undefined;
+            const out = await planTripOffThreadOutcome({ ...from, level: 0 }, { ...to, level: 0 }, accountForSdk(s.sdk), stock, ms, 0, { priority: 'low' });
+            return (out.timing?.searchMs ?? 0) >= ms ? 'budget' : out.status;
+        },
+    }).then(parts => console.log(`SLAYER_PLAN_AHEAD parts=${parts}`), e => console.log('SLAYER_PLAN_AHEAD ' + String(e).slice(0, 120)));
+    try { return await askMaster(s, masterKey, walk, stop, skip); } finally { done = true; }
+}
+
+async function askMaster(s: Session, masterKey: MasterKey, walk: Walk, stop: () => boolean, skip = false): Promise<Task> {
     const spec = MASTERS[masterKey];
     if (masterKey === 'chaeldar') {
         await topUpSlayerPrayer(s, walk, stop);
