@@ -183,7 +183,7 @@ async function eatSharkIfLow(spec: Session): Promise<boolean> {
  return true;
 }
 
-async function castWindStrikeToLevel7(spec: Session, deadline: number): Promise<void> {
+export async function castWindStrikeToLevel7(spec: Session, deadline: number): Promise<void> {
  const windStrike = componentId('magic:wind_strike');
  const isPassiveTarget = (name: string) => /^(chicken|rat|giant rat)$/i.test(name);
  let prevCastXp = skillXp(spec, 'Magic');
@@ -284,7 +284,7 @@ async function buryBones(spec: Session, deadline: number): Promise<void> {
  }
 }
 
-async function slashWebAt(spec: Session, webX: number, webZ: number, walkX: number, walkZ: number, arrived: () => boolean, deadline: number): Promise<void> {
+export async function slashWebAt(spec: Session, webX: number, webZ: number, walkX: number, walkZ: number, arrived: () => boolean, deadline: number): Promise<void> {
  while (spec.tick() < deadline) {
   if (arrived()) return;
   const web = findLocBy(spec, l => l.id === 733 && l.x === webX && l.z === webZ)
@@ -305,7 +305,7 @@ async function slashWebAt(spec: Session, webX: number, webZ: number, walkX: numb
  throw Error(`slashWebAt(${webX},${webZ}) exceeded cap`);
 }
 
-async function keepProtectedInArena(spec: Session): Promise<void> {
+export async function keepProtectedInArena(spec: Session): Promise<void> {
  const st = spec.sdk.getState();
  const prayerPts = st?.prayers?.prayerPoints ?? 0;
  const magicPrayOn = !!st?.prayers?.activePrayers?.[PROTECT_FROM_MAGIC_INDEX];
@@ -392,6 +392,15 @@ export async function reachMageArena(spec: Session, start: number, deadline: num
  if (!ardyWalk.ok && !nearTile(spec, ARDOUGNE_LEVER.x, ARDOUGNE_LEVER.z, 2)) {
   await navigateWorld(spec, ARDOUGNE_LEVER.x, ARDOUGNE_LEVER.z, 0, Math.max(10, deadline - spec.tick()));
  }
+ await pullArdougneLever(spec, deadline);
+ logPhase(spec, start, 'magic_wildy_keep');
+
+ // Exit Deserted Keep inner walls before slashing north Keep web (3158,3951) -> run to Mage Arena cellar.
+ await walkKeepToArena(spec, deadline);
+}
+
+/** Pulls the East Ardougne lever until the player stands in the Deserted Keep. */
+export async function pullArdougneLever(spec: Session, deadline: number): Promise<void> {
  while (spec.tick() < deadline) {
   const p = playerPos(spec);
   if (p && p.worldX > 3120 && p.worldZ > 3900) break;
@@ -405,9 +414,10 @@ export async function reachMageArena(spec: Session, start: number, deadline: num
   }
   await waitTicks(spec, 1);
  }
- logPhase(spec, start, 'magic_wildy_keep');
+}
 
- // Exit Deserted Keep inner walls before slashing north Keep web (3158,3951) -> run to Mage Arena cellar.
+/** From the lever in the Deserted Keep to Kolodion's cave: three webs, then the arena lever. */
+async function walkKeepToArena(spec: Session, deadline: number): Promise<void> {
  const keepWalker = await sessionWalker(spec);
  await walkPath(keepWalker, [{ x: 3158, z: 3950, tol: 1 }], { maxTicks: Math.max(10, Math.min(40, deadline - spec.tick())) });
  await slashWebAt(spec, 3158, 3951, 3158, 3952, () => (playerPos(spec)?.worldZ ?? 0) >= 3952, deadline);
@@ -423,6 +433,11 @@ export async function reachMageArena(spec: Session, start: number, deadline: num
  if (!arenaWalk.ok && !nearTile(spec, MAGE_ARENA_DOOR_AREA.x, MAGE_ARENA_DOOR_AREA.z, 2)) {
   await navigateWorld(spec, MAGE_ARENA_DOOR_AREA.x, MAGE_ARENA_DOOR_AREA.z, 0, Math.max(10, deadline - spec.tick()));
  }
+ await passArenaDoorToCave(spec, deadline);
+}
+
+/** The two webs at the arena door and the lever behind them. */
+export async function passArenaDoorToCave(spec: Session, deadline: number): Promise<void> {
  await slashWebAt(spec, 3095, 3957, 3094, 3957, () => (playerPos(spec)?.worldX ?? 9999) <= 3094, deadline);
  await slashWebAt(spec, 3093, 3957, 3092, 3957, () => (playerPos(spec)?.worldX ?? 9999) <= 3092, deadline);
  const knifeDropSlot = spec.sdk.getInventory().find(i => i.id === ITEM_IDS.knife)?.slot;
@@ -460,7 +475,15 @@ export function arenaJunk(inv: readonly { id: number; slot: number }[]): number[
 
 async function completeMageArena(spec: Session, start: number, deadline: number): Promise<void> {
  await reachMageArena(spec, start, deadline);
- // Talk Kolodion (905) -> teleported into Arena
+ await askKolodionForFight(spec, deadline);
+ logPhase(spec, start, 'magic_kolodion_arena');
+ await fightKolodion(spec, deadline);
+ logPhase(spec, start, 'magic_kolodion_done');
+ await takeCapeAndStaff(spec, start, deadline);
+}
+
+/** Talks to Kolodion (905) until he teleports the player into the arena. */
+export async function askKolodionForFight(spec: Session, deadline: number): Promise<void> {
  while (spec.tick() < deadline && (playerPos(spec)?.worldZ ?? 0) > 4500) {
   const d = spec.sdk.getDialog();
   if (d?.isOpen) {
@@ -474,8 +497,9 @@ async function completeMageArena(spec: Session, start: number, deadline: number)
   }
   await waitTicks(spec, 1);
  }
- logPhase(spec, start, 'magic_kolodion_arena');
+}
 
+async function fightKolodion(spec: Session, deadline: number): Promise<void> {
  // Fight all 5 Kolodion forms with Fire Blast/Wave + Protect from Magic, enchanting rings inside the 5-tick cooldown.
  const fireWave = componentId('magic:fire_wave');
  const fireBlast = componentId('magic:fire_blast');
@@ -508,8 +532,10 @@ async function completeMageArena(spec: Session, start: number, deadline: number)
   if (acts.length) await Promise.all(acts);
   await waitTicks(spec, 1);
  }
- logPhase(spec, start, 'magic_kolodion_done');
+}
 
+/** Sparkling pool, god cape, then the staff of the guardian, which unlocks Charge. `idle` runs in each tick of the two walks. */
+export async function takeCapeAndStaff(spec: Session, start: number, deadline: number, idle?: () => Promise<void>): Promise<void> {
  // Disable Protect from Magic once returned to cellar
  if (spec.sdk.getState()?.prayers?.activePrayers?.[PROTECT_FROM_MAGIC_INDEX]) {
   await spec.direct({ type: 'togglePrayer', prayerIndex: PROTECT_FROM_MAGIC_INDEX, reason: 'SDK' });
@@ -535,7 +561,7 @@ async function completeMageArena(spec: Session, start: number, deadline: number)
  await Promise.all(junk.slice(0, 4).map(slot => spec.direct({ type: 'dropItem', slot, reason: 'SDK' })));
  // Path inside Chamber from Sparkling Pool (2509,4689) to Zamorak statue (2516,4720), then pray & pick up cape (2414).
  await spec.direct({ type: 'walkTo', x: 2516, z: 4718, running: true, reason: 'SDK' });
- await waitUntil(spec, () => nearTile(spec, 2516, 4718, 2, 0), { timeoutTicks: 25 });
+ await walkInChamber(spec, 2516, 4718, idle);
 
  // Pray at Zamorak statue (2874 at 2516,4721) -> click mesbox continues -> pick up cape (2414) off ground
  while (spec.tick() < deadline && countItem(spec.sdk.getInventory(), 2414) === 0) {
@@ -558,7 +584,7 @@ async function completeMageArena(spec: Session, start: number, deadline: number)
 
  // Path back to Chamber Guardian (904 at 2508,4696) -> receive staff (2417, sets %magearena = 8)
  await spec.direct({ type: 'walkTo', x: 2508, z: 4695, running: true, reason: 'SDK' });
- await waitUntil(spec, () => nearTile(spec, 2508, 4695, 2, 0), { timeoutTicks: 25 });
+ await walkInChamber(spec, 2508, 4695, idle);
  logPhase(spec, start, 'magic_guardian_start');
  while (spec.tick() < deadline && countItem(spec.sdk.getInventory(), 2417) === 0) {
   const st = spec.sdk.getState();
@@ -596,6 +622,14 @@ async function completeMageArena(spec: Session, start: number, deadline: number)
  logPhase(spec, start, 'magic_charge_unlocked');
 }
 
+async function walkInChamber(spec: Session, x: number, z: number, idle?: () => Promise<void>): Promise<void> {
+ const end = spec.tick() + (idle ? 60 : 25);
+ while (spec.tick() < end && !nearTile(spec, x, z, 2, 0)) {
+  await idle?.();
+  await waitTicks(spec, 1);
+ }
+}
+
 export async function spamChargeTo99(spec: Session, target: number, deadline: number): Promise<void> {
  const charge = componentId('magic:charge');
  while (spec.tick() < deadline && skillLevel(spec, 'Magic') < target) {
@@ -610,7 +644,7 @@ export async function spamChargeTo99(spec: Session, target: number, deadline: nu
  }
 }
 
-async function leaveTutorialForMagic(spec: Session, deadline: number): Promise<void> {
+export async function leaveTutorialForMagic(spec: Session, deadline: number): Promise<void> {
  // Mage Arena fight sends spellOnNpc/spellOnItem every tick under explicit Protect from Magic; stop auto-PrayerGuard holds.
  await releasePrayerGuard(spec);
  await skipTutorialFast(spec, deadline);
@@ -639,7 +673,7 @@ const ARENA_KIT: readonly number[] = [
  ITEM_IDS.shark,
 ];
 
-async function openCastleWarsChest(spec: Session, deadline: number): Promise<void> {
+export async function openCastleWarsChest(spec: Session, deadline: number): Promise<void> {
  while (spec.tick() < deadline && !spec.sdk.getState()?.bank?.isOpen) {
   const chest = findLocBy(spec, l => l.id === CASTLE_WARS_CHEST_ID);
   const { x, z } = chest ?? CASTLE_WARS_CHEST;
@@ -648,10 +682,10 @@ async function openCastleWarsChest(spec: Session, deadline: number): Promise<voi
  }
 }
 
-type BankClick = { type: 'bankDeposit' | 'bankWithdraw'; slot: number; amount: number; reason: string };
+export type BankClick = { type: 'bankDeposit' | 'bankWithdraw'; slot: number; amount: number; reason: string };
 
 // Sends the clicks in ticks of 5 (the packet limit of a tick) and closes the bank with a step on the own tile.
-async function sendBankClicks(spec: Session, clicks: readonly BankClick[], close: boolean): Promise<void> {
+export async function sendBankClicks(spec: Session, clicks: readonly BankClick[], close: boolean): Promise<void> {
  for (let i = 0; i < clicks.length; i += 5) {
   await Promise.all(clicks.slice(i, i + 5).map(c => spec.direct(c)));
   await waitTicks(spec, 1);
