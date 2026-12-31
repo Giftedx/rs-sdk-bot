@@ -133,7 +133,7 @@ async function wieldRapid(s: Session, ids: readonly number[]): Promise<void> {
     throw Error('the rapid style did not start');
 }
 const retaliate = (s: Session, on: boolean) => s.direct({ type: 'clickComponent', componentId: on ? RETALIATE_ON : RETALIATE_OFF, reason: 'SDK' });
-const missilesOn = (s: Session) => Boolean((s.sdk.getState() as { prayers?: { activePrayers?: boolean[] } } | undefined)?.prayers?.activePrayers?.[MISSILES]);
+export const missilesOn = (s: Session) => Boolean((s.sdk.getState() as { prayers?: { activePrayers?: boolean[] } } | undefined)?.prayers?.activePrayers?.[MISSILES]);
 
 /** The bow sets the length of the retaliation, and the prayer takes the damage. */
 export async function readyChopper(s: Session): Promise<void> {
@@ -158,12 +158,20 @@ export class KnifeThrower {
     private left?: number;
     private lastThrow = -99;
     private clicked = -99;
-    constructor(readonly s: Session, readonly target: string) {}
+    private held = -99;
+    holds = 0;
+    constructor(readonly s: Session, readonly target: string, readonly safe: () => boolean) {}
     async step(): Promise<void> {
         const n = this.s.tick(), st = this.s.sdk.getState();
         const count = st?.equipment.find(i => i && THROWN.includes(i.id))?.count ?? 0;
         if (this.left !== undefined && count < this.left) { this.throws++; this.lastThrow = n; this.at.push(n); }
         this.left = count;
+        if (!this.safe()) {
+            // Without the prayer a knife can do damage. A walk to the own tile ends the attack.
+            const p = st?.player;
+            if (p && this.held !== n) { this.held = n; this.holds++; await this.s.direct({ type: 'walkTo', x: p.worldX, z: p.worldZ, running: false, reason: 'SDK' }); }
+            return;
+        }
         const t = st?.nearbyPlayers.find(p => p.name.toLowerCase() === this.target.toLowerCase());
         if (!t || !count || n - this.lastThrow < 4 || n - this.clicked < 4) return;
         this.clicked = n;
@@ -230,6 +238,7 @@ export async function runOakBeat(s: Session, o: OakBeatOptions): Promise<OakBeat
         const acts: Promise<unknown>[] = [];
         const send = (a: Record<string, unknown>) => { acts.push(s.direct({ ...a, reason: 'SDK' } as never)); };
         const slot = (want: number) => pack.find(i => i.id === want)?.slot;
+        if (!missilesOn(s) && (s.sdk.getSkill('Prayer')?.level ?? 0) > 0) { send({ type: 'togglePrayer', prayerIndex: MISSILES }); note += ' PRAY'; }
         if (st.modalOpen || st.dialog?.isOpen) send({ type: 'closeModal' });
         // A hit turned the woodcutter to the helper in this tick, so a click in the next one rolls.
         const facing = st.player?.combat?.targetType === 'player';
