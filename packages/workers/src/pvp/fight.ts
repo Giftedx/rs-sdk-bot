@@ -621,6 +621,12 @@ const TURN: Record<Style, number> = { magic: 5, ranged: 4, melee: 4 };
 // A crystal bow attacks each 5 ticks (attackrate in the gear data).
 export const rangedWeaponDelay = (ids: readonly number[] | undefined, rapid: boolean, names = getObjNames()) =>
     ((ids ?? []).some(id => /_(knife|dart)(_p)?$/.test(names.get(id) ?? '')) ? 3 : (ids ?? []).some(id => /crystal_bow/.test(names.get(id) ?? '')) ? 5 : TURN.ranged) - (rapid ? 1 : 0);
+/** True on the one tick in which the player at `index` starts an attack: an attack animation in its first frame. */
+export function startsAttack(client: unknown, index: number, isAttack: (anim: number) => boolean = isCombatAttackAnim): boolean {
+    const p = (client as { players?: ({ primaryAnim?: number; primaryAnimCycle?: number; primaryAnimFrame?: number } | null)[] } | undefined)?.players?.[index];
+    return !!p && (p.primaryAnim ?? -1) >= 0 && (p.primaryAnimCycle ?? 0) === 0 && (p.primaryAnimFrame ?? 0) === 0 && isAttack(p.primaryAnim!);
+}
+
 export const meleeWeaponDelay = (ids: readonly number[] | undefined, names = getObjNames()) => {
     let maxDelay = 4;
     for (const id of ids ?? []) {
@@ -1149,7 +1155,7 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
         if (!offThreadRouteWanted()) void loadPathfinding().then(async () => { (await import('../../../../vendor/rs-sdk/sdk/pathfinding')).initPathfinding(); })
             .catch(error => log(`PK no paths for the escape: ${error instanceof Error ? error.message : String(error)}`));
     }
-    const predictor = new StylePredictor();
+    const predictor = new StylePredictor(), oppAttacks: Style[] = [];
     let decoySeen = false;
     let oppStyle: Style | null = null, oppChangedAt = start, earlyFreezes = 0;
     // A bench run (BENCH_SEED) with no mixSeed seeds its random choices from the seed and the account name, so a route
@@ -1608,6 +1614,7 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
         const hitter = !o.facedPrayer && lastHit && lastHit.src !== target?.index ? observePlayer(s.client, lastHit.src) : null;
         if (seen) {
             const shown = weaponStyle(seen.worn[3]);
+            if (o.provenStyle && startsAttack(s.client, target!.index)) oppAttacks.push(shown);
             predictor.observe(shown);
             if (shown !== oppStyle) {
                 if (oppStyle === 'magic' && shown === 'melee' && now - oppChangedAt <= DECOY_TICKS && target && adjacent(at, target)) decoySeen = true;
@@ -1617,8 +1624,8 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
         const oppDue = oppChangedAt + (oppStyle === 'magic' ? 5 : oppStyle === 'ranged' ? 3 : 4);
         const shownGuard: Style | null = prayers.activePrayers[PRAYER.melee] ? 'melee' : prayers.activePrayers[PRAYER.missiles] ? 'ranged' : prayers.activePrayers[PRAYER.magic] ? 'magic' : null;
         let countered: Style | null = null;
-        const steady = o.steadyAfter !== undefined && now - oppChangedAt >= o.steadyAfter;
-        if (o.counterRead && !steady && shownGuard && predictor.seen().size === 2) {
+        const proven = o.provenStyle && oppAttacks.length >= o.provenStyle && oppAttacks.slice(-o.provenStyle).every(st => st === oppAttacks.at(-1)) ? oppAttacks.at(-1)! : null;
+        if (o.counterRead && shownGuard && predictor.seen().size === 2) {
             let otherCount = 0;
             let otherStyle: Style | null = null;
             for (const st of predictor.seen()) {
@@ -1626,7 +1633,7 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
             }
             if (otherCount === 1) countered = otherStyle;
         }
-        const predicted = o.predictPrayer && !steady && !hitter && (!o.snapPrayer || now >= oppDue - (o.snapLead ?? 1)) ? countered ?? predictor.predict() : null;
+        const predicted = proven && !hitter ? proven : o.predictPrayer && !hitter && (!o.snapPrayer || now >= oppDue - (o.snapLead ?? 1)) ? countered ?? predictor.predict() : null;
         const pluralityStyle = (list: readonly NearbyPlayer[]) => {
             const n = new Map<Style, number>();
             for (const p of list) { const w = observePlayer(s.client, p.index); const st = weaponStyle(w?.worn[3]); n.set(st, (n.get(st) ?? 0) + 1); }

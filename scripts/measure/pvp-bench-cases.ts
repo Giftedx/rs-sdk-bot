@@ -980,10 +980,10 @@ export function buildPvpCases(sparEngine: Record<string, string>): BenchCase[] {
     // army's whip kit. The same kit on both sides is the control: the start side counts (pk-spar.ts).
     ...['duel-verac', 'duel-plate-nostaff', 'duel-robes-ice', ARMY_TARGET_KIT].flatMap(rival => Object.keys(KITS).filter(k => k.startsWith('duel-') && !k.endsWith('-open'))
       .map(kit => sparMatrix(`extra:spar-duelkit-${kit}-vs-${rival}-x8`, Array.from({ length: 8 }, (_, i) => ((i >> 1) % 2 ? [rival, kit] : [kit, rival]) as [string, string]), ['SPAR_A=champion', 'SPAR_B=champion']))),
-    // How long a rival holds one weapon before the overhead follows that weapon again: against a rival with one style and one that changes.
-    ...Object.entries({ melee: { rotation: ['melee'] }, bow: { rotation: ['ranged'], spec: undefined }, mix: {} }).flatMap(([rival, theirs]) => [0, 5, 7, 9, 13].map(n =>
-      sparMatrix(`extra:spar-duelopt-steady-${n}-vs-${rival}-x8`, Array.from({ length: 8 }, () => ['duel-verac-food', 'duel-verac-food'] as [string, string]),
-        ['SPAR_A=champion', 'SPAR_B=champion', 'SPAR_SWAP=1', `SPAR_A_OPTS=${JSON.stringify(n ? { steadyAfter: n } : {})}`, `SPAR_B_OPTS=${JSON.stringify(theirs)}`]))),
+    // After how many hits of one style the overhead stays on that style: against a rival with one style and one that changes.
+    ...Object.entries({ melee: { rotation: ['melee'] }, bow: { rotation: ['ranged'], spec: undefined }, mix: {} }).flatMap(([rival, theirs]) => [0, 1, 2, 3, 4].map(n =>
+      sparMatrix(`extra:spar-duelopt-proven-${n}-vs-${rival}-x8`, Array.from({ length: 8 }, () => ['duel-verac-food', 'duel-verac-food'] as [string, string]),
+        ['SPAR_A=champion', 'SPAR_B=champion', 'SPAR_SWAP=1', `SPAR_A_OPTS=${JSON.stringify(n ? { provenStyle: n } : {})}`, `SPAR_B_OPTS=${JSON.stringify(theirs)}`]))),
     // One fight option changed for the duel kit, on both kits the same, and against the plate. The sides change (SPAR_SWAP).
     ...['duel-verac-food', 'duel-plate-nostaff'].flatMap(rival => Object.entries(DUEL_OPTIONS).map(([name, o]) => sparMatrix(`extra:spar-duelopt-${name}-vs-${rival}-x8`,
       Array.from({ length: 8 }, (_, i) => ((i >> 1) % 2 ? [rival, 'duel-verac-food'] : ['duel-verac-food', rival]) as [string, string]), ['SPAR_A=champion', 'SPAR_B=champion', 'SPAR_SWAP=1', `SPAR_A_OPTS=${JSON.stringify(o)}`]))),
