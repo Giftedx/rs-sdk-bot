@@ -906,6 +906,7 @@ const LATE_LAW_STEP: RowStep = {
 /** One Small Favour with both reward lamps on Slayer (scripts/generated/quest-favour.ts). LAMP_SKILL names the skill, and its level must be 30 or more. */
 export const FAVOUR_STEP_TEXT = 'scripts/generated/quest-favour.ts LAMP_SKILL=slayer';
 export const FAVOUR_RUNECRAFT_STEP = 'scripts/generated/quest-favour.ts LAMP_SKILL=runecraft';
+export const FAVOUR_SMITHING_STEP = 'scripts/generated/quest-favour.ts LAMP_SKILL=smithing';
 
 /** The workers for each planner row id. */
 export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
@@ -2031,6 +2032,27 @@ const agilityTo99 = (spec: StepRow): StepRow => (spec.steps.includes(AGILITY_99_
 export const AGILITY_25_STEP: RowStep = {
     text: 'scripts/aio-skiller.ts agility order gnome 25 AGI_POTION=0 AGI_MAX_TICKS=4000 AGI_END_GROUND=1', trains: { skill: 'Agility', level: 25 }, onGnomeCourse: true,
 };
+/** The gnome course to the ladder of One Small Favour (favour_ladder_agility). Shilo Village needs 32 of it. */
+export const AGILITY_36_STEP: RowStep = {
+    text: 'scripts/aio-skiller.ts agility order gnome 36 AGI_POTION=0 AGI_MAX_TICKS=4000 AGI_END_GROUND=1', trains: { skill: 'Agility', level: 36 },
+};
+/** The coins of One Small Favour at Crafting 25 to 40: the fares, and the landing lights whose gems break at 500 coins each. */
+const LAMP_COINS = 3_000;
+/** The laws of the Runecraft board: about 60 casts to Magic 51, the trips below Runecraft 54 and the teleports of the quests. */
+const RUNE_BOARD_LAWS = 130;
+/** The quests that `first-quests-carry` and its like put beside Rune Mysteries. A one-board account plays them after its board. */
+const LATE_FREE_QUESTS: readonly RowStep[] = [sweep('hunt', "Pirate's Treasure"), sweep('gobdip', 'Goblin Diplomacy'), sweep('haunted', 'Ernest the Chicken'), sweep('blackknight', "Black Knight's Fortress")];
+const BODY_TALISMAN = 1446;
+/** The pickaxe costs 32,000 coins. The rod, the feathers, the staff of water and the supplies of the lamp quest take the rest. */
+const RUNE_BOARD_COINS = 38_000;
+/** Death Plateau takes 10 trout that no shop sells. The other fish feed the fights. */
+const RUNE_RIVER_STEP: RowStep = { text: 'scripts/route/river-trout.ts 10 14', skipIfOwnedIds: [333], skipIfOwnedMin: 10 };
+const BODY_TALISMAN_CAKES: readonly RowStep[] = [
+    { text: 'scripts/route/stall-cakes.ts 10', skipIfOwnedIds: [BODY_TALISMAN] }, { text: 'scripts/eat-to-full.ts AT=45', skipIfOwnedIds: [BODY_TALISMAN] },
+];
+const SLAY_CAKES_STEP: RowStep = { text: 'scripts/route/stall-cakes.ts 20 BANK_PACK=1', skipIfOwnedIds: [...PLAIN_FOOD], skipIfOwnedMin: 20, skipAtLevel: { skill: 'Slayer', level: 30 } };
+/** The nails, the axe and the wire serve quests that an account for one board does not play. */
+const withoutNailKit = (spec: StepRow): StepRow => ({ ...spec, steps: spec.steps.filter(s => !s.text.includes('gnome-mine.ts')) });
 /** Fishing 74 to 99 and Cooking 99 at the Lumbridge river, with the cooks on fires of its own beside it (research/gathering-tricks.md). */
 const RIVER_FISH = 'scripts/aio-skiller.ts fishing staged fly 4000 30000 FISH_KNIFE=1 FISH_BANK=lumbridge FISH_UNTIL_LEVEL=99 FISH_COOK_99=1';
 /** The rod and the feathers of that row. Gerrant is on the way from the boat to the Wizards' Tower, and the bank stop for the
@@ -2190,6 +2212,27 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
             { text: `scripts/route/stall-cakes.ts ${YARD_CAKES} BANK_PACK=1`, trains: { skill: 'Prayer', level: 99 }, skipIfOwnedIds: [1891, 1901], skipIfOwnedMin: YARD_CAKES_LEAST },
             { text: `scripts/route/bone-yard.ts 99 CAP=26000 FOOD_PACK=${YARD_CAKES} YARD_ARMOUR=1 YARD_ONLY=1`, trains: { skill: 'Prayer', level: 99 } },
         ] }),
+    },
+    // An account that plays for Smithing 99 alone: the quests that open One Small Favour, then both of its lamps, in place of the
+    // iron. Sheep Shearer and its wool give Crafting 25, Druidic Ritual gives Herblore 28, and the gnome course gives Agility 36.
+    // The furnace loop stays behind them for the XP that an account with one Smithing pick in the desert still lacks.
+    'smith-lamps': {
+        'smith-iron-furnace': spec => ({
+            ...spec, fundingBank: 'nearest',
+            steps: [
+                quester('runemysteries', 'Rune Mysteries Quest'),
+                ...(PLAN_ROWS['sheep-shearer'] as StepRow).steps,
+                sweep('druid', 'Druidic Ritual'),
+                // The course takes a start west of White Wolf Mountain only (agility/entry.ts gnomeEntry).
+                { text: 'scripts/aio-logistics.ts walk-to 2461 3382 0', skipAtLevel: AGILITY_36_STEP.trains },
+                AGILITY_36_STEP,
+                ...(PLAN_ROWS['shilo-village'] as StepRow).steps.filter(s => s !== SHILO_VIAL_STEP),
+                { text: FAVOUR_SMITHING_STEP, trains: { skill: 'Smithing', level: 99 }, needsQuests: FAVOUR_QUESTS, tries: 2, mustPass: true, coins: LAMP_COINS },
+                ...spec.steps.map(({ trainsOutputs: _, ...step }) => step),
+            ],
+            evidence: 'extra:smith-lamps-row plays the row from the state of a live account at its furnace, and extra:favour-iron-smith the quest alone',
+            checkSaves: smithCheck('smith-iron-furnace', 0, 0),
+        }),
     },
     // A new account that plays for Thieving 99 alone. Its pockets pay The Feud, and the blackjack of the quest gives the rest.
     'thieving-board': {
@@ -2368,6 +2411,42 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
             ...stepSetting(stepReplace(spec, `PRODUCT_TARGET=${ROW_STRINGS}`, `PRODUCT_TARGET=${ALL_BOW_STRINGS}`), ' crafting bowstrings ', 'SPIN_SITE=gnome'),
             checkSaves: stringCheck(ALL_BOW_STRINGS),
         }),
+    },
+    // An account for the Runecraft board alone (ORDER_CUTS rune-board). Plague City, 51 Magic and the body talisman open the
+    // teleport loop, the two troll quests give the law talisman for its laws, and both lamps of One Small Favour replace half of the trips.
+    'rune-board': {
+        // Plague City ends beside the knights. One farm pays the rune pickaxe, the rod, the talks of the troll quests and the staff.
+        'plague-city': spec => ({ ...spec, steps: [...spec.steps, { text: `scripts/aio-skiller.ts thieving knights TARGET_COINS=${RUNE_BOARD_COINS} TICKS=6000`, skipIfOwnedIds: [1275], skipIfCoins: RUNE_BOARD_COINS }] }),
+        // The fish of the river feed the fight. Without them each try steals cakes, eats to full and fights until the Hitpoints are low.
+        'body-talisman': spec => ({ ...spec, steps: [0, 1, 2, 3, 4].flatMap((_, i, all) => [...(i ? BODY_TALISMAN_CAKES : []),
+            ...spec.steps.map(s => ({ ...s, skipIfOwnedIds: [BODY_TALISMAN], ...(i < all.length - 1 && { tries: 1 }) }))]) }),
+        'knights-sword': withoutNailKit, 'grand-tree': withoutNailKit,
+        'rune-mysteries': spec => ({ ...spec, steps: spec.steps.filter(s => s.quest === 'Rune Mysteries Quest') }),
+        'family-crest': spec => ({ ...spec, steps: [...spec.steps, ...LATE_FREE_QUESTS] }),
+        'shilo-village': spec => ({ ...spec, steps: [
+            ...(PLAN_ROWS['sheep-shearer'] as StepRow).steps,
+            // The river lies on the way to the gnome course. Two of three accounts without fish died in the Shilo Village fight.
+            { ...RUNE_RIVER_STEP, quest: 'Shilo Village' },
+            { text: 'scripts/aio-logistics.ts walk-to 2461 3382 0', skipAtLevel: AGILITY_36_STEP.trains }, AGILITY_36_STEP, ...spec.steps] }),
+        'lundail-runes': spec => ({ ...spec, steps: spec.steps.map(s => ({ ...s, text: s.text.replace(/lundail-laws\.ts \d+/, `lundail-laws.ts ${RUNE_BOARD_LAWS}`), skipIfOwnedMin: RUNE_BOARD_LAWS })) }),
+        'rc-fire-yanille': spec => ({ ...spec, fundingBank: 'nearest', steps: [
+            { text: 'scripts/aio-skiller.ts magic teleport varrock 40 900 MEMBERS=1 TELEPORT_TO_LEVEL=37', skipAtLevel: { skill: 'Magic', level: 37 } },
+            { text: 'scripts/aio-skiller.ts magic teleport falador 80 900 MEMBERS=1 TELEPORT_TO_LEVEL=51', skipAtLevel: { skill: 'Magic', level: 51 } },
+            { ...RUNE_RIVER_STEP, quest: 'Death Plateau' },
+            sweep('death', 'Death Plateau'), sweep('troll', 'Troll Stronghold'),
+            { text: 'scripts/aio-market.ts ITEMS=^Staff.of.water$ STOCK_TARGET=1 STOP_AT_TARGET=1 MAX_ITEMS=1 MAX_SPEND=2000 FLOAT=2100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy zaff 1500', skipIfOwnedIds: [1383, 1395, 1403] },
+            // No later row of this account needs laws: the batch makes those of the trips and of the quest alone.
+            ...spec.steps.filter(s => !s.text.includes('guild-runes.ts')).map(s => ({ ...s, text: s.text.replace(/KEEP_LAWS=\d+/, `KEEP_LAWS=${FAVOUR_LAWS}`) })),
+        ] }),
+    },
+    // An account for the Slayer board alone (ORDER_CUTS slay-board): Lost City opens Chaeldar, whose tasks are the longest.
+    'slay-board': {
+        'knights-sword': withoutNailKit, 'grand-tree': withoutNailKit,
+        'rune-mysteries': spec => ({ ...spec, steps: spec.steps.filter(s => s.quest === 'Rune Mysteries Quest') }),
+        'family-crest': spec => ({ ...spec, steps: [...spec.steps, ...LATE_FREE_QUESTS] }),
+        // The coin farm of the row ends beside the baker's stall. The river trip for the meals took 1,089 to 1,323 ticks
+        // and failed in one of three plays, so the Slayer worker buys its fish at Alfonse's (buySlayerMeals).
+        'slayer-99': spec => ({ ...spec, steps: [SLAY_CAKES_STEP, strictSweep('zanaris', 'Lost City'), ...spec.steps.filter(s => s.text !== SLAYER_MEALS_STEP.text)] }),
     },
     // The second Smithing pick of The Tourist Trap spares 124 bars and 25 platebodies of the Superheat row. The Grand Tree
     // trains the Agility 25 that it needs, and laps of the Wilderness course on the way from Lundail give the rest of the pick.

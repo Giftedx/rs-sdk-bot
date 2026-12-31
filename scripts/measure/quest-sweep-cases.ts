@@ -11,6 +11,7 @@ import { aioCatalog } from '../aio';
 import { KITS, overBuild } from '../../packages/planner/src/pk-kits';
 import type { BenchCase } from './bench-case-types';
 import { kitItems, kitSkills, levelsBeforeRoute, loggedOutOnce, ok } from './bench-case-helpers';
+import { readFileSync } from 'node:fs';
 import { completeQuestVarps, questPointVarps } from './skiller-bench-cases';
 import { DESERT_QUEST_CASES } from './desert-quest-cases';
 import { ALL_THREAD, CURSE_KIT_THREAD, DIG_OPAL_KIT_ORDER, DIG_ROPE_STEP, ENTRANA_VIAL_STEP, LEGENDS_BANK_LAWS, LUNDAIL_FLOAT, LUNDAIL_FLOAT_STEP, PLAN_ROWS, planRowSpec, RANGED_30_ARROWS, RANGED_30_ARROW_STEP, REGICIDE_FLOAT_ARGS, SHILO_VIAL_STEP, threadAndDigKitOrder, threadOrder, RUNECRAFT_LAWS, TUTAB_QUEST_LAWS } from '../ironman-live-run/plan-stages';
@@ -3416,6 +3417,40 @@ FAVOUR_CASES.push({ ...FAVOUR_CASES[7]!, key: 'extra:favour-lamps-runecraft', sc
   presetConfig: { ...FAVOUR_CASES[7]!.presetConfig!, skills: { ...FAVOUR_LIVE.skills, Runecraft: 30 },
     varps: { ...FAVOUR_CASES[7]!.presetConfig!.varps, 417: 510 | (1 << 25) | (7 << 20) }, inventory: [...FAVOUR_LIVE.runes, { id: 4447, count: 1 }] },
 });
+// Both lamps on Smithing for an Iron Man who plays for the Smithing board alone: the skills, the bank and the worn kit of live
+// HaggisIronSm at its furnace row, and the levels that Druidic Ritual, Jungle Potion, Shilo Village and the gnome course give.
+// The start is Yanni's village, where Shilo Village ends. -poor has 300 coins and none of the ore, -fresh also has no 99.
+const SMITH_DONE = ['cookquest', 'doricquest', 'prieststart', 'imp', 'squire', 'waterfall_quest', 'arenaquest', 'seaslugquest', 'desertrescue', 'treequest',
+  'runemysteries', 'druidquest', 'junglepotion', 'zombiequeen'];
+const SMITH_OPEN = (JSON.parse(readFileSync(new URL('../../knowledge/quests.json', import.meta.url), 'utf8')) as { varp: string }[]).map(q => q.varp).filter(v => !SMITH_DONE.includes(v));
+const SMITH_LIVE = {
+  skills: { Attack: 99, Strength: 84, Defence: 41, Hitpoints: 49, Prayer: 47, Magic: 44, Cooking: 33, Woodcutting: 35, Fletching: 12, Fishing: 74, Firemaking: 31,
+    Crafting: 38, Smithing: 90, Mining: 99, Herblore: 28, Agility: 36, Thieving: 99 },
+  equipment: [{ id: 1265, count: 1, slot: 3 }],
+  bank: [{ id: 440, count: 970 }, { id: 2349, count: 7 }, { id: 2351, count: 5 }, { id: 1931, count: 2 }, { id: 1925, count: 1 }, { id: 2347, count: 1 }, { id: 946, count: 1 },
+    { id: 1511, count: 1 }, { id: 1329, count: 1 }, { id: 1725, count: 1 }, { id: 590, count: 1 }, { id: 314, count: 586 }, { id: 556, count: 8 }],
+};
+FAVOUR_CASES.push(...([
+  ['', {}, 15_448, SMITH_LIVE.bank],
+  ['-poor', {}, 300, SMITH_LIVE.bank.filter(i => i.id !== 440)],
+  ['-fresh', { Attack: 83, Strength: 83, Mining: 30, Smithing: 88, Fishing: 1, Thieving: 1 }, 300, SMITH_LIVE.bank.filter(i => i.id !== 440)],
+] as const).map(([tag, skills, coins, bank]) => ({
+  key: `extra:favour-iron-smith${tag}`, script: 'scripts/generated/quest-favour.ts', scriptArgs: ['LAMP_SKILL=smithing'], preset: 'fresh_lumbridge', timeoutMs: 1_800_000, solo: true,
+  pass: (s: string) => ok(s) && /^FAVOUR_LAMPS \{"skill":"Smithing","xp":500000,"left":0\}/m.test(s),
+  presetConfig: { position: { x: 2852, z: 2955, level: 0 }, skills: { ...SMITH_LIVE.skills, ...skills }, coins: 0, equipment: SMITH_LIVE.equipment,
+    varps: completeQuestVarps(SMITH_OPEN), inventory: [{ id: 995, count: 300 }], bank: [{ id: 995, count: coins }, ...bank] },
+} as BenchCase)));
+// The whole furnace row of the order SmithOnly with the cut smith-lamps, from the bank, the levels and the place of live HaggisIronSm.
+const SMITH_ROW_OPEN = [...SMITH_OPEN, 'runemysteries', 'druidquest', 'junglepotion', 'zombiequeen'];
+FAVOUR_CASES.push({
+  key: 'extra:smith-lamps-row', script: 'scripts/chain.ts', preset: 'fresh_lumbridge', bankSeen: 'account', timeoutMs: 2_400_000,
+  scriptArgs: ['scripts/ironman-live-run/run-module.ts --script scripts/ironman-live-run/plan-row-live.ts --row smith-iron-furnace IRONMAN_PLAN_ACCOUNT=SmithOnly IRONMAN_ELIGIBLE=1'],
+  pass: (s: string) => /FAVOUR_LAMPS \{"skill":"Smithing","xp":500000,"left":0\}/.test(s) && /^\s*\|?\s*PLAN_ROW_DONE /m.test(s),
+  presetConfig: { position: { x: 3269, z: 3167, level: 0 }, skills: { ...SMITH_LIVE.skills, Crafting: 1, Herblore: 1, Agility: 1 }, equipment: SMITH_LIVE.equipment, coins: 0,
+    varps: completeQuestVarps(SMITH_ROW_OPEN), inventory: [{ id: 995, count: 930 }],
+    bank: [...SMITH_LIVE.bank, { id: 995, count: 15_448 }, { id: 1794, count: 4 }, { id: 2132, count: 1 }, { id: 2134, count: 1 }, { id: 2136, count: 1 }, { id: 2138, count: 1 },
+      { id: 954, count: 3 }, { id: 1759, count: 1 }, { id: 1059, count: 1 }, { id: 1357, count: 1 }, { id: 1351, count: 1 }, { id: 52, count: 90 }, { id: 303, count: 1 }, { id: 1823, count: 2 }] },
+} as BenchCase);
 // A start at the door of the Ardougne druid tower: the pack holds all that the bank had for the first supplies, one guam is
 // missing and other players hold the tower. The way goes on to the mine, and the guam comes from the Taverley druids.
 FAVOUR_CASES.push({ ...FAVOUR_CASES[0]!, key: 'extra:favour-resume-tower', script: 'scripts/generated/quest-favour.ts', scriptArgs: ['HERBS=taverley'], bankSeen: true,
