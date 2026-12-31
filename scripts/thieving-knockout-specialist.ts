@@ -10,7 +10,7 @@ import type { Session } from '../packages/core/src/inprocess';
 import { waitUntil } from '../packages/core/src/ticks';
 import {
     closeWithin, dropTutorialJunk, finish, logoutSession, OBJ_COINS, OBJ_DUELING_8, OBJ_SHARK, openBot, receiveTradeFast, RING_OF_DUELING_IDS,
-    rubTeleport, settleHelper, skipTutorialFast, startHelperTradeArm, waitTicks,
+    rubTeleport, settle, skipTutorialFast, startHelperTradeArm, waitTicks,
 } from './gathering-specialist-lib';
 import { BANDIT_DEN, KnockoutCrew, leadBanditSouth, MENAPHITE_DEN, passCurtain, pickSleepers } from './thieving-knockout-lib';
 import { completeTotem } from './generated/quest-totem';
@@ -83,10 +83,19 @@ if (import.meta.main) {
     };
     /** A helper logs out while the thief goes on. */
     let online = 0, peak = 0;
+    const gone = new Set<Session>();
+    const left = (s: Session) => { if (!gone.has(s)) { gone.add(s); online--; } };
     const openHelper = async (name: string): Promise<Session> => {
-        const s = await openBot(name, { onSessionEnd: async (_s, detail) => { online--; if (!over) console.log(`HELPER_END ${detail}`); } });
+        const s = await openBot(name, { onSessionEnd: async (ended, detail) => { left(ended); if (!over) console.log(`HELPER_END ${detail}`); } });
         peak = Math.max(peak, ++online);
         return s;
+    };
+    /** A helper leaves his fight and logs out. His lines get a mark, because the receipt of a run counts the lines LOGOUT and RESULT of the thief. */
+    const sendHome = async (s: Session): Promise<void> => {
+        try {
+            if (!await settle([s], true, 'helper done', { log: line => console.log(`HELPER ${line}`) })) console.log(`WARN helper ${s.name} did not log out`);
+        } catch (err) { console.log(`WARN helper ${s.name}: ${String(err)}`); }
+        left(s);
     };
     let banditsIn: Promise<KnockoutCrew> | undefined;
     const openBandits = (): Promise<KnockoutCrew> => {
@@ -99,7 +108,7 @@ if (import.meta.main) {
                     // Each session stays in step until the end.
                     void waitUntil(h, () => over, { timeoutTicks: 2 * cap }).catch(() => {});
                 }
-                const crew = new KnockoutCrew(BANDIT_DEN, sessions, [], s => logoutSession(s));
+                const crew = new KnockoutCrew(BANDIT_DEN, sessions, [], sendHome);
                 crew.start();
                 return crew;
             })();
@@ -154,7 +163,7 @@ if (import.meta.main) {
     let ok = false, detail = '', marketDone = () => {}, stopRunning = () => {}, closeThugs = async () => {};
     const inProcess = fromQuest ? undefined : await openHelper(supplierName);
     let supplierDone: Promise<void> | undefined;
-    const settleSupplier = () => supplierDone ??= settleHelper(inProcess).then(() => { online--; }).catch(err => { console.log(`WARN supplier settle: ${String(err)}`); });
+    const settleSupplier = () => supplierDone ??= inProcess ? sendHome(inProcess) : Promise.resolve();
     try {
         const fighters: Session[] = [];
         if (!fromQuest) for (const name of guards) fighters.push(await openHelper(name));
@@ -164,7 +173,7 @@ if (import.meta.main) {
         watch.start();
         marketDone = () => {
             watch.stop();
-            void Promise.all([settleSupplier(), ...fighters.map(h => logoutSession(h).catch(err => { console.log(`WARN fighter: ${String(err)}`); }))]).then(() => { if (until !== 'totem') void openBandits(); });
+            void Promise.all([settleSupplier(), ...fighters.map(sendHome)]).then(() => { if (until !== 'totem') void openBandits(); });
         };
         main = await openMain();
         sessStart = main.tick();
@@ -209,9 +218,9 @@ if (import.meta.main) {
             phase('bandits done');
             await passCurtain(main, crew, 'out');
             // The same four go on to the thugs. The last one first leads a bandit to the thief, until the bandits have their receipt.
-            const next = new KnockoutCrew(MENAPHITE_DEN, crew.helpers, crew.helpers.map((_, i) => i), s => logoutSession(s)), last = crew.helpers.length - 1;
+            const next = new KnockoutCrew(MENAPHITE_DEN, crew.helpers, crew.helpers.map((_, i) => i), sendHome), last = crew.helpers.length - 1;
             thugCrew = next;
-            closeThugs = () => next.retire(s => logoutSession(s));
+            closeThugs = () => next.retire(sendHome);
             next.start();
             atThugs = crew.retire(async (s, i) => {
                 if (i === last) {
@@ -251,5 +260,6 @@ if (import.meta.main) {
     if (!fromQuest) await settleSupplier();
     await closeThugs().catch(err => { console.log(`WARN thug crew: ${String(err)}`); });
     console.log(`HELPERS_ONLINE peak=${peak}`);
-    await finish([main, ...helpers], ok, detail);
+    await Promise.all(helpers.map(sendHome));
+    await finish([main], ok, detail);
 }
