@@ -273,6 +273,11 @@ function soloCases(): BenchCase[] {
         chain('extra:solo-prayer-ecto', Array.from({ length: 3 }, () => 'scripts/route/ectofuntus.ts 99 PENDING_XP=0'),
             { position: { x: 3509, z: 3480, level: 0 }, varps: { 302: 61, 307: 5, 339: 85 }, skills: { Attack: 93, Strength: 84, Hitpoints: 60, Prayer: 80, Agility: 30 },
                 bank: items({ [COINS]: 2000, 536: 27, 552: 1, 1931: 6, 1925: 9 }), inventory: items({ 1333: 1 }) }),
+        // Six dragon bones at the camp behind the dusty gate, with the levels of the quests before it.
+        ...([['shield', { 1540: 1 }, 8], ['bare', {}, 20]] as const).map(([name, worn, food]) => chain(`extra:solo-dragon-bones-${name}`, ['scripts/route/dragon-bones.ts 6 CAP=2500'],
+            { position: { x: 2901, z: 9800, level: 0 }, skills: { Attack: 93, Strength: 84, Hitpoints: 40, Prayer: 60 },
+                equipment: [{ id: 1329, count: 1, slot: 3 }, ...(Object.keys(worn).length ? [{ id: 1540, count: 1, slot: 5 }] : [])],
+                inventory: [{ id: 1590, count: 1 }, ...Array.from({ length: food }, () => ({ id: 379, count: 1 }))], bank: items({ [COINS]: 2000 }) })),
         chain('extra:solo-fletching', [shafts, bows('draynor')], start),
         chain('extra:solo-fletching-lumbridge', [shafts, bows('lumbridge')], start),
         chain('extra:solo-fletching-waterfall', ['scripts/generated/quest-priest.ts', sweep('waterfall'), shafts, bows('draynor')], start),
