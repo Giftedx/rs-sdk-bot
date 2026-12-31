@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1798680993084,
+ "at": 1798681610440,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -324,38 +324,38 @@
    "account": "Shaftsinker",
    "script": "scripts/companion-tank.ts",
    "args": [
-    "haggismelee",
+    "haggisrange",
     "0",
-    "15500"
+    "5000"
    ],
    "env": {
-    "FLEET_RUN_ID": "specialist-haggismelee-1798675639",
+    "FLEET_RUN_ID": "specialist-haggisrange-1798681269",
     "SWING_MODE": "normal",
     "SWING_PLACE": "duel",
     "STALL_TICKS": "3000"
    },
-   "enabled": false,
+   "enabled": true,
    "repeat": false,
-   "goal": "Hitpoints specialist haggismelee: duel tank 0",
+   "goal": "Ranged specialist haggisrange: duel tank 0",
    "role": "specialist-tank"
   },
   {
    "account": "YewGotWood",
    "script": "scripts/companion-tank.ts",
    "args": [
-    "haggismelee",
+    "haggisrange",
     "1",
-    "15500"
+    "5000"
    ],
    "env": {
-    "FLEET_RUN_ID": "specialist-haggismelee-1798675639",
+    "FLEET_RUN_ID": "specialist-haggisrange-1798681269",
     "SWING_MODE": "normal",
     "SWING_PLACE": "duel",
     "STALL_TICKS": "3000"
    },
-   "enabled": false,
+   "enabled": true,
    "repeat": false,
-   "goal": "Hitpoints specialist haggismelee: duel tank 1",
+   "goal": "Ranged specialist haggisrange: duel tank 1",
    "role": "specialist-tank"
   },
   {
@@ -385,16 +385,16 @@
    "script": "scripts/aio-logistics.ts",
    "args": [
     "specialist-supplier",
-    "haggismelee",
-    "--kit=attack-pvp-scim"
+    "haggisdef",
+    "--kit=defence-whip"
    ],
    "env": {
-    "FLEET_RUN_ID": "specialist-haggismelee-1798675639",
+    "FLEET_RUN_ID": "specialist-haggisdef-1798681033",
     "STALL_TICKS": "3000"
    },
-   "enabled": false,
+   "enabled": true,
    "repeat": false,
-   "goal": "Hitpoints specialist haggismelee: hand over the attack-pvp-scim kit",
+   "goal": "Defence specialist haggisdef: hand over the defence-whip kit",
    "role": "specialist-supplier"
   },
   {
@@ -412,12 +412,18 @@
    "account": "TrouserSnake",
    "script": "scripts/aio-logistics.ts",
    "args": [
-    "bank-all"
+    "specialist-supplier",
+    "haggisrange",
+    "--kit=ranged-duel"
    ],
-   "enabled": false,
+   "env": {
+    "FLEET_RUN_ID": "specialist-haggisrange-1798681269",
+    "STALL_TICKS": "3000"
+   },
+   "enabled": true,
    "repeat": false,
-   "goal": "kit holder for the Haggis specialist runs",
-   "role": "reserved"
+   "goal": "Ranged specialist haggisrange: hand over the ranged-duel kit",
+   "role": "specialist-supplier"
   },
   {
    "account": "Shaftmaker",
@@ -498,25 +504,41 @@
   },
   {
    "account": "Swordswallow",
-   "script": "scripts/aio-logistics.ts",
+   "script": "scripts/companion-tank.ts",
    "args": [
-    "bank-all"
+    "haggisdef",
+    "0",
+    "7500"
    ],
-   "enabled": false,
+   "env": {
+    "FLEET_RUN_ID": "specialist-haggisdef-1798681033",
+    "SWING_MODE": "normal",
+    "SWING_PLACE": "duel",
+    "STALL_TICKS": "3000"
+   },
+   "enabled": true,
    "repeat": false,
-   "goal": "training target for the Haggis specialist runs",
-   "role": "reserved"
+   "goal": "Defence specialist haggisdef: duel tank 0",
+   "role": "specialist-tank"
   },
   {
    "account": "Spitroaster",
-   "script": "scripts/aio-logistics.ts",
+   "script": "scripts/companion-tank.ts",
    "args": [
-    "bank-all"
+    "haggisdef",
+    "1",
+    "7500"
    ],
-   "enabled": false,
+   "env": {
+    "FLEET_RUN_ID": "specialist-haggisdef-1798681033",
+    "SWING_MODE": "normal",
+    "SWING_PLACE": "duel",
+    "STALL_TICKS": "3000"
+   },
+   "enabled": true,
    "repeat": false,
-   "goal": "training target for the Haggis specialist runs",
-   "role": "reserved"
+   "goal": "Defence specialist haggisdef: duel tank 1",
+   "role": "specialist-tank"
   }
  ],
  "army": [
