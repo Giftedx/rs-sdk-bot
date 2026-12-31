@@ -145,6 +145,16 @@ export function prayerAfterSpiders(points: number, attacks: number): number {
     for (let i = 0; i < attacks; i++) p -= Math.floor(p / 2);
     return p;
 }
+/**
+ * The rat beside the ledge door whose attack keeps the shadow spiders off. In single-way combat no NPC attacks a player
+ * that another NPC attacked in the last 8 ticks (npc_check_notcombat), and the spider part of the hall is a run of about 6.
+ * A rat that has gone in among the spiders does not count.
+ */
+export function waterfallShieldRat<T extends { name: string }>(npcs: readonly T[], at: { x: number; z: number }): T | null {
+    const x = (n: any): number => n.tileX ?? n.x, z = (n: any): number => n.tileZ ?? n.z;
+    const away = (n: T): number => Math.max(Math.abs(x(n) - at.x), Math.abs(z(n) - at.z));
+    return npcs.filter(n => /^rat$/i.test(n.name) && z(n) <= 9868 && away(n) <= 7).sort((a, b) => away(a) - away(b))[0] ?? null;
+}
 // A resume outside the falls prays at the East Ardougne altar before the raft when two spider attacks on the way to the
 // double door would leave less than the reserve: a trip back out from the door costs the ledge exit and a second entry.
 export function waterfallEntryNeedsAltar(points: number): boolean {
@@ -1195,8 +1205,32 @@ try {
         if (prayerMax() >= 43) goOnInFalls(s);
         if (canPfm() && process.env.PRAYER_GUARD !== '0') giantCover ??= protectSessionPrayer(s.sdk, PROTECT.melee, 'steady');
     };
+    // One spider attack on the way to the double door is paid for, two send the account back to the altar (about 255 ticks).
+    // So the way in starts after a hit from the rat at the ledge door, which leaves the way back as the only open one.
+    const ratShield = async (): Promise<void> => {
+        if (prayerMax() < 43 || prayerPoints() >= WATERFALL_TOMB_PRAYER) return;
+        const from = s.tick();
+        let sent = -99, target = -1;
+        const rats = new Set<number>();
+        const hit = (): boolean => (st()?.combatEvents ?? []).some((e: any) => e.type === 'damage_taken' && e.sourceType === 'npc'
+            && rats.has(e.sourceIndex) && e.tick >= from);
+        while (s.tick() - from < 14 && !hit() && !died) {
+            await guard('rat shield');
+            const rat: any = waterfallShieldRat(st()?.nearbyNpcs ?? [], { x: pos()!.worldX, z: pos()!.worldZ });
+            if (!rat) break;
+            if (rat.index !== target || s.tick() - sent >= 5) {
+                target = rat.index;
+                sent = s.tick();
+                rats.add(rat.index);
+                await s.direct({ type: 'interactNpc', npcIndex: rat.index, optionIndex: rat.optionsWithIndex?.find((o: any) => /^attack$/i.test(o.text))?.opIndex ?? 2, reason: 'SDK' });
+            }
+            await waitTicks(s, 1);
+        }
+        console.log(`WATERFALL_RAT_SHIELD hit=${hit()} ticks=${s.tick() - from} points=${prayerPoints()} at=${pos()?.worldX},${pos()?.worldZ}`);
+    };
     if (!inRoom) coverHall();
     if (!inRoom && !has(ITEM.baxKey)) {
+        await ratShield();
         await dash('falls crate', [[2574, 9873], [2584, 9876]]);
         await dash('falls crate', [[2589, 9887]]);
         await step('falls crate', () => opLoc(LOC.baxCrate), () => has(ITEM.baxKey), 12, 3);
