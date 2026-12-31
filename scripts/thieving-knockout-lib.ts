@@ -112,7 +112,7 @@ export class KnockoutCrew {
     private helper(s: Session, i: number): () => void {
         const { den } = this;
         const watch = new SleepWatch();
-        let lastMessage = -1, struck: number | undefined, following: number | undefined, lureAt = -99, stagedAt = -1, moved = -99;
+        let lastMessage = -1, struck: number | undefined, following: number | undefined, lureAt = -99, pages = 0, stagedAt = -1, moved = -99;
         const st = () => s.sdk.getState() as any;
         const thugsSeen = (): Npc[] => (st()?.nearbyNpcs ?? []).filter((n: Npc) => den.npc.test(n.name));
         const me = (): Tile => ({ x: st().player.worldX, z: st().player.worldZ });
@@ -148,11 +148,13 @@ export class KnockoutCrew {
             const seen = thugsSeen();
             const dialog = s.sdk.getDialog() as any;
             if (dialog?.isOpen) {
-                const text = String(dialog.text ?? '') + JSON.stringify(dialog.options ?? []) + JSON.stringify(dialog.lines ?? '');
-                if (/go away/i.test(text)) { following = undefined; lureAt = -99; }
-                else if (/follow me/i.test(text) && this.thugs[slot] !== undefined) { following = this.thugs[slot]; stagedAt = -1; }
-                if (!dialog.isWaiting) void s.direct({ type: 'clickDialogOption', optionIndex: 0, reason: 'SDK' });
+                if (!dialog.isWaiting) { pages++; void s.direct({ type: 'clickDialogOption', optionIndex: 0, reason: 'SDK' }); }
                 return;
+            }
+            // Two pages are a refusal ("Go away! I'm busy."). After the third one he follows.
+            if (pages > 0) {
+                if (pages >= 3) { following = this.thugs[slot]; stagedAt = -1; } else following = undefined;
+                pages = 0; lureAt = -99;
             }
             const mine = this.thugs[slot] === undefined ? undefined : seen.find(n => n.index === this.thugs[slot]);
             if (following === undefined || !mine) {
