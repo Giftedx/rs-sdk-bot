@@ -150,7 +150,9 @@ const ANVIL_TO_BANK: readonly Corner[] = [{ x: 2709, z: 3491, tol: 0 }, { x: 270
 
 /** Load the path data before the login. The first walk would load it otherwise and hold a tick for 150 to 550 ms. */
 export async function preloadRelay(): Promise<void> {
-    await Promise.all([loadPathfinding(), import('../../../core/src/danger'), import('../../../core/src/reach')]);
+    await Promise.all([
+        loadPathfinding(), import('../../../core/src/danger'), import('../../../core/src/reach'), import('../../../core/src/route-service-client'),
+    ]);
 }
 
 async function runWay(s: Session, way: readonly Corner[], to: { x: number; z: number }, stop: () => boolean): Promise<void> {
