@@ -937,6 +937,15 @@ async function executeHerbloreLoop(
  deadline: number,
  receiveKit: () => Promise<void>,
 ): Promise<{ ok: boolean; detail: string; ticks: number; level: number; xp: number }> {
+ let trLast = skillXp(spec, 'Herblore');
+ spec.onTick(() => {
+  const st = spec.sdk.getState();
+  const p = playerPos(spec);
+  const xpNow = skillXp(spec, 'Herblore');
+  const inv = spec.sdk.getInventory();
+  console.log(`TR ${spec.tick() - start} ${p?.worldX},${p?.worldZ},${p?.level} ${st?.bank?.isOpen ? 'B' : '-'}${st?.dialog?.isOpen ? 'D' : '-'}${st?.modalOpen ? 'M' : '-'} L${skillLevel(spec, 'Herblore')} +${xpNow - trLast} inv=${inv.length} e=${st?.player?.runEnergy} hp=${spec.sdk.getSkill('Hitpoints')?.level} pairs=${heldPairs(inv).length} kinds=${[...new Set(inv.map(i => i.id))].slice(0, 9).join('/')}`);
+  trLast = xpNow;
+ });
  await skipTutorial2Ticks(spec, deadline);
  await receiveKit();
  const tradeEnd = spec.tick() - start;
