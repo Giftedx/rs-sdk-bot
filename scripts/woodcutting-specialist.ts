@@ -432,14 +432,14 @@ async function chopTo99(s: Session, stop: () => boolean, stats: ChopStats): Prom
         const hp = s.sdk.getSkill('Hitpoints')?.level ?? 1;
         const needs = (at: number) => wood === JAIL_WOOD || hp <= 8 || wantsPrayer(attackers, at);
         const free = input !== 'none' || (!beat.chopping && !busy && tagRunes < 0);
-        if ((prayer?.baseLevel ?? 1) >= PROTECT_LEVEL && (prayer?.level ?? 0) > 0 && (guarded ? free && !needs(t) && !needs(t + 1) : needs(t) || (free && needs(t + 1)))) {
+        if ((prayer?.baseLevel ?? 1) >= PROTECT_LEVEL && (prayer?.level ?? 0) > 0 && (guarded ? free && !needs(t) && !needs(t + 1) && !needs(t + 2) : needs(t) || (free && needs(t + 1)))) {
             acts.unshift({ type: 'togglePrayer', prayerIndex: PROTECT_FROM_MELEE_PRAYER, reason: 'SDK' });
             if (input === 'none' && beat.chopping) input = 'clear';
         }
         if (acts.length === 0) stats.idle++;
         if (trace && now - start < trace) {
             const foes = st.nearbyNpcs.filter(n => /^(black knight|jail guard|dark wizard)$/i.test(n.name)).sort((a, b) => a.distance - b.distance);
-            console.log(`WC_TRACE t=${now - start} at=${pos.x},${pos.z} lvl=${level} xp=${s.sdk.getSkillXp('Woodcutting')} delay=${beat.delay - now} chop=${beat.chopping} hit=${attackers.map(h => now - h).join('/') || '-'} in=${input}${busy ? '/walk' : ''} n=${acts.map(a => a.type).join('+')} tree=${tree ? `${tree.kind}@${tree.x},${tree.z}` : '-'} pray=${prayer?.level} inv=${inv.length} foe=${foes.slice(0, 3).map(n => `${n.index}:${n.x},${n.z}:${n.hp}`).join('/')} mind=${itemQty(s, OBJ_MIND_RUNE)} hp=${s.sdk.getSkill('Hitpoints')?.level}`);
+            console.log(`WC_TRACE t=${now - start} at=${pos.x},${pos.z} lvl=${level} xp=${s.sdk.getSkillXp('Woodcutting')} delay=${beat.delay - now} chop=${beat.chopping} rolls=${stats.rolls} hit=${attackers.map(h => now - h).join('/') || '-'} in=${input}${busy ? '/walk' : ''} n=${acts.map(a => a.type).join('+')} tree=${tree ? `${tree.kind}@${tree.x},${tree.z}` : '-'} pray=${prayer?.level} inv=${inv.length} foe=${foes.slice(0, 3).map(n => `${n.index}:${n.x},${n.z}:${n.hp}`).join('/')} mind=${itemQty(s, OBJ_MIND_RUNE)} hp=${s.sdk.getSkill('Hitpoints')?.level}`);
         }
         sent = { t, input, busy };
         await Promise.all(acts.map(a => s.direct(a)));
