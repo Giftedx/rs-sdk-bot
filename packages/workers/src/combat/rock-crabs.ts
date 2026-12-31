@@ -13,30 +13,45 @@ export const CRABS: ReadonlySet<number> = new Set([1265, 1267]), CRAB_ROCKS: Rea
 export interface CrabTile { x: number; z: number }
 export interface CrabSeen {
     me: CrabTile;
-    crabs: readonly (CrabTile & { index: number })[];
+    crabs: readonly (CrabTile & { index: number; hp?: number })[];
     rocks: readonly (CrabTile & { index: number })[];
     /** The own arrows on the ground. */
     piles: readonly (CrabTile & { id: number; count: number })[];
     target?: number;
+    /** Ticks since the last arrow left the bow. */
+    sinceShot: number;
     /** Rocks that did not wake with the account beside them. */
     dead: ReadonlySet<number>;
 }
 export type CrabStep = { do: 'shoot'; index: number } | { do: 'take'; x: number; z: number; id: number } | { do: 'wake'; index: number; x: number; z: number } | { do: 'wait' };
 
-/** The arrows lie under the crab, and nobody shoots a crab from its own tile. So the account takes them between two crabs only. */
-const NEAR_PILE = 4, SHOOT_FROM = 6;
+/**
+ * A shortbow on Rapid shoots each 3 ticks, so the account can run 4 tiles between two shots and lose none. It uses that time for the
+ * arrows of the crab before, and, when the crab has few hitpoints left, for the way to the next rock, which then wakes in time. The
+ * arrows under a live crab stay there: nobody shoots a crab from its own tile.
+ */
+const FREE_TICKS = 2, WAKE_AT_HP = 16, NEAR_PILE = 4, SHOOT_FROM = 6;
 const far = (a: CrabTile, b: CrabTile): number => Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z));
 const nearest = <T extends CrabTile>(me: CrabTile, list: readonly T[], most = Infinity): T | undefined =>
     list.filter(t => far(t, me) <= most).sort((a, b) => far(a, me) - far(b, me))[0];
 
 export function crabStep(seen: CrabSeen): CrabStep {
     const { me, crabs } = seen, target = crabs.find(c => c.index === seen.target);
-    if (target) return { do: 'shoot', index: target.index };
-    const pile = nearest(me, seen.piles.filter(p => p.count > 1 || far(p, me) <= 1), NEAR_PILE);
-    if (pile) return { do: 'take', x: pile.x, z: pile.z, id: pile.id };
+    const rocks = seen.rocks.filter(r => !seen.dead.has(r.index)), worth = (p: { count: number } & CrabTile) => p.count > 1 || far(p, me) <= 1;
+    if (target) {
+        if (seen.sinceShot < FREE_TICKS) {
+            const old = nearest(me, seen.piles.filter(p => worth(p) && !crabs.some(c => far(c, p) === 0)), 2 * (FREE_TICKS - seen.sinceShot));
+            if (old) return { do: 'take', x: old.x, z: old.z, id: old.id };
+            const next = crabs.length === 1 && (target.hp ?? Infinity) <= WAKE_AT_HP ? nearest(me, rocks, 12) : undefined;
+            if (next && far(next, me) > 1) return { do: 'wake', index: next.index, x: next.x, z: next.z };
+        }
+        return { do: 'shoot', index: target.index };
+    }
+    const pile = nearest(me, seen.piles.filter(worth), NEAR_PILE);
+    if (pile && !nearest(me, crabs, SHOOT_FROM)) return { do: 'take', x: pile.x, z: pile.z, id: pile.id };
     const awake = nearest(me, crabs, SHOOT_FROM);
     if (awake) return { do: 'shoot', index: awake.index };
-    const rock = nearest(me, seen.rocks.filter(r => !seen.dead.has(r.index)));
+    const rock = nearest(me, rocks);
     return rock ? { do: 'wake', index: rock.index, x: rock.x, z: rock.z } : { do: 'wait' };
 }
 
@@ -79,11 +94,11 @@ export async function shootCrabs(s: Session, o: { arrows: readonly number[]; goa
         }
         if (!count && !spare && !piles.length) { out.why = 'arrows'; return out; }
         for (const [index, at] of dead) if (now - at > DEAD_ROCK_TICKS) dead.delete(index);
-        const step = crabStep({ me, crabs, rocks, piles, target, dead: new Set(dead.keys()) });
+        const step = crabStep({ me, crabs, rocks, piles, target, sinceShot: now - shotAt, dead: new Set(dead.keys()) });
         if (now - xpAt > 20 && target !== undefined) { last = ''; xpAt = now; }
         const key = step.do === 'shoot' || step.do === 'wake' ? `${step.do} ${step.index}` : step.do === 'take' ? `take ${step.x},${step.z}` : 'wait';
         const here = `${me.x},${me.z}`;
-        still = step.do === 'wake' && here === was ? still + 1 : 0;
+        still = step.do === 'wake' && target === undefined && here === was ? still + 1 : 0;
         was = here;
         if (step.do === 'wake' && still > WAKE_TICKS) { dead.set(step.index, now); still = 0; continue; }
         if (step.do === 'wait') out.idle++;
