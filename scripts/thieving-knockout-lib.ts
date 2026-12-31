@@ -13,13 +13,16 @@ const CURTAIN_SHUT = 1528, CURTAIN_OPEN = 1529;
 export const BLACKJACK_OAK = 4599, BLACKJACK_WILLOW = 4600;
 
 export type Tile = { x: number; z: number };
-/** A room with one curtain to the street and maybe one to a back room (`inner`). `within` is the tile behind the curtain, `outside` the tile in front of it. */
-export interface Den { npc: RegExp; min: Tile; max: Tile; curtain: Tile; inner?: Tile; within: Tile; outside: Tile; stage: Tile; deep: Tile; reach: number }
+/**
+ * A room with one curtain to the street and maybe one to a back room (`inner`). `within` is the tile behind the curtain and
+ * `stage` the one in front of it: a thug beside a leader there has a straight way in. `away` is a free tile down the street.
+ */
+export interface Den { npc: RegExp; min: Tile; max: Tile; curtain: Tile; inner?: Tile; within: Tile; stage: Tile; away: Tile; deep: Tile; reach: number }
 export const MENAPHITE_DEN: Den = {
     npc: /^menaphite thug$/i,
     min: { x: 3348, z: 2953 }, max: { x: 3351, z: 2956 },
-    curtain: { x: 3350, z: 2957 }, inner: { x: 3350, z: 2952 }, within: { x: 3350, z: 2956 }, outside: { x: 3350, z: 2957 },
-    stage: { x: 3351, z: 2958 }, deep: { x: 3350, z: 2953 }, reach: 16,
+    curtain: { x: 3350, z: 2957 }, inner: { x: 3350, z: 2952 }, within: { x: 3350, z: 2956 }, stage: { x: 3350, z: 2957 },
+    away: { x: 3351, z: 2961 }, deep: { x: 3350, z: 2953 }, reach: 16,
 };
 
 type Npc = { index: number; name: string; x: number; z: number; tileX?: number; tileZ?: number; distance: number; animId: number; reachable?: boolean; optionsWithIndex: { text: string; opIndex: number }[] };
@@ -73,7 +76,10 @@ export class KnockoutCrew {
     private evict: number | undefined;
     private leading: [boolean, boolean] = [false, false];
     private evicting = false;
+    /** The second leader passes the curtain (`cross`), then his thug does (`go`). Both start with a blow on the first thug. */
+    private cross = false;
     private go = false;
+    private goAt = -99;
     private closed = false;
     private bothAwake = 0;
     private lines = 0;
@@ -170,8 +176,11 @@ export class KnockoutCrew {
             }
             // The first one walks straight in. The second one waits in front of the shut curtain until the first one sleeps anew.
             if (slot === 0 || this.go) { if (!isShut() || inDen(den, me())) walk(den.deep); return; }
-            if (!inDen(den, me()) ? !isShut() : true) walk(den.within);
+            if (inDen(den, me()) || !isShut()) walk(den.within);
         };
+        /** True in the tick of a blow on the first thug, when the second one stands in front of the curtain. */
+        const turn = (a: number | undefined, b: Npc | undefined): boolean => a !== undefined && !!b && this.leading[1] && watch.since.get(a) === s.tick() && far(npcTile(b), den.stage) <= 1;
+        const secondLeader = (): Tile => { const p = this.helpers[1]!.sdk.getState()!.player!; return { x: p.worldX, z: p.worldZ }; };
 
         return () => {
             const state = st();
@@ -194,22 +203,25 @@ export class KnockoutCrew {
             const down = (index: number | undefined) => index !== undefined && watch.since.has(index);
             const [a, b] = this.thugs;
             if (i === 2) this.direct(a, b, seen, inside, down);
-
-            if (i === 1 && !this.go && this.evict === undefined && b !== undefined && a !== undefined) {
-                const n = seen.find(x => x.index === b);
-                if (inside(b)) { this.go = true; this.note(`${b} came in early`); }
-                // The second thug comes in right after a blow on the first one.
-                else if (n && watch.since.get(a) === t && inDen(den, me()) && isShut() && far(npcTile(n), den.outside) <= 1) { this.go = true; this.note(`open for ${b}`); }
+            // The session that sees the blow first sets the step: the clicks of the curtain and of the leader then run in the next tick.
+            if ((i === 1 || i === 2) && this.evict === undefined && !this.go && !inside(b) && turn(a, seen.find(x => x.index === b))) {
+                if (inDen(den, secondLeader())) { this.go = true; this.goAt = this.mainTick(); this.note(`open for ${b}`); }
+                else if (!this.cross) { this.cross = true; this.note('second leader comes in'); }
             }
-            if (i === 2 && pull(den.curtain, this.wanted(a, b, inside, seen))) return;
+            if (i === 2 && pull(den.curtain, this.wanted(a, b, inside))) return;
             // A curtain goes back to its first state after 200 ticks (misc_locs.rs2), and the inner one starts open.
             if (i === 3 && den.inner && inDen(den, me()) && pull(den.inner, 'shut')) return;
 
-            if (i === evictor && this.evict !== undefined) {
+            // The second leader takes his own thug out again, the last helper any other one.
+            if (this.evict !== undefined && i === (this.evict === b ? 1 : evictor)) {
                 const n = seen.find(x => x.index === this.evict);
-                if (!n || !inDen(den, npcTile(n)) && far(npcTile(n), den.curtain) >= 3) { this.evict = undefined; this.evicting = false; following = undefined; this.stats.evicted++; return; }
+                if (!n || !inDen(den, npcTile(n)) && far(npcTile(n), den.curtain) >= 2) {
+                    this.evict = undefined; this.evicting = false; this.stats.evicted++; this.leading[1] = false;
+                    if (i === evictor) following = undefined;
+                    return;
+                }
                 this.evicting = lured(n);
-                if (this.evicting) walk({ x: den.stage.x, z: den.stage.z + 3 });
+                if (this.evicting) walk(den.away);
                 return;
             }
             const next = t + 1;
@@ -233,17 +245,20 @@ export class KnockoutCrew {
         if (extra && !inside(b)) { this.thugs[1] = extra.index; this.leading[1] = false; this.note(`${extra.index} is the second`); return; }
         if (extra) { this.evict = extra.index; this.note(`${extra.index} has to go`); return; }
         this.bothAwake = inside(a) && inside(b) && !down(a) && !down(b) ? this.bothAwake + 1 : 0;
-        if (this.bothAwake > 4) { this.bothAwake = 0; this.evict = b; this.thugs[1] = undefined; this.leading[1] = false; this.go = false; this.note(`both awake, ${b} has to go`); }
-        if (!inside(b) && !this.leading[1]) this.go = false;
+        if (this.bothAwake > 2) { this.bothAwake = 0; this.evict = b; this.go = false; this.cross = false; this.note(`both awake, ${b} has to go`); return; }
+        if (inside(b)) { this.go = true; this.cross = false; return; }
+        // He did not come in while the first one slept: the curtain shuts again, and the next blow gives the next chance.
+        if (this.go && this.mainTick() - this.goAt > 3) { this.go = false; this.note(`${b} stayed out`); }
     }
 
-    private wanted(a: number | undefined, b: number | undefined, inside: (x: number | undefined) => boolean, seen: readonly Npc[]): 'open' | 'shut' {
+    private wanted(a: number | undefined, b: number | undefined, inside: (x: number | undefined) => boolean): 'open' | 'shut' {
         if (this.evict !== undefined) return this.evicting ? 'open' : 'shut';
         if (!inside(a)) return this.leading[0] ? 'open' : 'shut';
         if (inside(b) || !this.leading[1]) return 'shut';
         if (this.go) return 'open';
-        const leader = this.helpers[1]?.sdk.getState()?.player, n = seen.find(x => x.index === b);
-        return leader && !inDen(this.den, { x: leader.worldX, z: leader.worldZ }) && n ? 'open' : 'shut';
+        const p = this.helpers[1]?.sdk.getState()?.player;
+        if (this.cross && p && inDen(this.den, { x: p.worldX, z: p.worldZ })) this.cross = false;
+        return this.cross ? 'open' : 'shut';
     }
 }
 
