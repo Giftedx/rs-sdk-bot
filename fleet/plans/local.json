@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1798710762648,
+ "at": 1798711670236,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -581,7 +581,7 @@
     "FLEET_RUN_ID": "specialist-haggisminer-1798709235",
     "STALL_TICKS": "3000"
    },
-   "enabled": true,
+   "enabled": false,
    "repeat": false,
    "goal": "Mining specialist haggisminer: hand over the mining-beat kit",
    "role": "specialist-supplier"
