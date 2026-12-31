@@ -307,11 +307,12 @@ const duelCase = (key: string, tanks: readonly [SaveConfig['skills'], SaveConfig
 });
 
 /** The whole Slayer run of a new account (scripts/slayer-specialist.ts), to the end of the leg `until`. */
-const slayerCase = (key: string, until: 'key' | 'slayer'): BenchCase => {
+const slayerCase = (key: string, until: 'key' | 'slayer', cuts = false): BenchCase => {
     const base = duelCase(key, OWNED_DUEL_TANKS, 'slayer-melee', s => /RESULT ok Slayer 99 legs=/.test(s) || (until === 'key' && /RESULT ok Slayer legs to key/.test(s)));
     return {
         ...base,
-        scriptArgs: [...base.scriptArgs!, `--courier={bot:c}`, `--until=${until}`],
+        scriptArgs: [...base.scriptArgs!, `--courier={bot:c}`, `--until=${until}`, ...(cuts ? ['--cuts=1'] : [])],
+        ...(cuts ? { pass: (s: string) => base.pass!(s) && /^SLAYER_CUTS done=5\/5$/m.test(s) } : {}),
         companions: [...base.companions!, { suffix: 'c', preset: 'fresh_lumbridge', presetConfig: {
             position: { x: 3379, z: 3269, level: 0 }, skills: { ...MAXED_TANK },
             inventory: SLAYER_KIT_GIVE.map(k => ({ id: k.certId ?? k.id, count: k.count })), equipment: [], bank: [],
@@ -443,6 +444,7 @@ export const SPECIALIST_COMBAT_QUESTS_CASES: BenchCase[] = [
     duelCase('extra:specialist-slayer-melee', OWNED_DUEL_TANKS, 'slayer-melee', s => /\bdefence=60@\d+/.test(s)),
     slayerCase('extra:specialist-slayer-opening', 'key'),
     slayerCase('extra:specialist-slayer', 'slayer'),
+    slayerCase('extra:specialist-slayer-cuts', 'slayer', true),
     launchCase('extra:specialist-launch-duel', 'route'),
     launchCase('extra:specialist-launch-duel-cut-tank', 'cut-tank'),
     launchCase('extra:specialist-launch-duel-cut-specialist', 'cut-specialist'),
@@ -761,9 +763,20 @@ async function runCoordinatorMain(args: string[]): Promise<void> {
             windowsHide: true,
         });
 
-        const outDone = pumpPrefixed(specProc.stdout as ReadableStream<Uint8Array>, '', process.stdout);
+        const seed = Number(process.env.SIM_SEED ?? process.env.BENCH_SEED ?? 7), pending = option('cuts') ? [...SLAYER_CUTS[(seed + 2) % SLAYER_CUTS.length]!] : [];
+        let cuts = 0;
+        const outDone = pumpPrefixed(specProc.stdout as ReadableStream<Uint8Array>, '', process.stdout, line => {
+            const next = pending[0];
+            if (!next || !next.line.test(line)) return;
+            pending.shift();
+            void Bun.sleep(next.delay ?? 0).then(() => cutConnections(specProc!.pid)).then(n => {
+                if (n) cuts++;
+                console.log(`SLAYER_CUT after=${next.line.source} sockets=${n}`);
+            });
+        });
         const errDone = pumpPrefixed(specProc.stderr as ReadableStream<Uint8Array>, '', process.stderr);
         const [specCode] = await Promise.all([specProc.exited, outDone, errDone]);
+        if (option('cuts')) console.log(`SLAYER_CUTS done=${cuts}/5`);
         process.exitCode = specCode;
     } finally {
         clearTimeout(readyTimer);
@@ -802,6 +815,16 @@ export const routeCutsOf = (seed: number): [string, string] => {
     const half = ROUTE_CUTS.length / 2, i = seed % half;
     return [ROUTE_CUTS[i]!, ROUTE_CUTS[i + half]!];
 };
+
+/**
+ * The lines of the Slayer run after which its connection is lost, each with a delay in ms: five for each seed, as many as
+ * the launch gate gives back. Seeds 7, 8 and 9 together stop each leg.
+ */
+export const SLAYER_CUTS: readonly (readonly { line: RegExp; delay?: number }[])[] = [
+    [{ line: /DUEL_START n=2 / }, { line: /SLAYER_KIT traded/ }, { line: /MILESTONE axe / }, { line: /MILESTONE jail key / }, { line: /SLAYER_TASK_START /, delay: 5_000 }],
+    [{ line: /MILESTONE almera / }, { line: /SLAYER_PRAYER / }, { line: /MILESTONE level30 / }, { line: /MILESTONE 5 / }, { line: /MILESTONE slayer task=/ }],
+    [{ line: /MILESTONE duel_arena / }, { line: /SLAYER_LEG lost-city /, delay: 300 }, { line: /MILESTONE dusty key / }, { line: /SLAYER_TASK_START /, delay: 8_000 }, { line: /MILESTONE slayer task=/, delay: 2_000 }],
+];
 
 /**
  * Writes the files that the login gate of a launch reads (packages/core/src/specialist-launch.ts), in the folder of the
