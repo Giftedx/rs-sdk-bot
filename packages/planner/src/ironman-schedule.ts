@@ -804,7 +804,7 @@ export function loadIronmanSeeds(mode: Mode, path = IRONMAN_SEEDS_FILE): string[
 }
 
 /** New runs that play the stored order of an older run. An entry of the account's own wins. */
-export const IRONMAN_ORDER_OF: Readonly<Record<string, string>> = { HaggisBTW: 'HaggisAgain', HaggisNew: 'HaggisAgain', WeeHaggis: 'HardRockCafe', HaggisLuck: 'NextSafe', HaggisUnluck: 'NextSafe', HaggisIronSm: 'SmithOnly', HaggisIronPr: 'PrayOnly' };
+export const IRONMAN_ORDER_OF: Readonly<Record<string, string>> = { HaggisBTW: 'HaggisAgain', HaggisNew: 'HaggisAgain', WeeHaggis: 'HardRockCafe', HaggisLuck: 'NextSafe', HaggisUnluck: 'NextSafe', HaggisIronSm: 'SmithOnly', HaggisIronPr: 'PrayOnly', HaggisIronSl: 'SlayOnly' };
 
 /** The name in the seeds file whose order and cuts `account` plays. Its practice proof in ready-rows.json has this name too. */
 export function ironmanOrderName(account: string, path = IRONMAN_SEEDS_FILE): string {
@@ -1771,6 +1771,8 @@ const ECTO_TICKS = 460, ECTO_PRAYER_XP = 8 * (7_200 - 1_800);
 const SCIMITAR_PACE = 74_460 / 64_007, SCIMITAR_TRIP_TICKS = 390;
 /** The 102,000 coins of the scimitar (mm-helpers.ts DRAGON_SCIMITAR_COINS) less the 30,500 of the dagger, and 2,250 for air runes (plan-row-live.ts SCIMITAR_AIR_COINS). */
 export const SCIMITAR_EXTRA_COINS = 73_750;
+/** Lost City from Draynor after Monkey Madness (ESTIMATE). */
+const LOST_CITY_TICKS = 900;
 export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
     // A dragon scimitar from Ape Atoll for the Slayer row in place of the dragon dagger: 71,500 coins more, and 2,250 for the 250 air runes of the grind.
     'slayer-scimitar': {
@@ -1809,6 +1811,11 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
     'smith-lamps': { rows: {
         'smith-iron-furnace': ({ side: _side, setupTicks: _setup, ...row }) => ({ ...row, train: { ...row.train!, xpPerTick: { floor: 40, realistic: 38, evidence: 'ESTIMATE',
             source: 'extra:favour-iron-smith (hosted run 52912554287): 4,957 to 6,380 ticks for the quest, and about 6,000 on paper for the quests that open it' } } }),
+    } },
+    // An account for the Slayer board alone: the quests that open One Small Favour, Monkey Madness and Lost City, then Slayer.
+    // The river gives the food, so the row needs no Cooking 99.
+    'slay-board': { rows: {
+        'slayer-99': row => ({ ...work(LOST_CITY_TICKS)(row), requires: ['monkey-madness', 'shilo-village', 'knights-sword', 'rune-mysteries', 'wc-36-unlock', 'lundail-runes'] }),
     } },
     // 38 laws at Lundail, and those of the later rows from Tutab inside Monkey Madness.
     'tutab-laws': { rows: { 'lundail-runes': row => ({ ...row, coins: { ...row.coins!, cost: Math.max(0, (row.coins!.cost ?? 0) - TUTAB_LAWS_LUNDAIL_COINS) } }),

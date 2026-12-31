@@ -2395,6 +2395,10 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
     },
     // The second Smithing pick of The Tourist Trap spares 124 bars and 25 platebodies of the Superheat row. The Grand Tree
     // trains the Agility 25 that it needs, and laps of the Wilderness course on the way from Lundail give the rest of the pick.
+    // An account for the Slayer board alone (ORDER_CUTS slay-board): Lost City opens Chaeldar, whose tasks are the longest.
+    'slay-board': {
+        'slayer-99': spec => ({ ...spec, steps: [strictSweep('zanaris', 'Lost City'), ...spec.steps] }),
+    },
     'two-smithing-picks': {
         'tourist-trap': spec => stepReplace(spec, 'TOURIST_TRAP_PICKS=agility,smithing', 'TOURIST_TRAP_PICKS=smithing,smithing'),
         'grand-tree': spec => { const row = stepSetting(spec, ' sweep grandtree ', 'GT_COURSE=1'); return { ...row, steps: [AGILITY_25_STEP, ...row.steps] }; },
