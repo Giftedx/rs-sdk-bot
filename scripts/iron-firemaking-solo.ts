@@ -86,6 +86,10 @@ try {
         const until = Date.now() + WAIT * LIVE_TICK_MS;
         let waited = false;
         const old = s;
+        // One step back onto the log that was lit last, where the next round starts: its first light then needs no step. The step
+        // is not awaited, so it goes out with the logout and the server takes both in one tick.
+        const back = roundOrder(spots, at())[0]!;
+        void old.direct({ type: 'walkTo', x: back[0], z: back[1], running: true, reason: 'SDK' }).catch(() => undefined);
         relogging = true;
         try {
             const next = await relogSession(old, {
