@@ -51,11 +51,17 @@ const SLAVE = { x: 3302, z: 3016 };
 /** The third fail and every later one ends in the cell when a mercenary is this near (mining_slave.rs2:116). */
 const GUARD_RANGE = 10;
 
+/** The most ticks at the slave. Each hit shuts the page, so the limit counts ticks, not talks. */
+const SLAVE_TICKS = 300;
+/** From the page of a later talk ("Hello again") to the result of one try. */
+const AGAIN = /hello again, do you want to try/i, AGAIN_CLICKS: readonly PlanToken[] = ['R', 2461, 'R', 'R', 'R'];
+
 /** The place of a page in a round at the lock: 0 the try, 1 its result, 2 the choice of one more try, -1 another page. */
 const roundAt = (page: string) => /nearby bits of wood/i.test(page) ? 0 : /didn't manage to pick/i.test(page) ? 1 : /give it another go|let's give it a go/i.test(page) ? 2 : -1;
 
 /** The tries in `clicks`, sent on this page. Exported for the test. */
 export function lockTries(page: string, clicks: readonly PlanToken[]): number {
+    if (AGAIN.test(page)) return clicks.length === AGAIN_CLICKS.length ? 1 : 0;
     const at = roundAt(page);
     return at < 0 ? 0 : clicks.filter((_, k) => (at + k) % 3 === 0).length;
 }
@@ -63,8 +69,9 @@ export function lockTries(page: string, clicks: readonly PlanToken[]): number {
 /** The next five clicks at the lock: page and choice in turn, with no more than `rolls` tries. Exported for the test. */
 export function lockClicks(page: string, rolls: number): PlanToken[] {
     const PICK: PlanToken[] = ['R', 'R', 2461];
+    if (AGAIN.test(page)) return rolls > 0 ? [...AGAIN_CLICKS] : [];
     const at = roundAt(page);
-    if (at < 0) return /trade clothes now|do you have the desert clothes/i.test(page) ? ['R', 2461, 'R', 'R', 'R'] : /yes, i'll trade/i.test(page) ? [2461, 'R', 'R', 'R', 'R'] : ['R', 'R', 'R', 'R', 'R'];
+    if (at < 0) return /satisfying/i.test(page) ? ['R', 'R', 2461, 'R', 'R'] : /do you want to trade|do you have the desert clothes/i.test(page) ? ['R', 2461, 'R', 'R', 'R'] : /yes, i'll trade/i.test(page) ? [2461, 'R', 'R', 'R', 'R'] : ['R', 'R', 'R', 'R', 'R'];
     const out: PlanToken[] = [];
     // The first click of each round is the try. The page of a try that opened the lock takes the same three clicks.
     for (let i = at, tries = 0; out.length < 5; i++) {
@@ -76,8 +83,9 @@ export function lockClicks(page: string, rolls: number): PlanToken[] {
 
 /**
  * Opens the lock of the slave in the south-east corner and trades clothes. The talk stays open between two tries, so the
- * player tries again only while no mercenary is near. A click that the page does not take does
- * nothing. Returns the ticks from the first page.
+ * player tries again only while no mercenary is near. Each hit of a Rowdy Guard shuts the page, also a hit that the
+ * prayer stops (npc_combat_melee.rs2 playerhit_n_melee), so the player talks again at once. A click that the page does
+ * not take does nothing. Returns the ticks from the first page.
  */
 export async function freeSlave(s: Session, q: Quest): Promise<number> {
     const me = () => s.sdk.getState()!.player!;
@@ -88,24 +96,25 @@ export async function freeSlave(s: Session, q: Quest): Promise<number> {
     const fails0 = q.msgCount(/^you fail!/i);
     const fails = () => q.msgCount(/^you fail!/i) - fails0;
     const page = () => JSON.stringify(s.sdk.getDialog() ?? '');
-    let start = -1, waits = 0, sent = -99, tries = 0, freed = false;
-    for (let turn = 0; turn < 14 && !wearsSlaveClothes(s); turn++) {
+    let start = -1, waits = 0, sent = -99, tries = 0, freed = false, talks = 0;
+    const last = s.tick() + SLAVE_TICKS;
+    while (s.tick() < last && !wearsSlaveClothes(s)) {
+        talks++;
         for (let t = 0; t < 40 && !q.dialogOpen(); t++) {
             await q.guard('slave');
             const n = slave();
             if (!n) { if (t === 0) await s.direct({ type: 'walkTo', x: SLAVE.x, z: SLAVE.z, running: true, reason: 'SDK' }); }
-            else if (t % 7 === 0) await q.talkTo(n);
+            else if (t % (n.distance <= 1 ? 3 : 7) === 0) await q.talkTo(n);
             await waitTicks(s, 1);
         }
         if (start < 0) start = s.tick();
         if (/new 'recruit'/i.test(page())) {
             // The plan ends on the page before the first roll.
-            await waitTicks(s, q.sendPlan(TO_LOCK));
+            await waitUntil(s, () => !q.dialogOpen(), { timeoutTicks: q.sendPlan(TO_LOCK) });
         }
-        let shut = 0, held = 0;
-        for (let t = 0; t < 150 && !wearsSlaveClothes(s) && shut < 3; t++) {
+        let held = 0;
+        while (s.tick() < last && !wearsSlaveClothes(s) && q.dialogOpen()) {
             await q.guard('slave lock');
-            shut = q.dialogOpen() ? 0 : shut + 1;
             if (q.dialogOpen()) {
                 // A late batch reaches the server with the next one, so the tries of the last tick can still be open.
                 const near = guardNear(), now = page(), open = s.tick() - sent < 2 ? tries : 0;
@@ -132,7 +141,7 @@ export async function freeSlave(s: Session, q: Quest): Promise<number> {
             await waitTicks(s, 1);
         }
     }
-    if (!wearsSlaveClothes(s)) await q.fail('no slave clothes');
-    console.log(`SLAVE_LOCK ticks=${s.tick() - start} fails=${fails()} waits=${waits}`);
+    if (!wearsSlaveClothes(s)) await q.fail(`no slave clothes talks=${talks} fails=${fails()}`);
+    console.log(`SLAVE_LOCK ticks=${s.tick() - start} talks=${talks} fails=${fails()} waits=${waits}`);
     return s.tick() - start;
 }
