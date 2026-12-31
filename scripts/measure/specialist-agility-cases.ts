@@ -58,14 +58,21 @@ const TOURIST_COMPANION = {
 };
 
 // Helpers of the mining camp (scripts/agility-camp-helpers.ts): all have the skills of an old account. The captain helper
-// has The Tourist Trap complete (varp 197 = 30), the mages have no quest.
-const campHelper = (suffix: string, x: number, z: number, varps?: Record<number, number>) => ({
+// and the one inside the camp have The Tourist Trap complete (varp 197 = 30).
+const CAMP_PLAYER: SaveConfig = {
+    position: { x: 3267, z: 3036, level: 0 },
+    skills: { Prayer: 43 },
+    varps: { 281: 1000, 197: 1 },
+    equipment: [{ id: ITEMS.desertShirt, count: 1, slot: 4 }, { id: ITEMS.desertRobe, count: 1, slot: 7 }, { id: ITEMS.desertBoots, count: 1, slot: 10 }],
+    inventory: expandInventory([{ id: ITEMS.waterskin4, name: 'Waterskin(4)', count: 4 }, { id: ITEMS.shark, name: 'Shark', count: 6 }]),
+};
+const campHelper = (suffix: string, x: number, z: number) => ({
     suffix,
     preset: 'fresh_lumbridge',
     presetConfig: {
         position: { x, z, level: 0 },
         skills: { Hitpoints: 99, Defence: 99, Prayer: 43, Magic: 99 },
-        ...(varps ? { varps } : {}),
+        varps: { 281: 1000, 197: 30 },
         inventory: [
             { id: ITEMS.fireStaff, count: 1 }, { id: ITEMS.airRune, count: 3000 }, { id: 558, count: 1000 }, { id: 565, count: 500 },
             ...Array.from({ length: 8 }, () => ({ id: ITEMS.waterskin4, count: 1 })),
@@ -121,13 +128,24 @@ export const SPECIALIST_AGILITY_CASES: BenchCase[] = [
         timeoutMs: 900_000,
     },
     {
-        // The metal key with a helper at the captain, and the two mercenaries at the slave killed from outside the rocks.
+        // The metal key with a helper at the captain, then the slave's clothes with a second helper that keeps the mercenary away.
         key: 'extra:agility-specialist-camp',
         script: 'scripts/measure/agility-camp-case.ts',
         preset: 'fresh_lumbridge',
-        presetConfig: { position: { x: 3267, z: 3036, level: 0 }, skills: { Prayer: 43 }, varps: { 281: 1000, 197: 1 }, inventory: expandInventory([{ id: ITEMS.waterskin4, name: 'Waterskin(4)', count: 4 }, { id: ITEMS.shark, name: 'Shark', count: 6 }]) },
-        scriptArgs: ['{bot:c}', '{bot:m}', '{bot:n}'],
-        companions: [campHelper('c', 3268, 3034, { 281: 1000, 197: 30 }), campHelper('m', 3308, 3008), campHelper('n', 3312, 3015)],
+        presetConfig: CAMP_PLAYER,
+        scriptArgs: ['{bot:c}', '{bot:p}'],
+        companions: [campHelper('c', 3268, 3034), campHelper('p', 3300, 3018)],
+        pass: (out: string) => /^RESULT ok keyTicks=/m.test(out),
+        timeoutMs: 600_000,
+    },
+    {
+        // The metal key with a helper at the captain, then the slave's clothes with nobody near the mercenary.
+        key: 'extra:agility-specialist-camp-nopin',
+        script: 'scripts/measure/agility-camp-case.ts',
+        preset: 'fresh_lumbridge',
+        presetConfig: CAMP_PLAYER,
+        scriptArgs: ['{bot:c}'],
+        companions: [campHelper('c', 3268, 3034)],
         pass: (out: string) => /^RESULT ok keyTicks=/m.test(out),
         timeoutMs: 600_000,
     },

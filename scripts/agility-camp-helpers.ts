@@ -2,8 +2,8 @@
 //   CaptainHelper: an account with the quest complete. It holds the Mercenary Captain at a few hitpoints, and its last
 //     spell flies when the player ends the challenge, so the captain dies while he fights the player and the player gets
 //     the metal key (mercenary_captain.rs2 ai_queue3).
-//   MercenaryMage: an account of any quest state outside the rocks. It kills the mercenary that jails a player who fails
-//     at the slave's lock (mining_slave.rs2:116).
+//   MercenaryPin: an account with the quest complete (the camp guards leave it alone) and a metal key, inside the camp.
+//     It keeps the mercenary away who jails a player that fails at the slave's lock (mining_slave.rs2:116).
 import { openBot, settle } from '../packages/core/src/bot';
 import type { Session } from '../packages/core/src/inprocess';
 import { componentId } from '../packages/core/src/logout';
@@ -16,6 +16,14 @@ export const CAMP_RUNES = { air: 556, mind: MIND_RUNE, blood: BLOOD_RUNE, fireSt
 const posOf = (s: Session) => s.sdk.getState()?.player;
 const cheb = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z));
 const count = (s: Session, id: number) => (s.sdk.getState()?.inventory ?? []).filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+
+/** Auto retaliate off (controls:com_3): a hit back with the staff would kill the captain too early. */
+async function retaliateOff(s: Session): Promise<void> {
+    for (let t = 0; t < 5 && s.sdk.getState()?.autoRetaliateEnabled !== false; t++) {
+        await s.direct({ type: 'clickComponent', componentId: 151, reason: 'SDK' });
+        await waitTicks(s, 1);
+    }
+}
 
 abstract class CampHelper {
     protected session: Session | null = null;
@@ -121,6 +129,7 @@ export class CaptainHelper extends CampHelper {
     }
 
     protected async work(s: Session): Promise<void> {
+        await retaliateOff(s);
         while (!this.stopFlag) {
             const n = npcAt(s, /^mercenary captain$/i, CAPTAIN_SPAWN, 10);
             if (!n) { this.hp = null; this.hits = 0; }
@@ -135,42 +144,31 @@ export class CaptainHelper extends CampHelper {
     }
 }
 
-export class MercenaryMage extends CampHelper {
-    /** The tick of the last kill on the helper's own clock. */
-    deadAt = -9999;
-    private kill = false;
-    private hp: number | null = null;
-    private hits = 0;
+export class MercenaryPin extends CampHelper {
+    /** The mercenary near the slave at (3287,3016): spawn, and 3 tiles of wander (quest_desertrescue.npc). */
+    static readonly SPAWN = { x: 3296, z: 3018 };
     private index: number | null = null;
 
-    constructor(name: string, post: { x: number; z: number }, readonly spawn: { x: number; z: number }) { super(name, post); }
+    // A mercenary follows a player up to 4 tiles from its spawn (Npc.ts targetWithinMaxRange), so beside this post it
+    // stands at x 3299, 12 tiles or more from a player at the slave.
+    constructor(name: string) { super(name, { x: 3300, z: 3018 }); }
 
-    /** From now on kill the mercenary; before, the helper only wounds him. */
-    startKills(): void { this.kill = true; }
-    dead(): boolean { return !!this.session && this.session.tick() - this.deadAt < 95; }
-    state(): string { return `${this.name} hp=${this.hp} dead=${this.dead()}`; }
+    /** The mercenary stands beside the helper. */
+    holds(): boolean {
+        const s = this.session, n = s?.sdk.getNearbyNpcs().find(m => m.index === this.index);
+        return !!n && !this.stopFlag && (n.tileX ?? n.x) >= 3298;
+    }
 
     protected async work(s: Session): Promise<void> {
+        await retaliateOff(s);
         while (!this.stopFlag) {
-            // The two mercenaries can meet, so the helper keeps the one that it saw alone at this spawn.
-            if (this.index === null) {
-                const here = s.sdk.getNearbyNpcs().filter(m => /^mercenary$/i.test(m.name) && cheb({ x: m.tileX ?? m.x, z: m.tileZ ?? m.z }, this.spawn) <= 3);
-                if (here.length === 1) this.index = here[0]!.index;
-            }
-            const n = s.sdk.getNearbyNpcs().find(m => m.index === this.index && /^mercenary$/i.test(m.name));
-            if (!n) {
-                if (this.hits > 0 && this.hp !== null) { this.deadAt = s.tick(); console.log(`MERC_DEAD ${this.name} t=${s.tick()}`); }
-                this.hp = null; this.hits = 0;
-            } else if (n.hp !== null && this.hits > 0) this.hp = n.hp;
-            if (await this.ready(s) && n && this.castReady(s)) {
-                if (this.hp === null || this.hp > 20 || this.kill && this.hp > 0) { this.hits++; await this.cast(s, n.index, 'magic:fire_wave'); }
-            }
+            const near = s.sdk.getNearbyNpcs().filter(m => /^mercenary$/i.test(m.name) && cheb({ x: m.tileX ?? m.x, z: m.tileZ ?? m.z }, MercenaryPin.SPAWN) <= 3);
+            // Two mercenaries can meet here, so the helper keeps the first one that it saw alone at this spawn.
+            if (this.index === null && near.length === 1) this.index = near[0]!.index;
+            const n = near.find(m => m.index === this.index);
+            // One weak spell makes him come and stay; he is never killed.
+            if (await this.ready(s) && n && !this.holds() && this.castReady(s)) await this.cast(s, n.index, 'magic:wind_strike');
             await waitTicks(s, 1);
         }
     }
 }
-
-/** South of the rocks: reaches the mercenary at (3296,3018). */
-export const mercenaryMageSouth = (name: string) => new MercenaryMage(name, { x: 3306, z: 3008 }, { x: 3296, z: 3018 });
-/** East of the rocks: reaches the mercenary at (3301,3022). */
-export const mercenaryMageEast = (name: string) => new MercenaryMage(name, { x: 3311, z: 3016 }, { x: 3301, z: 3022 });
