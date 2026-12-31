@@ -110,6 +110,7 @@ if (import.meta.main) {
         chains.forEach((c, i) => { c.n = now() - c.last >= LOGIN_CHAINS[i]!.gapMs - 100 ? 1 : c.n + 1; c.last = now(); });
     };
     const owner: ThiefOwner = {
+        lateMeals: buy,
         session: () => main, check, level,
         failed: () => { failedAt = main.tick(); },
         relog: async (away = 0) => {

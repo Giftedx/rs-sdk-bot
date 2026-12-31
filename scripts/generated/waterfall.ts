@@ -1272,9 +1272,6 @@ try {
             // behind (no hit at 2574,9871 in 3 of 5 plays of bench 52934909297).
             const EDGE = { x: 2576, z: 9875 };
             const laneX = (z: number): number => z <= 9863 ? 2575 : z <= 9865 ? 2574 : z <= 9868 ? 2573 : z <= 9873 ? 2574 : z === 9874 ? 2575 : EDGE.x;
-            // The spiders stay north of the ledge, so a run goes that far, and the rat follows in the 8 ticks of its first hit.
-            await dash('hall edge', [[2574, 9869]]);
-            await waitUntil(s, () => lastHit() > first || died, { timeoutTicks: Math.max(1, first + 7 - s.tick()) });
             await leadRat('hall edge', target, EDGE, (_x, z) => ({ x: laneX(z + 1), z: z + 1 }), lastHit);
         } else {
             console.log(`WATERFALL_NO_RAT ${JSON.stringify((st()?.nearbyNpcs ?? []).filter((n: any) => /rat/i.test(n.name)).map((n: any) => [n.name, n.tileX ?? n.x, n.tileZ ?? n.z, n.distance]))}`);

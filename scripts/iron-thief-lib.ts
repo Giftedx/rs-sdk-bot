@@ -32,6 +32,8 @@ export interface ThiefOwner {
     /** Throws when the run has to stop. */
     check(): void;
     level(): number;
+    /** Eats between two good picks and not in the stun, where a meal makes the stun 3 ticks longer (consume.rs2: action_delay). */
+    lateMeals?: boolean;
 }
 export interface ThiefStats { picks: number; fails: number; blows: number; glances: number; seen: number; lures: number; combat: number; busy: number }
 export const thiefStats = (): ThiefStats => ({ picks: 0, fails: 0, blows: 0, glances: 0, seen: 0, lures: 0, combat: 0, busy: 0 });
@@ -196,6 +198,8 @@ export async function buyTownKebabs(s: Session, den: Den | undefined, count: num
 
 /** The ticks from "You've been stunned!" to the first click that the server takes. */
 const STUN_TICKS = 6;
+/** From here on the 3 ticks of a meal end before the next click counts. */
+const MEAL_FREE_TICKS = 10;
 /**
  * Picks the pockets of people who are awake until `done`. A failed pick costs `damage` hitpoints and 8 ticks. A relog costs as much, so
  * the thief stays and eats. False: he is out of meals, and has no more than `leaveAt` hitpoints, or the next
@@ -213,7 +217,8 @@ export async function pickAwake(owner: ThiefOwner, name: RegExp, damage: number,
         // A kebab hurts only a thief with more than 4 hitpoints, and it heals 3 to 7: nothing is wasted at 4.
         // Without a meal more hitpoints stay, because the one he robbed can hit back, and the next meal is a walk away.
         const spare = mealsLeft(s) ? damage : leaveAt ?? damage + 1;
-        const fed = table.keep(still ? Math.max(damage, KEBAB_LINE) : damage);
+        const free = owner.lateMeals ? t - stunned >= MEAL_FREE_TICKS : still;
+        const fed = table.keep(free ? Math.max(damage, KEBAB_LINE) : damage);
         // With a limit he goes at once: to stand here until the hitpoints grow back costs 100 ticks for each.
         if ((!fed || (leaveAt !== undefined && !mealsLeft(s))) && !table.safe(spare)) return false;
         const picked = msgs.some(m => /^you pick the/i.test(m));
