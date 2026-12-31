@@ -176,12 +176,15 @@ export async function runBoneYard(account: string, level = 99, cap = 12_000, kee
     // The practice world has no other players and no feed.
     const yardClear = () => { visitors.accept(radar.tracks.values(), Date.now()); return !live || visitors.clear(Date.now(), radar.fresh()); };
     const own = live ? censusExclude({ site: 'bone-yard', account, owned: ownedAccounts(server) }) : new Set([account.toLowerCase()]);
-    const combat = s.sdk.getState()!.player!.combatLevel, box = siteBox('bone-yard', combat);
+    // The Prayer of the yard raises the combat level, and with it the levels that can attack.
+    let combat = s.sdk.getState()!.player!.combatLevel;
     let hunters: string[] = [];
     const offRadar = s.onTick(() => {
         yardClear();
         // The first sight ends the trip, also when a later frame shows nobody.
         if (hunters.length) return;
+        combat = s.sdk.getState()?.player?.combatLevel || combat;
+        const box = siteBox('bone-yard', combat);
         hunters = playersIn(playersInView(s.sdk.getState()), box, own);
         if (hunters.length) return;
         if (live) hunters = radar.fresh() ? playersIn([...radar.tracks.values()].map(t => [0, t.name, t.x, t.z, 0, t.combatLevel]), box, own) : [];
