@@ -804,7 +804,7 @@ export function loadIronmanSeeds(mode: Mode, path = IRONMAN_SEEDS_FILE): string[
 }
 
 /** New runs that play the stored order of an older run. An entry of the account's own wins. */
-export const IRONMAN_ORDER_OF: Readonly<Record<string, string>> = { HaggisBTW: 'HaggisAgain', HaggisNew: 'HaggisAgain', WeeHaggis: 'HardRockCafe', HaggisLuck: 'NextSafe', HaggisUnluck: 'NextSafe', HaggisIronSm: 'SmithOnly', HaggisIronPr: 'PrayOnly', HaggisIronSl: 'SlayOnly' };
+export const IRONMAN_ORDER_OF: Readonly<Record<string, string>> = { HaggisBTW: 'HaggisAgain', HaggisNew: 'HaggisAgain', WeeHaggis: 'HardRockCafe', HaggisLuck: 'NextSafe', HaggisUnluck: 'NextSafe', HaggisIronSm: 'SmithOnly', HaggisIronPr: 'PrayOnly', HaggisIronSl: 'SlayOnly', HaggisIronRc: 'RuneOnly' };
 
 /** The name in the seeds file whose order and cuts `account` plays. Its practice proof in ready-rows.json has this name too. */
 export function ironmanOrderName(account: string, path = IRONMAN_SEEDS_FILE): string {
@@ -1813,6 +1813,18 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
     'smith-lamps': { rows: {
         'smith-iron-furnace': ({ side: _side, setupTicks: _setup, ...row }) => ({ ...row, train: { ...row.train!, xpPerTick: { floor: 40, realistic: 38, evidence: 'ESTIMATE',
             source: 'extra:favour-iron-smith (hosted run 52912554287): 4,957 to 6,380 ticks for the quest, and about 6,000 on paper for the quests that open it' } } }),
+    } },
+    // An account for the Runecraft board alone (plan-stages.ts rune-board). The rate is the XP over the ticks of the row with its quests.
+    'rune-board': { rows: {
+        'rune-mysteries': row => ({ ...row, qp: 1, ticks: { ...row.ticks!, floor: 460, realistic: 500 } }),
+        'family-crest': row => work(SLAY_LATE_QUEST_TICKS)({ ...row, qp: (row.qp ?? 0) + 14 }),
+        'shilo-village': ({ minLevel: { agility: _, crafting: _own, ...minLevel } = {}, ...row }) => work(1_050)(moreXp('agility', xpForLevel(36))({ ...row, minLevel })),
+        // Level 21 guards against an account with Defence 1 and food.
+        'body-talisman': ({ minLevel: _, ...row }) => row,
+        'rc-fire-yanille': ({ minLevel: _, ...row }) => ({
+            ...row, requires: ['rune-mysteries', 'rune-pickaxe', 'body-talisman', 'plague-city', 'lundail-runes', 'shilo-village', 'knights-sword'],
+            train: { ...row.train!, xpPerTick: { floor: 34, realistic: 33, evidence: 'ESTIMATE', source: 'extra:rc-row (hosted run 52634466204) with 2,000 ticks for the troll quests, 1,000 for Magic 51 and 3,000 for low levels' } },
+        }),
     } },
     // An account for the Slayer board alone: the quests that open One Small Favour, Monkey Madness and Lost City, then Slayer.
     // The river gives the food, so the row needs no Cooking 99.
