@@ -1220,7 +1220,7 @@ try {
     // So the way in starts after a hit from the rat at the ledge door, which leaves the way back as the only open one.
     // The run from the ledge door to the last spider is 10 ticks, two more than one hit covers. So the first hit covers the
     // walk to the edge of the hall with the rat behind, and the run starts there on the second hit, 4 ticks later.
-    const RAT_WAIT = 30;
+    const RAT_WAIT = 60;
     const ratShield = async (): Promise<void> => {
         if (MIGHTY || prayerMax() < 43 || prayerPoints() >= WATERFALL_TOMB_PRAYER) return;
         const from = s.tick();
@@ -1243,9 +1243,19 @@ try {
         }
         const first = lastHit();
         if (first >= 0) {
-            // Two tiles further on the rat came late or not at all (3 of 5 plays of bench 52934909297).
-            await dash('hall edge', [[2574, 9869]]);
-            await waitUntil(s, () => lastHit() > first || died, { timeoutTicks: Math.max(1, first + 8 - s.tick()) });
+            // From the ledge side of the hall the door opens 7 ticks after the hit, and the last spider attacks 1 tick later. Two tiles
+            // further on there is a tick to spare. A run leaves the rat behind (no hit there in 3 of 5 plays of bench 52934909297), so
+            // the player goes a tile at a time while the rat is beside him, and the rat hits every 4 ticks on the way.
+            const EDGE = { x: 2574, z: 9871 };
+            for (let i = 0; i < 24 && !died; i++) {
+                await guard('hall edge');
+                const now = s.tick(), me = pos()!, age = now - lastHit();
+                if (age >= 7 || (near(EDGE.x, EDGE.z, 0) && age <= 1)) break;
+                const rat: any = (st()?.nearbyNpcs ?? []).find((n: any) => n.index === target);
+                const gap = rat ? Math.max(Math.abs((rat.tileX ?? rat.x) - me.worldX), Math.abs((rat.tileZ ?? rat.z) - me.worldZ)) : 0;
+                if (gap <= 1 && !near(EDGE.x, EDGE.z, 0)) await s.direct({ type: 'walkTo', x: me.worldX + Math.sign(EDGE.x - me.worldX), z: me.worldZ + Math.sign(EDGE.z - me.worldZ), running: true, reason: 'SDK' });
+                await waitTicks(s, 1);
+            }
         }
         console.log(`WATERFALL_RAT_SHIELD first=${first} last=${lastHit()} now=${s.tick()} ticks=${s.tick() - from} points=${prayerPoints()} at=${pos()?.worldX},${pos()?.worldZ}`);
     };
