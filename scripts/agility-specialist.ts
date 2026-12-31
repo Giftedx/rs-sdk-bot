@@ -314,8 +314,9 @@ const cntId = (s: Session, id: number) => countRowsById(invOf(s), id);
 const cntIds = (s: Session, ids: readonly number[]) => countWhere(invOf(s), i => ids.includes(i.id));
 const cheb = (a: { worldX: number; worldZ: number }, b: { x: number; z: number }) => Math.max(Math.abs(a.worldX - b.x), Math.abs(a.worldZ - b.z));
 
-// AGI_TRACE=1 prints the tick of each phase and of each obstacle.
-const TRACE = process.env.AGI_TRACE === '1';
+// AGI_TRACE=1 prints the tick of each phase and of each obstacle. AGI_TRACE=2 also prints each tick of the first laps.
+const TRACE = /^[12]$/.test(process.env.AGI_TRACE ?? '');
+const TRACE_TICKS = process.env.AGI_TRACE === '2';
 function trace(s: Session, label: string): void {
     if (!TRACE) return;
     const p = posOf(s);
@@ -962,8 +963,10 @@ async function runFastTouristTrap(s: Session, cap: number, _usePrayer: boolean, 
                 await q.converse(pats, () => { shut = q.dialogOpen() ? 0 : shut + 1; return (okFn() && !q.dialogOpen()) || shut >= 2; }, ticks);
             }
             if (!okFn()) await q.fail(`step ${label}`);
+            trace(s, label);
         };
         const fightCaptainForKey = async () => {
+            trace(s, 'start fightCaptainForKey');
             await closeDlg();
             await wearItem(s, ITEMS.fireStaff);
             const wornGlory = invOf(s).find(i => GLORY_IDS.includes(i.id));
@@ -1016,6 +1019,7 @@ async function runFastTouristTrap(s: Session, cap: number, _usePrayer: boolean, 
             }
         };
         const walkCamp = async (label: string, pts: { x: number; z: number; tol?: number }[], maxTicks = 90) => {
+            trace(s, `start ${label}`);
             await q.guard(label);
             await ensureFullPrayer(26);
             for (const pt of pts) {
@@ -1116,6 +1120,7 @@ async function runFastTouristTrap(s: Session, cap: number, _usePrayer: boolean, 
             await ensureFullPrayer();
         };
         const gateIn = async () => {
+            trace(s, 'start gateIn');
             if (inPrisonCell() || onPrisonCliff()) await escapePrisonCell();
             if (!q.has(ITEMS.metalKey)) await fightCaptainForKey();
             if (inCamp()) return;
@@ -1127,6 +1132,7 @@ async function runFastTouristTrap(s: Session, cap: number, _usePrayer: boolean, 
             await ensureFullPrayer();
         };
         const gateOut = async () => {
+            trace(s, 'start gateOut');
             const remainingSlave = [ITEMS.slaveShirt, ITEMS.slaveRobe, ITEMS.slaveBoots].filter(id => worn(id)).length;
             if (remainingSlave > 0 && invOf(s).length + remainingSlave > 28) {
                 await dropAllMatching(s, new Set([ITEMS.vial, ITEMS.shantayDisclaimer]), 4);
@@ -1156,6 +1162,7 @@ async function runFastTouristTrap(s: Session, cap: number, _usePrayer: boolean, 
             }
         };
         const mineIn = async () => {
+            trace(s, 'start mineIn');
             await slaveClothes();
             await ensureFullPrayer();
             for (let attempt = 0; attempt < 3 && z() < 9427; attempt++) {
@@ -1182,10 +1189,15 @@ async function runFastTouristTrap(s: Session, cap: number, _usePrayer: boolean, 
             if (z() < 9431) await walkNear(s, { x: 3278, z: 9432 }, 2, 12);
         };
         const mineOut = async () => {
+            trace(s, 'start mineOut');
             await q.step('mine exit', () => q.opLoc(loc(MINE_OUT), 1), () => z() < 4000, 25, 4);
             await q.waitTicks(2);
         };
-        const shabim = (label: string, pats: RegExp[], okFn: () => boolean) => q.talk(label, /^al shabim$/i, pats, okFn, SHABIM, 60);
+        const shabim = async (label: string, pats: RegExp[], okFn: () => boolean) => {
+            trace(s, `start ${label}`);
+            await q.talk(label, /^al shabim$/i, pats, okFn, SHABIM, 60);
+            trace(s, label);
+        };
 
         await q.talk('irena', /^irena$/i, [/what's the matter/i, /is there a reward/i, /okay irena, calm down/i], () => q.sawText(/red silk scarf/i), IRENA, 60);
         q.milestone(1);
@@ -1886,6 +1898,7 @@ async function runWildernessCourseTo99(s: Session, cfg: AgilityRouteConfig, stop
             const p = posOf(s);
             if (!p || p.isDead) continue;
             energyMin = Math.min(energyMin, p.runEnergy ?? 100);
+            if (TRACE_TICKS && laps < 6) trace(s, `tick step=${WILDERNESS_STEPS[i]!.name} xp=${skillXp(s, 'Agility')} anim=${p.animId} energy=${p.runEnergy}`);
             if (skillCur(s, 'Hitpoints') <= 5) await maybeEat();
             const key = `${p.worldX},${p.worldZ},${p.level}`;
             const moved = key !== lastPos;
