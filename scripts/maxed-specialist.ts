@@ -17,7 +17,8 @@ import { hasStopFile } from '../packages/core/src/practice-paths';
 import { waitTicks, waitUntil } from '../packages/core/src/ticks';
 import { DUEL_RANGED_ENV } from '../packages/planner/src/specialists';
 import { withdrawItemsBatchFast } from '../packages/workers/src/bank-artisan/burst';
-import { equipBatchFastOrBot } from '../packages/workers/src/combat/tick-combat';
+import { equipBatchFastOrBot, unequipBatchFastOrBot } from '../packages/workers/src/combat/tick-combat';
+import { wildDragonThreat } from '../packages/workers/src/combat/survivability';
 import { MAXED_BANK_TRADES, MAXED_CHICKEN_PEN, MAXED_START_KIT, type MaxedKitRow } from '../packages/workers/src/logistics/maxed-kit';
 import { fastTradeExternalReceive, GLORY_IDS, parseExternalSuppliers, skillLevel } from './fast-skills-lib';
 import { rubTeleport, skipTutorialFast, dropTutorialJunk, walkWaypointsSafe } from './gathering-specialist-lib';
@@ -45,7 +46,7 @@ const OPENING: BankOpening = {
     prep: s => runStockBankPrep(s, MAXED_RINGS), gems: maxedGems(), smithing: maxedBars(), herbs: maxedHerbs(),
 };
 /** The bows of the duels, the ring to the Duel Arena and the glory back. */
-export const MAXED_DUEL_PACK = items([[841, 1], [857, 1], [861, 1], [884, 500], [892, 1500], [1731, 1], [2552, 1], [169, 3], [1712, 1]]);
+export const MAXED_DUEL_PACK = items([[841, 1], [857, 1], [861, 1], [884, 500], [892, 1500], [1731, 1], [2552, 1], [1712, 1]]);
 /** Only food goes into the Wilderness, so a death there costs the way back and nothing else. */
 export const MAXED_WILD_FOOD = items([[385, 12]]);
 /** From the bank of Edgeville to the gate of the Wilderness course. */
@@ -106,6 +107,11 @@ const toDraynor = (s: Session, stop: () => boolean) => rubTeleport(s, GLORY_IDS,
 const fromArena: Play = async (s, stop) => {
     await toDraynor(s, stop);
     await walkWaypointsSafe(s, [DRAYNOR], stop);
+    const worn = s.sdk.getEquipment();
+    if (worn.length && !await unequipBatchFastOrBot(s, worn.map(i => ({ slot: i.slot, id: i.id })), { stop })) throw Error('worn kit stays on');
+    // The enchants of the next leg take their air runes from the staff.
+    await packFromBank(s, items([[1381, 1]]), stop);
+    if (!(await equipBatchFastOrBot(s, [1381], { stop })).ok) throw Error('Missing air staff');
 };
 const toCourse: Play = async (s, stop) => {
     await walkWaypointsSafe(s, [[3094, 3491, 2]], stop);
@@ -187,6 +193,12 @@ async function sessionLeg(account: string, name: string, cap: number, play: Play
     await finish([s], ok, `maxed-${name} ticks=${s.tick() - at} ${detail}`);
 }
 
+/** A player of another owner who can attack us in the Wilderness. */
+function danger(s: Session): string | null {
+    const state = s.sdk.getState(), other = state ? wildDragonThreat(state) : null;
+    return other && `${other.name} (combat ${other.combatLevel}) at ${other.x},${other.z}`;
+}
+
 /** The suppliers of a leg: the tanks for the duels, else the holder and the runners. */
 function helpersOf(leg: string): Record<string, string> {
     const practice = !!process.env.PRACTICE_SUPPLIER, all = parseExternalSuppliers();
@@ -198,7 +210,7 @@ function helpersOf(leg: string): Record<string, string> {
 async function runLegs(account: string): Promise<void> {
     for (const key of ['CAP', 'TARGET']) delete process.env[key];
     const from = process.env.MAXED_FROM ?? MAXED_LEGS[0]!.name, until = process.env.MAXED_UNTIL ?? 'slayer';
-    const done = readDone(account).slice(), held = holdAccount(account);
+    const done = readDone(account).slice(), held = holdAccount(account, { danger });
     let total = 0;
     for (const leg of MAXED_LEGS.slice(MAXED_LEGS.findIndex(l => l.name === from)).filter(l => !done.includes(l.name))) {
         if (hasStopFile(account, ROOT)) return held.end(false, 'stop file');

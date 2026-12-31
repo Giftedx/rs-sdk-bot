@@ -105,7 +105,6 @@ export const MAXED_BANK_KIT: readonly MaxedKitRow[] = [
     row(2434, 2435, 70, 'Prayer potion(4)'),
     row(2440, 2441, 18, 'Super strength(4)'),
     row(145, 146, 24, 'Super attack(3)'),
-    row(169, 170, 3, 'Ranging potion(3)'),
     row(2349, 2350, 60, 'Bronze bar'),
     row(2351, 2352, 430, 'Iron bar'),
     row(2353, 2354, 785, 'Steel bar'),
