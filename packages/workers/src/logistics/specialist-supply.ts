@@ -10,7 +10,7 @@ import { countById as countRows } from '../../../core/src/inventory-count';
 import { baseId } from '../../../core/src/obj-pack';
 import { resolveBotEnvPath } from '../../../core/src/practice-paths';
 import { itemsById as catalogItemsById } from '../../../knowledge/src/runtime-catalog';
-import { planTripOffThread } from '../../../core/src/route-plan';
+import { planTripOffThread, warmRoutePlans } from '../../../core/src/route-plan';
 import { RESERVED_ACCOUNTS } from '../../../core/src/specialist-boards';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { goTo, sessionWalker, walkPath, walkRoute, withoutTeleports } from '../../../core/src/walk';
@@ -1514,6 +1514,8 @@ export async function runSpecialistServe(args: readonly string[], env: Record<st
     const bankTile = { x: parsed.bankX ?? DEFAULT_STAGE_BANK.x, z: parsed.bankZ ?? DEFAULT_STAGE_BANK.z, level: 0 };
 
     if (plan.name === 'smithing') await preloadRelay();
+    // This holder walks to the next trade while the clock of the specialist runs.
+    if (plan.legs.length > 1) await warmRoutePlans();
     const s = await openBot(holder);
     const stop = () => stopFile();
     try {

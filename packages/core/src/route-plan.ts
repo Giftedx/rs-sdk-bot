@@ -301,6 +301,17 @@ export function planTripOffThread(
     });
 }
 
+/**
+ * Plans one walk before the login. The first plan of a process starts the route finder, and the start is 0.4 to 1 s:
+ * up to 3 ticks of a clock that runs. Then the finder stays for the breaks of a long run (WORKER_IDLE_MS is 30 s).
+ */
+export async function warmRoutePlans(): Promise<void> {
+    process.env.ROUTE_WORKER_IDLE_MS ??= '600000';
+    try {
+        await planTripOffThreadOutcome({ x: 3223, z: 3222, level: 0 }, { x: 3092, z: 3243, level: 0 }, { skills: {}, varps: {}, items: [] });
+    } catch (e) { console.log('ROUTE_WARM failed: ' + String(e).slice(0, 160)); }
+}
+
 async function planLocallyOutcome(
     from: Tile,
     to: Tile,
