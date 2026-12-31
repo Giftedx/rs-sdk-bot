@@ -1,6 +1,8 @@
 // Fresh-account 1-to-99 Herblore specialist: one trade at Lumbridge, Druidic Ritual (+6,250 XP), then energy, super defence and ranging potions at the Edgeville bank.
 import { ownTileWalk } from '../packages/core/src/bank-trip';
 import type { Session } from '../packages/core/src/inprocess';
+import { sumCounts } from '../packages/core/src/inventory-count';
+import { isMeal } from '../packages/core/src/meals';
 import { sessionWalker, walkPath, type PathDeps } from '../packages/core/src/walk';
 import { TUTORIAL_PACK_IDS } from '../packages/workers/src/logistics/specialist-supply';
 import { ClientProt } from '../vendor/rs-sdk/server/webclient/src/io/ClientProt';
@@ -37,8 +39,7 @@ export const KAQEMEEX_SPOT = { x: 2925, z: 3486, level: 0 } as const;
 export const HERBLORE_BANK_SPOT = { x: 3094, z: 3491, level: 0 } as const;
 
 const GLORY_SET = new Set<number>(GLORY_IDS);
-const CAKE_IDS = [1891, 1893, 1895] as const;
-const FOOD_IDS: ReadonlySet<number> = new Set<number>([...CAKE_IDS, 2309, 315]);
+const CAKE_ID = 1891;
 
 export interface HerbloreNotedSupply {
  readonly id: number;
@@ -104,7 +105,7 @@ export const HERBLORE_KIT_BATCH: HerbloreBatchPlan = {
   { id: HERBLORE_POTIONS[0]!.unf, count: HERBLORE_CARRIED_PAIRS },
   { id: HERBLORE_POTIONS[0]!.sec, count: HERBLORE_CARRIED_PAIRS },
   // Three bites each: the skeletons and the suit of armour at the cauldron hit a player with 10 Hitpoints.
-  { id: CAKE_IDS[0], count: 2 },
+  { id: CAKE_ID, count: 2 },
   ...HERBLORE_NOTED_SUPPLIES.map(s => ({ id: s.certId, count: s.count })),
  ],
  // The supplier takes the tutorial pack, so the kit fits.
@@ -140,7 +141,7 @@ async function eatIfHurt(spec: Session, guard?: { lastTick: number }): Promise<v
   if (guard.lastTick === now) return;
   guard.lastTick = now;
  }
- const food = spec.sdk.getInventory().find(i => FOOD_IDS.has(i.id));
+ const food = spec.sdk.getInventory().find(i => isMeal(i.id));
  if (food) await spec.direct({ type: 'useInventoryItem', slot: food.slot, optionIndex: 1, reason: 'SDK' });
 }
 
@@ -948,7 +949,7 @@ async function executeHerbloreLoop(
  const bankAt = spec.tick() - start;
  logPhase(spec, start, `herb_at_bank lvl=${skillLevel(spec, 'Herblore')}`);
 
- const total = HERBLORE_POTIONS.reduce((n, p) => n + p.count, 0);
+ const total = sumCounts(HERBLORE_POTIONS);
  let loaded = HERBLORE_CARRIED_PAIRS;
  let brewed = HERBLORE_CARRIED_PAIRS;
  let loadTicks = 0;

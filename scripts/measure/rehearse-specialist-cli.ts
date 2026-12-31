@@ -221,7 +221,7 @@ interface SpecialistSpecDefinition {
     };
 }
 
-const herbloreSuppliers = () => [{
+const herbloreSuppliers = (): readonly SpecialistSupplierDef[] => [{
     script: 'scripts/aio-logistics.ts',
     args: ['specialist-supplier', '{ACTOR}', '--kit=herblore', '3000'],
     save: () => ({
