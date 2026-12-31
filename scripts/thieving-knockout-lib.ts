@@ -102,7 +102,7 @@ export class KnockoutCrew {
         const thug = (x: number | undefined) => { const n = near.find(q => q.index === x); return n ? `${x}@${npcTile(n).x},${npcTile(n).z}${watch.since.has(n.index) ? 'z' : ''}` : String(x); };
         const closest = near.sort((a, b) => a.distance - b.distance)[0];
         const door = (state.nearbyLocs ?? []).find((l: any) => l.x === this.den.curtain.x && l.z === this.den.curtain.z && /curtain/i.test(l.name))?.id;
-        const line = `h${i} at=${p.worldX},${p.worldZ} a=${thug(pair[0])} b=${thug(pair[1])} follow=${following} go=${this.go} want=${this.curtainWanted} door=${door} talk=${JSON.stringify(state.dialog?.isOpen ? String(state.dialog.text ?? '').slice(0, 60) : '')} near=${near.length}:${closest ? `${closest.index}@${npcTile(closest).x},${npcTile(closest).z} r=${closest.reachable} ${closest.optionsWithIndex.map(o => o.text).join('/')}` : ''}`;
+        const line = `h${i} at=${p.worldX},${p.worldZ} a=${thug(pair[0])} b=${thug(pair[1])} follow=${following} go=${this.go} want=${this.curtainWanted} door=${door} talk=${JSON.stringify(state.dialog ? { o: state.dialog.isOpen, w: state.dialog.isWaiting, t: String(state.dialog.text ?? '').slice(0, 80), n: state.dialog.options?.length } : null)} lures=${this.stats.lures} near=${near.length}:${closest ? `${closest.index}@${npcTile(closest).x},${npcTile(closest).z} r=${closest.reachable} ${closest.optionsWithIndex.map(o => o.text).join('/')}` : ''}`;
         const key = line.replace(/ near=.*/, '');
         if (this.last[i] === key) return;
         this.last[i] = key;
@@ -119,7 +119,8 @@ export class KnockoutCrew {
         const click = (n: Npc, op: RegExp): boolean => {
             const o = n.optionsWithIndex.find(p => op.test(p.text));
             if (!o) return false;
-            void s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: o.opIndex, reason: 'SDK' });
+            const sent = s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: o.opIndex, reason: 'SDK' });
+            if (TRACE && this.stats.log.length < 400) void sent.then(r => { if (!(r as any)?.success || this.stats.lures < 3 && /lure/i.test(o.text)) this.note(`h${i} ${o.text} ${n.index} ${JSON.stringify(r)}`); });
             return true;
         };
         const walk = (t: Tile): void => {
