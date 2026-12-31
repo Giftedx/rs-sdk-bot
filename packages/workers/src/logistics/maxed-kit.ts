@@ -103,7 +103,7 @@ export const MAXED_BANK_KIT: readonly MaxedKitRow[] = [
     row(2440, 2441, 18, 'Super strength(4)'),
     row(145, 146, 14, 'Super attack(3)'),
     row(2349, 2350, 60, 'Bronze bar'),
-    row(2351, 2352, 880, 'Iron bar'),
+    row(2351, 2352, 920, 'Iron bar'),
     row(2353, 2354, 400, 'Steel bar'),
     row(1637, 1638, 12, 'Sapphire ring'),
     row(1639, 1640, 16, 'Emerald ring'),
