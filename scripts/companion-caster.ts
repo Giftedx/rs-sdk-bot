@@ -50,6 +50,10 @@ async function run([helper, miner, , cap = '6000', stopFile]: string[]): Promise
     }
     // A rehearsal starts from a new save, so the helper does the wait itself when it does not stand at the mine.
     if (process.env.CASTER_SETTLE === '1') await prepareCaster(s, stop);
+    // Without the armour the spell hits, and the miner has 10 hitpoints and no food.
+    else await wearCasterArmour(s);
+    const bare = s.sdk.getInventory().filter(i => /^bronze (platebody|platelegs|full helm|kiteshield)$/i.test(i.name));
+    if (bare.length) throw Error(`the helper does not wear ${bare.map(i => i.name).join(', ')}`);
     const caster = new IronBeatCaster(s, miner);
     const close = await answerCaster(caster);
     const p = s.sdk.getState()?.player;
