@@ -349,6 +349,24 @@ export const SPECIALIST_GATHERING_EXTERNAL_CASES: BenchCase[] = [
         timeoutMs: 600_000,
         output: /\bticks=(\d+)/,
     },
+    {
+        // Solo Iron Man Fletching 1 -> 99 from Tutorial Island within 10,125 board ticks and 6 hours real time.
+        key: 'extra:iron-fletching-specialist',
+        script: 'scripts/iron-fletching-specialist.ts',
+        preset: 'fresh_lumbridge',
+        presetConfig: FRESH_TUTORIAL_START,
+        scriptArgs: ['CAP=10125', 'MAX_WALL_MIN=345'],
+        solo: true,
+        offlineWait: true,
+        pass: stdout => {
+            if (!specialistPass(stdout)) return false;
+            const m = /\bboardTicks=(\d+)/.exec(stdout);
+            const w = /\bwallMin=([\d.]+)/.exec(stdout);
+            return !!m && Number(m[1]) <= 10_125 && (!w || Number(w[1]) <= 360);
+        },
+        timeoutMs: 1_200_000,
+        output: /\bboardTicks=(\d+)/,
+    },
 ];
 
 // The Iron Man thief who works alone. The bench stages start after the second pocket of The Feud (varp 435: stage 9, options 2)
