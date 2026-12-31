@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1798710143702,
+ "at": 1798710762648,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -615,46 +615,10 @@
     "FLEET_RUN_ID": "specialist-haggiswood-1798707616",
     "STALL_TICKS": "3000"
    },
-   "enabled": true,
+   "enabled": false,
    "repeat": false,
    "goal": "Woodcutting specialist haggiswood: hand over the woodcutting-oaks kit",
    "role": "specialist-supplier"
-  },
-  {
-   "account": "TackleBox",
-   "script": "scripts/aio-quester.ts",
-   "args": [
-    "sweep",
-    "cook"
-   ],
-   "env": {
-    "DEMAND_ID": "goal:quest_board:cook",
-    "BATCH_UNITS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:quest_board:cook",
-   "role": "helper"
-  },
-  {
-   "account": "chaosinpants",
-   "script": "scripts/aio-skiller.ts",
-   "args": [
-    "mining",
-    "ore"
-   ],
-   "env": {
-    "DEMAND_ID": "campaign:haggis:item:440",
-    "BATCH_UNITS": "55",
-    "MAX_ORE": "55"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "campaign:haggis:item:440",
-   "role": "auto",
-   "resources": [
-    "varrock-se-mine"
-   ]
   }
  ],
  "army": [
