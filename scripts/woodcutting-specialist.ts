@@ -4,6 +4,7 @@ import { componentId } from '../packages/core/src/logout';
 import { finish } from '../packages/core/src/bot';
 import type { Session } from '../packages/core/src/inprocess';
 import { waitTicks } from '../packages/core/src/ticks';
+import { runOakRoute } from './woodcutting-oak-beat';
 import { dropSlotsBurst } from '../packages/workers/src/gather/knife-reset';
 import {
     openHelperAndMain,
@@ -381,7 +382,13 @@ async function dropExcessOaks(s: Session, maxKeep = 22): Promise<boolean> {
     return true;
 }
 
-if (import.meta.main) {
+// OAK_BEAT=1: the oaks of the low Wilderness with a helper that throws knives.
+if (import.meta.main) for (const a of process.argv.slice(3)) if (/^[A-Z_]+=/.test(a)) process.env[a.slice(0, a.indexOf('='))] = a.slice(a.indexOf('=') + 1);
+if (import.meta.main && process.env.OAK_BEAT === '1') {
+    const account = process.argv[2];
+    if (!account) throw Error('usage: bun scripts/woodcutting-specialist.ts <account> [helperAccount] OAK_BEAT=1');
+    await runOakRoute(account, process.argv.slice(3).find(a => !a.includes('=') && !a.startsWith('-')) ?? process.env.HELPER ?? `${account}b`, Number(process.env.CAP ?? 3200));
+} else if (import.meta.main) {
     const account = process.argv[2];
     const helperName = process.argv.slice(3).find(a => !a.includes('=') && !a.startsWith('-')) ?? process.env.HELPER ?? `${account}b`;
     const cap = Number(process.env.CAP ?? 3600);

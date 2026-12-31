@@ -38,6 +38,8 @@ export const OAK_TREES: readonly OakTree[] = [
         .map(([x, z]) => ({ x, z, size: 2, oak: false })),
 ];
 export const OAK_START: Tile = { x: 3010, z: 3537 };
+/** The first tile on the way from Edgeville: it touches two normal trees. */
+export const OAK_ENTRY: Tile = { x: 3019, z: 3532 };
 /** The range of a thrown knife (bronze_knife attackrange). */
 export const THROW_RANGE = 4;
 const MAX_RESPAWN = 60;
@@ -90,13 +92,19 @@ export function seesTile(from: Tile, to: Tile): boolean {
     return true;
 }
 
+/**
+ * True when both players see each other. A line can be clear in one direction only. The woodcutter then steps toward the helper to hit
+ * back, and loses its place at the tree.
+ */
+export const facesTile = (a: Tile, b: Tile): boolean => seesTile(a, b) && seesTile(b, a);
+
 /** The nearest tile to `from` with a clear throw at `stand`. */
 export function throwTile(stand: Tile, from: Tile): Tile | undefined {
     const steps = oakSteps(from);
     let best: Tile | undefined, bestCost = Infinity;
     for (let x = stand.x - THROW_RANGE; x <= stand.x + THROW_RANGE; x++) for (let z = stand.z - THROW_RANGE; z <= stand.z + THROW_RANGE; z++) {
         const far = steps.get(id(x, z));
-        if (far === undefined || !seesTile({ x, z }, stand)) continue;
+        if (far === undefined || !facesTile({ x, z }, stand)) continue;
         const cost = far + Math.max(Math.abs(x - stand.x), Math.abs(z - stand.z)) / 10;
         if (cost < bestCost) { bestCost = cost; best = { x, z }; }
     }

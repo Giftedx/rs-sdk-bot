@@ -12,12 +12,14 @@ import type { Session } from '../../../core/src/inprocess';
 import { componentId } from '../../../core/src/logout';
 import { RETALIATE_OFF, RETALIATE_ON } from '../../../core/src/retaliate';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
-import { besideTree, chooseTree, logChance, OAK_TREES, seesTile, stepsTo, THROW_RANGE, throwTile, type Tile } from './oak-plan';
+import { besideTree, chooseTree, logChance, OAK_TREES, facesTile, stepsTo, THROW_RANGE, throwTile, type Tile } from './oak-plan';
 
-const KNIFE = 946, LOG = 1511, OAK_LOG = 1521, HANDS = [1059, 1063], THROWN = [864, 863], POTIONS = [2434, 139, 141, 143];
+const BONES = 536, KNIFE = 946, LOG = 1511, OAK_LOG = 1521, HANDS = [1059, 1063], THROWN = [864, 863], POTIONS = [2434, 139, 141, 143];
 /** Monk's robes and a holy symbol: +19 Prayer, so a dose lasts 1.6 times as long. */
 export const PRAYER_GEAR: readonly number[] = [544, 542, 1718];
 const MISSILES = 13;
+/** Protect from Missiles needs this Prayer level (prayers.dbrow). */
+export const MISSILES_LEVEL = 40;
 const pos = (s: Session): Tile | undefined => {
     const p = s.sdk.getState()?.player;
     return p ? { x: p.worldX, z: p.worldZ } : undefined;
@@ -47,6 +49,8 @@ export async function readyChopper(s: Session): Promise<void> {
     }
     await wieldRapid(s, [841]);
     await retaliate(s, true);
+    // A new account has no prayer yet: runOakBeat buries the bones and then starts it.
+    if ((s.sdk.getSkill('Prayer')?.baseLevel ?? 1) < MISSILES_LEVEL) return;
     if (!missilesOn(s)) await s.direct({ type: 'togglePrayer', prayerIndex: MISSILES, reason: 'SDK' });
     if (!await waitUntil(s, () => missilesOn(s), { timeoutTicks: 4 })) throw Error('Protect from Missiles did not start');
 }
@@ -62,6 +66,12 @@ export async function readyThrower(s: Session): Promise<void> {
 function swapHands(s: Session): Record<string, unknown> | undefined {
     const hands = s.sdk.getInventory().find(i => HANDS.includes(i.id));
     return hands && { type: 'useInventoryItem', slot: hands.slot, optionIndex: hands.optionsWithIndex?.find(q => /^wear$/i.test(q.text))?.opIndex ?? 2, reason: 'SDK' };
+}
+
+/** Ends the attack of the helper. */
+export async function stopThrower(s: Session): Promise<void> {
+    const swap = swapHands(s);
+    if (swap) await s.direct({ ...swap, reason: 'SDK' } as never);
 }
 
 /** Keeps the text of an action that the client or the server refused. */
@@ -118,6 +128,9 @@ export class KnifeThrower {
             // Without the prayer a knife can do damage.
             if (this.attacking) { this.holds++; send(swapHands(this.s)); this.attacking = false; }
             this.attackAt = n + 1;
+            // The helper follows the woodcutter, so it stands right when the prayer starts.
+            if (fresh) this.post = throwTile(plan.stand, at);
+            if (this.post && !sameTile(this.post, at)) walk(this.post);
             return acts;
         }
         if (fresh && plan.knife) {
@@ -127,7 +140,7 @@ export class KnifeThrower {
             this.attacking = false;
         }
         if (plan.knife && !this.attacking) this.attackAt = plan.roll + 1 - this.lead;
-        const inSight = Math.max(Math.abs(at.x - plan.stand.x), Math.abs(at.z - plan.stand.z)) <= THROW_RANGE && seesTile(at, plan.stand);
+        const inSight = Math.max(Math.abs(at.x - plan.stand.x), Math.abs(at.z - plan.stand.z)) <= THROW_RANGE && facesTile(at, plan.stand);
         if (count && !this.attacking && n >= this.attackAt && !inSight && this.post && !sameTile(this.post, at)) walk(this.post);
         if (count && !this.attacking && n >= this.attackAt && inSight) {
             const t = st?.nearbyPlayers.find(p => p.name.toLowerCase() === this.target.toLowerCase());
@@ -150,7 +163,7 @@ export interface OakBeatOptions {
 export interface OakBeatResult {
     rolls: number; logs: number; ticks: number; hitRolls: number; knifeRolls: number; moves: number; damage: number;
     /** Clicks that gave no roll, and hits that did not come in time. */
-    lost: number; noHit: number; drinks: number; expected: number;
+    lost: number; noHit: number; drinks: number; buried: number; expected: number;
     gaps: Record<number, number>; backs: Record<number, number>;
 }
 
@@ -159,8 +172,10 @@ export async function runOakBeat(s: Session, o: OakBeatOptions): Promise<OakBeat
     let respawn = o.respawn ?? 20;
     const up = OAK_TREES.map(() => true), fell = OAK_TREES.map(() => 0), back = OAK_TREES.map(() => 0);
     const gaps: Record<number, number> = {}, backs: Record<number, number> = {};
-    const res = { rolls: 0, logs: 0, hitRolls: 0, knifeRolls: 0, moves: 0, damage: 0, lost: 0, noHit: 0, drinks: 0 };
+    const res = { rolls: 0, logs: 0, hitRolls: 0, knifeRolls: 0, moves: 0, damage: 0, lost: 0, noHit: 0, drinks: 0, buried: 0 };
     let expected = 0, last = begin, plan: Plan | undefined, xp = s.sdk.getSkillXp('Woodcutting') ?? 0;
+    // Until the prayer is on, each roll takes the knife and each knife tick takes a bone.
+    const burying = () => (s.sdk.getSkill('Prayer')?.baseLevel ?? 1) < MISSILES_LEVEL && s.sdk.getInventory().some(i => i.id === BONES);
     let lastLevel = s.sdk.getSkill('Woodcutting')?.level ?? 1, waited = false;
     const seen = new Set<string>(), refused: string[] = [];
     while (!o.stop()) {
@@ -189,7 +204,8 @@ export async function runOakBeat(s: Session, o: OakBeatOptions): Promise<OakBeat
         const choose = (from: number, soonest = 0) => {
             const next = chooseTree({ at, now: from, level, back, levelled: level > lastLevel }, { respawn, plays: 120 });
             if (!next) return;
-            const roll = Math.max(next.roll, soonest), knife = roll - last !== 2;
+            const walk = sameTile(at, next.stand) ? 0 : Math.ceil(next.steps / 2);
+            const roll = Math.max(next.roll, soonest, burying() ? n + walk + 3 : 0), knife = roll - last !== 2;
             plan = { tree: next.tree, stand: next.stand, roll, knife };
             fresh = true;
             if (!sameTile(at, next.stand)) {
@@ -214,7 +230,11 @@ export async function runOakBeat(s: Session, o: OakBeatOptions): Promise<OakBeat
                 note = nowXp > xp ? ' LOG' : ' miss';
                 last = n;
                 if (o.done(res.rolls, nowXp)) break;
-                if (locs[plan.tree] && (OAK_TREES[plan.tree]!.oak || level < 15)) plan = { ...plan, stand: at, roll: n + 2, knife: false };
+                if (locs[plan.tree] && (OAK_TREES[plan.tree]!.oak || level < 15)) {
+                    const beat = missilesOn(s) && o.thrower.busy;
+                    plan = { ...plan, stand: at, roll: beat ? n + 2 : n + 3, knife: !beat };
+                    fresh = !beat;
+                }
                 else choose(n);
             } else {
                 res.lost++;
@@ -261,7 +281,7 @@ export async function runOakBeat(s: Session, o: OakBeatOptions): Promise<OakBeat
                 note += ' NOHIT';
             }
         } else if (facing) waited = false;
-        if (!missilesOn(s) && (s.sdk.getSkill('Prayer')?.level ?? 0) > 0) { send({ type: 'togglePrayer', prayerIndex: MISSILES }); note += ' PRAY'; }
+        if (!missilesOn(s) && (s.sdk.getSkill('Prayer')?.baseLevel ?? 1) >= MISSILES_LEVEL && (s.sdk.getSkill('Prayer')?.level ?? 0) > 0) { send({ type: 'togglePrayer', prayerIndex: MISSILES }); note += ' PRAY'; }
         if (st.modalOpen || st.dialog?.isOpen) send({ type: 'closeModal' });
         const left = plan.roll - n, loc = locs[plan.tree];
         const drops = (most: number): number => {
@@ -285,7 +305,10 @@ export async function runOakBeat(s: Session, o: OakBeatOptions): Promise<OakBeat
             if (knife !== undefined && log !== undefined) {
                 send({ type: 'useItemOnItem', sourceSlot: knife, targetSlot: log });
                 send({ type: 'clickComponent', componentId: makeOne });
-                send({ type: 'closeModal' });
+                // A bone closes the window too, and it holds the player until the click of the roll.
+                const bone = burying() && sameTile(at, plan.stand) ? pack.find(i => i.id === BONES) : undefined;
+                if (bone) { note += ' BURY'; res.buried++; }
+                send(bone ? { type: 'useInventoryItem', slot: bone.slot, optionIndex: bone.optionsWithIndex?.find(q => /^bury$/i.test(q.text))?.opIndex ?? 1 } : { type: 'closeModal' });
             }
         } else if (left === 2) {
             // A clear input ends the interaction with the tree, so the hit of the next tick counts.

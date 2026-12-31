@@ -8,6 +8,7 @@ import { FISHING_SPECIALIST_SUPPLIES } from '../fishing-specialist';
 import { MINING_SPECIALIST_SUPPLIES, MINING_SPECIALIST_LIVE_SUPPLIES } from '../mining-specialist';
 import { THIEVING_SPECIALIST_SUPPLIES, THIEVING_SPECIALIST_LIVE_SUPPLIES } from '../thieving-specialist';
 import { WOODCUTTING_SPECIALIST_SUPPLIES } from '../woodcutting-specialist';
+import { OAK_BEAT_SUPPLIES } from '../woodcutting-oak-beat';
 
 const STACKABLE_SUPPLY_IDS = new Set([53, 39, 40, 41, 42, 43, 44, 313, 314, 556, 558, 995, 1996]);
 
@@ -123,6 +124,12 @@ export const SPECIALIST_GATHERING_CASES: BenchCase[] = [
     },
 ];
 
+/** The helper of the oaks as `companion-thrower.ts --prepare` leaves it. */
+export const OAK_THROWER: SaveConfig = {
+    position: { x: 3010, z: 3533, level: 0 }, skills: { Prayer: 40 },
+    inventory: [{ id: 864, count: 1_400 }, { id: 1059, count: 1 }, { id: 1063, count: 1 }],
+};
+
 // The same routes (plus live-stockable variants) with the kit held by a separate supplier process (scripts/aio-logistics.ts gathering-supplier).
 const externalCase = (skill: string, supplies: Readonly<Record<number, number>>, output: RegExp, live = false): BenchCase => ({
     key: `extra:specialist-${skill}${live ? '-live' : ''}`,
@@ -165,6 +172,22 @@ export const SPECIALIST_GATHERING_EXTERNAL_CASES: BenchCase[] = [
     externalCase('cooking', COOKING_SPECIALIST_SUPPLIES, /\bticks=(\d+)/, true),
     externalCase('woodcutting', WOODCUTTING_SPECIALIST_SUPPLIES, /\bticks=(\d+)/),
     externalCase('woodcutting', WOODCUTTING_SPECIALIST_SUPPLIES, /\bticks=(\d+)/, true),
+    // The whole route of a new account: OAK_BEAT=1 of woodcutting-specialist.ts.
+    {
+        key: 'extra:specialist-woodcutting-oaks',
+        script: 'scripts/woodcutting-specialist.ts',
+        preset: 'fresh_lumbridge',
+        presetConfig: FRESH_TUTORIAL_START,
+        scriptArgs: ['{bot:b}', 'OAK_BEAT=1', 'CAP=3200', 'THROWER={bot:c}', 'BEAT_TRACE=3200'],
+        companions: [
+            { suffix: 'b', preset: 'fresh_lumbridge', presetConfig: helperBesideLumbridge(OAK_BEAT_SUPPLIES) },
+            { suffix: 'c', preset: 'fresh_lumbridge', presetConfig: OAK_THROWER },
+        ],
+        engineEnv: { SIM_LIVE_CROWD: '1' },
+        pass: specialistPass,
+        timeoutMs: 900_000,
+        output: /\bticks=(\d+)/,
+    },
     // Oaks in the low Wilderness with a helper that throws knives (oak-beat.ts). "short" proves the timer, "full" goes from 1 to 99 there.
     ...(['short', 'full'] as const).map((mode): BenchCase => ({
         key: `extra:wood-knife-beat-${mode}`,
