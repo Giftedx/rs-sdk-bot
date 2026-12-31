@@ -3,13 +3,16 @@
 // the owner within 5 tiles who sees the thief refuses. A steal never fails in another way. A stall comes back after 8 ticks (cakes) or 16 ticks (silk).
 // The silk stall at 2662,3314 has no owner: the only silk merchant stands at 2656,3301 (m41_51.jm2).
 import type { Session } from '../packages/core/src/inprocess';
+import { isMeal } from '../packages/core/src/meals';
 import { waitUntil } from '../packages/core/src/ticks';
 import { BAKER_EAST_BLOCKERS } from '../packages/workers/src/gather/baker-tuck';
 import { geometricStallSight, stallRecipes, tileWatchedNextTick, type StallSight } from '../packages/workers/src/gather/stall-sight';
 
 type Tile = { x: number; z: number };
 type Stall = Tile & { id: number; recipe: string; level: number; xp: number; respawn: number };
-const SILK = 2560, BAKER = 2561, LOOT = [1891, 2309, 1901, 950, 958], SHARK = 385;
+const SILK = 2560, BAKER = 2561, CLOTH = [950, 958], SHARK = 385;
+/** What the stalls give: cake, bread and chocolate slices, silk and fur. The sharks of the kit stay. */
+const isLoot = (id: number): boolean => CLOTH.includes(id) || (id !== SHARK && isMeal(id));
 export const MARKET_STALLS_EARLY: readonly Stall[] = [
     { x: 2667, z: 3310, id: BAKER, recipe: 'stealing_bakery_stall', level: 5, xp: 400, respawn: 8 },
     { x: 2655, z: 3311, id: BAKER, recipe: 'stealing_bakery_stall', level: 5, xp: 400, respawn: 8 },
@@ -115,7 +118,7 @@ export async function stealMarket(s: Session, goal: number, stopped: () => boole
             };
             const pack = state.inventory as any[];
             if (p.hp <= Math.max(6, p.maxHp * 0.6) && t - ate >= 3) {
-                const meal = pack.find(i => i?.id === SHARK) ?? pack.find(i => LOOT.slice(0, 3).includes(i?.id));
+                const meal = pack.find(i => i?.id === SHARK) ?? pack.find(i => i && isMeal(i.id));
                 if (meal) { ate = t; res.meals++; void s.direct({ type: 'useInventoryItem', slot: meal.slot, optionIndex: 1, reason: 'SDK' }); return; }
             }
             if (t - hitAt < COMBAT_TICKS) {
@@ -142,7 +145,7 @@ export async function stealMarket(s: Session, goal: number, stopped: () => boole
             if (shown[next.stall] && sure) {
                 const loc = state.nearbyLocs.find((l: any) => l.id === st.id && l.x === st.x && l.z === st.z), op = loc.optionsWithIndex.find((o: any) => /^steal/i.test(o.text));
                 if (!op) return;
-                const loot = pack.length >= 25 ? pack.find(i => LOOT.includes(i?.id)) : undefined;
+                const loot = pack.length >= 25 ? pack.find(i => i && isLoot(i.id)) : undefined;
                 if (loot) void s.direct({ type: 'dropItem', slot: loot.slot, reason: 'SDK' });
                 sent = t; sentStall = next.stall; walked = '';
                 void s.direct({ type: 'interactLoc', x: st.x, z: st.z, locId: st.id, optionIndex: op.opIndex, reason: 'SDK' });

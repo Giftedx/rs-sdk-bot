@@ -88,11 +88,15 @@ if (import.meta.main) {
     let online = 0, peak = 0;
     const gone = new Set<Session>();
     const left = (s: Session) => { if (!gone.has(s)) { gone.add(s); online--; } };
-    /** `inStep`: the session waits for ticks from its first one until this is true. With no such wait, practice holds the tick of a helper for two seconds. */
+    /** Waits for ticks until `done`, so that practice does not hold the ticks of this session for two seconds. The end of the session ends the wait. */
+    const keepInStep = async (s: Session, done: () => boolean): Promise<void> => {
+        try { await waitUntil(s, done, { timeoutTicks: 2 * cap }); } catch { /* the session is over */ }
+    };
+    /** `inStep`: the session waits for ticks from its first one until this is true. */
     const openHelper = async (name: string, inStep: () => boolean = () => false): Promise<Session> => {
         const s = await openBot(name, { onSessionEnd: async (ended, detail) => { left(ended); if (!over) console.log(`HELPER_END ${detail}`); } });
         peak = Math.max(peak, ++online);
-        void waitUntil(s, inStep, { timeoutTicks: 2 * cap }).catch(() => {});
+        void keepInStep(s, inStep);
         return s;
     };
     /** A helper leaves his fight and logs out. His lines get a mark, because the receipt of a run counts the lines LOGOUT and RESULT of the thief. */
