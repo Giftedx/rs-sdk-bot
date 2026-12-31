@@ -126,6 +126,8 @@ export const DUEL_MELEE_ENV = { ...DUEL_ENV, FIRST_BOARDS: 'strength', CAP: '155
 /** Strength with the scimitar, then Hitpoints with the whip. */
 export const DUEL_MELEE_WHIP_ENV = { ...DUEL_MELEE_ENV, NEXT_WEAPON_ID: '4151', CAP: '13500' } as const;
 export const DUEL_DEFENCE_ENV = { ...DUEL_ENV, WEAPON_ID: '4151', CAP: '7500' } as const;
+/** The opening of the Slayer run: Waterfall, then Defence and Hitpoints from the duels to Defence 60. */
+export const SLAYER_MELEE_ENV = { ...DUEL_DEFENCE_ENV, SWING_TARGET: '60', MELEE_KIT: 'slayer' } as const;
 /** One supplier with notes and the Castle Wars chest (scripts/magic-specialist.ts). */
 export const MAGIC_BANK_ENV = { MAGIC_KIT: 'bank', CAP: '1600' } as const;
 /** One supplier, casts on the walk to the Mage Arena, and Gundai's bank (scripts/mage-specialist.ts). */

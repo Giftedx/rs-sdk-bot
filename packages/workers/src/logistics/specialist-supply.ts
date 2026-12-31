@@ -338,6 +338,12 @@ export const MELEE_PVP_WHIP_KIT: readonly KitSpecItem[] = [
     { id: 2440, name: 'Super strength(4)', count: 4, stackable: false },
 ];
 
+/** The Slayer opening: the whip kit with two super strength potions, and the runes for Magic 7 at Lumbridge. */
+export const SLAYER_MELEE_KIT: readonly KitSpecItem[] = [
+    ...MELEE_PVP_WHIP_KIT.map(item => (item.id === 556 ? { ...item, count: 40 } : item.id === 2440 ? { ...item, count: 2 } : item)),
+    { id: 558, name: 'Mind rune', count: 25, stackable: true },
+];
+
 /** Both weapons, two sharks and five super strength potions: 28 slots (MELEE_PVP_SCIM_WHIP_KIT of combat-quest-specialists.ts). */
 export const MELEE_PVP_SCIM_WHIP_KIT: readonly KitSpecItem[] = [
     ...MELEE_PVP_SCIM_KIT.map(item => (item.id === 385 ? { ...item, count: 2 } : item)),
@@ -813,6 +819,21 @@ export const FIREMAKING_SPECIALIST_KIT: readonly KitSpecItem[] = [
     { id: 1513, name: 'Magic logs', count: DEFAULT_FM_SUPPLIES[1513]!, stackable: false },
 ] as const;
 
+/** The supplies of scripts/slayer-specialist.ts: gems, rings and runes for the quest levels, and the stock of the Slayer row. */
+export const SLAYER_KIT_GIVE: readonly { id: number; certId?: number; count: number }[] = [
+    // Crafting 31 and Magic 45 at the chest of the Duel Arena.
+    { id: 1755, count: 1 }, { id: 1625, certId: 1626, count: 18 }, { id: 1623, certId: 1624, count: 9 },
+    { id: 1637, certId: 1638, count: 12 }, { id: 1639, certId: 1640, count: 20 }, { id: 564, count: 40 },
+    // Woodcutting 36, Lost City and the dusty key.
+    { id: 1359, count: 1 }, { id: 946, count: 1 }, { id: 2434, certId: 2435, count: 2 }, { id: 379, certId: 380, count: 6 },
+    { id: 995, count: 60_000 }, { id: 563, count: 250 }, { id: 556, count: 1_300 }, { id: 555, count: 250 }, { id: 557, count: 250 }, { id: 554, count: 250 },
+    { id: 385, certId: 386, count: 120 }, { id: 145, certId: 146, count: 24 }, { id: 157, certId: 158, count: 24 },
+    { id: 1540, count: 1 }, { id: 3853, certId: 3854, count: 8 },
+];
+export const SLAYER_SPECIALIST_KIT: readonly KitSpecItem[] = SLAYER_KIT_GIVE.map(({ id, count }) => ({
+    id, name: STATIC_KIT_ITEM_NAMES[id] ?? catalogItemsById().get(id)?.name ?? `Item ${id}`, count, stackable: STACKABLE_IDS.has(id),
+}));
+
 export const SPECIALIST_KITS = {
     attack: ATTACK_SPECIALIST_KIT,
     'attack-pvp': ATTACK_PVP_SPECIALIST_KIT,
@@ -828,6 +849,8 @@ export const SPECIALIST_KITS = {
     defence: DEFENCE_SPECIALIST_KIT,
     'defence-scim': MELEE_PVP_SCIM_KIT,
     'defence-whip': MELEE_PVP_WHIP_KIT,
+    'slayer-melee': SLAYER_MELEE_KIT,
+    slayer: SLAYER_SPECIALIST_KIT,
     ranged: RANGED_SPECIALIST_KIT,
     'ranged-msb': RANGED_SPECIALIST_MSB_KIT,
     'ranged-live': RANGED_SPECIALIST_LIVE_KIT,
@@ -906,6 +929,9 @@ function invSpec(id: number, count: number, altIds?: readonly number[]): KitSpec
     };
 }
 
+/** Beside the bank chest of the Duel Arena, in view of the place where a duel ends. */
+export const SLAYER_HANDOFF = { x: 3379, z: 3269, level: 0 } as const;
+
 export interface SupplierTradeLeg {
     readonly kit: readonly KitSpecItem[];
     readonly handoff: { readonly x: number; readonly z: number; readonly level: number };
@@ -964,6 +990,13 @@ export function resolveSupplierKitPlan(kitName: string | undefined = process.env
                 noted: false,
             }],
             combined: SPECIALIST_KITS[raw],
+        };
+    }
+    if (raw === 'slayer') {
+        return {
+            name: 'slayer',
+            legs: [{ kit: SLAYER_KIT_GIVE.map(g => invSpec(g.certId ?? g.id, g.count)), handoff: SLAYER_HANDOFF, bank: DEFAULT_STAGE_BANK, noted: false }],
+            combined: SPECIALIST_KITS.slayer,
         };
     }
     if (raw === 'herblore') {
@@ -1463,7 +1496,7 @@ export async function runSpecialistServe(args: readonly string[], env: Record<st
             }
         }
         const kitName = activePlan.name;
-        if (kitName !== 'prayer' && kitName !== 'smithing' && kitName !== 'runecraft' && kitName !== 'crafting' && kitName !== 'crafting-cw' && kitName !== 'magic-bank' && kitName !== 'magic-arena' && kitName !== 'herblore' && kitName !== 'magic' && kitName !== 'firemaking' && kitName !== 'agility') {
+        if (kitName !== 'prayer' && kitName !== 'smithing' && kitName !== 'runecraft' && kitName !== 'crafting' && kitName !== 'crafting-cw' && kitName !== 'magic-bank' && kitName !== 'magic-arena' && kitName !== 'slayer' && kitName !== 'herblore' && kitName !== 'magic' && kitName !== 'firemaking' && kitName !== 'agility') {
             const peerRe = exactNameRe(specialist);
             for (let legIdx = 0; legIdx < activePlan.legs.length; legIdx++) {
                 const leg = activePlan.legs[legIdx]!;

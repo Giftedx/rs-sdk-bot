@@ -24,6 +24,7 @@ import { WATERFALL_ISLAND_TRAVEL } from '../packages/core/src/travel';
 import { applyKnownDoorBlocks, goTo, sessionWalker, walkPath } from '../packages/core/src/walk';
 import { escortGate } from '../packages/workers/src/pvp/escort';
 import { weaveCooldownTick } from '../packages/workers/src/combat';
+import { SLAYER_MELEE_KIT } from '../packages/workers/src/logistics/specialist-supply';
 import { leaveRuneStarter, onStarterIsland } from './rune-starter';
 
 export interface SpecialistBoardTarget {
@@ -146,6 +147,14 @@ export function resolveMeleeWeaponId(raw = process.env.WEAPON_ID): MeleeWeaponId
 }
 
 /** The weapon of the boards after Strength, from NEXT_WEAPON_ID. The whip has no Strength style, and it hits harder than the scimitar. */
+/** The level at which the swings of a board end (SWING_TARGET). A run for a hiscore board leaves it at 99. */
+export function resolveSwingTarget(raw = process.env.SWING_TARGET): number {
+    if (raw === undefined || raw === '') return 99;
+    const level = Number(raw);
+    if (!Number.isInteger(level) || level < 2 || level > 99) throw Error(`SWING_TARGET must be a level from 2 to 99, got ${raw}`);
+    return level;
+}
+
 export function resolveNextWeaponId(raw = process.env.NEXT_WEAPON_ID): MeleeWeaponId | null {
     return raw?.trim() ? resolveMeleeWeaponId(raw) : null;
 }
@@ -2912,7 +2921,7 @@ export async function runMeleePvpSpecialist(
     if (place === 'duel' && swingMode !== 'normal') throw Error('SWING_PLACE=duel needs normal swings (SWING_MODE=normal)');
     if (boards.length > 1 && swingMode !== 'normal') throw Error('FIRST_BOARDS and NEXT_BOARDS need normal swings (SWING_MODE=normal)');
     if (nextWeaponId !== null && swingMode !== 'normal') throw Error('NEXT_WEAPON_ID needs normal swings (SWING_MODE=normal)');
-    const kit = opts.kit ?? meleeRunKit(weaponId, nextWeaponId);
+    const kit = opts.kit ?? (process.env.MELEE_KIT === 'slayer' ? SLAYER_MELEE_KIT : meleeRunKit(weaponId, nextWeaponId));
     const targetTicks = SPECIALIST_TARGETS[opts.board].targetTicks;
     const elapsed = () => s.tick() - opts.t0;
     const milestone = (step: string, extra = '') => {
@@ -2939,7 +2948,7 @@ export async function runMeleePvpSpecialist(
                 const report = await runWildyPvpSwings(s, {
                     board,
                     weaponId: boardWeapon(board, weaponId, nextWeaponId),
-                    targetLevel: 99,
+                    targetLevel: resolveSwingTarget(),
                     tankNames: opts.tankNames,
                     supplierName: potionCarrier(opts.supplierName, opts.tankNames),
                     place,
@@ -2993,6 +3002,8 @@ export async function runMeleePvpSpecialist(
     const tKit = elapsed();
     milestone('kit', `slots=${s.sdk.getInventory().length}`);
 
+    // Magic 7 opens the ring spells. The runes are in the kit of the Slayer opening only.
+    if (kit.some(k => k.id === 558)) await steps.once('wind strikes', () => trainMagicToLevel(s, 7, opts.stop));
     if (kit.some(k => k.id === 1725)) await steps.once('amulet', () => equipFirstAvailableId(s, [1725, 1731], opts.stop, 'Amulet of strength/power'));
     await steps.once('ring to castle wars', () => rubRingOfDueling(s, /castle wars/i, { x: 2440, z: 3090 }, opts.stop));
     let lastBoneBuryTick = -10;

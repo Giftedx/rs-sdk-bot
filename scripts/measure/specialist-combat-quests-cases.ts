@@ -56,13 +56,14 @@ import {
 } from '../combat-quest-specialists';
 import { HITPOINTS_PVP_SPECIALIST_KIT } from '../hp-specialist';
 import { RANGED_DUEL_KIT } from '../../packages/workers/src/logistics';
+import { SLAYER_KIT_GIVE, SLAYER_MELEE_KIT } from '../../packages/workers/src/logistics/specialist-supply';
 import { RANGED_PVP_GLORY_KIT, RANGED_PVP_SPECIALIST_KIT } from '../ranged-specialist';
 import { tombShield } from '../../packages/workers/src/quest/tomb-shield';
 import { takeSpareAmulet, TOMB_CHEST_STAND, TOMB_COFFIN_STAND, TOMB_LADDER_STAND } from '../generated/waterfall';
 import type { BenchCase } from './bench-case-types';
 
 const ROOT = resolve(import.meta.dir, '..', '..');
-import { DUEL_DEFENCE_ENV, DUEL_MELEE_ENV, DUEL_MELEE_WHIP_ENV, DUEL_RANGED_ENV } from '../../packages/planner/src/specialists';
+import { DUEL_DEFENCE_ENV, DUEL_MELEE_ENV, DUEL_MELEE_WHIP_ENV, DUEL_RANGED_ENV, SLAYER_MELEE_ENV } from '../../packages/planner/src/specialists';
 
 const SELF = 'scripts/measure/specialist-combat-quests-cases.ts';
 
@@ -181,6 +182,7 @@ export type CombatBenchMode =
     | 'duel-hitpoints'
     | 'duel-hitpoints-whip'
     | 'duel-defence'
+    | 'slayer-melee'
     | 'swing-probe'
     | 'swing-killer'
     | 'defence'
@@ -213,6 +215,7 @@ export const COMBAT_BENCH_MODES: Readonly<Record<CombatBenchMode, CombatModeSpec
     'duel-hitpoints': { script: 'scripts/hp-specialist.ts', board: 'hitpoints', kit: MELEE_PVP_SCIM_KIT, env: DUEL_MELEE_ENV, swingMode: 'normal', place: 'duel' },
     'duel-hitpoints-whip': { script: 'scripts/hp-specialist.ts', board: 'hitpoints', kit: MELEE_PVP_SCIM_WHIP_KIT, env: DUEL_MELEE_WHIP_ENV, swingMode: 'normal', place: 'duel' },
     'duel-defence': { script: 'scripts/defence-specialist.ts', board: 'defence', kit: MELEE_PVP_WHIP_KIT, env: DUEL_DEFENCE_ENV, swingMode: 'normal', place: 'duel' },
+    'slayer-melee': { script: 'scripts/defence-specialist.ts', board: 'defence', kit: SLAYER_MELEE_KIT, env: SLAYER_MELEE_ENV, swingMode: 'normal', place: 'duel' },
     'swing-probe': { script: SELF, board: 'strength', kit: [], env: {}, swingMode: 'normal' },
     'swing-killer': { script: SELF, board: 'strength', kit: [], env: {}, swingMode: 'normal' },
     defence: { script: 'scripts/defence-specialist.ts', board: 'defence', kit: DEFENCE_SPECIALIST_KIT, env: {} },
@@ -302,6 +305,19 @@ const duelCase = (key: string, tanks: readonly [SaveConfig['skills'], SaveConfig
     timeoutMs: 900_000,
     pass: s => ok(s) && pass(s),
 });
+
+/** The whole Slayer run of a new account (scripts/slayer-specialist.ts), to the end of the leg `until`. */
+const slayerCase = (key: string, until: 'key' | 'slayer'): BenchCase => {
+    const base = duelCase(key, OWNED_DUEL_TANKS, 'slayer-melee', s => /RESULT ok Slayer 99 legs=/.test(s) || (until === 'key' && /RESULT ok Slayer legs to key/.test(s)));
+    return {
+        ...base,
+        scriptArgs: [...base.scriptArgs!, `--courier={bot:c}`, `--until=${until}`],
+        companions: [...base.companions!, { suffix: 'c', preset: 'fresh_lumbridge', presetConfig: {
+            position: { x: 3379, z: 3269, level: 0 }, skills: { ...MAXED_TANK },
+            inventory: SLAYER_KIT_GIVE.map(k => ({ id: k.certId ?? k.id, count: k.count })), equipment: [], bank: [],
+        } }],
+    };
+};
 
 // The live accounts stand logged out at the Varrock West bank with an empty pack.
 const LIVE_STAND = { x: 3185, z: 3440, level: 0 } as const;
@@ -424,6 +440,9 @@ export const SPECIALIST_COMBAT_QUESTS_CASES: BenchCase[] = [
     duelCase('extra:specialist-duel-defence', OWNED_DUEL_TANKS, 'duel-defence', s => boardAt(s, 'defence') <= DEFENCE_FIRST_LIMIT),
     duelCase('extra:specialist-duel-defence-def99', [MAXED_TANK, MAXED_TANK], 'duel-defence', s => boardAt(s, 'defence') <= DEFENCE_FIRST_LIMIT),
     duelCase('extra:specialist-duel-ranged', OWNED_DUEL_TANKS, 'ranged-duel', s => Number(/\branged=99@(\d+)/.exec(s)?.[1] ?? Infinity) <= RANGED_LIMIT),
+    duelCase('extra:specialist-slayer-melee', OWNED_DUEL_TANKS, 'slayer-melee', s => /\bdefence=60@\d+/.test(s)),
+    slayerCase('extra:specialist-slayer-opening', 'key'),
+    slayerCase('extra:specialist-slayer', 'slayer'),
     launchCase('extra:specialist-launch-duel', 'route'),
     launchCase('extra:specialist-launch-duel-cut-tank', 'cut-tank'),
     launchCase('extra:specialist-launch-duel-cut-specialist', 'cut-specialist'),
@@ -610,7 +629,8 @@ async function runSwingProbe(bot: string): Promise<void> {
 }
 
 async function runCoordinatorMain(args: string[]): Promise<void> {
-    const [bot, modeRaw, supplier, ...rest] = args;
+    const option = (name: string) => args.find(a => a.startsWith(`--${name}=`))?.slice(name.length + 3);
+    const [bot, modeRaw, supplier, ...rest] = args.filter(a => !a.startsWith('--'));
     if (!bot || !modeRaw || !supplier || !(modeRaw in COMBAT_BENCH_MODES)) {
         throw Error(`usage: specialist-combat-quests-cases.ts <bot> <${Object.keys(COMBAT_BENCH_MODES).join('|')}> <supplier> [tank...]`);
     }
@@ -700,6 +720,17 @@ async function runCoordinatorMain(args: string[]): Promise<void> {
         return readyPromise;
     };
 
+    // The courier of the Slayer run waits beside the chest from the start.
+    const courier = option('courier');
+    if (courier) {
+        const proc = Bun.spawn(['bun', resolve(ROOT, 'scripts/aio-logistics.ts'), 'specialist-supplier', courier, bot, '--kit=slayer', '12000'], {
+            cwd: ROOT, env: companionEnv, stdout: 'pipe', stderr: 'pipe', windowsHide: true,
+        });
+        procs.push(proc);
+        pumps.push(pumpPrefixed(proc.stdout as ReadableStream<Uint8Array>, 'COURIER ', process.stdout),
+            pumpPrefixed(proc.stderr as ReadableStream<Uint8Array>, 'COURIER_ERR ', process.stderr));
+    }
+
     let specProc: ReturnType<typeof Bun.spawn> | undefined;
     let readyTimer: ReturnType<typeof setTimeout> | undefined;
     try {
@@ -712,12 +743,14 @@ async function runCoordinatorMain(args: string[]): Promise<void> {
         clearTimeout(readyTimer);
 
         const tankEnv = [supplier, ...tanks].join(',');
-        specProc = Bun.spawn(['bun', resolve(ROOT, specialistScript), ...(isProbe ? ['--probe'] : []), bot], {
+        const legs = option('until');
+        specProc = Bun.spawn(['bun', resolve(ROOT, courier ? 'scripts/slayer-specialist.ts' : specialistScript), ...(isProbe ? ['--probe'] : []), bot], {
             cwd: ROOT,
             env: {
                 ...process.env,
-                ...guardDisabledEnv,
-                ...modeSpec.env,
+                // The legs of the Slayer run set their own environment, and the later ones need their guards.
+                ...(courier ? { RANDOM_EVENTS: '0' } : { ...guardDisabledEnv, ...modeSpec.env }),
+                ...(courier ? { COURIER: courier, ...(legs ? { SLAYER_UNTIL: legs } : {}) } : {}),
                 PRACTICE_SUPPLIER: supplier,
                 PRACTICE_TANKS: tankEnv,
                 DEMO_OK: '',
