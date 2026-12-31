@@ -15,7 +15,8 @@ const LOG_LEVELS: Readonly<Record<number, number>> = { 1511: 1, 1521: 15, 1519: 
 
 export type FmOp =
     | { op: 'pack-log' | 'ground-log' | 'take'; id: number; x: number; z: number }
-    | { op: 'arm' | 'jogre'; x: number; z: number };
+    | { op: 'arm'; x: number; z: number }
+    | { op: 'jogre'; x: number; z: number };
 
 export interface FmFire { op: 'pack-log' | 'ground-log' | 'jogre'; tick: number; x: number; z: number }
 export interface FmRunResult { ok: boolean; reason: string; fires: FmFire[]; rearms: number; skipped: number }
