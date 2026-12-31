@@ -446,7 +446,7 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
         env: { CAP: '1350' },
         suppliers: smithingSuppliers,
         planTicks: 1015,
-        planSource: 'hosted-bench skiller:smithing:specialist 1003/1012/1014t (<=1056t vs #1 1078t)',
+        planSource: 'hosted rehearse-specialist-cli HaggisSmith board 1008/1011/1007t, logout 1013/1016/1012t (<=1056t vs #1 1078t)',
         targetCap: 1056,
     },
     {
@@ -659,7 +659,7 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
         env: { CAP: '1350' },
         suppliers: smithingSuppliers,
         planTicks: 1015,
-        planSource: 'hosted-bench skiller:smithing:specialist 1003/1012/1014t (<=1056t vs #1 1078t)',
+        planSource: 'hosted rehearse-specialist-cli HaggisSmith board 1008/1011/1007t, logout 1013/1016/1012t (<=1056t vs #1 1078t)',
         targetCap: 1056,
     },
 ];
