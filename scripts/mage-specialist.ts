@@ -5,6 +5,7 @@ import { componentId } from '../packages/core/src/logout';
 import { expandPath, type PathTile } from '../packages/core/src/walk/path';
 import { sessionWalker, walkPath } from '../packages/core/src/walk';
 import { MAGIC_ARENA_GIVE, MAGIC_ARENA_NOTED } from '../packages/workers/src/logistics/specialist-supply';
+import { findLongPath, initPathfinding } from '../vendor/rs-sdk/sdk/pathfinding';
 import { rubRingOfDueling } from './combat-quest-specialists';
 import {
  countItem,
@@ -134,13 +135,10 @@ async function castWalk(spec: Session, caster: Caster, points: readonly PathTile
  const from = here();
  if (!from) throw Error('castWalk has no position');
  const tiles: PathTile[] = [from];
- // One plan stops after some 100 tiles, so a long walk needs a chain of plans.
+ initPathfinding();
  for (const to of points) {
-  for (let part = 0; part < 12 && d8(tiles.at(-1)!, to) > 0; part++) {
-   const next = expandPath(tiles.at(-1)!, walker.plan(0, tiles.at(-1)!, to));
-   if (!next.length) break;
-   tiles.push(...next);
-  }
+  const start = tiles.at(-1)!;
+  tiles.push(...expandPath(start, findLongPath(0, start.x, start.z, to.x, to.z, 5000)));
   if (d8(tiles.at(-1)!, to) > 1) throw Error(`no path to ${to.x},${to.z}`);
  }
  const end = tiles.length - 1;
