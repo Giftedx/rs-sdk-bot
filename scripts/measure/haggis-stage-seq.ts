@@ -1080,7 +1080,7 @@ export async function impLeg(main: Session, stop: () => boolean, left: number): 
 }
 
 /** Ardougne bank, the Mage Arena, Charge to 99 and the altar of Lumbridge. */
-export async function chargeLeg(main: Session, stop: () => boolean, deadline: number): Promise<void> {
+export async function chargeLeg(main: Session, stop: () => boolean, deadline: number, pack: readonly { id: number; amount: number }[] = magePack): Promise<void> {
     const start = main.tick();
     await walkWaypointsSafe(main, [[2654, 3283, 2]], stop);
     const worn = main.sdk.getEquipment().filter(item => item.id !== 1387);
@@ -1092,8 +1092,8 @@ export async function chargeLeg(main: Session, stop: () => boolean, deadline: nu
     if (!await unequipBatchFastOrBot(main, worn, { stop })) throw Error('Mage Arena equipment still worn');
     console.log(`MAGE_BANK occupied=${occupied} removed=${worn.map(i => i.id)}`);
     await depositAllOpenBank(main, meter(main, 'Magic'), stop);
-    const take = await withdrawItemsBatchFast(main, magePack, { stop });
-    const missing = magePack.filter(i => countId(main, i.id) !== i.amount);
+    const take = await withdrawItemsBatchFast(main, pack, { stop });
+    const missing = pack.filter(i => countId(main, i.id) !== i.amount);
     if (!take.ok || missing.length) throw Error('Mage pack ' + JSON.stringify({ take, missing }));
     await main.bot.closeBank();
     const bank = main.tick();

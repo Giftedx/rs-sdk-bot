@@ -83,7 +83,8 @@ async function take(s: Session, pack: readonly Item[], stop: () => boolean): Pro
     await s.bot.closeBank();
 }
 
-async function depositEverything(s: Session): Promise<void> {
+/** Opens the bank and puts the whole pack in it. */
+export async function depositEverything(s: Session): Promise<void> {
     await openedBank(s);
     await depositPack(s);
     if (s.sdk.getInventory().length) throw Error('deposit left ' + s.sdk.getInventory().length + ' items');
@@ -154,7 +155,8 @@ async function keyPackLeg(s: Session, stop: () => boolean): Promise<string> {
     return 'key pack ready';
 }
 
-async function sessionLeg(account: string, leg: string, cap: number, play: (s: Session, stop: () => boolean) => Promise<string>): Promise<void> {
+/** One leg on its own login, or on the login that holdAccount lends. */
+export async function sessionLeg(account: string, leg: string, cap: number, play: (s: Session, stop: () => boolean, cap: number) => Promise<string | void>, run = 'slayer'): Promise<void> {
     let stopped = false;
     const s = await openBot(account, { onStop: async () => { stopped = true; } });
     const start = s.tick();
@@ -163,10 +165,10 @@ async function sessionLeg(account: string, leg: string, cap: number, play: (s: S
     try {
         await waitUntil(s, st => !!st?.inGame && !!st.player, { timeoutTicks: 20 });
         await waitTicks(s, 2);
-        detail = await play(s, stop);
+        detail = await play(s, stop, cap) ?? '';
         ok = !stop();
     } catch (e) { detail = String(e); }
-    await finish([s], ok, `slayer-${leg} ticks=${s.tick() - start} ${detail}`);
+    await finish([s], ok, `${run}-${leg} ticks=${s.tick() - start} ${detail}`);
 }
 
 /** The command of a leg that another script plays. */

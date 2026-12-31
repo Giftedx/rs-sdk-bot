@@ -289,16 +289,17 @@ export async function runDeliveredBankPrep(s: Session): Promise<string> {
 export async function runStockBankPrep(s: Session, rings: { ruby: number; diamond: number }): Promise<string> {
     const start = s.tick(), stop = () => s.tick() - start >= 500;
     await withdrawExactBatch(s, [[564, 12 + 16 + rings.ruby + rings.diamond], [555, 12]]);
-    const heat: readonly (readonly [number, number])[] = [[1387, 1], [561, 100]];
+    const casts = rings.ruby + rings.diamond ? 100 : 220;
+    const heat: readonly (readonly [number, number])[] = [[1387, 1], [561, casts]];
     console.log('BANK_PHASE ' + await runEnchant(s, 43, heat));
-    if (!countId(s, 1387) || countId(s, 561) < 100) await withdrawExactBatch(s, heat);
+    if (!countId(s, 1387) || countId(s, 561) < casts) await withdrawExactBatch(s, heat);
     if (!(await equipBatchFastOrBot(s, [1387], { stop })).ok) throw Error('Superheat requires the fire staff');
-    console.log('BANK_PHASE ' + await runSmith20(s, [[557, 10 * rings.diamond]]));
-    console.log('BANK_PHASE ' + await runEnchant(s, 75, [], rings));
+    console.log('BANK_PHASE ' + await runSmith20(s, rings.diamond ? [[557, 10 * rings.diamond]] : []));
+    if (rings.ruby + rings.diamond) console.log('BANK_PHASE ' + await runEnchant(s, 75, [], rings));
     // Superheat gives 1,325 Magic XP in 3 ticks and uses iron ore instead of the rings that nobody sells.
     const heated = s.tick(), xp0 = xp(s, 'Magic'), superheat = componentId('magic:superheat_item');
     while (level(s, 'Magic') < 75) {
-        if (s.tick() - heated >= 400) throw Error(`Superheat stopped at Magic ${level(s, 'Magic')}`);
+        if (s.tick() - heated >= 600) throw Error(`Superheat stopped at Magic ${level(s, 'Magic')}`);
         const ore = inv(s).find(i => i.id === IRON_ORE), before = countId(s, IRON_ORE);
         if (!ore) { await withdrawExactBatch(s, [[IRON_ORE, Math.min(RING_SLOTS, Math.ceil((xpForLevel(75) - xp(s, 'Magic')) / 1325))]]); continue; }
         if (s.sdk.getState()?.dialog?.isOpen) await s.direct({ type: 'closeModal', reason: 'SDK' });

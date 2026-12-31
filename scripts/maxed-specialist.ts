@@ -25,10 +25,11 @@ import { fastTradeExternalReceive, GLORY_IDS, parseExternalSuppliers, skillLevel
 import { rubTeleport, skipTutorialFast, dropTutorialJunk, walkWaypointsSafe } from './gathering-specialist-lib';
 import { holdAccount } from './held-legs';
 import { resolveInProcessStep } from './ironman-live-run/plan-row-live';
+import { depositEverything, sessionLeg } from './slayer-specialist';
 import { MAXED_RINGS, maxedBars, maxedGems, maxedHerbs } from './maxed-stock';
 import { runFletch99 } from './measure/haggis-first-five';
 import { seaSlugAndFly } from './measure/haggis-stage4';
-import { bankOpening, chargeLeg, knightPackLeg, OPENING_STEPS, ridgeExitLeg, slayerPackLeg, type BankOpening, type OpeningStep } from './measure/haggis-stage-seq';
+import { bankOpening, magePack, chargeLeg, knightPackLeg, OPENING_STEPS, ridgeExitLeg, slayerPackLeg, type BankOpening, type OpeningStep } from './measure/haggis-stage-seq';
 import { runStockBankPrep, windToDraynor } from './measure/haggis-tt-prep';
 
 const ROOT = resolve(import.meta.dir, '..');
@@ -47,6 +48,8 @@ const OPENING: BankOpening = {
 };
 /** The bows of the duels, the ring to the Duel Arena and the glory back. */
 export const MAXED_DUEL_PACK = items([[841, 1], [857, 1], [861, 1], [884, 500], [892, 1500], [1731, 1], [2552, 1], [1712, 1]]);
+/** Magic 80 to 99 is 163 casts of Charge with 3 blood runes each. */
+const CHARGE_PACK = magePack.map(i => i.id === 565 ? { ...i, amount: 540 } : i);
 /** Only food goes into the Wilderness, so a death there costs the way back and nothing else. */
 export const MAXED_WILD_FOOD = items([[385, 12]]);
 /** From the bank of Edgeville to the gate of the Wilderness course. */
@@ -68,12 +71,6 @@ async function trade(s: Session, holder: string, rows: readonly MaxedKitRow[], w
     });
     console.log(`MAXED_KIT rows=${rows.length} ticks=${s.tick() - at}`);
 }
-async function depositEverything(s: Session): Promise<void> {
-    for (let i = 0; i < 4 && !s.sdk.getState()?.bank?.isOpen; i++) if (!(await openBankOrChest(s)).success) await waitTicks(s, 2);
-    await depositPack(s);
-    if (s.sdk.getInventory().length) throw Error('deposit left ' + s.sdk.getInventory().length + ' items');
-}
-
 /** The tutorial, Fletching 99 and Magic 7 at the chicken pen, then the bank of Draynor. */
 const start: Play = async (s, stop) => {
     const holder = parseExternalSuppliers()[0]!;
@@ -153,7 +150,7 @@ export const MAXED_LEGS: readonly Leg[] = [
     quest('arena'),
     { name: 'knight-pack', cap: 320, play: knightPackLeg },
     worker('knights', 'scripts/aio-skiller.ts', ['thieving', 'knights', 'TARGET_LEVEL=99', 'TICKS=6000', 'STUN_RELOG=0', 'STUN_SUPERHEAT_IRON=to80']),
-    { name: 'charge', cap: 1_600, play: (s, stop, cap) => chargeLeg(s, stop, s.tick() + cap) },
+    { name: 'charge', cap: 1_600, play: (s, stop, cap) => chargeLeg(s, stop, s.tick() + cap, CHARGE_PACK) },
     quest('desertrescue', { TOURIST_TRAP_PICKS: 'agility,agility', TOURIST_TRAP_STRENGTH: '1' }),
     quest('waterfall'),
     worker('mine', 'scripts/route/zoo-iron.ts', ['99']),
@@ -176,21 +173,6 @@ function readDone(account: string): string[] {
 function writeDone(account: string, done: readonly string[]): void {
     mkdirSync(dirname(progressFile(account)), { recursive: true });
     writeFileSync(progressFile(account), JSON.stringify({ done }) + '\n');
-}
-
-async function sessionLeg(account: string, name: string, cap: number, play: Play): Promise<void> {
-    let stopped = false;
-    const s = await openBot(account, { onStop: async () => { stopped = true; } });
-    const at = s.tick();
-    const stop = () => stopped || hasStopFile(account, ROOT) || s.tick() - at >= cap;
-    let ok = false, detail = '';
-    try {
-        await waitUntil(s, st => !!st?.inGame && !!st.player, { timeoutTicks: 20 });
-        await waitTicks(s, 2);
-        detail = await play(s, stop, cap) ?? '';
-        ok = !stop();
-    } catch (e) { detail = String(e); }
-    await finish([s], ok, `maxed-${name} ticks=${s.tick() - at} ${detail}`);
 }
 
 /** A player of another owner who can attack us in the Wilderness. */
@@ -236,6 +218,6 @@ if (import.meta.main) {
     const [account, name] = process.argv.slice(2);
     const leg = MAXED_LEGS.find(l => l.name === name);
     if (!account || (name && !(leg && 'play' in leg))) throw Error('usage: maxed-specialist.ts <account> [leg]');
-    if (leg && 'play' in leg) await sessionLeg(account, leg.name, leg.cap, leg.play);
+    if (leg && 'play' in leg) await sessionLeg(account, leg.name, leg.cap, leg.play, 'maxed');
     else await runLegs(account);
 }

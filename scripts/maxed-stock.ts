@@ -6,8 +6,8 @@ import { xpForLevel } from '../packages/planner/src/curve';
 import { ironSteelJobs } from './measure/haggis-stage6';
 
 const CHISEL = 1755;
-export const MAXED_RINGS = { ruby: 22, diamond: 41 } as const;
-export const MAXED_STEEL_BARS = 785;
+export const MAXED_RINGS = { ruby: 0, diamond: 0 } as const;
+export const MAXED_STEEL_BARS = 400;
 /** Smithing has this XP after the bronze and iron bars from Superheat (runSmith20), or more. */
 const SMITHING_START = 3110;
 /** The Druidic Ritual gives this Herblore XP. */
@@ -37,7 +37,7 @@ export function maxedGems(): Job[] {
 export const maxedBars = () => ironSteelJobs(SMITHING_START, MAXED_STEEL_BARS);
 
 const POTIONS = {
-    strength: [95, 225], 'super attack': [101, 221], 'super strength': [105, 225], antifire: [2483, 241], ranging: [109, 245],
+    strength: [95, 225], 'super attack': [101, 221], 'super strength': [105, 225], antifire: [2483, 241],
 } as const;
 /** From the reward of the Druidic Ritual to 99. Tarromin fills the gaps, because it is the only herb with plenty of stock. */
 export function maxedHerbs(): Job[] {
@@ -53,11 +53,10 @@ export function maxedHerbs(): Job[] {
     const made = (name: string) => jobs.filter(j => j.band === name).length;
     mix('strength', 20, 45);
     mix('super attack', 20, 55);
-    mix('super strength', 118);
-    mix('antifire', 54);
-    mix('ranging', 14);
-    mix('super attack', 92 - made('super attack'));
-    mix('strength', 110 - made('strength'));
+    mix('super strength', 89);
+    mix('antifire', 50);
+    mix('super attack', 64 - made('super attack'));
+    mix('strength', 295 - made('strength'));
     if (xp < xpForLevel(99)) throw Error('the herbs end at ' + xp);
     return jobs;
 }
