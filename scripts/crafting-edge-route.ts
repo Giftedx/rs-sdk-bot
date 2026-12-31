@@ -50,7 +50,8 @@ export interface EdgePlan {
 /**
  * The fastest plan from a normal tick (bank closed).
  * `gems`: xp of each gem still to cut, in order. `held`: how many of them are in the pack. `boxes`: level messages that wait
- * in the queue behind the one on screen. A bank tick has the deposit, the withdrawal, the closing walk and two cuts.
+ * in the queue behind the one on screen. A bank tick has the deposit, the withdrawal, the closing walk and two cuts. The client
+ * names only the items it shows, so those two cuts need gems that were in the pack before the withdrawal.
  */
 export function planEdgeCuts(xp: number, target: number, gems: readonly number[], held: number, boxes: number): EdgePlan {
  const xpAt = [xp];
@@ -68,23 +69,27 @@ export function planEdgeCuts(xp: number, target: number, gems: readonly number[]
   const known = memo.get(key);
   if (known) return known;
   let best: EdgePlan = { ticks: Infinity, cuts: 0, bank: false };
-  const cuts = Math.min(USER_EVENTS, g);
-  if (i + cuts >= end) best = { ticks: 1, cuts, bank: false };
+  const most = Math.min(USER_EVENTS, g);
+  if (i + most >= end) best = { ticks: 1, cuts: most, bank: false };
   else {
-   const waiting = q + levelsAt[i + cuts]! - levelsAt[i]!;
-   if (cuts > 0 || waiting > 0) {
-    best = { ticks: 1 + solve(i + cuts, g - cuts, Math.max(0, waiting - 1)).ticks, cuts, bank: false };
+   // Fewer cuts can keep gems for the bank tick.
+   for (let cuts = most; cuts >= Math.max(0, most - 3); cuts--) {
+    const waiting = q + levelsAt[i + cuts]! - levelsAt[i]!;
+    if (cuts === 0 && waiting === 0) continue;
+    const ticks = 1 + solve(i + cuts, g - cuts, Math.max(0, waiting - 1)).ticks;
+    if (ticks < best.ticks) best = { ticks, cuts, bank: false };
    }
-   if (q === 0) {
-    let c = Math.min(USER_EVENTS - 1, g);
-    while (c > 0 && levelsAt[i + c]! > levelsAt[i]!) c--;
-    const from = i + c;
+   for (let cuts = 0; q === 0 && cuts <= Math.min(USER_EVENTS - 1, g); cuts++) {
+    if (levelsAt[i + cuts]! > levelsAt[i]!) break;
+    const from = i + cuts;
     const load = Math.min(PACK_GEMS, gems.length - from);
-    const first = Math.min(2, load);
+    const kept = g - cuts;
+    if (load <= kept) continue;
+    const first = Math.min(2, kept);
     const ticks = from + first >= end
      ? 2
      : 2 + solve(from + first, load - first, Math.max(0, levelsAt[from + first]! - levelsAt[from]! - 1)).ticks;
-    if (ticks < best.ticks) best = { ticks, cuts: c, bank: true };
+    if (ticks < best.ticks) best = { ticks, cuts, bank: true };
    }
   }
   memo.set(key, best);
@@ -136,17 +141,26 @@ export async function cutOpals(spec: Session, max: number): Promise<number> {
 /** Walk to the bank from the teleport, cut opals to level 20 and drop what the bank does not need. */
 async function walkCutAndOpenBank(spec: Session, deadline: number): Promise<void> {
  const keep = new Set<number>([ITEM_IDS.chisel, ITEM_IDS.uncut_opal, ...EDGE_NOTED_GEMS.map(g => g.certId)]);
+ // The least number of level messages that can still wait. A tick shows one, and its cuts add at most one each.
+ let level = levelForXp(skillXp(spec, 'Crafting'));
+ let boxes = 0;
+ let lastCuts = 0;
  while (spec.tick() < deadline) {
   if (spec.sdk.getState()?.bank?.isOpen) return;
   const xp = skillXp(spec, 'Crafting');
+  const gained = levelForXp(xp) - level;
+  level += gained;
+  boxes = Math.max(0, boxes + (gained > 0 ? Math.max(1, Math.min(lastCuts, gained)) : 0) - 1);
   const ready = xp >= LEVEL_20_XP;
   const p = playerPos(spec);
   const near = !!p && Math.max(Math.abs(p.worldX - EDGE_BANK_STAND.x), Math.abs(p.worldZ - EDGE_BANK_STAND.z)) <= 2;
   if (!ready && heldOpals(spec).length === 0) throw Error(`crafting: no opals left at ${xp} xp, below level 20`);
   // The booth click opens the bank on arrival, so it waits for level 20 once the bank is near.
-  const click = ready || !near;
+  const click = !near || (ready && boxes < 2);
   let room = USER_EVENTS - (click ? 1 : 0);
-  room -= await cutOpals(spec, room);
+  lastCuts = await cutOpals(spec, room);
+  room -= lastCuts;
+  console.log(`EDGE_WALK ${spec.tick()} xp=${xp} boxes=${boxes} cuts=${lastCuts} click=${click ? 1 : 0} near=${near ? 1 : 0} dlg=${spec.sdk.getState()?.dialog?.isOpen ? 1 : 0} inv=${spec.sdk.getInventory().length}`);
   const spare = spec.sdk.getInventory().filter(i => !keep.has(i.id) || (ready && i.id === ITEM_IDS.uncut_opal));
   await drop(spec, spare.slice(0, room).map(i => i.slot));
   if (click && !(await clickBooth(spec))) {
@@ -157,7 +171,7 @@ async function walkCutAndOpenBank(spec: Session, deadline: number): Promise<void
  throw Error('crafting: the bank did not open before the cap');
 }
 
-/** Put the notes in the bank, then take all gems below dragonstone out and cut the first one in the same tick. */
+/** Put the notes in the bank, then take the first load out. Withdraw-all in level order fills the pack with dragonstones. */
 async function bankFirstLoad(spec: Session, deadline: number): Promise<void> {
  const noteIds = new Set(EDGE_NOTED_GEMS.map(g => g.certId));
  while (spec.tick() < deadline) {
@@ -179,12 +193,9 @@ async function bankFirstLoad(spec: Session, deadline: number): Promise<void> {
    await waitTicks(spec, 1);
    continue;
   }
-  const rows = EDGE_NOTED_GEMS.slice(0, 3).flatMap(g => st.bank!.items?.filter(b => b.id === g.id) ?? []);
-  const chisel = chiselSlot(spec);
+  const rows = EDGE_NOTED_GEMS.flatMap(g => st.bank!.items?.filter(b => b.id === g.id) ?? []);
   for (const row of rows) await spec.direct({ type: 'bankWithdraw', slot: row.slot, amount: -1, reason: 'SDK' });
   await ownTileWalk(spec);
-  // The pack holds only the chisel, so the first gem lands in the first other slot.
-  await cut(spec, chisel, [chisel === 0 ? 1 : 0]);
   await waitTicks(spec, 1);
   return;
  }
@@ -231,14 +242,14 @@ export async function craftAtEdgevilleBank(
    const deposits = cutKinds.slice(0, USER_EVENTS - 2);
    const kept = new Set(inv.filter(i => !deposits.some(d => d.id === i.id)).map(i => i.slot));
    const free = Array.from({ length: 28 }, (_, s) => s).filter(s => !kept.has(s)).slice(0, row.count);
-   const slots = [...held.map(h => h.slot), ...free].slice(0, USER_EVENTS - 2 - deposits.length);
-   console.log(`EDGE_BANK ${spec.tick()} lvl=${skillLevel(spec, 'Crafting')} xp=${xp} held=${held.length} row=${row.count} dep=${deposits.length} slots=${slots.join()} boxes=${boxes}`);
+   const first = held.slice(0, USER_EVENTS - 2 - deposits.length);
+   console.log(`EDGE_BANK ${spec.tick()} lvl=${skillLevel(spec, 'Crafting')} xp=${xp} held=${held.length} row=${row.count} dep=${deposits.length} cut=${first.length} boxes=${boxes}`);
    for (const d of deposits) await spec.direct({ type: 'bankDeposit', slot: d.slot, amount: -1, reason: 'SDK' });
    await spec.direct({ type: 'bankWithdraw', slot: row.slot, amount: -1, reason: 'SDK' });
    await ownTileWalk(spec);
-   await cut(spec, chisel, slots);
+   await cut(spec, chisel, first.map(h => h.slot));
    banked = Math.max(0, row.count - free.length);
-   boxes = Math.max(0, levelsFrom(slots.map(() => DRAGONSTONE.xp)) - 1);
+   boxes = Math.max(0, levelsFrom(first.map(h => h.xp)) - 1);
    await waitTicks(spec, 1);
    continue;
   }
