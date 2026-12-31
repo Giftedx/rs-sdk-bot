@@ -25,6 +25,7 @@ import {
     MELEE_PVP_SCIM_KIT,
     MELEE_PVP_SCIM_WHIP_KIT,
     MELEE_PVP_WHIP_KIT,
+    SLAYER_MELEE_KIT,
     MAGIC_ARENA_SPECIALIST_KIT,
     MAGIC_BANK_SPECIALIST_KIT,
     SMITHING_SPECIALIST_KIT,
@@ -89,6 +90,7 @@ test('all ready specialists construct valid --specialist segments matching board
         'HaggisFire',
         'HaggisCraft',
         'HaggisHerb',
+        'HaggisSlayer',
         'HaggisSmith',
         'HaggisWood',
         'HaggisAgile',
@@ -96,6 +98,7 @@ test('all ready specialists construct valid --specialist segments matching board
         'HaggisPick',
         'HaggisRunner',
         'HaggisGems',
+        'HaggisSlays',
     ]);
 
     const expectedBills: Record<string, readonly { id: number; count: number }[]> = {
@@ -132,6 +135,8 @@ test('all ready specialists construct valid --specialist segments matching board
         HaggisFire: Object.entries(buildJogreRoute().counts).map(([id, count]) => ({ id: Number(id), count })),
         HaggisCraft: CRAFTING_EDGE_SUPPLY_BILL.map(b => ({ id: b.itemId, count: b.count })),
         HaggisHerb: HERBLORE_SUPPLY_BILL.map(b => ({ id: b.itemId, count: b.count })),
+        HaggisSlayer: SLAYER_MELEE_KIT.map(k => ({ id: k.id, count: k.count })),
+        HaggisSlays: SLAYER_MELEE_KIT.map(k => ({ id: k.id, count: k.count })),
         HaggisSmith: SMITHING_SPECIALIST_KIT.map(k => ({ id: k.id, count: k.count })),
         HaggisTimber: WOODCUTTING_OAK_KIT.map(k => ({ id: k.id, count: k.count })),
         HaggisPick: MINING_BEAT_KIT.map(k => ({ id: k.id, count: k.count })),
@@ -173,6 +178,8 @@ test('all ready specialists construct valid --specialist segments matching board
         HaggisFire: 618,
         HaggisCraft: 122,
         HaggisHerb: 372,
+        HaggisSlayer: 78_645,
+        HaggisSlays: 78_645,
         HaggisSmith: 1056,
         HaggisTimber: 2791,
         HaggisPick: 3557,
@@ -206,6 +213,10 @@ test('all ready specialists construct valid --specialist segments matching board
                 expect(sup.script).toBe('scripts/measure/specialist-combat-quests-cases.ts');
                 expect(sup.args?.[0]).toBe('--companion');
                 expect(sup.args).toContain('{ACTOR}');
+                expect(sup.env?.FLEE_GUARD).toBe('0');
+                expect(sup.env?.DEATH_RECOVERY).toBe('0');
+            } else if (['HaggisSlayer', 'HaggisSlays'].includes(account) && sup !== sups[0]) {
+                expect(sup.args).toEqual(['--companion', '{ACTOR}', 'tank', 'slayer-melee', sup === sups[1] ? '1' : '0']);
                 expect(sup.env?.FLEE_GUARD).toBe('0');
                 expect(sup.env?.DEATH_RECOVERY).toBe('0');
             } else if (['HaggisWood', 'HaggisTimber'].includes(account) && sup === sups[1]) {

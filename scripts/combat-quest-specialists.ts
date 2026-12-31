@@ -24,6 +24,7 @@ import { WATERFALL_ISLAND_TRAVEL } from '../packages/core/src/travel';
 import { applyKnownDoorBlocks, goTo, sessionWalker, walkPath } from '../packages/core/src/walk';
 import { escortGate } from '../packages/workers/src/pvp/escort';
 import { weaveCooldownTick } from '../packages/workers/src/combat';
+import { SLAYER_MELEE_KIT } from '../packages/workers/src/logistics/specialist-supply';
 import { leaveRuneStarter, onStarterIsland } from './rune-starter';
 
 export interface SpecialistBoardTarget {
@@ -146,6 +147,14 @@ export function resolveMeleeWeaponId(raw = process.env.WEAPON_ID): MeleeWeaponId
 }
 
 /** The weapon of the boards after Strength, from NEXT_WEAPON_ID. The whip has no Strength style, and it hits harder than the scimitar. */
+/** The level at which the swings of a board end (SWING_TARGET). A run for a hiscore board leaves it at 99. */
+export function resolveSwingTarget(raw = process.env.SWING_TARGET): number {
+    if (raw === undefined || raw === '') return 99;
+    const level = Number(raw);
+    if (!Number.isInteger(level) || level < 2 || level > 99) throw Error(`SWING_TARGET must be a level from 2 to 99, got ${raw}`);
+    return level;
+}
+
 export function resolveNextWeaponId(raw = process.env.NEXT_WEAPON_ID): MeleeWeaponId | null {
     return raw?.trim() ? resolveMeleeWeaponId(raw) : null;
 }
@@ -207,6 +216,8 @@ export const KIT_BY_BOARD: Readonly<Record<'hitpoints' | 'strength' | 'defence',
 
 export const SPELLS = {
     windStrike: componentId('magic:wind_strike'),
+    waterStrike: componentId('magic:water_strike'),
+    earthStrike: componentId('magic:earth_strike'),
     fireStrike: componentId('magic:fire_strike'),
     enchantLvl1: componentId('magic:enchant_lvl1'),
     enchantLvl2: componentId('magic:enchant_lvl2'),
@@ -545,12 +556,18 @@ export async function receiveSupplyKit(
             await waitTicks(s, 1);
             continue;
         }
+        // trade() repeats a lost request after 8 s, which is 20 ticks on the live server but 900 ticks on a fast practice server.
+        const asked = s.tick();
+        const off = s.onTick(() => {
+            const waited = s.tick() - asked;
+            if (waited > 0 && waited % 20 === 0 && !s.sdk.getTradeState().isOpen) void s.sdk.sendTradeRequest(near.index).catch(() => {});
+        });
         const tr = await s.bot.trade(peerRe, {
             accept: offerSatisfied,
             requestTimeout: opts.timeoutTicks ? 4_000 : 10_000,
             timeout: opts.timeoutTicks ? 6_000 : 45_000,
             retryOnBusy: true,
-        });
+        }).finally(off);
         if (tr.success) {
             await waitUntil(s, () => satisfied(s.sdk.getInventory()) || stop(), { timeoutTicks: 10 });
             if (satisfied(s.sdk.getInventory())) return;
@@ -2912,7 +2929,7 @@ export async function runMeleePvpSpecialist(
     if (place === 'duel' && swingMode !== 'normal') throw Error('SWING_PLACE=duel needs normal swings (SWING_MODE=normal)');
     if (boards.length > 1 && swingMode !== 'normal') throw Error('FIRST_BOARDS and NEXT_BOARDS need normal swings (SWING_MODE=normal)');
     if (nextWeaponId !== null && swingMode !== 'normal') throw Error('NEXT_WEAPON_ID needs normal swings (SWING_MODE=normal)');
-    const kit = opts.kit ?? meleeRunKit(weaponId, nextWeaponId);
+    const kit = opts.kit ?? (process.env.MELEE_KIT === 'slayer' ? SLAYER_MELEE_KIT : meleeRunKit(weaponId, nextWeaponId));
     const targetTicks = SPECIALIST_TARGETS[opts.board].targetTicks;
     const elapsed = () => s.tick() - opts.t0;
     const milestone = (step: string, extra = '') => {
@@ -2939,7 +2956,7 @@ export async function runMeleePvpSpecialist(
                 const report = await runWildyPvpSwings(s, {
                     board,
                     weaponId: boardWeapon(board, weaponId, nextWeaponId),
-                    targetLevel: 99,
+                    targetLevel: resolveSwingTarget(),
                     tankNames: opts.tankNames,
                     supplierName: potionCarrier(opts.supplierName, opts.tankNames),
                     place,
@@ -2993,6 +3010,12 @@ export async function runMeleePvpSpecialist(
     const tKit = elapsed();
     milestone('kit', `slots=${s.sdk.getInventory().length}`);
 
+    // Magic 7 opens the ring spells. The runes are in the kit of the Slayer opening only.
+    if (kit.some(k => k.id === 558)) await steps.once('wind strikes', async () => {
+        const at = elapsed();
+        await trainMagicToLevel(s, 7, opts.stop, TOMB_SAFE_HITPOINTS);
+        milestone('strikes', `magic=${skillInfo(s, 'Magic').baseLevel} hitpoints=${skillInfo(s, 'Hitpoints').baseLevel} ticks=${elapsed() - at}`);
+    });
     if (kit.some(k => k.id === 1725)) await steps.once('amulet', () => equipFirstAvailableId(s, [1725, 1731], opts.stop, 'Amulet of strength/power'));
     await steps.once('ring to castle wars', () => rubRingOfDueling(s, /castle wars/i, { x: 2440, z: 3090 }, opts.stop));
     let lastBoneBuryTick = -10;
@@ -3060,6 +3083,8 @@ export async function runMeleePvpSpecialist(
 
     // Drop Waterfall rewards and equip Keep melee gear while running straight from barrel (2527,3413) to Ardougne lever under Protect from Melee.
     const postWaterfallJunk = new Set<number>([1601, 2357, 299, 297, 298, 292, 293, 294, 295, 296, 229, 954]);
+    // The amulet opens the fire giants to the Slayer run.
+    if (process.env.MELEE_KIT === 'slayer') postWaterfallJunk.delete(295);
     if (place === 'duel') {
         for (const i of s.sdk.getInventory().filter(i => postWaterfallJunk.has(i.id))) void s.direct({ type: 'dropItem', slot: i.slot, reason: 'SDK' });
         await setPrayerState(s, PROTECT_MELEE_INDEX, false, opts.stop);
@@ -3144,15 +3169,27 @@ export async function runMeleePvpSpecialist(
     }
 }
 
-async function trainMagicToLevel(s: Session, targetLevel: number, stop: StopFn): Promise<void> {
+/** One hit of a guardian of Glarial's tomb takes up to 14 (visitGlarialTomb). */
+const TOMB_SAFE_HITPOINTS = 15;
+/** The runes that the pillars of the Waterfall take stay in the pack. */
+const PILLAR_RUNES = 6;
+
+/** `hitpoints`: goes on with the strongest strike of the pack until this level. */
+async function trainMagicToLevel(s: Session, targetLevel: number, stop: StopFn, hitpoints = 0): Promise<void> {
+    const done = () => skillInfo(s, 'Magic').baseLevel >= targetLevel && skillInfo(s, 'Hitpoints').baseLevel >= hitpoints;
+    const strike = () => {
+        const magic = skillInfo(s, 'Magic').baseLevel, held = (id: number) => countById(s.sdk.getInventory(), id);
+        if (hitpoints > 0 && magic >= 9 && held(557) >= PILLAR_RUNES + 2) return SPELLS.earthStrike;
+        return hitpoints > 0 && magic >= 5 && held(555) > PILLAR_RUNES ? SPELLS.waterStrike : SPELLS.windStrike;
+    };
     await setAutoRetaliate(s, false);
     const inCourtyard = (x: number, z: number) => x >= 3217 && x <= 3225 && z >= 3210 && z <= 3229;
-    const deadline = s.tick() + 180;
+    const deadline = s.tick() + (hitpoints > 0 ? 400 : 180);
     const avoid = new Map<number, number>();
     let activeTarget: number | null = null;
     let lastCastTick = -10;
-    while (!stop() && skillInfo(s, 'Magic').baseLevel < targetLevel) {
-        if (s.tick() >= deadline) throw Error(`Magic 1->${targetLevel} timed out at ${skillInfo(s, 'Magic').baseLevel}`);
+    while (!stop() && !done()) {
+        if (s.tick() >= deadline) throw Error(`Magic 1->${targetLevel} timed out at ${skillInfo(s, 'Magic').baseLevel}, Hitpoints ${skillInfo(s, 'Hitpoints').baseLevel}`);
         for (const [idx, exp] of avoid) if (s.tick() >= exp) avoid.delete(idx);
         const st = s.sdk.getState();
         const engaged = st?.player?.combat?.inCombat && st.player.combat.targetType === 'npc' ? st.player.combat.targetIndex : null;
@@ -3169,21 +3206,21 @@ async function trainMagicToLevel(s: Session, targetLevel: number, stop: StopFn):
             continue;
         }
         await dismissContinueDialogs(s, stop, 2);
-        if (stop() || skillInfo(s, 'Magic').baseLevel >= targetLevel) break;
+        if (stop() || done()) break;
         const xp0 = skillInfo(s, 'Magic').experience;
         const castAt = s.tick();
         activeTarget = target.index;
         lastCastTick = castAt;
-        await s.direct({ type: 'spellOnNpc', npcIndex: target.index, spellComponent: SPELLS.windStrike, reason: 'SDK' });
-        const gotXp = await waitUntil(s, () => stop() || skillInfo(s, 'Magic').baseLevel >= targetLevel || skillInfo(s, 'Magic').experience > xp0, { timeoutTicks: 6 });
-        if (skillInfo(s, 'Magic').baseLevel >= targetLevel) break;
+        await s.direct({ type: 'spellOnNpc', npcIndex: target.index, spellComponent: strike(), reason: 'SDK' });
+        const gotXp = await waitUntil(s, () => stop() || done() || skillInfo(s, 'Magic').experience > xp0, { timeoutTicks: 6 });
+        if (done()) break;
         if (!gotXp || skillInfo(s, 'Magic').experience <= xp0) {
             avoid.set(target.index, s.tick() + 25);
             activeTarget = null;
             lastCastTick = -10;
             continue;
         }
-        while (!stop() && skillInfo(s, 'Magic').baseLevel < targetLevel && s.tick() - castAt < 5) {
+        while (!stop() && !done() && s.tick() - castAt < 5) {
             if (activeContinueDialog(s)) await s.sdk.sendClickDialog(0);
             await waitTicks(s, 1);
         }

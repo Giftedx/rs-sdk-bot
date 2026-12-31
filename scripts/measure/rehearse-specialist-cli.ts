@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { createRequire } from 'node:module';
 import { join, relative, resolve } from 'node:path';
 import { CRAFTING_EDGE_KITS, craftingStones, SPECIALIST_BOARDS, withSecondNames } from '../../packages/core/src/specialist-boards';
-import { ATTACK_QUESTS_ENV, DUEL_DEFENCE_ENV, DUEL_MELEE_ENV, DUEL_MELEE_WHIP_ENV, DUEL_RANGED_ENV, MAGIC_ARENA_ENV, MAGIC_BANK_ENV, MINING_BEAT_ENV, OAK_BEAT_ENV } from '../../packages/planner/src/specialists';
+import { ATTACK_QUESTS_ENV, DUEL_DEFENCE_ENV, SLAYER_RUN_ENV, SLAYER_PLAN_TICKS, DUEL_MELEE_ENV, DUEL_MELEE_WHIP_ENV, DUEL_RANGED_ENV, MAGIC_ARENA_ENV, MAGIC_BANK_ENV, MINING_BEAT_ENV, OAK_BEAT_ENV } from '../../packages/planner/src/specialists';
 import { checkSpecialistSegment, type RehearsalReport, type Segment, type SupplierSpec } from '../../packages/practice/src/rehearse';
 import type { SaveConfig } from '../../packages/practice/src/presets';
 import { playerSavePath } from '../../packages/practice/src/save-library';
@@ -52,6 +52,7 @@ export const READY_SPECIALIST_ACCOUNTS = [
     'HaggisFire',
     'HaggisCraft',
     'HaggisHerb',
+    'HaggisSlayer',
     'HaggisSmith',
     'HaggisWood',
     'HaggisAgile',
@@ -59,6 +60,7 @@ export const READY_SPECIALIST_ACCOUNTS = [
     'HaggisPick',
     'HaggisRunner',
     'HaggisGems',
+    'HaggisSlays',
 ] as const;
 
 export type ReadySpecialistAccount = (typeof READY_SPECIALIST_ACCOUNTS)[number];
@@ -225,6 +227,26 @@ function duelSuppliers(mode: 'duel-hitpoints' | 'duel-hitpoints-whip' | 'duel-de
         env: PVP_COMPANION_GUARD_ENV,
         save: () => duelTankSaves(COMBAT_BENCH_MODES[mode].kit, mode === 'duel-defence' ? DEFENCE_DUEL_TANKS : undefined)[i]!,
     }));
+}
+
+/** The holder of both kits, with the second one in the bank, and the two duel tanks. */
+function slayerSuppliers(): readonly SpecialistSupplierDef[] {
+    const kits = getLogisticsKits();
+    const tanks = loadMod<typeof import('./specialist-combat-quests-cases')>('./specialist-combat-quests-cases').duelTankSaves([]);
+    return [{
+        script: 'scripts/aio-logistics.ts',
+        args: ['specialist-supplier', '{ACTOR}', '--kit=slayer-run', '40000'],
+        save: () => ({
+            position: { x: 3223, z: 3222, level: 0 },
+            inventory: expandKitToSave(kits.SLAYER_MELEE_KIT),
+            bank: kits.SLAYER_SPECIALIST_KIT.map(k => ({ id: k.id, count: k.count })),
+        }),
+    }, ...tanks.map((save, i): SpecialistSupplierDef => ({
+        script: 'scripts/measure/specialist-combat-quests-cases.ts',
+        args: ['--companion', '{ACTOR}', 'tank', 'slayer-melee', String(1 - i)],
+        env: PVP_COMPANION_GUARD_ENV,
+        save: () => ({ ...save, position: { ...tanks[1].position! }, inventory: [...tanks[1].inventory!] }),
+    }))];
 }
 
 interface SpecialistSpecDefinition {
@@ -660,6 +682,17 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = withSecondNa
         planTicks: 4490,
         planSource: '400ms rehearsals with the whip and two tanks with 79 Hitpoints: board 4346/4347/4406t, logout 4486/4496/4543t (<=6855t vs #1 6995t)',
         targetCap: 6855,
+    },
+    {
+        account: 'HaggisSlayer',
+        id: 'haggisslayer-slayer',
+        script: 'scripts/slayer-specialist.ts',
+        env: SLAYER_RUN_ENV,
+        suppliers: slayerSuppliers,
+        defaultSeed: 9,
+        planTicks: SLAYER_PLAN_TICKS,
+        planSource: 'mean of 11 hosted runs, 5 of fighter:specialist-slayer and 6 of rehearse-specialist-cli: 55401-65875t (<=78645t vs #1 80250t)',
+        targetCap: 78_645,
     },
     {
         account: 'HaggisRange',
@@ -1102,6 +1135,9 @@ async function runSingleSeedRehearsal(
     const seedOk = exitCode === 0 && summary.ok && summary.wholeClock && targetOk;
     log(`HOSTED_REHEARSAL_SUMMARY ${JSON.stringify({ ...(seed !== undefined ? { seed } : {}), ...summary, targetOk })}`);
 
+    // A receipt needs each held tick at or under 400 ms, so the slowest ones show what held them.
+    const acks = join(outAbs, `${seg.id}.ack.log`), held = (line: string) => Number(/\bheld=([\d.]+)ms/.exec(line)?.[1] ?? 0);
+    if (existsSync(acks)) for (const line of readFileSync(acks, 'utf8').split(/\r?\n/).filter(l => held(l) > 250).sort((a, b) => held(b) - held(a)).slice(0, 8)) log(`SLOW_${line.slice(0, 400)}`);
     if (!seedOk) {
         const exts = ['log', 'err'];
         if (seg.suppliers && seg.suppliers.length > 1) {

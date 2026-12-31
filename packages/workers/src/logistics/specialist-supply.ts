@@ -10,7 +10,7 @@ import { countById as countRows } from '../../../core/src/inventory-count';
 import { baseId } from '../../../core/src/obj-pack';
 import { resolveBotEnvPath } from '../../../core/src/practice-paths';
 import { itemsById as catalogItemsById } from '../../../knowledge/src/runtime-catalog';
-import { planTripOffThread } from '../../../core/src/route-plan';
+import { planTripOffThread, warmRoutePlans } from '../../../core/src/route-plan';
 import { CRAFTING_EDGE_KITS, RESERVED_ACCOUNTS, type CraftingStones } from '../../../core/src/specialist-boards';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { goTo, sessionWalker, walkPath, walkRoute, withoutTeleports } from '../../../core/src/walk';
@@ -378,6 +378,14 @@ export const ATTACK_QUESTS_KIT: readonly KitSpecItem[] = [
 export const MELEE_PVP_WHIP_KIT: readonly KitSpecItem[] = [
     ...MELEE_PVP_SCIM_KIT.map(item => (item.id === 1333 ? { id: 4151, name: 'Abyssal whip', count: 1, stackable: false } : item)),
     { id: 2440, name: 'Super strength(4)', count: 4, stackable: false },
+];
+
+const SLAYER_OPENING_COUNTS: Readonly<Record<number, number>> = { 555: 30, 556: 100, 557: 100, 2440: 2 };
+
+/** The Slayer opening: the whip kit with two super strength potions, and the runes for Magic 7 and Hitpoints 15 at Lumbridge. */
+export const SLAYER_MELEE_KIT: readonly KitSpecItem[] = [
+    ...MELEE_PVP_WHIP_KIT.map(item => ({ ...item, count: SLAYER_OPENING_COUNTS[item.id] ?? item.count })),
+    { id: 558, name: 'Mind rune', count: 80, stackable: true },
 ];
 
 /** Both weapons, two sharks and five super strength potions: 28 slots (MELEE_PVP_SCIM_WHIP_KIT of combat-quest-specialists.ts). */
@@ -872,6 +880,29 @@ export const FIREMAKING_SPECIALIST_KIT: readonly KitSpecItem[] = [
     { id: 1513, name: 'Magic logs', count: DEFAULT_FM_SUPPLIES[1513]!, stackable: false },
 ] as const;
 
+/** The supplies of scripts/slayer-specialist.ts: gems, rings and runes for the quest levels, and the stock of the Slayer row. */
+export const SLAYER_KIT_GIVE: readonly { id: number; certId?: number; count: number }[] = [
+    // Crafting 31 and Magic 45 at the chest of the Duel Arena.
+    { id: 1755, count: 1 }, { id: 1625, certId: 1626, count: 18 }, { id: 1627, certId: 1628, count: 6 }, { id: 1623, certId: 1624, count: 9 },
+    { id: 1637, certId: 1638, count: 12 }, { id: 1639, certId: 1640, count: 20 }, { id: 564, count: 40 },
+    // Woodcutting 36, Lost City and the dusty key.
+    { id: 1359, count: 1 }, { id: 946, count: 1 }, { id: 2434, certId: 2435, count: 60 }, { id: 379, certId: 380, count: 6 },
+    { id: 995, count: 60_000 }, { id: 563, count: 250 }, { id: 556, count: 1_300 }, { id: 555, count: 250 }, { id: 557, count: 250 }, { id: 554, count: 250 },
+    { id: 385, certId: 386, count: 120 }, { id: 145, certId: 146, count: 24 }, { id: 2440, certId: 2441, count: 18 },
+    { id: 1540, count: 1 }, { id: 3853, certId: 3854, count: 8 },
+    // Prayer 90. At Prayer 43 the row made 71 to 79 altar trips (hosted run 52914588968).
+    { id: 536, certId: 537, count: 290 },
+];
+export const SLAYER_SPECIALIST_KIT: readonly KitSpecItem[] = SLAYER_KIT_GIVE.map(({ id, count }) => ({
+    id, name: STATIC_KIT_ITEM_NAMES[id] ?? catalogItemsById().get(id)?.name ?? `Item ${id}`, count, stackable: STACKABLE_IDS.has(id),
+}));
+
+/** Both kits of a Slayer run: one holder gives the opening kit at Lumbridge, then the kit `slayer` beside the Duel Arena chest. */
+export const SLAYER_RUN_KIT: readonly KitSpecItem[] = [
+    ...SLAYER_MELEE_KIT.filter(a => !SLAYER_SPECIALIST_KIT.some(b => b.id === a.id)),
+    ...SLAYER_SPECIALIST_KIT.map(b => ({ ...b, count: b.count + (SLAYER_MELEE_KIT.find(a => a.id === b.id)?.count ?? 0) })),
+];
+
 export const SPECIALIST_KITS = {
     attack: ATTACK_SPECIALIST_KIT,
     'attack-pvp': ATTACK_PVP_SPECIALIST_KIT,
@@ -887,6 +918,9 @@ export const SPECIALIST_KITS = {
     defence: DEFENCE_SPECIALIST_KIT,
     'defence-scim': MELEE_PVP_SCIM_KIT,
     'defence-whip': MELEE_PVP_WHIP_KIT,
+    'slayer-melee': SLAYER_MELEE_KIT,
+    slayer: SLAYER_SPECIALIST_KIT,
+    'slayer-run': SLAYER_RUN_KIT,
     ranged: RANGED_SPECIALIST_KIT,
     'ranged-msb': RANGED_SPECIALIST_MSB_KIT,
     'ranged-live': RANGED_SPECIALIST_LIVE_KIT,
@@ -974,6 +1008,9 @@ function invSpec(id: number, count: number, altIds?: readonly number[]): KitSpec
     };
 }
 
+/** Beside the bank chest of the Duel Arena, in view of the place where a duel ends. */
+export const SLAYER_HANDOFF = { x: 3379, z: 3269, level: 0 } as const;
+
 export interface SupplierTradeLeg {
     readonly kit: readonly KitSpecItem[];
     readonly handoff: { readonly x: number; readonly z: number; readonly level: number };
@@ -1045,6 +1082,23 @@ export function resolveSupplierKitPlan(kitName: string | undefined = process.env
                 noted: false,
             }],
             combined: SPECIALIST_KITS[raw],
+        };
+    }
+    if (raw === 'slayer') {
+        return {
+            name: 'slayer',
+            legs: [{ kit: SLAYER_KIT_GIVE.map(g => invSpec(g.certId ?? g.id, g.count)), handoff: SLAYER_HANDOFF, bank: DEFAULT_STAGE_BANK, noted: false }],
+            combined: SPECIALIST_KITS.slayer,
+        };
+    }
+    if (raw === 'slayer-run') {
+        return {
+            name: 'slayer-run',
+            legs: [
+                { kit: SLAYER_MELEE_KIT, handoff: LUMBRIDGE_HANDOFF, bank: DEFAULT_STAGE_BANK },
+                { kit: SLAYER_KIT_GIVE.map(g => invSpec(g.certId ?? g.id, g.count)), handoff: SLAYER_HANDOFF, bank: DEFAULT_STAGE_BANK, noted: false },
+            ],
+            combined: SPECIALIST_KITS['slayer-run'],
         };
     }
     if (raw === 'herblore') {
@@ -1530,6 +1584,15 @@ export async function runSpecialistServe(args: readonly string[], env: Record<st
     const bankTile = { x: parsed.bankX ?? DEFAULT_STAGE_BANK.x, z: parsed.bankZ ?? DEFAULT_STAGE_BANK.z, level: 0 };
 
     if (plan.name === 'smithing') await preloadRelay();
+    // This holder walks to the next trade while the clock of the specialist runs.
+    if (plan.legs.length > 1) {
+        const trips = plan.legs.flatMap((leg, i) => i ? [[plan.legs[i - 1]!.handoff, leg.bank] as const, [leg.bank, leg.handoff] as const] : [[leg.handoff, leg.bank] as const]);
+        // A holder can be a new account, and then the planner walks round more monsters.
+        const low = { hitpoints: 10, combatLevel: 3 };
+        await warmRoutePlans(trips, [], low);
+        // The kit has a ring of dueling, and the planner then compares its teleports too.
+        await warmRoutePlans(trips, ['ring_of_dueling_8'], low);
+    }
     const s = await openBot(holder);
     const stop = () => stopFile();
     try {
@@ -1545,7 +1608,7 @@ export async function runSpecialistServe(args: readonly string[], env: Record<st
             }
         }
         const kitName = activePlan.name;
-        if (kitName !== 'prayer' && kitName !== 'smithing' && kitName !== 'runecraft' && kitName !== 'crafting' && kitName !== 'crafting-cw' && kitName !== 'crafting-edge' && kitName !== 'magic-bank' && kitName !== 'magic-arena' && kitName !== 'woodcutting-oaks' && kitName !== 'herblore' && kitName !== 'magic' && kitName !== 'firemaking' && kitName !== 'agility') {
+        if (kitName !== 'prayer' && kitName !== 'smithing' && kitName !== 'runecraft' && kitName !== 'crafting' && kitName !== 'crafting-cw' && kitName !== 'crafting-edge' && kitName !== 'magic-bank' && kitName !== 'magic-arena' && kitName !== 'slayer' && kitName !== 'slayer-run' && kitName !== 'woodcutting-oaks' && kitName !== 'herblore' && kitName !== 'magic' && kitName !== 'firemaking' && kitName !== 'agility') {
             const peerRe = exactNameRe(specialist);
             for (let legIdx = 0; legIdx < activePlan.legs.length; legIdx++) {
                 const leg = activePlan.legs[legIdx]!;
@@ -1782,6 +1845,14 @@ export async function runSpecialistServe(args: readonly string[], env: Record<st
             await moveGroundTo(s, LUMBRIDGE_HANDOFF, 2, stop);
             emitReady();
             allDone = (await serveFastBatch(s, specialist, batch, t0, CAP, stop)) === 'ok';
+        } else if (kitName === 'slayer' || kitName === 'slayer-run') {
+            allDone = true;
+            for (const leg of activePlan.legs) {
+                if (!hasExactKit(s.sdk.getInventory(), leg.kit)) await withdrawExactKit(s, leg.kit, bankTile, stop);
+                await moveGroundTo(s, leg.handoff, 2, stop);
+                emitReady();
+                if ((await serveFastBatch(s, specialist, leg.kit, t0, CAP, stop)) !== 'ok') { allDone = false; break; }
+            }
         } else {
             throw Error(`unhandled serve kit: ${kitName}`);
         }
