@@ -1055,7 +1055,7 @@
    ]
   },
   "StrengthOnly": {
-   "practice": "hosted route chains 53029143856 (seeds 31 to 36) and 53029532811 (seeds 37 to 42), commit ada7b0c14c, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, --to waterfall: 12/12 green, Strength 99 at 7579/7696/7497/7889/7748/7698 and 7889/7623/7492/7648/7553/7692 board t; with SIM_LATE_CLICKS=1, 53029146963 and 53029535826: 12/12 green, 7975/7566/7862/7409/7911/7867 and 7561/7859/7668/7714/7574/7629; no escape, no death; the account ends after that row",
+   "practice": "hosted route chains 53029143856 (seeds 31 to 36) and 53029532811 (seeds 37 to 42) of commit ada7b0c14c and 53030614810 (seeds 31, 34, 35, 37, 43, 44) of commit 2b76ebd0cf, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, --to waterfall: green each time, Strength 99 at 7579/7696/7497/7889/7748/7698, 7889/7623/7492/7648/7553/7692 and 7836/8052 (seeds 43 and 44) board t; with SIM_LATE_CLICKS=1, 53029146963, 53029535826 and 53030618771: green each time, 7975/7566/7862/7409/7911/7867, 7561/7859/7668/7714/7574/7629 and 8045/7316; the seeds that both commits played gave the same ticks; no escape, no death; the account ends after that row",
    "cuts": [
     "camp-99",
     "bone-yard",
