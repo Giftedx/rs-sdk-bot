@@ -787,7 +787,9 @@ try {
                 const at = `${pos()?.worldX},${pos()?.worldZ}`;
                 still = at === prev ? still + 1 : 0;
                 prev = at;
-                if (sent < 0 || still >= 2 || lastEat > sent) {
+                // The door of the hall stops the walk one tile before it. A click in the tick of the arrival saves one tick, and with
+                // it the 8 ticks of a rat's hit last until the account is past the last spider.
+                if (sent < 0 || still >= 2 || lastEat > sent || at === '2581,9876') {
                     sent = s.tick();
                     still = 0;
                     const w: any = await s.direct({ type: 'walkTo', x, z, running: true, reason: 'SDK' });
