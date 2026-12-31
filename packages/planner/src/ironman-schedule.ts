@@ -804,7 +804,7 @@ export function loadIronmanSeeds(mode: Mode, path = IRONMAN_SEEDS_FILE): string[
 }
 
 /** New runs that play the stored order of an older run. An entry of the account's own wins. */
-export const IRONMAN_ORDER_OF: Readonly<Record<string, string>> = { HaggisBTW: 'HaggisAgain', HaggisNew: 'HaggisAgain', WeeHaggis: 'HardRockCafe', HaggisLuck: 'NextSafe', HaggisUnluck: 'NextSafe', HaggisIronSm: 'SmithOnly', HaggisIronPr: 'PrayOnly', HaggisIronSl: 'SlayOnly', HaggisIronRc: 'RuneOnly', HaggisIronCk: 'CookOnly', HaggisIronFi: 'FishOnly' };
+export const IRONMAN_ORDER_OF: Readonly<Record<string, string>> = { HaggisBTW: 'HaggisAgain', HaggisNew: 'HaggisAgain', WeeHaggis: 'HardRockCafe', HaggisLuck: 'NextSafe', HaggisUnluck: 'NextSafe', HaggisIronSm: 'SmithOnly', HaggisIronPr: 'PrayOnly', HaggisIronSl: 'SlayOnly', HaggisIronRc: 'RuneOnly', HaggisIronCk: 'CookOnly', HaggisIronFi: 'FishOnly', HaggisFeWood: 'WoodOnly' };
 
 /** The name in the seeds file whose order and cuts `account` plays. Its practice proof in ready-rows.json has this name too. */
 export function ironmanOrderName(account: string, path = IRONMAN_SEEDS_FILE): string {
@@ -1842,6 +1842,12 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
         'rune-mysteries': row => ({ ...row, qp: 1, ticks: { ...row.ticks!, floor: 460, realistic: 500 } }),
         'family-crest': row => work(SLAY_LATE_QUEST_TICKS)({ ...row, qp: (row.qp ?? 0) + 14 }),
         'slayer-99': row => ({ ...setup(LOST_CITY_TICKS)(row), requires: ['monkey-madness', 'shilo-village', 'knights-sword', 'rune-mysteries', 'wc-36-unlock', 'lundail-runes'] }),
+    } },
+    // An account for the Woodcutting board alone (plan-stages.ts wood-board): the first row takes it from level 1 to 99, and it sells
+    // bows for its axe. The rate is the XP over the ticks of the row.
+    'wood-board': { rows: {
+        'wc-3t-draynor': ({ coins: _, minLevel: _levels, strict: _strict, ...row }) => ({ ...row, requires: [], train: { skill: 'woodcutting', toLevel: 99, xpPerTick: {
+            floor: 210, realistic: 205, evidence: 'ESTIMATE', source: 'extra:iron-woodcutting-solo' } } }),
     } },
     // 38 laws at Lundail, and those of the later rows from Tutab inside Monkey Madness.
     'tutab-laws': { rows: { 'lundail-runes': row => ({ ...row, coins: { ...row.coins!, cost: Math.max(0, (row.coins!.cost ?? 0) - TUTAB_LAWS_LUNDAIL_COINS) } }),

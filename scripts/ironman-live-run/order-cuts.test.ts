@@ -871,7 +871,16 @@ describe('the cuts of an account order', () => {
         expect(texts('wc-3t-draynor', cuts)[0]).toContain('gnome-mine.ts smith');
         expect(texts('wc-3t-draynor', cuts).slice(1)).toEqual(texts('wc-3t-draynor', ['early-lundail']));
         expect(() => texts('knights-sword', ['gnome-mine'])).toThrow('needs the kit of early-lundail');
-        expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('gnome-mine')).map(([name]) => name)).toEqual(['NextSafe', 'SmithOnly', 'SmithLamps', 'SlayOnly', 'RuneOnly', 'PrayOnly', 'CookOnly', 'FishOnly']);
+        expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('gnome-mine')).map(([name]) => name)).toEqual(['NextSafe', 'SmithOnly', 'SmithLamps', 'SlayOnly', 'RuneOnly', 'PrayOnly', 'CookOnly', 'FishOnly', 'WoodOnly']);
+    });
+    test('wood-board plays the first row from level 1 with no kit, coins or quest', () => {
+        const cuts = loadIronmanAccountCuts('HaggisFeWood');
+        expect(loadIronmanAccountOrder('HaggisFeWood')![0]).toBe('wc-3t-draynor');
+        expect(texts('wc-3t-draynor', cuts)).toEqual(['scripts/iron-woodcutting-solo.ts -- CAP=5600']);
+        // The live runner plans the whole order before the first row, so the rows after it must hold too.
+        const plan = simulateIronmanSchedule(loadIronmanAccountOrder('HaggisFeWood')!, loadIronmanActivities(), { takenAt: 'none', boards: new Map() }, 'realistic', undefined, cuts);
+        expect(plan.unfinishedBoards).toBe(0);
+        expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('wood-board')).map(([name]) => name)).toEqual(['WoodOnly']);
     });
     test('slay-board steals the food of Lost City, and leaves out the river trip and the nail kit', () => {
         const cuts = loadIronmanAccountCuts('SlayOnly'), steps = texts('slayer-99', cuts), at = (part: string) => steps.findIndex(t => t.includes(part));
