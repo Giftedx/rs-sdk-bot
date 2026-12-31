@@ -362,8 +362,8 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = withSecondNa
             args: ['{ACTOR}', '--supplier', `--load=${n}`],
             save: () => save,
         })),
-        planTicks: 592,
-        planSource: 'hosted-bench skiller:firemaking:jogre mean 591.5t, median 592t, 568-628t over 48 seeds without late clicks (Jogre bone fires between the log fires)',
+        planTicks: 578,
+        planSource: 'hosted-bench skiller:firemaking:jogre mean 578.1t, median 573t, 93 of 96 seeds at most 617t without late clicks (Jogre bone fires between the log fires, 4 trades)',
         targetCap: 618,
     },
     {
@@ -377,8 +377,8 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = withSecondNa
             args: ['{ACTOR}', '--supplier', `--load=${n}`],
             save: () => save,
         })),
-        planTicks: 592,
-        planSource: 'hosted-bench skiller:firemaking:jogre mean 591.5t, median 592t, 568-628t over 48 seeds without late clicks (Jogre bone fires between the log fires)',
+        planTicks: 578,
+        planSource: 'hosted-bench skiller:firemaking:jogre mean 578.1t, median 573t, 93 of 96 seeds at most 617t without late clicks (Jogre bone fires between the log fires, 4 trades)',
         targetCap: 618,
     },
     {

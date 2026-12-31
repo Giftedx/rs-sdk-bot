@@ -14,16 +14,36 @@ const MAGIC = 1513, XP_90 = 420_000;
 
 describe('Jogre line in a copy of the server rules', () => {
     test('with good rolls and no late click, each log comes 4 ticks after the one before and each bone burns', async () => {
-        const r = await playLine(route.ops, drops, { random: () => 0 });
+        const r = await playLine(route.ops, drops, { random: () => 0, trades: route.trades, order: seeded(1) });
         expect(r.level).toBe(99);
+        expect(r.trades).toBe(route.trades.length);
         expect(new Set(logGaps(r.result.fires))).toEqual(new Set([4]));
         expect(r.result.fires.filter(f => f.op === 'jogre')).toHaveLength(route.jogres);
         expect(r.result.fires).toHaveLength(route.logs + route.jogres);
     });
 
+    test('a trade takes no log tick when the player comes first in the order, and when the helper does', async () => {
+        for (const helper of [0.1, 0.9]) {
+            let n = 0;
+            const order = () => (n++ % (route.trades.length + 2) === 0 ? 0.5 : helper);
+            const r = await playLine(route.ops, drops, { random: () => 0, trades: route.trades, order });
+            expect({ helper, trades: r.trades, gaps: [...new Set(logGaps(r.result.fires))], jogres: r.result.fires.filter(f => f.op === 'jogre').length })
+                .toEqual({ helper, trades: route.trades.length, gaps: [4], jogres: route.jogres });
+        }
+    });
+
+    test('a trade that fails once comes back one fire later, and a run without helpers still lights its ground logs', async () => {
+        const first = route.trades.map((t, i) => (i === 0 ? { ...t, spots: t.spots.slice(1) } : t));
+        const r = await playLine(route.ops, drops, { random: () => 0, trades: first, order: seeded(1) });
+        expect({ trades: r.trades, level: r.level, gaps: [...new Set(logGaps(r.result.fires))] }).toEqual({ trades: route.trades.length, level: 99, gaps: [4] });
+        const alone = await playLine(route.ops, drops, { random: () => 0 });
+        expect(alone.trades).toBe(0);
+        expect(alone.level).toBeGreaterThan(90);
+    });
+
     test('a run with late clicks still ends at level 99', async () => {
         for (const seed of [3, 11, 27]) {
-            const r = await playLine(route.ops, drops, { late: 0.06, random: seeded(seed) });
+            const r = await playLine(route.ops, drops, { late: 0.06, random: seeded(seed), trades: route.trades, order: seeded(seed + 1) });
             expect({ seed, level: r.level, late: r.late > 0 }).toEqual({ seed, level: 99, late: true });
         }
     });

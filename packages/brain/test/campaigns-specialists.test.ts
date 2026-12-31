@@ -203,16 +203,16 @@ describe('Declarative specialist Campaign specs & manifest loading', () => {
         expect(pouchstuffed.requiredSupplies.find((s) => s.itemId === 1436)?.count).toBe(5355);
 
         const haggisflame = SPECIALIST_CAMPAIGN_BY_ACCOUNT.get('haggisflame')!;
-        expect(haggisflame.planTicks).toBe(592);
+        expect(haggisflame.planTicks).toBe(578);
         expect(haggisflame.defaultEnv).toEqual({ CAP: '900' });
         const fmCounts = new Map(haggisflame.requiredSupplies.map((r) => [r.itemId, r.count]));
         expect(fmCounts.get(1511)).toBe(2);
         expect(fmCounts.get(1521)).toBe(4);
         expect(fmCounts.get(1519)).toBe(9);
         expect(fmCounts.get(1517)).toBe(16);
-        expect(fmCounts.get(1515)).toBe(30);
-        expect(fmCounts.get(1513)).toBe(118);
-        expect(fmCounts.get(3125)).toBe(96);
+        expect(fmCounts.get(1515)).toBe(33);
+        expect(fmCounts.get(1513)).toBe(130);
+        expect(fmCounts.get(3125)).toBe(126);
 
         const retiredFletch = getSpecialistCampaignSpec('justthetip')!;
         expect(retiredFletch.status).toBe('retired');
