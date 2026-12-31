@@ -34,6 +34,8 @@ const RUNES = [556, 558, 555, 557, 559] as const;
 const TAR = { x: 3164, z: 3187 };
 const BETTY = { x: 3013, z: 3258 }, GERRANT = { x: 3013, z: 3225 }, WYDIN = { x: 3014, z: 3207 };
 const KNIFE_SPAWN = { x: 2903, z: 3148 };
+/** Five coin spawns, 18 coins, south of the Brimhaven dock (maps/m43_49.jm2). */
+const BRIMHAVEN_COINS = [{ x: 2768, z: 3198 }, { x: 2767, z: 3199 }, { x: 2765, z: 3198 }, { x: 2767, z: 3197 }, { x: 2772, z: 3197 }];
 const HARPOON_SPAWN = { x: 2605, z: 3396 }, ROACHEY = { x: 2597, z: 3400 }, DOCK = { x: 2604, z: 3416 };
 const RIVER = { x: 2566, z: 3370 };
 /** Logs that Firemaking 30 burns, and those that stay for the knife. */
@@ -45,6 +47,12 @@ export const XP_PER_FEATHER = 1_430;
 export function featherCost(count: number, stock: number, base = 1_500): number {
     let sum = 0;
     for (let i = 0; i < count; i++) sum += Math.floor(2 * Math.max(100, 1000 + 10 * Math.max(-1000, Math.min(5000, base - (stock - i)))) / 1000);
+    return sum;
+}
+/** What the guild shop pays for `count` raw fish of one kind (70% of the value, 1% less for each one sold). */
+export function saleValue(count: number, value: number): number {
+    let sum = 0;
+    for (let i = 0; i < count; i++) sum += Math.floor(value * (700 - 10 * i) / 1000);
     return sum;
 }
 /** The feathers that `coins` buy. */
@@ -121,7 +129,7 @@ export async function runIronFishing(s: Session, stop: () => boolean, cap: numbe
 
     // 1. Firemaking 30 and the tar.
     await skipTutorialFast(s, stop);
-    await dropAll(new Set([ID.axe, ID.tinderbox, ID.bread, ...RUNES]));
+    await dropAll(new Set([ID.axe, ID.tinderbox, ID.bread, ID.net, ...RUNES]));
     mark('start');
     await go(LUMBRIDGE_WEST_TREES, 'trees');
     await chop(s, BURN_LOGS + KNIFE_LOGS);
@@ -157,6 +165,7 @@ export async function runIronFishing(s: Session, stop: () => boolean, cap: numbe
     mark('runes sold');
     await go(GERRANT, 'Gerrant');
     await openShopNpc(s, /^gerrant$/i, 'Gerrant');
+    await sell([ID.net]);
     await buy(ID.rod, 1, 'fly rod');
     await s.direct({ type: 'closeShop', reason: 'SDK' });
     await go(WYDIN, 'Wydin');
@@ -196,7 +205,16 @@ export async function runIronFishing(s: Session, stop: () => boolean, cap: numbe
     await go(KNIFE_SPAWN, 'knife');
     await take(ID.knife, KNIFE_SPAWN);
     mark('knife');
-    await via([{ x: 2850, z: 3175, tol: 5 }, { x: 2800, z: 3200, tol: 5 }, { x: 2774, z: 3228, tol: 3 }]);
+    await via([{ x: 2850, z: 3175, tol: 5 }, { x: 2800, z: 3200, tol: 5 }]);
+    if (held(ID.coins) < DRAYNOR_ENTRY.fare) {
+        for (const at of BRIMHAVEN_COINS) {
+            if (held(ID.coins) >= DRAYNOR_ENTRY.fare) break;
+            await go(at, 'coin spawns');
+            await take(ID.coins, at, false);
+        }
+        mark('coin spawns');
+    }
+    await via([{ x: 2774, z: 3228, tol: 3 }]);
     await ship(/^customs officer$/i, [/journey on this ship/i, /search away/i, /^ok\.?$/i], DRAYNOR_ENTRY.ardougneDeck, 'Ardougne');
     await via([{ x: 2716, z: 3302, tol: 2 }]);
     mark('Caroline');
@@ -215,12 +233,17 @@ export async function runIronFishing(s: Session, stop: () => boolean, cap: numbe
     for (let trip = 1; feathersShort(xp(), held(ID.feather)) > 0; trip++) {
         if (trip > 8) throw Error('eight loads of fish did not pay the feathers');
         await go(DOCK, 'guild dock');
-        // The first load fills the pack. The next one holds what the last feathers cost, at about 80 coins a fish.
-        const want = trip === 1 ? 28 : Math.ceil(featherCost(feathersShort(xp(), held(ID.feather)), 1_500 - 150) / 80) + 1;
-        await runStagedFishing(driver, {
-            method: 'harpoon', amount: Math.max(1, Math.min(want, 28 - inv().length)), cap: Math.max(50, left()), maxAttempts: 1500,
-            progressTicks: 200, xpRate: 25, knife: { make1: SKILL_MULTI3_MAKE1_A },
-        });
+        // A load ends when it pays the feathers that are short, or when the pack is full.
+        const paid = () => held(ID.coins) + saleValue(held(ID.rawSwordfish), 200) + saleValue(held(ID.rawTuna), 100)
+            >= featherCost(feathersShort(xp(), held(ID.feather)), trip === 1 ? 1_500 : 1_350);
+        while (inv().length < 28 && !paid()) {
+            const short = featherCost(feathersShort(xp(), held(ID.feather)), trip === 1 ? 1_500 : 1_350) - held(ID.coins)
+                - saleValue(held(ID.rawSwordfish), 200) - saleValue(held(ID.rawTuna), 100);
+            await runStagedFishing(driver, {
+                method: 'harpoon', amount: Math.max(1, Math.min(Math.floor(short / 140), 28 - inv().length)), cap: Math.max(50, left()),
+                maxAttempts: 1500, progressTicks: 200, xpRate: 25, knife: { make1: SKILL_MULTI3_MAKE1_A },
+            });
+        }
         mark(`load ${trip}`);
         await go(ROACHEY, 'Roachey');
         await openShopNpc(s, /^roachey$/i, 'Roachey');
@@ -240,9 +263,9 @@ export async function runIronFishing(s: Session, stop: () => boolean, cap: numbe
     }
 
     // 5. The river.
+    await dropAll(new Set([ID.coins, ID.knife, ID.logs, ID.rod, ID.feather]));
     await go(RIVER, 'river');
     mark('river');
-    await dropAll(new Set([ID.coins, ID.knife, ID.logs, ID.rod, ID.feather]));
     await runStagedFishing(driver, {
         method: 'fly', amount: 3000, untilLevel: 99, cap: Math.max(200, left()), maxAttempts: 2500, progressTicks: 420, xpRate: 25,
         knife: { make1: SKILL_MULTI3_MAKE1_A, drop: true },
