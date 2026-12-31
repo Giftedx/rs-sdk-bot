@@ -263,7 +263,7 @@ const knockoutCase = (key: string, feud = FEUD_POCKETS, blackjack = 4599): Bench
 });
 const marketFighter = (i: number): SaveConfig => ({
     position: { x: 2660 + 4 * i, z: 3307, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99 }, varps: { 173: 1 },
-    equipment: [{ id: 4151, count: 1, slot: 3 }], inventory: Array.from({ length: 5 }, () => ({ id: 385, count: 1 })),
+    equipment: [{ id: 1333, count: 1, slot: 3 }], inventory: Array.from({ length: 5 }, () => ({ id: 385, count: 1 })),
 });
 /** The supplier, the two fighters of the market and the four helpers of Pollnivneach, each where he logs in. */
 export const knockoutHelperSaves = (): SaveConfig[] => [
