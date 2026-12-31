@@ -165,4 +165,25 @@ export const SPECIALIST_GATHERING_EXTERNAL_CASES: BenchCase[] = [
     externalCase('cooking', COOKING_SPECIALIST_SUPPLIES, /\bticks=(\d+)/, true),
     externalCase('woodcutting', WOODCUTTING_SPECIALIST_SUPPLIES, /\bticks=(\d+)/),
     externalCase('woodcutting', WOODCUTTING_SPECIALIST_SUPPLIES, /\bticks=(\d+)/, true),
+    // Oaks in the low Wilderness with a helper that throws knives (oak-beat.ts). "short" proves the timer, "full" goes from 1 to 99 there.
+    ...(['short', 'full'] as const).map((mode): BenchCase => ({
+        key: `extra:wood-knife-beat-${mode}`,
+        script: 'scripts/measure/wood-knife-beat.ts',
+        preset: 'fresh_lumbridge',
+        presetConfig: {
+            position: { x: 3010, z: 3537, level: 0 },
+            skills: { Prayer: 40, ...(mode === 'short' ? { Woodcutting: 62 } : {}) },
+            inventory: expandSupplyInventory({ 1359: 1, 946: 1, 1511: 1, 841: 1, 2434: 12 }),
+        },
+        scriptArgs: ['{bot:b}', ...(mode === 'short' ? ['ROLLS=50', 'CAP=250', 'BEAT_TRACE=250'] : ['BEAT_TRACE=3200'])],
+        companions: [{
+            suffix: 'b',
+            preset: 'fresh_lumbridge',
+            presetConfig: { position: { x: 3008, z: 3537, level: 0 }, skills: { Prayer: 40 }, inventory: [{ id: 864, count: 2_000 }] },
+        }],
+        engineEnv: { SIM_LIVE_CROWD: '1' },
+        pass: stdout => /^RESULT ok /m.test(stdout),
+        timeoutMs: 600_000,
+        output: /\bbeatTicks=(\d+)/,
+    })),
 ];
