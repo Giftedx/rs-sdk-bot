@@ -1,0 +1,62 @@
+// Usage: bun scripts/companion-caster.ts <helper> <miner> [post] [cap] [stopFile]   or   bun scripts/companion-caster.ts <helper> --prepare
+// The helper of an iron run at the hobgoblin mine (packages/workers/src/gather/iron-beat-run.ts). A new account does it: its combat level must
+// stay at 34 or lower to reach a level 3 miner, so it trains no combat skill but Magic.
+// --prepare: start in Lumbridge with the kit and an amulet of glory in the pack, go to the mine, wait until no monster hunts the helper, and log
+// out there. The save keeps that state.
+// Without --prepare the helper logs in at that place and casts for the miner until the miner leaves, the cap or the stop file.
+import { existsSync } from 'node:fs';
+import { finish, openBot } from '../packages/core/src/bot';
+import type { Session } from '../packages/core/src/inprocess';
+import { waitTicks } from '../packages/core/src/ticks';
+import { answerCaster, IronBeatCaster, MEET, settleCaster } from '../packages/workers/src/gather/iron-beat-run';
+import { rubTeleport, walkWaypointsSafe } from './gathering-specialist-lib';
+
+const GLORY_IDS = [1712, 1710, 1708, 1706];
+
+export async function wearCasterArmour(s: Session): Promise<void> {
+    for (const item of s.sdk.getInventory().filter(i => /^bronze (platebody|platelegs|full helm|kiteshield)$/i.test(i.name))) {
+        const op = item.optionsWithIndex?.find(o => /^(wield|wear)$/i.test(o.text))?.opIndex;
+        if (op !== undefined) await s.direct({ type: 'useInventoryItem', slot: item.slot, optionIndex: op, reason: 'SDK' });
+    }
+    await waitTicks(s, 2);
+}
+
+export async function prepareCaster(s: Session, stop: () => boolean): Promise<void> {
+    await wearCasterArmour(s);
+    if ((s.sdk.getState()?.player?.worldZ ?? 0) < 3520) {
+        await rubTeleport(s, GLORY_IDS, 1, p => p.worldX >= 3070 && p.worldX <= 3110 && p.worldZ >= 3480 && p.worldZ <= 3515, stop);
+        await walkWaypointsSafe(s, [[3112, 3560, 4], [3126, 3650, 4], [3133, 3745, 1]], stop);
+    }
+    await settleCaster(s, stop);
+}
+
+async function run([helper, miner, , cap = '6000', stopFile]: string[]): Promise<void> {
+    if (!helper || !miner) throw Error('usage: bun scripts/companion-caster.ts <helper> <miner>|--prepare [post] [cap] [stopFile]');
+    let stopped = false;
+    const s = await openBot(helper, { onStop: async () => { stopped = true; } });
+    const t0 = s.tick();
+    const stop = () => stopped || s.tick() - t0 >= Number(cap) || existsSync(`.practice/stop-${helper}`) || (!!stopFile && existsSync(stopFile));
+    if (miner === '--prepare') {
+        await prepareCaster(s, stop);
+        const p = s.sdk.getState()?.player;
+        return finish([s], !stop(), `helper ready at ${p?.worldX},${p?.worldZ}`);
+    }
+    // A rehearsal starts from a new save, so the helper does the wait itself when it does not stand at the mine.
+    if (process.env.CASTER_SETTLE === '1') await prepareCaster(s, stop);
+    const caster = new IronBeatCaster(s, miner);
+    const close = await answerCaster(miner, () => void caster.cast());
+    const p = s.sdk.getState()?.player;
+    console.log(`COMPANION_READY ${JSON.stringify({ role: 'caster', name: s.name, at: { x: p?.worldX, z: p?.worldZ, level: p?.level } })}`);
+    let seen = -1, inMine = false;
+    try {
+        while (!stop() && !(inMine && s.tick() - seen > 60)) {
+            const t = caster.target();
+            if (t) { seen = s.tick(); inMine ||= t.x < MEET.x - 10; }
+            await caster.step();
+            await waitTicks(s, 1);
+        }
+    } finally { close(); }
+    await finish([s], inMine, `casts=${caster.casts} magic=${s.sdk.getSkill('Magic')?.baseLevel} combat=${s.sdk.getState()?.player?.combatLevel}`);
+}
+
+if (import.meta.main) await run(process.argv.slice(2));

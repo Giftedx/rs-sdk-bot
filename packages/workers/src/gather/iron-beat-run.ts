@@ -1,0 +1,322 @@
+// Iron at the hobgoblin mine (Wilderness level 31) with a helper player that casts on the miner. The rule is in iron-beat.ts.
+// The miner sends a signal for each cast, because both must act on one server tick. The helper runs in the same process (bench) or in its own
+// process on the same PC (scripts/companion-caster.ts).
+import { createSocket } from 'node:dgram';
+import type { Session } from '../../../core/src/inprocess';
+import { componentId } from '../../../core/src/logout';
+import { RETALIATE_OFF, RETALIATE_ON } from '../../../core/src/retaliate';
+import { waitTicks, waitUntil } from '../../../core/src/ticks';
+import { CAST_TICKS, IronBeatPlan, type Spot } from './iron-beat';
+
+export const IRON_BEAT_ROCKS: readonly Spot[] = [[3099, 3765], [3099, 3766], [3099, 3767], [3099, 3768], [3100, 3765], [3100, 3766], [3101, 3765], [3101, 3768]]
+    .map(([x, z]) => ({ x: x!, z: z! }));
+/** The miner takes its first cast at MEET, where no monster comes. Row 3767 is clear from there to START, so the helper sees the miner all the way. */
+export const MEET: Spot = { x: 3126, z: 3767 }, START: Spot = { x: 3100, z: 3767 };
+/** CAST_FROM is 7 tiles from the last rock, the reach of a shortbow: the miner turns to the helper after a hit and does not walk. */
+export const MEET_FROM: Spot = { x: 3117, z: 3767 }, CAST_FROM: Spot = { x: 3107, z: 3767 };
+const EAST: Spot = { x: 3139, z: 3760 };
+const KNIFE = 946, LOG = 1511, IRON_ORE = 440, IRON_ROCKS = [2092, 2093], AIR_RUNE = 556, MIND_RUNE = 558, FOOD = [385, 379, 361];
+/** npc_check_notcombat and the hunt: a monster may start a fight on the 8th tick after the last cast. */
+const LOCK_TICKS = 7;
+const AFK_COUNT = 1_000;
+
+const pos = (s: Session): Spot | undefined => {
+    const p = s.sdk.getState()?.player;
+    return p ? { x: p.worldX, z: p.worldZ } : undefined;
+};
+const cheb = (a: Spot, b: Spot) => Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z));
+const slotOf = (s: Session, id: number) => s.sdk.getInventory().find(i => i.id === id)?.slot;
+const go = (s: Session, to: Spot, running = true) => s.direct({ type: 'walkTo', x: to.x, z: to.z, running, reason: 'SDK' });
+async function retaliate(s: Session, on: boolean): Promise<void> {
+    if (s.sdk.getState()?.autoRetaliateEnabled !== on) await s.direct({ type: 'clickComponent', componentId: on ? RETALIATE_ON : RETALIATE_OFF, reason: 'SDK' });
+}
+
+/**
+ * Player.ts updateAfkZones: the server keeps the last two squares of 21 tiles. A player inside them for 1,000 ticks is not hunted by monsters.
+ * A tile outside both makes a new square around itself and starts the count again. The save keeps the squares and the count over a logout.
+ */
+export class AfkSquares {
+    squares: Spot[] = [];
+    count = 0;
+    step(at: Spot): void {
+        this.count = Math.min(AFK_COUNT, this.count + 1);
+        if (this.holds(at)) return;
+        this.squares = [{ x: at.x, z: at.z }, ...this.squares.slice(0, 1)];
+        this.count = 0;
+    }
+    holds(at: Spot): boolean { return this.squares.some(c => cheb(c, at) <= 10); }
+    get last(): Spot | undefined { return this.squares[0]; }
+}
+
+/** The tile 11 steps from the last square's centre from which MEET_FROM is 11 steps too, or undefined. */
+export function squareStep(last: Spot): Spot | undefined {
+    if (last.x < MEET_FROM.x + 11 || last.x > MEET_FROM.x + 22) return undefined;
+    const x = MEET_FROM.x + 11;
+    return [last.z - 11, last.z + 11].map(z => ({ x, z })).filter(s => Math.abs(s.z - MEET_FROM.z) <= 8)
+        .sort((a, b) => Math.abs(a.z - MEET_FROM.z) - Math.abs(b.z - MEET_FROM.z))[0];
+}
+
+/** Waits near the mine until no monster hunts the helper, and leaves it at MEET_FROM. The helper comes from the east side of the mine. */
+export async function settleCaster(s: Session, stop: () => boolean, log: (line: string) => void = console.log): Promise<void> {
+    // The save can hold older squares, but a teleport or the first login makes a new one, and two walks of 24 tiles replace both.
+    const afk = new AfkSquares();
+    let seen = -1;
+    const off = s.onTick(() => { const p = pos(s); if (p && s.tick() !== seen) { seen = s.tick(); afk.step(p); } });
+    const reach = async (to: Spot, running: boolean) => {
+        for (let i = 0; i < 6 && !stop(); i++) {
+            await go(s, to, running);
+            if (await waitUntil(s, () => cheb(pos(s) ?? MEET, to) === 0 || stop(), { timeoutTicks: 12 })) break;
+        }
+        return cheb(pos(s) ?? MEET, to) === 0;
+    };
+    try {
+        await retaliate(s, false);
+        for (let tries = 0; tries < 8 && !stop(); tries++) {
+            // Two squares far from the last ones first, so the next squares are known. Then one step of 11 tiles for each square.
+            await reach({ x: EAST.x + 24, z: EAST.z - 12 }, true);
+            await reach({ x: EAST.x - tries, z: EAST.z }, true);
+            const from = afk.last, mid = from && squareStep(from);
+            if (!from || !mid) { log(`CASTER squares again: last=${JSON.stringify(from)}`); continue; }
+            await s.direct({ type: 'clickComponent', componentId: 152, reason: 'SDK' });
+            const placed = await reach(from, false) && await reach(mid, false) && cheb(afk.last!, mid) === 0 && await reach(MEET_FROM, false) && cheb(afk.last!, MEET_FROM) === 0;
+            await s.direct({ type: 'clickComponent', componentId: 153, reason: 'SDK' });
+            if (!placed) { log(`CASTER squares again: ${JSON.stringify(afk.squares)}`); continue; }
+            const wait = { x: mid.x + 5, z: mid.z };
+            await reach(wait, true);
+            log(`CASTER waits at ${wait.x},${wait.z} squares=${JSON.stringify(afk.squares)}`);
+            for (let i = 0; afk.count < AFK_COUNT && i < 1_200 && !stop(); i++) { await eat(s); await waitTicks(s, 1); }
+            if (afk.count >= AFK_COUNT && await reach(MEET_FROM, true)) return;
+        }
+        throw Error('the helper found no quiet square');
+    } finally { if (typeof off === 'function') off(); }
+}
+
+async function eat(s: Session): Promise<void> {
+    const hp = s.sdk.getSkill('Hitpoints');
+    const food = s.sdk.getInventory().find(i => FOOD.includes(i.id));
+    if (hp && food && hp.level <= Math.min(6, hp.baseLevel - 1)) await s.direct({ type: 'useInventoryItem', slot: food.slot, optionIndex: 1, reason: 'SDK' });
+}
+
+/** The helper: it protects the miner on the way in and casts on each signal. Without a signal it casts before a monster can start a fight. */
+export class IronBeatCaster {
+    casts = 0;
+    private castTick = -99;
+    private xp = 0;
+    private landed = false;
+    private readonly spell = componentId('magic:wind_strike');
+
+    constructor(readonly s: Session, readonly miner: string) { this.xp = s.sdk.getSkillXp('Magic') ?? 0; }
+
+    target() { return this.s.sdk.getState()?.nearbyPlayers.find(p => p.name.toLowerCase() === this.miner.toLowerCase()); }
+
+    /** One cast. A cast from more than 9 tiles moves the helper out of its squares, and then the monsters hunt it again. */
+    cast(): boolean {
+        const t = this.target(), at = pos(this.s), n = this.s.tick();
+        if (!t || !at || n + 1 < this.castTick + CAST_TICKS || cheb(t, at) > 9 || Math.abs(t.z - MEET.z) > 2) return false;
+        this.castTick = n + 1;
+        this.casts++;
+        void this.s.direct({ type: 'spellOnPlayer', playerIndex: t.index, spellComponent: this.spell, reason: 'SDK' });
+        return true;
+    }
+
+    /** One tick without a signal. */
+    async step(): Promise<void> {
+        const t = this.target(), at = pos(this.s), n = this.s.tick(), xp = this.s.sdk.getSkillXp('Magic') ?? 0;
+        if (!at) return;
+        if (xp > this.xp) { this.xp = xp; this.landed = true; }
+        await eat(this.s);
+        const settled = !!t && t.x <= START.x + 1 && at.x === CAST_FROM.x;
+        if (n + 1 >= this.castTick + (settled ? LOCK_TICKS : CAST_TICKS) && this.cast()) return;
+        const post = this.landed ? CAST_FROM : MEET_FROM;
+        if (n > this.castTick && cheb(at, post) > 0) await go(this.s, post);
+    }
+}
+
+/** The port on this PC for the signals to the helper of one miner. */
+export function casterPort(miner: string): number {
+    let h = 0;
+    for (const c of miner.toLowerCase()) h = (h * 31 + c.charCodeAt(0)) % 3_000;
+    return 42_000 + h;
+}
+export interface CasterLink { cast(): void; close(): void }
+export function dialCaster(miner: string): CasterLink {
+    const socket = createSocket('udp4'), port = casterPort(miner);
+    socket.on('error', () => {});
+    socket.unref();
+    return { cast: () => socket.send('cast', port, '127.0.0.1', () => {}), close: () => socket.close() };
+}
+export async function answerCaster(miner: string, onCast: () => void): Promise<() => void> {
+    const socket = createSocket('udp4');
+    socket.on('message', m => { if (m.toString() === 'cast') onCast(); });
+    await new Promise<void>((ok, bad) => { socket.once('error', bad); socket.bind(casterPort(miner), '127.0.0.1', ok); });
+    return () => socket.close();
+}
+
+/** After level 99 the miner runs away from the monsters and the helper, because a player in a fight cannot log out. */
+export async function leaveMine(s: Session): Promise<void> {
+    for (let i = 0; i < 4 && (pos(s)?.x ?? MEET.x) < MEET.x; i++) {
+        await go(s, { x: MEET.x + 8, z: MEET.z });
+        await waitUntil(s, () => (pos(s)?.x ?? 0) >= MEET.x, { timeoutTicks: 20 });
+    }
+}
+
+/** The miner's bow sets the length of the retaliation: a shortbow on rapid gives 1 tick. */
+export async function readyMiner(s: Session): Promise<void> {
+    const bow = s.sdk.getInventory().find(i => /^shortbow$/i.test(i.name));
+    const wield = bow?.optionsWithIndex?.find(o => /^wield$/i.test(o.text))?.opIndex;
+    if (bow && wield !== undefined) {
+        await s.direct({ type: 'useInventoryItem', slot: bow.slot, optionIndex: wield, reason: 'SDK' });
+        await waitTicks(s, 1);
+    }
+    await s.direct({ type: 'setCombatStyle', style: 1, reason: 'SDK' });
+    await retaliate(s, true);
+}
+
+/** From MEET to the first tile, after the first hit of the helper. */
+export async function enterMine(s: Session, stop: () => boolean): Promise<boolean> {
+    const met = await waitUntil(s, () => s.sdk.getState()?.player?.combat?.targetType === 'player' || stop(), { timeoutTicks: 40 });
+    if (!met || stop()) return false;
+    for (let i = 0; i < 5 && !stop(); i++) {
+        await go(s, START);
+        if (await waitUntil(s, () => cheb(pos(s) ?? MEET, START) === 0 || stop(), { timeoutTicks: 16 })) break;
+    }
+    return cheb(pos(s) ?? MEET, START) === 0;
+}
+
+export interface IronBeatOptions {
+    readonly stop: () => boolean;
+    readonly done: (made: number) => boolean;
+    /** Undefined: the knife sets each roll. */
+    readonly link?: CasterLink;
+    readonly trace?: number;
+    readonly respawn?: number;
+}
+export interface IronBeatResult { made: number; ticks: number; rate: number; misses: number; pairs: number; flips: number; damage: number; minHp: number; gaps: Record<number, number>; backs: Record<number, number> }
+
+export async function runIronBeat(s: Session, o: IronBeatOptions): Promise<IronBeatResult> {
+    const ROCKS = IRON_BEAT_ROCKS, begin = s.tick(), makeOne = componentId('skill_multi3:make1_a');
+    let respawn = o.respawn ?? 13, plan = new IronBeatPlan(ROCKS, respawn);
+    const back = ROCKS.map(() => -Infinity), wasUp = ROCKS.map(() => true), downAt = ROCKS.map(() => -Infinity);
+    const dropAt = new Map<number, number>(), gaps: Record<number, number> = {}, backs: Record<number, number> = {};
+    // `delay` is the tick on which %action_delay lets a click roll. A click goes out one tick before.
+    let delay = -Infinity, last = begin, clickAt = Infinity, walkEnd = -Infinity, first = -1;
+    let made = 0, damage = 0, misses = 0, pairs = 0, minHp = 99, flips = 0;
+    let silent = 0, silentAt = -Infinity;
+    let lead: 1 | 2 = 1, facing = s.sdk.getState()?.player?.combat?.targetType === 'player', waitTo = -99, castTick = begin - 1;
+    let lastXp = s.sdk.getSkillXp('Mining') ?? 0;
+
+    while (!o.stop() && !o.done(made)) {
+        const n = s.tick(), st = s.sdk.getState(), at = pos(s);
+        if (!st || !at) { await waitTicks(s, 1); continue; }
+        const locs = ROCKS.map(r => st.nearbyLocs.find(l => l.x === r.x && l.z === r.z && IRON_ROCKS.includes(l.id)));
+        ROCKS.forEach((_, i) => {
+            const up = !!locs[i];
+            if (wasUp[i] && !up) { downAt[i] = n; back[i] = n + respawn; }
+            if (!wasUp[i] && up) {
+                const took = n - downAt[i]!;
+                if (took > 0 && took < 40) {
+                    backs[took] = (backs[took] ?? 0) + 1;
+                    // The number of players online sets the time of each rock (player_count.rs2).
+                    if (took !== respawn && took >= 8 && took <= 20) { respawn = took; plan = new IronBeatPlan(ROCKS, respawn); }
+                }
+                back[i] = -Infinity;
+            }
+            if (!up && back[i]! <= n) back[i] = n + 1;
+            wasUp[i] = up;
+        });
+        const xp = s.sdk.getSkillXp('Mining') ?? 0;
+        let ore = false, failed = false;
+        if (n >= clickAt) {
+            if (xp > lastXp) {
+                ore = true;
+                made++;
+                if (first < 0) first = n;
+                else { gaps[n - last] = (gaps[n - last] ?? 0) + 1; if (n - last === 2) pairs++; }
+                last = n;
+            } else {
+                misses++;
+                // A swing without ore was a roll. Without a swing the delay was over, and the click set a full swing of 2 ticks.
+                if (st.gameMessages?.some(m => m.tick === n && /swing your pick/i.test(m.text))) failed = true;
+                else delay = n + 2;
+            }
+            clickAt = Infinity;
+        }
+        lastXp = xp;
+        // The miner turns to the helper on the tick of the hit. With the delay over, the hit sets the delay to the next tick.
+        const face = st.player?.combat?.targetType === 'player', hit = face && !facing;
+        facing = face;
+        if (hit) {
+            silent = 0;
+            const now: 1 | 2 = n === castTick ? 1 : n === castTick + 1 ? 2 : lead;
+            if (now !== lead) flips++;
+            lead = now;
+            castTick = n + 1 - lead;
+        } else if (lead === 2 && n === castTick + 1 && n === waitTo) { lead = 1; flips++; }
+        if (hit && delay < n && !ore) delay = n + 1;
+        for (const e of st.combatEvents ?? []) if (e.type === 'damage_taken' && e.tick === n) damage += e.damage;
+        minHp = Math.min(minHp, s.sdk.getSkill('Hitpoints')?.level ?? 99);
+
+        const acts: Promise<unknown>[] = [];
+        const send = (a: Record<string, unknown>) => acts.push(s.direct({ ...a, reason: 'SDK' } as never));
+        const pack = s.sdk.getInventory();
+        const drop = (most: number) => {
+            for (const i of pack.filter(i => (i.id === IRON_ORE || /^uncut /i.test(i.name)) && n - (dropAt.get(i.slot) ?? -9) >= 3).slice(0, most)) {
+                dropAt.set(i.slot, n);
+                send({ type: 'dropItem', slot: i.slot });
+            }
+        };
+        // Three casts without a hit: the helper is gone or behind. The knife sets the rolls, and each 60 ticks one cast tries again.
+        if (silent >= 3 && n - silentAt >= 60) silent = 2;
+        const castAt = o.link && silent < 3 ? castTick + CAST_TICKS : Infinity;
+        const cast = () => { o.link!.cast(); castTick = n + 1; silent++; silentAt = n; };
+        const beside = (r: Spot) => Math.abs(r.x - at.x) + Math.abs(r.z - at.z) === 1;
+        let note = '';
+        if (delay === n + 1 && n >= walkEnd) {
+            const i = ROCKS.map((_, i) => i).filter(i => locs[i] && beside(ROCKS[i]!)).sort((a, b) => downAt[a]! - downAt[b]!)[0];
+            if (i !== undefined) {
+                const loc = locs[i]!;
+                if (pack.length >= 26) drop(1);
+                send({ type: 'interactLoc', x: loc.x, z: loc.z, locId: loc.id, optionIndex: loc.optionsWithIndex.find(o => /^mine$/i.test(o.text))?.opIndex ?? 1 });
+                clickAt = n + 1;
+                facing = false;
+                note = ` click ${loc.x},${loc.z}`;
+                if (o.link && lead === 2) {
+                    // The helper plays after the miner: its cast goes out with the click, and its hit comes on the tick after the roll.
+                    const then = [...back];
+                    then[i] = n + 1 + respawn;
+                    if (plan.next(n + 1, at, then, 4, castAt, 2)?.hit) { cast(); waitTo = n + 2; note += ' cast2'; }
+                }
+            }
+        } else if (delay <= n) {
+            const from = failed || ore ? n : Math.max(last, n - 1);
+            const next = plan.next(from, at, back, 4, lead === 1 && from === n ? castAt : Infinity, 1);
+            if (next?.hit) { cast(); waitTo = n + 2; drop(3); note = ' cast1'; }
+            else if (waitTo > n) { drop(2); note = ' wait'; }
+            else if (next) {
+                const steps = plan.stepsFrom(at).get(`${next.stand.x},${next.stand.z}`) ?? 0, cut = next.roll - n <= 3;
+                if (steps > 0) {
+                    send({ type: 'walkTo', x: next.stand.x, z: next.stand.z, running: true });
+                    walkEnd = n + Math.ceil(steps / 2);
+                }
+                const knife = slotOf(s, KNIFE), log = slotOf(s, LOG);
+                if (cut && knife !== undefined && log !== undefined) {
+                    send({ type: 'useItemOnItem', sourceSlot: knife, targetSlot: log });
+                    send({ type: 'clickComponent', componentId: makeOne });
+                    delay = n + 3;
+                }
+                if (cut || failed) send({ type: 'closeModal' });
+                if (!cut) drop(2);
+                note = ` go ${next.stand.x},${next.stand.z} r=${next.roll}`;
+            }
+        } else drop(2);
+        // A cast at least each 7 ticks holds the monsters off the miner.
+        if (o.link && n + 1 >= castTick + LOCK_TICKS) { cast(); note += ' guard'; }
+        if (n - begin < (o.trace ?? 0)) console.log(`BEAT ${n - begin} p=${at.x},${at.z} ${ore ? 'ORE' : failed ? 'FAIL' : '-'}${hit ? ' HIT' : ''} L${lead} d=${delay - n} up=${locs.map(u => (u ? 1 : 0)).join('')} made=${made}${note} ${(st.gameMessages ?? []).filter(m => m.tick === n).map(m => m.text).join('|')}`);
+        await Promise.all(acts);
+        await waitTicks(s, 1);
+    }
+    return { made, ticks: s.tick() - begin, rate: (last - first) / Math.max(1, made - 1), misses, pairs, flips, damage, minHp, gaps, backs };
+}
+
+/** The pack of the helper: runes for one run, bronze armour (magic attack -65) and food for the wait. */
+export const CASTER_KIT: Readonly<Record<number, number>> = { [AIR_RUNE]: 700, [MIND_RUNE]: 700, 1117: 1, 1075: 1, 1155: 1, 1189: 1, [FOOD[0]!]: 10 };
