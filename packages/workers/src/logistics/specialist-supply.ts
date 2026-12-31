@@ -1583,7 +1583,12 @@ export async function runSpecialistServe(args: readonly string[], env: Record<st
 
     if (plan.name === 'smithing') await preloadRelay();
     // This holder walks to the next trade while the clock of the specialist runs.
-    if (plan.legs.length > 1) await warmRoutePlans(plan.legs.flatMap((leg, i) => [...(i ? [[bankTile, leg.handoff] as const] : []), [leg.handoff, bankTile] as const]));
+    if (plan.legs.length > 1) {
+        const trips = plan.legs.flatMap((leg, i) => i ? [[plan.legs[i - 1]!.handoff, leg.bank] as const, [leg.bank, leg.handoff] as const] : [[leg.handoff, leg.bank] as const]);
+        await warmRoutePlans(trips);
+        // The kit has a ring of dueling, and the planner then compares its teleports too.
+        await warmRoutePlans(trips, ['ring_of_dueling_8']);
+    }
     const s = await openBot(holder);
     const stop = () => stopFile();
     try {
