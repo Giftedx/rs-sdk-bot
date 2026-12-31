@@ -465,7 +465,7 @@ export const SPECIALIST_GATHERING_EXTERNAL_CASES: BenchCase[] = [
         script: 'scripts/agility-specialist.ts',
         preset: 'fresh_lumbridge',
         presetConfig: FRESH_TUTORIAL_START,
-        scriptArgs: ['AGI_ROUTE=solo', 'AGI_PIPE_ALIGN=1', 'CAP=6500'],
+        scriptArgs: ['AGI_ROUTE=solo', 'AGI_PIPE_ALIGN=1', 'CAP=7400'],
         solo: true,
         pass: specialistPass,
         timeoutMs: 1_200_000,

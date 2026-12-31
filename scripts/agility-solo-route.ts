@@ -176,6 +176,8 @@ async function earnCoinsInLumbridge(s: Session, tools: SoloTools, stop: () => bo
     if (countById(s.sdk.getInventory(), SOLO_ITEMS.bronzeSword) > 0) {
         await tools.wearItem(s, SOLO_ITEMS.bronzeSword);
     }
+    // The cake stall needs Thieving 5. Two men stand beside the first tile in Lumbridge, and none near the stall.
+    if ((s.sdk.getSkill('Thieving')?.baseLevel ?? 1) < 5) await thieveMenTo5(s, tools, stop);
     if (countById(s.sdk.getInventory(), SOLO_ITEMS.knife) < 1) {
         await tools.walkNear(s, SOLO_TILES.knifeSpawn, 1, 80, { stop });
         if (!await takeGroundItem(s, SOLO_ITEMS.knife, SOLO_TILES.knifeSpawn, 150, stop)) {
@@ -241,7 +243,7 @@ async function travelMainlandToBrimhaven(s: Session, tools: SoloTools, stop: () 
     if (soloRegionOf(p) === 'ardougne') {
         // Emergency coin recovery after a mid-arena restock if boat fare is short: pickpocket Ardougne Men (3 gp each).
         if (countById(s.sdk.getInventory(), SOLO_ITEMS.coins) < SOLO_COINS.boatFare) {
-            await thieveArdougneMen(s, tools, () => countById(s.sdk.getInventory(), SOLO_ITEMS.coins) >= SOLO_COINS.boatFare, stop);
+            await pickMenPockets(s, tools, SOLO_TILES.ardougneMen, () => countById(s.sdk.getInventory(), SOLO_ITEMS.coins) >= SOLO_COINS.boatFare, stop);
         }
         await tools.walkNear(s, SOLO_TILES.ardougneDock, 2, 160, { stop });
         await sailShip(s, /^captain barnaby$/i, [/^yes please/i], SOLO_TILES.brimhavenDeck, SAILOR_PLAN, stop);
@@ -601,10 +603,6 @@ async function runBrimhavenTo52(s: Session, tools: SoloTools, stop: () => boolea
     let lastHintAt = s.tick();
     let eligible = false;
     let pillarsTagged = 0;
-    const tagMsgWatch = gameTextWatch(
-        () => s.sdk.getState()?.gameMessages,
-        /more than one pillar|tag the next|received an Agility Arena Ticket|only get one ticket at a time/i,
-    );
     const toGrid = (wx = s.sdk.getState()!.player!.worldX, wz = s.sdk.getState()!.player!.worldZ) => brimhavenGridOf(wx, wz);
 
     const logArena = (force = false) => {
@@ -681,18 +679,28 @@ async function runBrimhavenTo52(s: Session, tools: SoloTools, stop: () => boolea
             if (pillar && pillar.reachable !== false && (onBrimhavenPlatform(p, tg.gx, tg.gz) || pillar.distance <= 3)) {
                 const tBefore = countById(s.sdk.getInventory(), SOLO_ITEMS.ticket);
                 const cantReach = gameTextWatch(() => s.sdk.getState()?.gameMessages, /can't reach that/i);
-                tagMsgWatch();
+                let failed = false;
+                // A level-up box is also an open box, so only the text of the pillar counts as a tag.
+                const pillarBox = () => {
+                    const box = s.sdk.getState()?.dialog;
+                    return !!box?.isOpen && /pillar|agility arena ticket/i.test(JSON.stringify(box));
+                };
+                // A watch stays true after its first hit, so each click needs a new one.
+                const tagMsgWatch = gameTextWatch(
+                    () => s.sdk.getState()?.gameMessages,
+                    /more than one pillar|tag the next|received an Agility Arena Ticket|only get one ticket at a time/i,
+                );
                 await s.direct({ type: 'interactLoc', x: pillar.x, z: pillar.z, locId: pillar.id, optionIndex: 1, reason: 'SDK' });
                 const tagged = await waitUntil(
                     s,
                     () => countById(s.sdk.getInventory(), SOLO_ITEMS.ticket) > tBefore
                         || tagMsgWatch()
-                        || !!s.sdk.getState()?.dialog?.isOpen
-                        || cantReach(),
+                        || pillarBox()
+                        || (failed ||= cantReach()),
                     { timeoutTicks: 8 },
                 );
                 if (s.sdk.getState()?.dialog?.isOpen) await s.direct({ type: 'closeModal', reason: 'SDK' });
-                if (tagged && !cantReach()) {
+                if (tagged && !failed) {
                     taggedHint = hintKey;
                     pillarsTagged++;
                     eligible = true;
@@ -789,8 +797,8 @@ async function travelKaramjaToArdougne(s: Session, tools: SoloTools, stop: () =>
     );
 }
 
-async function thieveArdougneMen(s: Session, tools: SoloTools, done: () => boolean, stop: () => boolean): Promise<void> {
-    await tools.walkNear(s, { x: 2662, z: 3305, level: 0 }, 3, 60, { stop });
+async function pickMenPockets(s: Session, tools: SoloTools, at: { x: number; z: number; level: number }, done: () => boolean, stop: () => boolean): Promise<void> {
+    await tools.walkNear(s, at, 3, 160, { stop });
     const stunWatch = () => gameTextWatch(() => s.sdk.getState()?.gameMessages, /you've been stunned/i);
     let stunned = stunWatch();
     let stunUntil = -1;
@@ -820,7 +828,8 @@ async function thieveArdougneMen(s: Session, tools: SoloTools, done: () => boole
 }
 
 async function thieveMenTo5(s: Session, tools: SoloTools, stop: () => boolean): Promise<void> {
-    await thieveArdougneMen(s, tools, () => (s.sdk.getSkill('Thieving')?.baseLevel ?? 1) >= 5, stop);
+    const at = soloRegionOf(s.sdk.getState()!.player!) === 'ardougne' ? SOLO_TILES.ardougneMen : SOLO_TILES.lumbridgeMen;
+    await pickMenPockets(s, tools, at, () => (s.sdk.getSkill('Thieving')?.baseLevel ?? 1) >= 5, stop);
 }
 
 async function stockCakesAtArdougne(s: Session, tools: SoloTools, stop: () => boolean): Promise<void> {
@@ -851,7 +860,7 @@ async function pullArdyLeverAndEnterWildy(s: Session, tools: SoloTools, watch: W
     }
     await tools.walkNear(s, SOLO_TILES.ardyLever, 1, 100, { stop });
     const combat = (s.sdk.getState()?.player as { combatLevel?: number } | undefined)?.combatLevel ?? 3;
-    const hunters = watch ? watch.wayHunters(s.sdk.getState() as never, combat) : [];
+    const hunters = watch ? watch.hunters(s.sdk.getState() as never, combat) : [];
     if (hunters.length > 0) return hunters;
     for (let t = 0; t < 40 && !stop() && (s.sdk.getState()?.player?.worldZ ?? 0) < 3800; t++) {
         const dlg = s.sdk.getDialog();

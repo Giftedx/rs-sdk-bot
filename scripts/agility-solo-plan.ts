@@ -866,13 +866,13 @@ export const SOLO_EAT_ORDER: readonly number[] = [
  * Expected net HP loss over 67.24 laps (52 -> 99): ~28 HP obstacle fails (wilderness_course.rs2:106,135,161)
  * + ~70 HP Skeleton hits (all.npc:2301, max hit 3) - ~47 HP natural regen = ~51 HP net (~3x safety buffer).
  */
-export const SOLO_WILDY_FOOD_TARGET_HP = 150;
+export const SOLO_WILDY_FOOD_TARGET_HP = 84;
 /**
  * Target carried HP stolen at East Ardougne Baker's Stall BEFORE entering Brimhaven Agility Arena.
  * Covers worst-case arena damage (~72 HP across 200 seeds, mean ~34 HP) while retaining >= 150 HP for Wilderness
  * so no second baker trip is needed after Agility 52.
  */
-export const SOLO_PRE_ARENA_FOOD_TARGET_HP = 228;
+export const SOLO_PRE_ARENA_FOOD_TARGET_HP = 132;
 /** Minimum carried food HP on Karamja before entering Brimhaven Arena; below this, sail to Ardougne for cakes first. */
 export const SOLO_ARENA_ENTER_MIN_FOOD_HP = 100;
 /** Maximum inventory slots filled during pre-arena cake stealing (keeps >= 2 slots free for Agility Arena tickets). */
@@ -944,6 +944,8 @@ export const SOLO_TILES = {
     ardougneDock: { x: 2681, z: 3275, level: 0 },
     ardougneDeck: { x: 2683, z: 3268, level: 1 },
     bakerTuck: { x: 2669, z: 3310, level: 0 },
+    lumbridgeMen: { x: 3219, z: 3219, level: 0 },
+    ardougneMen: { x: 2621, z: 3293, level: 0 },
     ardyLever: { x: 2562, z: 3311, level: 0 },
     ardyLeverLoc: { id: 1814, x: 2561, z: 3311 },
     desertedKeepLand: { x: 3154, z: 3924, level: 0 },
@@ -955,7 +957,7 @@ export const SOLO_TILES = {
 export const DESERTED_KEEP_TO_WILDY_WAY: readonly { readonly x: number; readonly z: number; readonly tol: number }[] = [
     { x: 3129, z: 3957, tol: 2 },
     { x: 3096, z: 3957, tol: 2 },
-    { x: 3088, z: 3944, tol: 2 },
+    { x: 3086, z: 3947, tol: 2 },
     { x: 3055, z: 3928, tol: 3 },
     { x: 3020, z: 3920, tol: 3 },
     { x: 2998, z: 3916, tol: 1 },
