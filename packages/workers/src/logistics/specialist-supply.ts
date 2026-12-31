@@ -120,6 +120,7 @@ export const SPECIALIST_ITEM_IDS = {
     ring_of_life: 2570,
     ring_of_wealth: 2572,
     prayer_potion_4: 2434,
+    wizards_mind_bomb: 1907,
     super_energy_4: 3016,
     shark: 385,
 } as const;
@@ -315,6 +316,12 @@ export const MELEE_PVP_SCIM_KIT: readonly KitSpecItem[] = MELEE_PVP_SPECIALIST_K
     item.id === 1319 ? { id: 1333, name: 'Rune scimitar', count: 1, stackable: false }
         : item.id === 385 ? { ...item, count: 3 } : item,
 );
+
+/** The scimitar kit with an abyssal whip and four super strength potions (meleePvpCoreKit). */
+export const MELEE_PVP_WHIP_KIT: readonly KitSpecItem[] = [
+    ...MELEE_PVP_SCIM_KIT.map(item => (item.id === 1333 ? { id: 4151, name: 'Abyssal whip', count: 1, stackable: false } : item)),
+    { id: 2440, name: 'Super strength(4)', count: 4, stackable: false },
+];
 
 export const STRENGTH_SPECIALIST_KIT: readonly KitSpecItem[] = MELEE_PVP_SPECIALIST_KIT;
 export const DEFENCE_SPECIALIST_KIT: readonly KitSpecItem[] = MELEE_PVP_SPECIALIST_KIT;
@@ -671,6 +678,47 @@ const MAGIC_BATCHES = [
     },
 ] as const;
 
+/**
+ * One trade for a Magic run that enchants at the Castle Wars chest: 26 slots, the rings as notes. Diamond rings replace the
+ * dragonstone rings of MAGIC_BATCHES, because a cut diamond costs far less.
+ */
+export const MAGIC_BANK_GIVE: readonly { id: number; count: number }[] = [
+    { id: SPECIALIST_ITEM_IDS.staff_of_fire, count: 1 },
+    { id: SPECIALIST_ITEM_IDS.mindrune, count: 25 },
+    { id: SPECIALIST_ITEM_IDS.cosmicrune, count: 150 },
+    { id: SPECIALIST_ITEM_IDS.waterrune, count: 20 },
+    { id: SPECIALIST_ITEM_IDS.airrune, count: 1200 },
+    { id: SPECIALIST_ITEM_IDS.earthrune, count: 850 },
+    { id: SPECIALIST_ITEM_IDS.lawrune, count: 3 },
+    { id: SPECIALIST_ITEM_IDS.bloodrune, count: 800 },
+    { id: SPECIALIST_ITEM_IDS.ring_of_dueling_8, count: 1 },
+    { id: SPECIALIST_ITEM_IDS.dragon_bones, count: 8 },
+    { id: SPECIALIST_ITEM_IDS.shark, count: 1 },
+    { id: SPECIALIST_ITEM_IDS.knife, count: 1 },
+    { id: SPECIALIST_ITEM_IDS.prayer_potion_4, count: 1 },
+    { id: SPECIALIST_ITEM_IDS.amulet_of_magic, count: 1 },
+];
+
+export const MAGIC_BANK_RINGS: readonly { id: number; certId: number; count: number }[] = [
+    { id: SPECIALIST_ITEM_IDS.sapphire_ring, certId: 1638, count: 12 },
+    { id: SPECIALIST_ITEM_IDS.emerald_ring, certId: 1640, count: 27 },
+    { id: SPECIALIST_ITEM_IDS.ruby_ring, certId: 1642, count: 16 },
+    { id: SPECIALIST_ITEM_IDS.diamond_ring, certId: 1644, count: 79 },
+];
+
+/** Each item that the trade brings as a note. */
+export const MAGIC_BANK_NOTED: readonly { id: number; certId: number; count: number }[] = [
+    ...MAGIC_BANK_RINGS,
+    { id: SPECIALIST_ITEM_IDS.wizards_mind_bomb, certId: 1908, count: 4 },
+];
+
+export const MAGIC_BANK_SPECIALIST_KIT: readonly KitSpecItem[] = [...MAGIC_BANK_GIVE, ...MAGIC_BANK_NOTED].map(({ id, count }) => ({
+    id,
+    name: STATIC_KIT_ITEM_NAMES[id] ?? `Item ${id}`,
+    count,
+    stackable: STACKABLE_IDS.has(id),
+}));
+
 export const MAGIC_SPECIALIST_KIT: readonly KitSpecItem[] = (() => {
     const counts = new Map<number, number>();
     for (const batch of MAGIC_BATCHES) for (const item of batch.give) counts.set(item.id, (counts.get(item.id) ?? 0) + item.count);
@@ -704,6 +752,7 @@ export const SPECIALIST_KITS = {
     'strength-scim': MELEE_PVP_SCIM_KIT,
     defence: DEFENCE_SPECIALIST_KIT,
     'defence-scim': MELEE_PVP_SCIM_KIT,
+    'defence-whip': MELEE_PVP_WHIP_KIT,
     ranged: RANGED_SPECIALIST_KIT,
     'ranged-msb': RANGED_SPECIALIST_MSB_KIT,
     'ranged-live': RANGED_SPECIALIST_LIVE_KIT,
@@ -729,6 +778,7 @@ export const SPECIALIST_KITS = {
     'crafting-cw': CRAFTING_CW_SPECIALIST_KIT,
     herblore: HERBLORE_SPECIALIST_KIT,
     magic: MAGIC_SPECIALIST_KIT,
+    'magic-bank': MAGIC_BANK_SPECIALIST_KIT,
 } as const satisfies Record<string, readonly KitSpecItem[]>;
 
 export type SpecialistKitName = keyof typeof SPECIALIST_KITS;
@@ -825,6 +875,18 @@ export function resolveSupplierKitPlan(kitName: string | undefined = process.env
             name: 'crafting-cw',
             legs: [{ kit: earlyUnnotedGive, handoff: LUMBRIDGE_HANDOFF, bank: DEFAULT_STAGE_BANK, noted: false }],
             combined: SPECIALIST_KITS['crafting-cw'],
+        };
+    }
+    if (raw === 'magic-bank') {
+        return {
+            name: 'magic-bank',
+            legs: [{
+                kit: [...MAGIC_BANK_GIVE.map(g => invSpec(g.id, g.count)), ...MAGIC_BANK_NOTED.map(g => invSpec(g.certId, g.count))],
+                handoff: LUMBRIDGE_HANDOFF,
+                bank: DEFAULT_STAGE_BANK,
+                noted: false,
+            }],
+            combined: SPECIALIST_KITS['magic-bank'],
         };
     }
     if (raw === 'herblore') {
@@ -1322,7 +1384,7 @@ export async function runSpecialistServe(args: readonly string[], env: Record<st
             }
         }
         const kitName = activePlan.name;
-        if (kitName !== 'prayer' && kitName !== 'smithing' && kitName !== 'runecraft' && kitName !== 'crafting' && kitName !== 'crafting-cw' && kitName !== 'herblore' && kitName !== 'magic' && kitName !== 'firemaking' && kitName !== 'agility') {
+        if (kitName !== 'prayer' && kitName !== 'smithing' && kitName !== 'runecraft' && kitName !== 'crafting' && kitName !== 'crafting-cw' && kitName !== 'magic-bank' && kitName !== 'herblore' && kitName !== 'magic' && kitName !== 'firemaking' && kitName !== 'agility') {
             const peerRe = exactNameRe(specialist);
             for (let legIdx = 0; legIdx < activePlan.legs.length; legIdx++) {
                 const leg = activePlan.legs[legIdx]!;
@@ -1530,6 +1592,12 @@ export async function runSpecialistServe(args: readonly string[], env: Record<st
             ];
             const batch = hasExactKit(s.sdk.getInventory(), notedBatch) ? notedBatch : earlyUnnotedBatch;
             if (!hasExactKit(s.sdk.getInventory(), batch)) await withdrawExactKit(s, earlyUnnotedBatch, bankTile, stop, false);
+            await moveGroundTo(s, LUMBRIDGE_HANDOFF, 2, stop);
+            emitReady();
+            allDone = (await serveFastBatch(s, specialist, batch, t0, CAP, stop, { primeOnArrival: true })) === 'ok';
+        } else if (kitName === 'magic-bank') {
+            const batch = activePlan.legs[0]!.kit;
+            if (!hasExactKit(s.sdk.getInventory(), batch)) await withdrawExactKit(s, batch, bankTile, stop, false);
             await moveGroundTo(s, LUMBRIDGE_HANDOFF, 2, stop);
             emitReady();
             allDone = (await serveFastBatch(s, specialist, batch, t0, CAP, stop, { primeOnArrival: true })) === 'ok';

@@ -113,6 +113,7 @@ export const ITEM_IDS = {
  ring_of_wealth: 2572,
  prayer_potion_4: 2434,
  magic_potion_4: 3040,
+ wizards_mind_bomb: 1907,
  super_energy_4: 3016,
  shark: 385,
 } as const;

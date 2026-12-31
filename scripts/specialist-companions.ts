@@ -9,7 +9,7 @@ import { resolveSupplierKitPlan, SPECIALIST_KITS } from '../packages/workers/src
 import { fresh, localFile, type SupplyRequirement } from '../packages/core/src/launch-evidence';
 import { ironmanPartners } from '../packages/core/src/ironman-accounts';
 import { statusReadDirs } from '../packages/core/src/practice-paths';
-import { POTION_TANK, potionKitOf, resolveBoardOrder, resolveMeleeWeaponId, resolveSwingMode, resolveSwingPlace, resolveSwingPotions, swingKitsNeeded, SWING_TANKS, type MeleeBoard, type SwingPlace } from './combat-quest-specialists';
+import { DEFENCE_DUEL_TANK_HITPOINTS, POTION_TANK, WHIP_MELEE_WEAPON_ID, potionKitOf, resolveBoardOrder, resolveMeleeWeaponId, resolveSwingMode, resolveSwingPlace, resolveSwingPotions, swingKitsNeeded, SWING_TANKS, type MeleeBoard, type SwingPlace } from './combat-quest-specialists';
 
 const HOUR_MS = 3_600_000;
 
@@ -197,7 +197,8 @@ export function assertSwingTanks(root: string, board: string, tanks: string | un
     const place = swingPlaceOf(board, env);
     if (!place) return;
     const names = tanks ? tanks.split(',') : [];
-    const need = SWING_TANKS[place];
+    const whipDefence = place === 'duel' && board.toLowerCase() === 'defence' && Number(env.WEAPON_ID) === WHIP_MELEE_WEAPON_ID;
+    const need = whipDefence ? { ...SWING_TANKS[place], minHitpoints: DEFENCE_DUEL_TANK_HITPOINTS } : SWING_TANKS[place];
     if (names.length < need.count) throw Error(`the ${place} needs ${need.count} tanks, got ${names.length}: name them with --tanks`);
     const kits = resolveSwingPotions(env.SWING_POTIONS ?? '') ? swingKitsNeeded(resolveBoardOrder(board.toLowerCase() as MeleeBoard, env), place) : 0;
     for (const [post, name] of names.entries()) {

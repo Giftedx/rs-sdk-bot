@@ -2,7 +2,11 @@
 import type { Session } from '../packages/core/src/inprocess';
 import { releasePrayerGuard } from '../packages/core/src/bot';
 import { componentId } from '../packages/core/src/logout';
+import { questFlags } from '../packages/core/src/quest-status';
+import { CASTLE_WARS_CHEST_ID, ownTileWalk } from '../packages/core/src/bank-trip';
 import { sessionWalker, walkPath } from '../packages/core/src/walk';
+import { MAGIC_BANK_GIVE, MAGIC_BANK_NOTED, MAGIC_BANK_RINGS } from '../packages/workers/src/logistics/specialist-supply';
+import { rubRingOfDueling } from './combat-quest-specialists';
 import {
  assertCatalogItems,
  burstTradeHost,
@@ -49,6 +53,15 @@ export const ENCHANT_TIERS: readonly EnchantTier[] = [
  { spell: 'magic:enchant_lvl4', component: componentId('magic:enchant_lvl4'), level: 57, ringId: ITEM_IDS.diamond_ring, xp: 1675 },
  { spell: 'magic:enchant_lvl5', component: componentId('magic:enchant_lvl5'), level: 68, ringId: ITEM_IDS.dragonstone_ring, xp: 1950 },
 ];
+
+/** The held ring that gives the most XP at this level. */
+export function bestRing(inv: readonly { id: number; slot: number }[], level: number): { slot: number; component: number } | undefined {
+ for (const tier of [...ENCHANT_TIERS].reverse()) {
+  const ring = level >= tier.level ? inv.find(i => i.id === tier.ringId) : undefined;
+  if (ring) return { slot: ring.slot, component: tier.component };
+ }
+ return undefined;
+}
 
 export interface MagicBatchPlan {
  give: readonly { id: number; count: number }[];
@@ -309,14 +322,38 @@ async function keepProtectedInArena(spec: Session): Promise<void> {
   const shark = inv.find(i => i.id === ITEM_IDS.shark);
   if (shark) await spec.direct({ type: 'useInventoryItem', slot: shark.slot, optionIndex: 1, reason: 'SDK' });
  }
- if ((spec.sdk.getSkill('Magic')?.level ?? skillLevel(spec, 'Magic')) < 75) {
-  const mPot = inv.find(i => [ITEM_IDS.magic_potion_4, 3042, 3044, 3046].includes(i.id));
-  if (mPot) await spec.direct({ type: 'useInventoryItem', slot: mPot.slot, optionIndex: 1, reason: 'SDK' });
- }
+ await drinkForMagic(spec, 75);
+}
+
+/** The Magic drink of the pack and the levels that it adds: 4 for a Magic potion, 2 + 2% for a Wizard's mind bomb (consume_effects.dbrow). */
+export function magicDrink<T extends { id: number }>(inv: readonly T[], base: number): { item: T; adds: number } | undefined {
+ const potion = inv.find(i => [ITEM_IDS.magic_potion_4, 3042, 3044, 3046].includes(i.id));
+ if (potion) return { item: potion, adds: 4 };
+ const bomb = inv.find(i => i.id === ITEM_IDS.wizards_mind_bomb);
+ return bomb && { item: bomb, adds: 2 + Math.floor((base * 2) / 100) };
+}
+
+const lastDrinkTick = new WeakMap<Session, number>();
+
+/** Drinks when the drink lifts the level to `needed`. The new level shows after 1 to 2 ticks, so a second drink waits. */
+async function drinkForMagic(spec: Session, needed: number): Promise<boolean> {
+ if (spec.tick() - (lastDrinkTick.get(spec) ?? -99) < 4) return false;
+ const base = skillLevel(spec, 'Magic');
+ const drink = magicDrink(spec.sdk.getInventory(), base);
+ if (!drink || base + drink.adds < needed || (spec.sdk.getSkill('Magic')?.level ?? base) >= needed) return false;
+ lastDrinkTick.set(spec, spec.tick());
+ await spec.direct({ type: 'useInventoryItem', slot: (drink.item as unknown as { slot: number }).slot, optionIndex: 1, reason: 'SDK' });
+ return true;
 }
 
 export async function reachMageArena(spec: Session, start: number, deadline: number): Promise<void> {
- const useArdy = skillLevel(spec, 'Magic') >= 51 && countItem(spec.sdk.getInventory(), ITEM_IDS.waterrune) >= 2 && countItem(spec.sdk.getInventory(), ITEM_IDS.lawrune) >= 2;
+ // teleport.rs2 refuses Ardougne Teleport before Plague City is complete, so a new account goes through Camelot.
+ const plagueCityDone = questFlags(spec.client)?.some(f => f.name === 'Plague City' && f.state === 'complete') === true;
+ const useArdy =
+  plagueCityDone &&
+  skillLevel(spec, 'Magic') >= 51 &&
+  countItem(spec.sdk.getInventory(), ITEM_IDS.waterrune) >= 2 &&
+  countItem(spec.sdk.getInventory(), ITEM_IDS.lawrune) >= 2;
  const teleSpell = componentId(useArdy ? 'magic:ardougne_teleport' : 'magic:camelot_teleport');
  while (spec.tick() < deadline) {
   const p = playerPos(spec);
@@ -401,6 +438,26 @@ export async function reachMageArena(spec: Session, start: number, deadline: num
 
 }
 
+const ARENA_KEEP: ReadonlySet<number> = new Set([
+ ITEM_IDS.bloodrune,
+ ITEM_IDS.airrune,
+ ITEM_IDS.earthrune,
+ ITEM_IDS.cosmicrune,
+ ITEM_IDS.lawrune,
+ ITEM_IDS.magic_potion_4,
+ 3042,
+ 3044,
+ 3046,
+ ITEM_IDS.wizards_mind_bomb,
+ ITEM_IDS.shark,
+ ...ENCHANT_TIERS.map(t => t.ringId),
+]);
+
+/** The slots of the pack that the rest of the run does not use. */
+export function arenaJunk(inv: readonly { id: number; slot: number }[]): number[] {
+ return inv.filter(i => !ARENA_KEEP.has(i.id)).map(i => i.slot);
+}
+
 async function completeMageArena(spec: Session, start: number, deadline: number): Promise<void> {
  await reachMageArena(spec, start, deadline);
  // Talk Kolodion (905) -> teleported into Arena
@@ -422,7 +479,6 @@ async function completeMageArena(spec: Session, start: number, deadline: number)
  // Fight all 5 Kolodion forms with Fire Blast/Wave + Protect from Magic, enchanting rings inside the 5-tick cooldown.
  const fireWave = componentId('magic:fire_wave');
  const fireBlast = componentId('magic:fire_blast');
- const enchantLvl5 = ENCHANT_TIERS[4]!;
  let prevCastXp = skillXp(spec, 'Magic');
  let lastCastXpTick = -99;
  let lastEnchantSentTick = -99;
@@ -442,11 +498,11 @@ async function completeMageArena(spec: Session, start: number, deadline: number)
   if (boss && sinceCast >= 4) {
    const spell = (spec.sdk.getSkill('Magic')?.level ?? skillLevel(spec, 'Magic')) >= 75 ? fireWave : fireBlast;
    acts.push(spec.direct({ type: 'spellOnNpc', npcIndex: boss.index, spellComponent: spell, reason: 'SDK' }));
-  } else if (sinceCast === 1 && spec.tick() - lastEnchantSentTick >= 4 && skillLevel(spec, 'Magic') >= enchantLvl5.level) {
-   const dRing = spec.sdk.getInventory().find(i => i.id === ITEM_IDS.dragonstone_ring);
-   if (dRing) {
+  } else if (sinceCast === 1 && spec.tick() - lastEnchantSentTick >= 4) {
+   const ring = bestRing(spec.sdk.getInventory(), skillLevel(spec, 'Magic'));
+   if (ring) {
     lastEnchantSentTick = spec.tick();
-    acts.push(spec.direct({ type: 'spellOnItem', slot: dRing.slot, spellComponent: enchantLvl5.component, reason: 'SDK' }));
+    acts.push(spec.direct({ type: 'spellOnItem', slot: ring.slot, spellComponent: ring.component, reason: 'SDK' }));
    }
   }
   if (acts.length) await Promise.all(acts);
@@ -474,6 +530,9 @@ async function completeMageArena(spec: Session, start: number, deadline: number)
  }
  logPhase(spec, start, 'magic_pool_done');
 
+ // The cape and the staff each need a free slot. Finished rings and empty glasses give no more XP.
+ const junk = arenaJunk(spec.sdk.getInventory());
+ await Promise.all(junk.slice(0, 4).map(slot => spec.direct({ type: 'dropItem', slot, reason: 'SDK' })));
  // Path inside Chamber from Sparkling Pool (2509,4689) to Zamorak statue (2516,4720), then pray & pick up cape (2414).
  await spec.direct({ type: 'walkTo', x: 2516, z: 4718, running: true, reason: 'SDK' });
  await waitUntil(spec, () => nearTile(spec, 2516, 4718, 2, 0), { timeoutTicks: 25 });
@@ -542,16 +601,154 @@ export async function spamChargeTo99(spec: Session, target: number, deadline: nu
  while (spec.tick() < deadline && skillLevel(spec, 'Magic') < target) {
   // charge.rs2 calls if_close on click and has zero p_delay: all 5 casts/tick resolve even over levelup modals.
   const acts: Promise<unknown>[] = [];
-  if ((spec.sdk.getSkill('Magic')?.level ?? skillLevel(spec, 'Magic')) < 80) {
-   const magicPot = spec.sdk.getInventory().find(i => [ITEM_IDS.magic_potion_4, 3042, 3044, 3046].includes(i.id));
-   if (magicPot) acts.push(spec.direct({ type: 'useInventoryItem', slot: magicPot.slot, optionIndex: 1, reason: 'SDK' }));
-  }
+  acts.push(drinkForMagic(spec, 80));
   for (let i = 0; i < 5; i++) {
    acts.push(spec.direct({ type: 'clickComponent', componentId: charge, reason: 'SDK' }));
   }
   await Promise.all(acts);
   await waitTicks(spec, 1);
  }
+}
+
+async function leaveTutorialForMagic(spec: Session, deadline: number): Promise<void> {
+ // Mage Arena fight sends spellOnNpc/spellOnItem every tick under explicit Protect from Magic; stop auto-PrayerGuard holds.
+ await releasePrayerGuard(spec);
+ await skipTutorialFast(spec, deadline);
+ await dropItemsFast(spec, new Set(), deadline);
+ if (((spec.client as { var?: number[] } | undefined)?.var?.[173] ?? 0) !== 1) {
+  await spec.direct({ type: 'clickComponent', componentId: 153, reason: 'SDK' });
+ }
+}
+
+interface MagicPhaseTicks {
+ wind: number;
+ enchant: number;
+ trade: number;
+}
+
+const CASTLE_WARS_CHEST = { x: 2444, z: 3083 } as const;
+const ENCHANT_RUNES: ReadonlySet<number> = new Set([ITEM_IDS.cosmicrune, ITEM_IDS.airrune, ITEM_IDS.waterrune, ITEM_IDS.earthrune]);
+const ARENA_RUNES: ReadonlySet<number> = new Set([ITEM_IDS.cosmicrune, ITEM_IDS.airrune, ITEM_IDS.earthrune]);
+const ARENA_RINGS = 16;
+const ARENA_KIT: readonly number[] = [
+ ITEM_IDS.bloodrune,
+ ITEM_IDS.lawrune,
+ ITEM_IDS.knife,
+ ITEM_IDS.prayer_potion_4,
+ ITEM_IDS.wizards_mind_bomb,
+ ITEM_IDS.shark,
+];
+
+async function openCastleWarsChest(spec: Session, deadline: number): Promise<void> {
+ while (spec.tick() < deadline && !spec.sdk.getState()?.bank?.isOpen) {
+  const chest = findLocBy(spec, l => l.id === CASTLE_WARS_CHEST_ID);
+  const { x, z } = chest ?? CASTLE_WARS_CHEST;
+  await spec.direct({ type: 'interactLoc', x, z, locId: CASTLE_WARS_CHEST_ID, optionIndex: 1, reason: 'SDK' });
+  await waitTicks(spec, 1);
+ }
+}
+
+type BankClick = { type: 'bankDeposit' | 'bankWithdraw'; slot: number; amount: number; reason: string };
+
+// Sends the clicks in ticks of 5 (the packet limit of a tick) and closes the bank with a step on the own tile.
+async function sendBankClicks(spec: Session, clicks: readonly BankClick[], close: boolean): Promise<void> {
+ for (let i = 0; i < clicks.length; i += 5) {
+  await Promise.all(clicks.slice(i, i + 5).map(c => spec.direct(c)));
+  await waitTicks(spec, 1);
+ }
+ if (!close) return;
+ await ownTileWalk(spec);
+ await waitTicks(spec, 1);
+}
+
+function depositClicks(spec: Session, keep: ReadonlySet<number>): BankClick[] {
+ const seen = new Set<number>();
+ const clicks: BankClick[] = [];
+ for (const item of spec.sdk.getInventory()) {
+  if (keep.has(item.id) || seen.has(item.id)) continue;
+  seen.add(item.id);
+  clicks.push({ type: 'bankDeposit', slot: item.slot, amount: -1, reason: 'SDK' });
+ }
+ return clicks;
+}
+
+/** Which rings the next round takes: the lowest tiers first, and never the diamond rings that the arena fight enchants. */
+export function ringRound(bank: ReadonlyMap<number, number>, free: number): { id: number; count: number; all: boolean }[] {
+ const out: { id: number; count: number; all: boolean }[] = [];
+ for (const ring of MAGIC_BANK_RINGS) {
+  const have = bank.get(ring.id) ?? 0;
+  const spare = ring.id === ITEM_IDS.diamond_ring ? have - ARENA_RINGS : have;
+  const count = Math.min(spare, free);
+  if (count <= 0) continue;
+  // Withdraw-All stops at the free slots, so it is exact when it empties the row or fills the pack.
+  out.push({ id: ring.id, count, all: count === have || count === free });
+  free -= count;
+ }
+ return out;
+}
+
+function withdrawClicks(slot: number, count: number, all: boolean): BankClick[] {
+ if (all) return [{ type: 'bankWithdraw', slot, amount: -1, reason: 'SDK' }];
+ const clicks: BankClick[] = [];
+ for (const step of [10, 5, 1]) for (; count >= step; count -= step) clicks.push({ type: 'bankWithdraw', slot, amount: step, reason: 'SDK' });
+ return clicks;
+}
+
+const bankSlots = (spec: Session): { id: number; slot: number; count: number }[] => spec.sdk.getState()?.bank?.items ?? [];
+
+/** Enchants every ring from the Castle Wars chest, then takes the arena goods. */
+async function enchantAtCastleWars(spec: Session, target: number, start: number, deadline: number): Promise<number> {
+ const stop = () => spec.tick() >= deadline;
+ await rubRingOfDueling(spec, /castle wars/i, { x: 2440, z: 3090 }, stop);
+ await openCastleWarsChest(spec, deadline);
+ logPhase(spec, start, 'magic_cw_chest');
+ let enchantTicks = 0;
+ for (let round = 0; !stop(); round++) {
+  await openCastleWarsChest(spec, deadline);
+  await sendBankClicks(spec, depositClicks(spec, ENCHANT_RUNES), false);
+  const rows = bankSlots(spec);
+  const free = 28 - spec.sdk.getInventory().length;
+  const take = ringRound(new Map(rows.map(r => [r.id, r.count])), free);
+  if (!take.length) break;
+  await sendBankClicks(spec, take.flatMap(t => withdrawClicks(rows.find(r => r.id === t.id)!.slot, t.count, t.all)), true);
+  const e0 = spec.tick();
+  const xp0 = skillXp(spec, 'Magic');
+  await enchantHeldRings(spec, target, deadline, `round${round}`);
+  enchantTicks += spec.tick() - e0;
+  if (skillXp(spec, 'Magic') === xp0) throw Error(`no ring was enchanted in round ${round} at Magic ${skillLevel(spec, 'Magic')}`);
+ }
+ const rows = bankSlots(spec);
+ const kit = ARENA_KIT.flatMap(id => rows.filter(r => r.id === id)).map((r): BankClick => ({ type: 'bankWithdraw', slot: r.slot, amount: -1, reason: 'SDK' }));
+ kit.unshift(...depositClicks(spec, ARENA_RUNES));
+ const rings = rows.find(r => r.id === ITEM_IDS.diamond_ring);
+ if (rings) kit.push({ type: 'bankWithdraw', slot: rings.slot, amount: -1, reason: 'SDK' });
+ await sendBankClicks(spec, kit, true);
+ return enchantTicks;
+}
+
+/** One trade at Lumbridge with notes, then the Castle Wars chest: one supplier in place of one for each batch. */
+async function executeMagicBank(spec: Session, target: number, start: number, deadline: number, receiveKit: () => Promise<void>): Promise<MagicResult> {
+ await leaveTutorialForMagic(spec, deadline);
+ const t0 = spec.tick();
+ await receiveKit();
+ const trade = spec.tick() - t0;
+ for (const id of [ITEM_IDS.amulet_of_magic, ITEM_IDS.staff_of_fire]) {
+  const worn = spec.sdk.getInventory().find(x => x.id === id);
+  if (worn) await spec.bot.equipItem(worn);
+ }
+ const w0 = spec.tick();
+ await castWindStrikeToLevel7(spec, deadline);
+ const wind = spec.tick() - w0;
+ const enchant = await enchantAtCastleWars(spec, target, start, deadline);
+ return finishAtMageArena(spec, target, start, deadline, { wind, enchant, trade });
+}
+
+interface MagicResult {
+ ok: boolean;
+ detail: string;
+ ticks: number;
+ level: number;
+ xp: number;
 }
 
 async function executeMagicLoop(
@@ -561,14 +758,8 @@ async function executeMagicLoop(
  deadline: number,
  receiveBatch: (batch: MagicBatchPlan, index: number) => Promise<void>,
  useSafeFoyer = false,
-): Promise<{ ok: boolean; detail: string; ticks: number; level: number; xp: number }> {
- // Mage Arena fight sends spellOnNpc/spellOnItem every tick under explicit Protect from Magic; stop auto-PrayerGuard holds.
- await releasePrayerGuard(spec);
- await skipTutorialFast(spec, deadline);
- await dropItemsFast(spec, new Set(), deadline);
- if (((spec.client as { var?: number[] } | undefined)?.var?.[173] ?? 0) !== 1) {
-  await spec.direct({ type: 'clickComponent', componentId: 153, reason: 'SDK' });
- }
+): Promise<MagicResult> {
+ await leaveTutorialForMagic(spec, deadline);
 
  let windTicks = 0;
  let tradeTicks = 0;
@@ -616,29 +807,31 @@ async function executeMagicLoop(
   }
  }
 
+ return finishAtMageArena(spec, target, start, deadline, { wind: windTicks, enchant: enchantTicks, trade: tradeTicks });
+}
+
+async function finishAtMageArena(spec: Session, target: number, start: number, deadline: number, phase: MagicPhaseTicks): Promise<MagicResult> {
+ let enchantTicks = phase.enchant;
  const amulet = spec.sdk.getInventory().find(x => x.id === ITEM_IDS.amulet_of_magic);
  if (amulet) await spec.bot.equipItem(amulet);
  await buryBones(spec, deadline);
  const preArenaTicks = spec.tick() - start;
  logPhase(spec, start, `magic_pre_arena lvl=${skillLevel(spec, 'Magic')} pray=${skillLevel(spec, 'Prayer')}`);
 
- // No batch carries death runes for Fire Blast: base 71 plus the Magic potion (+4) must reach Fire Wave (75).
- if (skillLevel(spec, 'Magic') < 71) throw Error(`magic < 71 (${skillLevel(spec, 'Magic')}) before Mage Arena: potion +4 must reach Fire Wave 75`);
+ // No batch carries death runes for Fire Blast: the base level plus the drink must reach Fire Wave (75).
+ const base = skillLevel(spec, 'Magic');
+ const adds = magicDrink(spec.sdk.getInventory(), base)?.adds ?? 0;
+ if (base + adds < 75) throw Error(`Magic ${base} + ${adds} before Mage Arena does not reach Fire Wave 75`);
  await completeMageArena(spec, start, deadline);
  const arenaDoneTicks = spec.tick() - start;
- // Finish any remaining dragonstone rings if Kolodion ended before Lv 76, then drink Magic potion(+4) for Charge at 80.
- if (skillLevel(spec, 'Magic') < 76) {
+ // Finish the remaining rings when the fight ended too low, then drink for Charge at 80.
+ const chargeBase = 80 - (magicDrink(spec.sdk.getInventory(), 76)?.adds ?? 0);
+ if (skillLevel(spec, 'Magic') < chargeBase) {
   const ePost0 = spec.tick();
-  await enchantHeldRings(spec, 76, deadline, 'postArena');
+  await enchantHeldRings(spec, chargeBase, deadline, 'postArena');
   enchantTicks += spec.tick() - ePost0;
  }
- if (skillLevel(spec, 'Magic') >= 76 && (spec.sdk.getSkill('Magic')?.level ?? skillLevel(spec, 'Magic')) < 80) {
-  const magicPot = spec.sdk.getInventory().find(i => [ITEM_IDS.magic_potion_4, 3042, 3044, 3046].includes(i.id));
-  if (magicPot) {
-   await spec.direct({ type: 'useInventoryItem', slot: magicPot.slot, optionIndex: 1, reason: 'SDK' });
-   await waitTicks(spec, 1);
-  }
- }
+ if (await drinkForMagic(spec, 80)) await waitTicks(spec, 1);
  // Fallback if still below boosted 80 Magic.
  const camelotFallback = componentId('magic:camelot_teleport');
  while (spec.tick() < deadline && (spec.sdk.getSkill('Magic')?.level ?? skillLevel(spec, 'Magic')) < 80) {
@@ -656,7 +849,7 @@ async function executeMagicLoop(
  const ticks = spec.tick() - start;
  return {
   ok,
-  detail: `skill=magic level=${level} xp=${xp} ticks=${ticks} pre=${preArenaTicks} arena=${arenaDoneTicks} wind=${windTicks} ench=${enchantTicks} tr=${tradeTicks} at=${playerPos(spec)?.worldX},${playerPos(spec)?.worldZ}`,
+  detail: `skill=magic level=${level} xp=${xp} ticks=${ticks} pre=${preArenaTicks} arena=${arenaDoneTicks} wind=${phase.wind} ench=${enchantTicks} tr=${phase.trade} at=${playerPos(spec)?.worldX},${playerPos(spec)?.worldZ}`,
   ticks,
   level,
   xp,
@@ -717,6 +910,15 @@ export async function runMagicExternal(
  const target = opts.target ?? 99;
  const start = spec.tick();
  const deadline = start + opts.cap;
+ if (process.env.MAGIC_KIT === 'bank') {
+  const give = [...MAGIC_BANK_GIVE, ...MAGIC_BANK_NOTED.map(r => ({ id: r.certId, count: r.count }))];
+  return executeMagicBank(spec, target, start, deadline, async () => {
+   await fastTradeExternalReceive(spec, supplierNames, {
+    acceptOffer: offer => give.every(g => countItem(offer, g.id) >= g.count),
+    deadlineTick: deadline,
+   });
+  });
+ }
  return executeMagicLoop(spec, target, start, deadline, async (batch, index) => {
   const targets = supplierNames.length >= MAGIC_BATCHES.length ? [supplierNames[index]!] : supplierNames;
   await fastTradeExternalReceive(spec, targets, {
