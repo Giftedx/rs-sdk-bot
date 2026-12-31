@@ -190,7 +190,7 @@ export const SPECIALIST_FAST_SKILLS_CASES: readonly BenchCase[] = [
  },
 ];
 
-export const SPECIALIST_FAST_SKILLS_EXTERNAL_CASES: readonly BenchCase[] = [
+export const STAGE_HOLDER_CASES: readonly BenchCase[] = [
  {
   // tools/stage-holder.ts moves each part of the smithing rehearsal from the donor to one holder.
   key: 'extra:stage-holder-parts',
@@ -202,6 +202,9 @@ export const SPECIALIST_FAST_SKILLS_EXTERNAL_CASES: readonly BenchCase[] = [
   timeoutMs: 600_000,
   companions: ['b', 'c'].map(suffix => ({ suffix, preset: 'fresh_lumbridge', presetConfig: { position: { ...STAGE_SPOT }, inventory: [], bank: [] } })),
  },
+];
+
+export const SPECIALIST_FAST_SKILLS_EXTERNAL_CASES: readonly BenchCase[] = [
  {
   key: 'extra:specialist-runecraft',
   script: 'scripts/measure/specialist-bench.ts',
