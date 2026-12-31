@@ -23,7 +23,7 @@ import { bankCounts, depositAllExcept, fromBank, openBankChecked, prepHandle, un
 import { connectRadar, Radar } from '../../packages/workers/src/pvp/wild-rules';
 import { openQuest } from '../generated/quest-lib';
 
-const FOOD_PACK = 10;
+const FOOD_PACK = Number(process.env.FOOD_PACK ?? 10);
 const VARROCK_RUNES = [{ id: 563, amount: 1 }, { id: 556, amount: 3 }, { id: 554, amount: 1 }];
 const YARD_ENTRY = { x: 3229, z: 3741, tol: 6 };
 /** The altar beside the way from the Varrock Teleport to the Wilderness, about 19 ticks more. */
@@ -114,7 +114,7 @@ async function yardTrip(q: QuestPrepHandle, targetXp: number, keep: number, dead
             continue;
         }
         blockedTicks = 0;
-        const i = nextYardBone(xp() < targetXp ? spawns : plain, watch.due, at(), s.tick(), (q.st()?.player?.runEnergy ?? 0) > 5 ? 2 : 1);
+        const i = nextYardBone(xp() < targetXp ? spawns : plain, watch.due, at(), s.tick(), (q.st()?.player?.runEnergy ?? 0) > 5 ? 2 : 1, watch.scale);
         const spawn = spawns[i];
         if (!spawn) await q.fail('no bone spawns in the server maps');
         const spare = mealToDrop(q.inv(), mealIds(), PACK_SLOTS);
@@ -160,7 +160,7 @@ export async function runBoneYard(account: string, level = 99, cap = 12_000, kee
     });
     while (!result.stop && result.trips < MAX_TRIPS) {
         result.trips++;
-        const q = await openQuest({ session: s, ownsSession: false, name: account, cap: cap + 1000, eatAt: 40, food: [...mealIds()], stop: () => hunters.length > 0 });
+        const q = await openQuest({ session: s, ownsSession: false, name: account, cap: cap + 1000, eatAt: Math.min(40, Math.floor((s.sdk.getSkill('Hitpoints')?.baseLevel ?? 99) / 2)), food: [...mealIds()], stop: () => hunters.length > 0 });
         try {
             await yardTrip(prepHandle(q), targetXp, keep, start + cap, result, yardClear);
         } catch (e) {
