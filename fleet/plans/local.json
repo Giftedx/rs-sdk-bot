@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1798682844542,
+ "at": 1798683461098,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -334,7 +334,7 @@
     "SWING_PLACE": "duel",
     "STALL_TICKS": "3000"
    },
-   "enabled": true,
+   "enabled": false,
    "repeat": false,
    "goal": "Ranged specialist haggisrange: duel tank 0",
    "role": "specialist-tank"
@@ -353,7 +353,7 @@
     "SWING_PLACE": "duel",
     "STALL_TICKS": "3000"
    },
-   "enabled": true,
+   "enabled": false,
    "repeat": false,
    "goal": "Ranged specialist haggisrange: duel tank 1",
    "role": "specialist-tank"
@@ -392,7 +392,7 @@
     "FLEET_RUN_ID": "specialist-haggisdef-1798681033",
     "STALL_TICKS": "3000"
    },
-   "enabled": true,
+   "enabled": false,
    "repeat": false,
    "goal": "Defence specialist haggisdef: hand over the defence-whip kit",
    "role": "specialist-supplier"
@@ -409,7 +409,7 @@
     "FLEET_RUN_ID": "specialist-haggismagic-1798682620",
     "STALL_TICKS": "3000"
    },
-   "enabled": true,
+   "enabled": false,
    "repeat": false,
    "goal": "Magic specialist haggismagic: hand over the magic-bank kit",
    "role": "specialist-supplier"
@@ -426,7 +426,7 @@
     "FLEET_RUN_ID": "specialist-haggisrange-1798681269",
     "STALL_TICKS": "3000"
    },
-   "enabled": true,
+   "enabled": false,
    "repeat": false,
    "goal": "Ranged specialist haggisrange: hand over the ranged-duel kit",
    "role": "specialist-supplier"
@@ -522,7 +522,7 @@
     "SWING_PLACE": "duel",
     "STALL_TICKS": "3000"
    },
-   "enabled": true,
+   "enabled": false,
    "repeat": false,
    "goal": "Defence specialist haggisdef: duel tank 0",
    "role": "specialist-tank"
@@ -541,7 +541,7 @@
     "SWING_PLACE": "duel",
     "STALL_TICKS": "3000"
    },
-   "enabled": true,
+   "enabled": false,
    "repeat": false,
    "goal": "Defence specialist haggisdef: duel tank 1",
    "role": "specialist-tank"
@@ -571,6 +571,7 @@
   "mmtha0205",
   "mmthv2350",
   "moneyshot",
+  "oreelse",
   "pickpockdick",
   "pocketpool",
   "pocketpython",
