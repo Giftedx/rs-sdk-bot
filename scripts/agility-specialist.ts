@@ -27,6 +27,7 @@ import { applyKnownDoorBlocks, sessionWalker, walkPath, type PathDeps } from '..
 import { fireSpell } from '../packages/workers/src/quest/fire-spells';
 import { fastTradeExternalReceive } from './fast-skills-lib';
 import { openQuest } from './generated/quest-lib';
+import { warmLastPages } from './generated/last-page';
 import { leaveRuneStarter } from './rune-starter';
 import type { CampCrew, Tools as CampTools } from './agility-camp-route';
 import { WildWatch } from './agility-wild-watch';
@@ -1841,7 +1842,7 @@ async function runWildernessCourseTo99(s: Session, cfg: AgilityRouteConfig, stop
     const PIT = { id: 1755, x: 3005, z: 10363 };
     const LOG_IDX = 3;
     let i = 0, prog = 0, laps = 0, fails = 0, preClicks = 0, closes = 0, energyMin = 100;
-    let stepXp = skillXp(s, 'Agility'), lastPos = '', still = 0, inPit = false, pitClicked = false, preBlock = -1, sentTick = -1, ropeBack = false;
+    let stepXp = skillXp(s, 'Agility'), lastPos = '', still = 0, inPit = false, pitClicked = false, pitAt = -99, preBlock = -1, sentTick = -1, ropeBack = false;
     let lastPotTick = -10, hunters: string[] = [];
     const allowWeave = process.env.AGI_WEAVE !== '0';
     const alchIds = process.env.AGI_ALCH_IDS ? process.env.AGI_ALCH_IDS.split(',').map(Number).filter(n => Number.isSafeInteger(n) && n > 0) : undefined;
@@ -2007,13 +2008,15 @@ async function runWildernessCourseTo99(s: Session, cfg: AgilityRouteConfig, stop
                 if (!inPit) {
                     inPit = true;
                     pitClicked = false;
+                    pitAt = s.tick();
                 }
-                if (!pitClicked || still >= 1) {
+                // The server drops a click while the fall holds the player, so one goes out on each of its ticks.
+                if (!pitClicked || still >= 1 || s.tick() - pitAt <= 3) {
                     pitClicked = true;
                     await syncPrayer(3);
                     await maybeEat();
-                    if (s.sdk.getState()?.dialog?.isOpen) { await s.direct({ type: 'closeModal', reason: 'SDK' }); closes++; }
-                    await s.direct({ type: 'interactLoc', x: PIT.x, z: PIT.z, locId: PIT.id, optionIndex: 1, reason: 'SDK' });
+                    if (s.sdk.getState()?.dialog?.isOpen) { send({ type: 'closeModal', reason: 'SDK' }); closes++; }
+                    send({ type: 'interactLoc', x: PIT.x, z: PIT.z, locId: PIT.id, optionIndex: 1, reason: 'SDK' });
                 }
                 continue;
             }
@@ -2234,6 +2237,8 @@ export async function runAgilitySpecialist(bot: string, argv: readonly string[] 
         if (names.length !== 4) throw Error('AGI_ROUTE=camp needs four helpers: AGI_CREW=<supplierA>,<supplierB>,<captainHelper>,<guardHelper>');
         const { CampCrew } = await import('./agility-camp-route');
         crew = new CampCrew({ supplierA: names[0]!, supplierB: names[1]!, captain: names[2]!, guards: names[3]! }, AGILITY_TOOLS);
+        // openQuest reads this table in the first ticks of the run (about 200 ms), so it is read before the login.
+        warmLastPages();
         try { await crew.start(); } catch (e) { await crew.close().catch(() => {}); throw e; }
     }
     let spec = await openBot(bot, { onStop: async () => { stopped = true; } });
