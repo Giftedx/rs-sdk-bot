@@ -418,7 +418,12 @@ const FORM_HITPOINTS: readonly number[] = [3, 65, 78, 78, 107];
 /** The mean damage of a wave, the XP of a wave with one low alchemy, and the XP of the rings between the fight and Charge. */
 const WAVE_DAMAGE = 6;
 const WAVE_XP = 2_200;
-const AFTER_FIGHT_XP = 30_000;
+const AFTER_FIGHT_XP = 36_000;
+/** The next form stands this many ticks after the last wave on the form before it, and the first form this many ticks after the arrival. */
+const NEXT_FORM_TICKS = 9;
+const FIRST_FORM_TICKS = 5;
+/** A prayer potion between two forms at this many points or less. The points then last to the next gap. */
+const GAP_PRAYER = 27;
 
 /** Whether the XP at the end of the fight is too low for Charge, from the form that stands now. */
 export function shortOfCharge(xp: number, form: number): boolean {
@@ -429,6 +434,8 @@ export function shortOfCharge(xp: number, form: number): boolean {
 /**
  * The five forms of Kolodion: a wave on each 5th tick, one item spell between two waves, and more while no form stands.
  * High alchemy holds for 5 ticks and delays the next wave by 1 tick for 850 XP more than low alchemy, so only a short fight uses it.
+ * Each drink adds 3 ticks to the attack delay (consume.rs2), so the drinks go into the gap between two forms. Nothing in the gap holds the
+ * player past the arrival of the next form.
  */
 async function fightForms(spec: Session, caster: Caster, deadline: number): Promise<void> {
  let blood = countItem(pack(spec), ITEM_IDS.bloodrune);
@@ -436,35 +443,37 @@ async function fightForms(spec: Session, caster: Caster, deadline: number): Prom
  let waves = 0;
  let lastPray = -99;
  let form = 0;
+ let nextForm = spec.tick() + FIRST_FORM_TICKS;
  while (spec.tick() < deadline && (playerPos(spec)?.worldZ ?? 0) < 4500) {
   const inv = pack(spec);
-  const doses = countItem(inv, ITEM_IDS.wizards_mind_bomb) > CHARGE_DRINKS ? FIGHT_DOSE_LEVELS : [];
   const left = countItem(inv, ITEM_IDS.bloodrune);
-  if (left < blood) { blood = left; lastWave = spec.tick() - 1; waves++; }
-  const prayers = spec.sdk.getState()?.prayers;
-  const acts: Promise<unknown>[] = [];
-  if ((prayers?.prayerPoints ?? 0) <= 8 && spec.tick() - lastPray >= 3) {
-   const pot = inv.find(i => PRAYER_POTION_IDS.includes(i.id));
-   if (pot) { lastPray = spec.tick(); acts.push(spec.direct({ type: 'useInventoryItem', slot: pot.slot, optionIndex: 1, reason: 'SDK' })); }
-  }
-  acts.push(keepProtection(spec));
+  if (left < blood) { blood = left; lastWave = spec.tick() - 1; nextForm = lastWave + NEXT_FORM_TICKS; waves++; }
+  const points = spec.sdk.getState()?.prayers?.prayerPoints ?? 0;
   const boss = spec.sdk.getNearbyNpcs().find(n => FORM_IDS.includes(n.id));
   if (boss) form = FORM_IDS.indexOf(boss.id);
+  const gap = !boss || boss.hp === 0;
   const since = spec.tick() - lastWave;
-  console.log(`TRC ${spec.tick()} f${boss?.id ?? 0} d${boss?.distance} s${since} w${waves} free${caster.free() ? 1 : 0} hp${(boss as { hp?: number } | undefined)?.hp} c${boosted(spec)}`);
+  const acts: Promise<unknown>[] = [keepProtection(spec)];
+  const pot = inv.find(i => PRAYER_POTION_IDS.includes(i.id));
+  const needsPot = pot && spec.tick() - lastPray >= 3 && (points <= 8 || (gap && waves > 0 && form < 4 && points <= GAP_PRAYER && caster.free()));
   const maxHold = shortOfCharge(skillXp(spec, 'Magic'), form) ? HIGH_ALCH.hold : HOLD;
-  if (boss && since >= 4) {
+  if (needsPot) {
+   lastPray = spec.tick();
+   acts.push(caster.drink(pot.slot));
+  } else if (gap) {
+   const room = form === 4 && waves > 0 ? HIGH_ALCH.hold : nextForm - spec.tick();
+   const doses = room >= HOLD - 1 && countItem(inv, ITEM_IDS.wizards_mind_bomb) > CHARGE_DRINKS ? FIGHT_DOSE_LEVELS : [];
+   acts.push(...caster.cast({ doses, until: CHARGE_BASE, maxHold: Math.min(HIGH_ALCH.hold, room) }));
+  } else if (since >= 4) {
    const wave = bestWave(boosted(spec), inv);
-   if (!wave) {
-    acts.push(...caster.cast({ doses, until: CHARGE_BASE, maxHold }));
-    await Promise.all(acts);
-    await waitTicks(spec, 1);
-    continue;
+   if (wave) {
+    if (spec.sdk.getState()?.dialog?.isOpen) acts.push(spec.direct({ type: 'closeModal', reason: 'SDK' }));
+    acts.push(spec.direct({ type: 'spellOnNpc', npcIndex: boss.index, spellComponent: componentId(wave), reason: 'SDK' }));
+   } else {
+    acts.push(...caster.cast({ doses: FIGHT_DOSE_LEVELS, until: CHARGE_BASE, maxHold }));
    }
-   if (spec.sdk.getState()?.dialog?.isOpen) acts.push(spec.direct({ type: 'closeModal', reason: 'SDK' }));
-   acts.push(spec.direct({ type: 'spellOnNpc', npcIndex: boss.index, spellComponent: componentId(wave), reason: 'SDK' }));
-  } else if (!boss || since === 1 || since === 2) {
-   acts.push(...caster.cast({ doses, until: CHARGE_BASE, maxHold }));
+  } else if (since <= 2) {
+   acts.push(...caster.cast({ until: CHARGE_BASE, maxHold }));
   }
   await Promise.all(acts);
   await waitTicks(spec, 1);
