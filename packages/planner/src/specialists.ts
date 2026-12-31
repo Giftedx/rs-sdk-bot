@@ -53,11 +53,11 @@ function supply(itemId: number, itemName: string, count: number, stage: string):
 const FIREMAKING_JOGRE_SUPPLIES: readonly SpecialistSupplyItem[] = [
     supply(1511, 'Logs', 2, 'Firemaking'),
     supply(1513, 'Magic logs', 130, 'Firemaking'),
-    supply(1515, 'Yew logs', 32, 'Firemaking'),
-    supply(1517, 'Maple logs', 15, 'Firemaking'),
+    supply(1515, 'Yew logs', 33, 'Firemaking'),
+    supply(1517, 'Maple logs', 16, 'Firemaking'),
     supply(1519, 'Willow logs', 9, 'Firemaking'),
     supply(1521, 'Oak logs', 4, 'Firemaking'),
-    supply(3125, 'Jogre bones', 134, 'Firemaking'),
+    supply(3125, 'Jogre bones', 126, 'Firemaking'),
 ];
 
 export const MELEE_PVP_SPECIALIST_SUPPLIES = (stage: string): readonly SpecialistSupplyItem[] => [

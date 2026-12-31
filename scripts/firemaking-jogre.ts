@@ -28,35 +28,36 @@ const LAYERS = 4;
 export const JOGRE_FM_HELPERS = 8;
 
 // Rows of the line: z, first x, last x. Each fire pushes the player one tile west, or east at a wall. A row starts at
-// most 5 steps from the end of the row before it.
+// most 4 steps from the end of the row before it.
 const ROWS: readonly (readonly [number, number, number])[] = [
     [3218, 3230, 3230], [3220, 3233, 3233], [3224, 3233, 3232], [3228, 3231, 3230], [3232, 3231, 3228],
     [3234, 3231, 3224], [3237, 3227, 3215], [3240, 3218, 3215], [3243, 3217, 3216], [3245, 3219, 3216],
     [3249, 3219, 3216], [3253, 3219, 3195], [3254, 3198, 3190], [3257, 3190, 3190], [3261, 3191, 3184],
-    [3263, 3187, 3150], [3264, 3153, 3089], [3262, 3095, 3093], [3261, 3095, 3093], [3260, 3095, 3089], [3258, 3095, 3089], [3257, 3094, 3090],
-    [3259, 3095, 3090], [3259, 3088, 3083], [3257, 3088, 3083],
+    [3263, 3187, 3150], [3264, 3153, 3093], [3260, 3095, 3089], [3258, 3094, 3089], [3257, 3094, 3090], [3259, 3095, 3091],
+    [3261, 3094, 3093], [3262, 3098, 3093], [3263, 3098, 3092], [3265, 3097, 3096], [3262, 3101, 3099], [3265, 3102, 3098],
 ];
 export const JOGRE_FM_PATH: readonly { x: number; z: number }[] = ROWS.flatMap(([z, a, b]) => Array.from({ length: a - b + 1 }, (_, i) => ({ x: a - i, z })));
 
 /** The last tiles of rows with a wall in the west. The fire pushes the player one tile east there. */
-export const JOGRE_WALLS: ReadonlySet<string> = new Set(['3089,3264', '3093,3262', '3093,3261', '3089,3260', '3089,3258', '3090,3257', '3083,3259', '3083,3257']);
+export const JOGRE_WALLS: ReadonlySet<string> = new Set(['3089,3260', '3089,3258', '3090,3257', '3093,3261', '3093,3262', '3092,3263', '3096,3265']);
 
 // One letter for each act: G ground log, P pack log, J Jogre fire, a start of the Jogre timer, l take a log, b take a bone,
 // r trade request before a fire, T trade of a full pack after it.
 // From a search over the tiles, the pack and the XP curve: 133 logs and 67 Jogre fires from an empty pack.
-export const JOGRE_PLAN = 'bGbGbGbbGbGbbGlGllGllGllGlGaPJaPJGaPJGaPJaPJGaPJaPJGaPJGlbGaPJGlbPbGlbGaPJGllGaPJGaPJrGTGaPJaPJPaPJaPJGaPJaPJGaPJl'
-    + 'GaPJGaPJlGaPJlGaPJGlGaPJaPJGaPJGaPJrGTGaPJaPJPaPJaPJGaPJaPJGaPJaPJGaPJaPJGaPJlGaPJlGaPJGaPJrGTGaPJaPJPaPJaPJPaPJaP'
-    + 'JPaPJaPJPaPJaPJPaPJrGTGaPJaPJPaPJaPJGaPJaPJGaPJaPJGaPJaPJGaPJlGaPJlGGaPJlGaPJlGaPJ';
+export const JOGRE_PLAN = 'GGGlPGlbPGbbGbbGlbGGaPJbGlbGaPJlGGaPJlGaPJlGaPJlGaPJlGGaPJbGGlbGGaPJlGGaPJlGGaPJrGTGaPJaPJPaPJaPJPaPJaPJPaPJaPJPPa'
+    + 'PJaPJGaPJGGGlrPTGaPJaPJPPaPJaPJPaPJaPJPaPJaPJGaPJaPJGaPJlGaPJrGTGaPJaPJGaPJaPJGGaPJaPJGaPJaPJGaPJaPJGaPJaPJGaPJlGa'
+    + 'PJrGTGaPJaPJGaPJaPJGaPJaPJGaPJaPJGaPJaPJGaPJaPJGaPJbGGllGaPJaPJGGlbGaPJ';
 /** The logs and the bones of each trade. */
-export const JOGRE_TRADES: readonly (readonly [number, number])[] = [[12, 15], [13, 14], [16, 11], [12, 15]];
+export const JOGRE_TRADES: readonly (readonly [number, number])[] = [[16, 11], [15, 12], [13, 14], [13, 14]];
 
 type Tile = { x: number; z: number };
-/** One try of a trade: where the player asks, where it stands after the fire, and where the helper waits beside both tiles. */
-export interface JogreTradeSpot { ask: Tile; trade: Tile; wait: Tile }
+/** One try of a trade: where the player asks, where it stands after the fire, and where the helper waits beside both tiles.
+ * `stays`: the player lights no log until this trade is done. */
+export interface JogreTradeSpot { ask: Tile; trade: Tile; wait: Tile; stays?: true }
 export interface JogreTrade { ids: number[]; spots: JogreTradeSpot[]; tick: number }
 
 /** The columns of the trades where the helper waits south of the line. North of it is a wall, or the line itself. */
-const TRADE_SOUTH: ReadonlySet<number> = new Set([3121, 3119]);
+const TRADE_SOUTH: ReadonlySet<number> = new Set([3161, 3159, 3157]);
 
 export interface JogreRoute {
     ops: FmOp[];
@@ -86,8 +87,8 @@ export function buildJogreRoute(plan = JOGRE_PLAN): JogreRoute {
         return tiles[k] ??= { ...p, ids: [], tick: 0 };
     };
     const kind = () => [...FIREMAKING_TIERS].reverse().find(t => levelForXp(xp) >= t.reqLevel)!;
-    // The second try of a trade comes one fire later. Its two logs lie on the line, because the pack is empty then.
-    let again: { fire: number; load: number; size: number } | undefined;
+    // The second try of a trade comes one fire later. The logs before and after it lie on the line, because the pack is empty then.
+    let again: { fire: number; load: number; size: number } | undefined, waitAt: typeof again;
     const spares: number[] = [];
     const spot = (ask: Tile, trade: Tile): JogreTradeSpot => ({ ask: { x: ask.x, z: ask.z }, trade: { x: trade.x, z: trade.z }, wait: { x: ask.x, z: ask.z + (TRADE_SOUTH.has(ask.x) ? -1 : 1) } });
     for (let i = 0; i < plan.length; i++) {
@@ -109,11 +110,22 @@ export function buildJogreRoute(plan = JOGRE_PLAN): JogreRoute {
             for (let k = 0; k < l; k++) sources.push({ trade: load });
             trades.push({ ids: Array.from({ length: b }, () => OBJ_JOGRE_BONES), spots: [spot(tile(n - 1), t)], tick });
             ops.push({ op: 'trade', x: t.x, z: t.z, load, size });
-            if (plan.startsWith('GaPJaP', i + 1)) { again = { fire: n + 1, load, size }; trades[load]!.spots.push(spot(tile(n + 1), tile(n + 2))); spares.push(n + 1, n + 3); }
+            if (plan.startsWith('GaPJaP', i + 1)) { again = { fire: n + 1, load, size }; trades[load]!.spots.push(spot(tile(n + 1), tile(n + 2))); spares.push(n + 1); }
             continue;
         }
         if (again && n === again.fire && c === 'a') ops.push({ op: 'ask', x: t.x, z: t.z, load: again.load, size: again.size, again: true });
-        if (again && n === again.fire + 1 && c === 'J') { ops.push({ op: 'trade', x: t.x, z: t.z, load: again.load, size: again.size, again: true }); again = undefined; }
+        if (again && n === again.fire + 1 && c === 'J') { ops.push({ op: 'trade', x: t.x, z: t.z, load: again.load, size: again.size, again: true });
+            // The kind is the kind of the next log.
+            t.ids.push(kind().itemId);
+            ops.push({ op: 'ground-log', id: kind().itemId, x: t.x, z: t.z, again: true });
+            waitAt = { fire: n + 1, load: again.load, size: again.size };
+            again = undefined;
+        }
+        if (waitAt && n === waitAt.fire && c === 'a') {
+            ops.push({ op: 'trade', x: t.x, z: t.z, load: waitAt.load, size: waitAt.size, again: true, wait: true });
+            trades[waitAt.load]!.spots.push({ ...spot(t, t), stays: true });
+            waitAt = undefined;
+        }
         if (c === 'a') {
             if (--packBones < 0 || levelForXp(xp) < JOGRE_ARM_LEVEL) throw Error('Jogre plan: no bone or level for the timer');
             ops.push({ op: 'arm', x: t.x, z: t.z });
@@ -288,7 +300,7 @@ export async function giveJogreLoad(s: Session, mainName: string, trade: JogreTr
         if (!o) return false;
         if (p && p.worldX === o.trade.x && p.worldZ === o.trade.z) {
             if (spotAt !== k) { spotAt = k; seenAt = s.tick(); }
-            if (s.tick() - seenAt < 2) send({ type: 'interactPlayer', playerIndex: p.index, optionIndex: 4, reason: 'SDK' });
+            if (o.stays || s.tick() - seenAt < 2) send({ type: 'interactPlayer', playerIndex: p.index, optionIndex: 4, reason: 'SDK' });
         } else if (!at(s, o.wait)) send({ type: 'walkTo', x: o.wait.x, z: o.wait.z, running: true, reason: 'SDK' });
         else if (s.sdk.getState()?.dialog?.isOpen) send({ type: 'closeModal', reason: 'SDK' });
     }
@@ -450,7 +462,7 @@ if (import.meta.main) {
         await goTo(main, start, 0, stop);
         const begin = main.tick() - t0;
         const trace: string[] = [];
-        const r = await runFmOps(main, route.ops, { stop, givers, trace: l => { trace.push(l); if (l.startsWith('FIRE')) lit++; if (!/^(FIRE|ARM|TAKE|ASK)/.test(l)) console.log(`NOTE ${l}`); } });
+        const r = await runFmOps(main, route.ops, { stop, givers, trace: l => { trace.push(l); if (l.startsWith('FIRE')) lit++; if (!/^(FIRE|ARM|TAKE|ASK|WINDOW)/.test(l)) console.log(`NOTE ${l}`); } });
         for (let n = 0; n < 4 && level() < 99; n++) await waitTicks(main, 1);
         const ticks = main.tick() - t0, logs = r.fires.filter(f => f.op !== 'jogre');
         ok = level() >= 99 && !slow;

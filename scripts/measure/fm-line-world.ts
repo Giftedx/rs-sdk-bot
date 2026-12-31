@@ -154,7 +154,8 @@ export async function playLine(ops: readonly FmOp[], drops: readonly Drop[], o: 
             if (room >= 0) pack[room] = t.id; else pack.push(t.id);
         };
         if (me.ask >= 0) { moved(); request(me); return; }
-        if (target) { moved(); if (!there()) step(target); if (there()) act(); } else if (way) { step(way); if (me.x === way.x && me.z === way.z) way = undefined; }
+        // The server lights or takes a ground item in a tick without a step.
+        if (target) { moved(); if (there()) act(); else step(target); } else if (way) { step(way); if (me.x === way.x && me.z === way.z) way = undefined; }
     };
     const session = (t: Trader) => ({
         tick: () => tick,
@@ -167,7 +168,7 @@ export async function playLine(ops: readonly FmOp[], drops: readonly Drop[], o: 
             }),
             getTradeState: () => ({
                 isOpen: t.screen !== '', screen: t.screen || null, partner: t.screen ? NAME(t.partner) : null, myOffer: t.offer.map(id => ({ id })),
-                theirOffer: [], myAccepted: t.status !== '', partnerAccepted: false,
+                theirOffer: (all[t.partner]?.offer ?? []).map(id => ({ id })), myAccepted: t.status !== '', partnerAccepted: false,
             }),
             getInventory: () => t.pack.flatMap((id, slot) => (id === undefined ? [] : [{ id, slot }])),
             getSkill: () => ({ baseLevel: level() }),

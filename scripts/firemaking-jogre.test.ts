@@ -11,7 +11,7 @@ const total = (counts: Record<number, number>) => Object.values(counts).reduce((
 describe('Jogre bone route of Firemaking', () => {
     test('each fire has its own tile and the plan ends at level 99', () => {
         expect(new Set(JOGRE_FM_PATH.map(t => `${t.x},${t.z}`)).size).toBe(JOGRE_FM_PATH.length);
-        const fires = route.ops.filter(o => o.op === 'ground-log' || o.op === 'pack-log' || o.op === 'jogre');
+        const fires = route.ops.filter(o => (o.op === 'ground-log' && !o.again) || o.op === 'pack-log' || o.op === 'jogre');
         expect(new Set(fires.map(t => `${t.x},${t.z}`)).size).toBe(fires.length);
         const planned = fires.slice(0, route.logs + route.jogres);
         const xp = planned.reduce((n, o) => n + (o.op === 'jogre' ? JOGRE_XP : FIREMAKING_TIERS.find(t => 'id' in o && t.itemId === o.id)!.xp25x), 0);
@@ -49,18 +49,18 @@ describe('Jogre bone route of Firemaking', () => {
         }
     });
 
-    test('each trade has a second try, and the helper waits beside the tile of the request', () => {
+    test('each trade has two more tries, and the helper waits beside the tile of the request', () => {
         const line = new Map(route.tiles.map(t => [`${t.x},${t.z}`, t]));
         for (const t of route.trades) {
             expect(t.ids.length).toBeLessThanOrEqual(27);
-            expect(t.spots).toHaveLength(2);
+            expect(t.spots).toHaveLength(3);
             for (const o of t.spots) {
                 expect(Math.abs(o.wait.x - o.ask.x) + Math.abs(o.wait.z - o.ask.z)).toBe(1);
-                expect({ x: o.trade.x, z: o.trade.z }).toEqual({ x: o.ask.x - 1, z: o.ask.z });
+                expect({ x: o.trade.x, z: o.trade.z }).toEqual({ x: o.ask.x - (o.stays ? 0 : 1), z: o.ask.z });
             }
             // The fires of the second try need their own logs: the pack is empty when the first try failed.
             const again = t.spots[1]!, logs = (x: number) => line.get(`${x},${again.ask.z}`)!.ids.filter(id => id !== OBJ_JOGRE_BONES).length;
-            expect([logs(again.ask.x), logs(again.trade.x - 1)].every(n => n > 0)).toBe(true);
+            expect([logs(again.ask.x), logs(again.trade.x)].every(n => n > 0)).toBe(true);
         }
     });
 

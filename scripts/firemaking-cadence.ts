@@ -22,12 +22,13 @@ export const JOGRE_XP = 2250;
 const LOG_LEVELS: Readonly<Record<number, number>> = { 1511: 1, 1521: 15, 1519: 30, 1517: 45, 1515: 60, 1513: 75 };
 
 export type FmOp =
-    | { op: 'pack-log' | 'ground-log' | 'take'; id: number; x: number; z: number }
+    | { op: 'pack-log' | 'ground-log' | 'take'; id: number; x: number; z: number; again?: true }
     | { op: 'arm'; x: number; z: number }
     /** `ask`: the trade request before the log fire. `trade`: the ticks after that fire, on the tile where it pushed the player.
-     * `size` is the number of items. A second pair with `again` plays when the first trade failed. */
+     * `size` is the number of items. The acts with `again` play when the first trade failed:
+     * a second trade and a ground log after it, then a trade with `wait`, which stops the logs until the pack is full. */
     | { op: 'ask'; x: number; z: number; load: number; size: number; again?: true }
-    | { op: 'trade'; x: number; z: number; load: number; size: number; again?: true }
+    | { op: 'trade'; x: number; z: number; load: number; size: number; again?: true; wait?: true }
     | { op: 'jogre'; x: number; z: number };
 
 export interface FmFire { op: 'pack-log' | 'ground-log' | 'jogre'; tick: number; x: number; z: number }
@@ -37,6 +38,8 @@ export const TRADE_OFFER_ALL = { componentId: 3322, optionIndex: 4 }, TRADE_ACCE
 const LOG_CLOCK = 4, TIMER = 3, PACK_SLOTS = 28;
 /** From this level each roll of a fire succeeds (stat_random(firemaking, 64, 512)). */
 const SURE_LEVEL = 43;
+/** The most ticks without a log fire for the last try of a trade. A lost pack costs about 25. */
+const TRADE_WAIT = 14;
 /** At level 1 a roll fails 3 times in 4, so 12 failed rolls in a row are normal. */
 const MAX_MISSES = 60;
 /** The timer can start a little before the level of sure rolls. The log fire between the start of the timer
@@ -135,14 +138,15 @@ export async function runFmOps(s: Session, ops: readonly FmOp[], opt: { stop?: (
         for (const i of spare.slice(0, Math.max(0, Math.min(over, 4)))) void s.direct({ type: 'dropItem', slot: i.slot, reason: 'SDK' });
     };
     // The pack before the last trade. The trade came when the pack is larger after it.
-    let traded: { from: number; size: number } | undefined;
+    let traded: { from: number; size: number } | undefined, tryAgain = false;
     const received = () => !traded || pack().length >= traded.from + traded.size / 2;
 
     let owed: number[] = [];
     for (let k = 0; k < ops.length; k++) {
         const o = ops[k]!, at = { x: o.x, z: o.z };
         if (stop()) return done(false, 'stopped');
-        if ('again' in o && received()) continue;
+        // The answer of the second trade can show before its log burns, so that log does not read the pack.
+        if ('again' in o && o.again && (o.op === 'ground-log' ? !tryAgain : received())) continue;
         // The XP of a fire shows one tick after the push, and the level decides which log burns. A bone fire can come in that tick.
         while (o.op !== 'jogre' && o.op !== 'trade' && s.tick() + 1 < free && !stop()) await beat();
         if (o.op === 'take') {
@@ -168,11 +172,24 @@ export async function runFmOps(s: Session, ops: readonly FmOp[], opt: { stop?: (
             continue;
         }
         if (o.op === 'trade') {
+            if (o.wait) {
+                if (!on(at)) await walk(at);
+                for (const end = s.tick() + TRADE_WAIT; s.tick() < end && !received() && !stop(); await waitTicks(s, 1)) {
+                    const t = s.sdk.getTradeState(), p = giver(o.load);
+                    if (!p) break;
+                    if (t.isOpen) { if (t.theirOffer.length || t.screen === 'confirm') { if (t.screen !== 'confirm') press(TRADE_ACCEPT); press(TRADE_CONFIRM); } }
+                    else if ((end - s.tick()) % 3 === 0 && beside(p)) { makeRoom(o.size, 0); request(p); }
+                }
+                trace(`TRADE ${o.load} t=${s.tick()} held=${pack().length} waited`);
+                continue;
+            }
             const from = pack().length;
+            tryAgain = !!o.again;
             if (!on(at) || !giver(o.load) || s.tick() + 2 >= due) { skip(o, `log ${due}`); traded = { from, size: o.size }; continue; }
             traded = { from, size: o.size };
             for (; s.tick() + 1 < due && !stop(); await waitTicks(s, 1)) {
                 const t = s.sdk.getTradeState(), p = giver(o.load), left = due - s.tick() - 1;
+                trace(`WINDOW t=${s.tick()} ${t.screen ?? 'none'} offer=${t.theirOffer.length} helper=${p ? `${p.worldX},${p.worldZ}` : 'away'}${s.sdk.getState()?.dialog?.isOpen ? ' dialog' : ''}`);
                 if (t.isOpen && t.partner && t.partner.toLowerCase() !== p?.name.toLowerCase()) void s.direct({ type: 'closeModal', reason: 'SDK' });
                 else if (t.isOpen) { if (left === 1) { if (t.screen !== 'confirm') press(TRADE_ACCEPT); press(TRADE_CONFIRM); } }
                 else {
@@ -209,8 +226,8 @@ export async function runFmOps(s: Session, ops: readonly FmOp[], opt: { stop?: (
         }
 
         const planned: number = o.id;
-        // A pack log burns from the ground when the pack has none, or when the player still has a step to go.
-        const lying = () => (o.op === 'ground-log' || !on(at) || packLog(planned) === undefined ? lies(o) : undefined);
+        // A pack log burns from the ground when the pack has none that the level allows.
+        const lying = () => (o.op === 'ground-log' || packLog(planned) === undefined ? lies(o) : undefined);
         let id = lying(), fromPack = id === undefined, log = id ?? packLog(planned) ?? 0, n = held(log);
         if (!log) { skip(o, `no log ${planned}`); owed = []; continue; }
         const send = () => { if (fromPack) useOn(log); else { boneDue = 0; click(log, at, 4); } };
