@@ -7,6 +7,8 @@
 // - Throwing knives on rapid hit every 2 ticks (pvp_ranged.rs2, knives.obj), so one helper sets each roll.
 // - A helper with Ranged 1 has a maximum hit of 1. Protect from Missiles scales it to 0 (pvp_combat_damage.rs2), so no hit does damage
 //   and the helper gets no XP.
+// - A click before the roll swings, and the server repeats it each tick until the roll (woodcut.rs2 cut_tree). After the knife the click goes
+//   out one tick early, so it can reach the server a tick late.
 // One loop plays both accounts: the helper stops its attack for each change of tree and throws again for the tick after the next roll.
 import type { Session } from '../../../core/src/inprocess';
 import { holdSessionPrayer } from '../../../core/src/prayer-guard';
@@ -181,6 +183,8 @@ export interface OakBeatResult {
     /** `lost`: clicks that gave no roll. `noHit`: hits that did not come in time. `rewalks`: plans made again after a stop on the way. */
     lost: number; noHit: number; drinks: number; rewalks: number; buried: number; expected: number;
     gaps: Record<number, number>; backs: Record<number, number>;
+    /** Clicks after a knife that went out one tick early. */
+    earlies: number;
     sendMs: string;
 }
 
@@ -194,11 +198,11 @@ async function playOakBeat(s: Session, o: OakBeatOptions, prayer: () => Record<s
     let respawn = o.respawn ?? 20;
     const up = OAK_TREES.map(() => true), fell = OAK_TREES.map(() => 0), back = OAK_TREES.map(() => 0);
     const gaps: Record<number, number> = {}, backs: Record<number, number> = {};
-    const res = { rolls: 0, logs: 0, hitRolls: 0, knifeRolls: 0, moves: 0, damage: 0, lost: 0, noHit: 0, drinks: 0, rewalks: 0, buried: 0 };
+    const res = { rolls: 0, logs: 0, hitRolls: 0, knifeRolls: 0, moves: 0, damage: 0, lost: 0, noHit: 0, drinks: 0, rewalks: 0, buried: 0, earlies: 0 };
     let expected = 0, last = begin, plan: Plan | undefined, xp = s.sdk.getSkillXp('Woodcutting') ?? 0;
     // Until the prayer is on, each roll takes the knife and each knife tick takes a bone.
     const burying = () => (s.sdk.getSkill('Prayer')?.baseLevel ?? 1) < MISSILES_LEVEL && s.sdk.getInventory().some(i => i.id === BONES);
-    let lastLevel = s.sdk.getSkill('Woodcutting')?.level ?? 1, waited = false, plannedAt = begin, was: Tile | undefined;
+    let lastLevel = s.sdk.getSkill('Woodcutting')?.level ?? 1, waited = false, early = -1, plannedAt = begin, was: Tile | undefined;
     const seen = new Set<string>(), refused: string[] = [], clock = sendClock(s), pair = pairTick(s, o.thrower.s);
     while (!o.stop()) {
         await pair.both();
@@ -244,7 +248,7 @@ async function playOakBeat(s: Session, o: OakBeatOptions, prayer: () => Record<s
         if (!plan) choose(n, n + 3);
         else if (plan.roll === n) {
             // The server writes this text for each roll. A click with a timer in the past gives no text and no roll.
-            const swung = (st.gameMessages ?? []).some(m => m.tick === n && /You swing your axe/i.test(m.text));
+            const swung = (st.gameMessages ?? []).some(m => (m.tick === n || (early === n && m.tick === n - 1)) && /You swing your axe/i.test(m.text));
             if (swung) {
                 res.rolls++;
                 expected += logChance(OAK_TREES[plan.tree]!.oak, level);
@@ -315,6 +319,9 @@ async function playOakBeat(s: Session, o: OakBeatOptions, prayer: () => Record<s
         if (pray) { send(pray); note += ' PRAY'; }
         if (st.modalOpen || st.dialog?.isOpen) send({ type: 'closeModal' });
         const left = plan.roll - n, loc = locs[plan.tree];
+        // A window or another input of this tick ends the swing that waits.
+        const waiting = early === n + 1 && left === 1 && !acts.length;
+        const chop = (l: NonNullable<typeof loc>) => send({ type: 'interactLoc', x: l.x, z: l.z, locId: l.id, optionIndex: l.optionsWithIndex.find(q => /chop/i.test(q.text))?.opIndex ?? 1 });
         const drops = (most: number): number => {
             const keep = slot(LOG), junk = pack.filter(i => (i.id === LOG || i.id === OAK_LOG) && i.slot !== keep).slice(0, most);
             for (const j of junk) send({ type: 'dropItem', slot: j.slot });
@@ -322,8 +329,7 @@ async function playOakBeat(s: Session, o: OakBeatOptions, prayer: () => Record<s
         };
         if (left === 1) {
             if (loc && besideTree(at, OAK_TREES[plan.tree]!)) {
-                send({ type: 'interactLoc', x: loc.x, z: loc.z, locId: loc.id, optionIndex: loc.optionsWithIndex.find(q => /chop/i.test(q.text))?.opIndex ?? 1 });
-                note += ' click';
+                if (!waiting) { chop(loc); note += ' click'; }
             } else {
                 note += ` LATE ${stepsTo(at, plan.stand)}`;
                 res.lost++;
@@ -341,6 +347,12 @@ async function playOakBeat(s: Session, o: OakBeatOptions, prayer: () => Record<s
                 if (bone) { note += ' BURY'; res.buried++; }
                 send(bone ? { type: 'useInventoryItem', slot: bone.slot, optionIndex: bone.optionsWithIndex?.find(q => /^bury$/i.test(q.text))?.opIndex ?? 1 } : { type: 'closeModal' });
             }
+        } else if (left === 2 && plan.knife && loc && sameTile(at, plan.stand) && !burying() && pack.length < 26) {
+            // The timer of the knife runs, so this swing waits for its roll.
+            chop(loc);
+            early = plan.roll;
+            res.earlies++;
+            note += ' early';
         } else if (left === 2) {
             // A clear input ends the interaction with the tree, so the hit of the next tick counts.
             if (!drops(2) && !plan.knife) send(swapHands(s));
