@@ -430,6 +430,8 @@ export class KnockoutCrew {
 
     /** The plan of the room, once a tick: which thug has to go out, and when the curtain opens for the second one. */
     private direct(t: number, a: number | undefined, b: number | undefined, seen: readonly Npc[], inside: (x: number | undefined) => boolean, tileOf: (x: number | undefined) => Tile | undefined): void {
+        // A blow has put him to sleep before he left, so he stays.
+        if (this.evict !== undefined && this.evict === b && inside(b) && !this.sleep.awake(b, t)) { this.note(`t=${t} ${b} stays`); this.evict = undefined; this.evicting = false; }
         if (this.evict !== undefined) return;
         const extra = seen.find(n => n.index !== a && n.index !== b && inDen(this.den, npcTile(n)));
         if (extra && !inside(a)) { this.thugs[0] = extra.index; this.leading[0] = false; this.note(`t=${t} ${extra.index} is the first`); return; }

@@ -82,7 +82,8 @@ if (import.meta.main) {
     /** Opens the helpers of one house and keeps their sessions in step until the end. */
     const openCrew = async (den: Den, names: readonly string[]): Promise<KnockoutCrew> => {
         const crew: Session[] = [];
-        for (const name of names) crew.push(await openBot(name));
+        // The bandit crew logs out while the thief goes on.
+        for (const name of names) crew.push(await openBot(name, { onSessionEnd: async (_s, detail) => { if (!over) console.log(`HELPER_END ${detail}`); } }));
         helpers.push(...crew);
         for (const h of crew) void waitUntil(h, () => over, { timeoutTicks: 2 * cap }).catch(() => {});
         return new KnockoutCrew(den, crew);
@@ -104,6 +105,8 @@ if (import.meta.main) {
             if (stopped() || there()) return true;
             const t = main.tick(), modal = (main.client as unknown as { mainModalId?: number }).mainModalId;
             if (modal === TELEOTHER_OFFER && t - answered >= 3) { answered = t; void main.direct({ type: 'clickComponent', componentId: TELEOTHER_ACCEPT, reason: 'SDK' }); return false; }
+            // The page of the new level makes the thief busy for the spell.
+            if (main.sdk.getDialog()?.isOpen) { void main.direct({ type: 'clickDialogOption', optionIndex: 0, reason: 'SDK' }); void main.direct({ type: 'closeModal', reason: 'SDK' }); return false; }
             if (t - answered < 6 || t - cast < 11 || casts >= 2) return false;
             const seen = (mage.sdk.getState() as any)?.nearbyPlayers?.find((n: any) => same(n.name));
             if (seen) { cast = t; casts++; void mage.direct({ type: 'spellOnPlayer', playerIndex: seen.index, spellComponent: TELEOTHER_CAMELOT, reason: 'SDK' }); }
