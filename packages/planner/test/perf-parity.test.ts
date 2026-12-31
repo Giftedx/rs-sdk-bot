@@ -205,7 +205,7 @@ test('tool planners keep their exact recommendations and a squad key finds its i
 
     expect(SPECIALIST_SPECS).toHaveLength(26);
     expect(SPECIALIST_SPECS_BY_ACCOUNT.get('cutmyjewels')?.planTicks).toBe(96);
-    expect(SPECIALIST_SPECS_BY_ACCOUNT.get('grindmyherb')?.planTicks).toBe(383);
+    expect(SPECIALIST_SPECS_BY_ACCOUNT.get('grindmyherb')?.planTicks).toBe(367);
     const cmp = compareSoloVsOverall(join(root, 'research', 'hiscores-live.json'), 'realistic');
     expect(cmp).toHaveLength(26);
     expect(cmp.find(c => c.skill === 'prayer')!.soloModelTicks!).toBeLessThan(1500);

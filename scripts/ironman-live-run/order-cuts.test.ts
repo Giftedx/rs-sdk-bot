@@ -876,8 +876,11 @@ describe('the cuts of an account order', () => {
     test('prayer-board plays four quests that pay for their own kit, then the bone yard to 99, for PrayOnly alone', () => {
         const rows = loadIronmanAccountOrder('PrayOnly')!.slice(0, 5), cuts = loadIronmanAccountCuts('PrayOnly'), steps = rows.flatMap(row => texts(row, cuts));
         expect(rows).toEqual(['restless-ghost', 'waterfall', 'merlins-crystal', 'holy-grail', 'pray-finish']);
-        expect(steps.map(t => t.split(' ')[0]!.split('/').at(-1))).toEqual(['aio-skiller.ts', 'quest-priest.ts', 'sell-goods.ts', 'aio-quester.ts', 'sell-goods.ts', 'stall-cakes.ts', 'aio-quester.ts', 'aio-quester.ts', 'bone-yard.ts']);
-        expect(parseStep(steps.at(-1)!).env.FOOD_PACK).toBe(/stall-cakes\.ts (\d+)/.exec(steps[5]!)![1]);
+        expect(steps.map(t => t.split(' ')[0]!.split('/').at(-1))).toEqual(['aio-skiller.ts', 'quest-priest.ts', 'sell-goods.ts', 'aio-quester.ts', 'sell-goods.ts', 'stall-cakes.ts', 'aio-quester.ts', 'aio-quester.ts', 'stall-cakes.ts', 'bone-yard.ts']);
+        // The first theft leaves a spare in the bank for a death, and the later one runs only without it.
+        const cakes = [5, 8].map(i => Number(/stall-cakes\.ts (\d+)/.exec(steps[i]!)![1])), pack = Number(parseStep(steps.at(-1)!).env.FOOD_PACK);
+        const again = (planRowSpec('pray-finish', rows, cuts) as { steps: RowStep[] }).steps[0]!;
+        expect([cakes[1], cakes[0]! - pack >= again.skipIfOwnedMin!, parseStep(steps.at(-1)!).env.YARD_ONLY]).toEqual([pack, true, '1']);
         expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('prayer-board')).map(([name]) => name)).toEqual(['PrayOnly']);
     });
     test('early-lundail buys the runes of the Smithing rows at Magic 1, and each setting reaches its script', () => {

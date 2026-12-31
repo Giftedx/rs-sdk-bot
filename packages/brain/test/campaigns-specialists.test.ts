@@ -137,9 +137,11 @@ describe('Declarative specialist Campaign specs & manifest loading', () => {
         expect(fullblooded.requiredSupplies.find((s) => s.itemId === 556)?.count).toBe(6);
         expect(fullblooded.requiredSupplies.find((s) => s.itemId === 1319)?.count).toBe(1);
 
-        const grindmyherb = SPECIALIST_CAMPAIGN_BY_ACCOUNT.get('grindmyherb')!;
-        expect(grindmyherb.planTicks).toBe(383);
-        expect(grindmyherb.requiredSupplies.find((s) => s.itemId === 111)?.count).toBe(170);
+        for (const account of ['grindmyherb', 'haggisherb']) {
+            const herb = SPECIALIST_CAMPAIGN_BY_ACCOUNT.get(account)!;
+            expect(herb.planTicks).toBe(367);
+            expect(herb.requiredSupplies.find((s) => s.itemId === 109)?.count).toBe(210);
+        }
 
         const tipmyshaft = SPECIALIST_CAMPAIGN_BY_ACCOUNT.get('tipmyshaft')!;
         expect(tipmyshaft.planTicks).toBe(54);

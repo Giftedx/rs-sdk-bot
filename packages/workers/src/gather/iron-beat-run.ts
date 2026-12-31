@@ -17,7 +17,7 @@ export const IRON_BEAT_ROCKS: readonly Spot[] = [[3099, 3765], [3099, 3766], [30
 export const MEET: Spot = { x: 3126, z: 3767 }, START: Spot = { x: 3100, z: 3767 };
 /** CAST_FROM is at most 7 tiles from each tile beside the rocks, the reach of a shortbow: the miner turns to the helper after a hit and does not walk. */
 export const MEET_FROM: Spot = { x: 3117, z: 3767 }, CAST_FROM: Spot = { x: 3105, z: 3767 };
-const KNIFE = 946, LOG = 1511, IRON_ORE = 440, IRON_ROCKS = [2092, 2093], AIR_RUNE = 556, MIND_RUNE = 558, FOOD = [385, 379, 361];
+const KNIFE = 946, LOG = 1511, IRON_ORE = 440, IRON_ROCKS = [2092, 2093], AIR_RUNE = 556, MIND_RUNE = 558, SHARK = 385;
 const AFK_COUNT = 1_000;
 
 const pos = (s: Session): Spot | undefined => {
@@ -113,7 +113,7 @@ export async function settleCaster(s: Session, afk: AfkSquares, stop: () => bool
 
 async function eat(s: Session): Promise<void> {
     const hp = s.sdk.getSkill('Hitpoints');
-    const food = s.sdk.getInventory().find(i => FOOD.includes(i.id));
+    const food = s.sdk.getInventory().find(i => i.id === SHARK);
     if (hp && food && hp.level <= Math.min(6, hp.baseLevel - 1)) await s.direct({ type: 'useInventoryItem', slot: food.slot, optionIndex: 1, reason: 'SDK' });
 }
 
@@ -451,4 +451,4 @@ export async function runIronBeat(s: Session, o: IronBeatOptions): Promise<IronB
 }
 
 /** The pack of the helper: runes for one run, bronze armour (magic attack -65) and food for the wait. */
-export const CASTER_KIT: Readonly<Record<number, number>> = { [AIR_RUNE]: 700, [MIND_RUNE]: 700, 1117: 1, 1075: 1, 1155: 1, 1189: 1, [FOOD[0]!]: 10 };
+export const CASTER_KIT: Readonly<Record<number, number>> = { [AIR_RUNE]: 700, [MIND_RUNE]: 700, 1117: 1, 1075: 1, 1155: 1, 1189: 1, [SHARK]: 10 };

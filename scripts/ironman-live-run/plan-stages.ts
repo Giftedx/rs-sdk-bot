@@ -205,8 +205,9 @@ export const SHILO_VIAL_STEP: RowStep = {
 export const WATCHTOWER_DRAGON_BONE_STEP = 'scripts/route/ranged-dragons.ts 99 DRAGON_BONES_MIN=1 KILLS_PER_TRIP=2 CAP=6000 TRIP_CAP=6000 HOME_BANK=falador RETURN_BY=walk ARROW=iron_arrow';
 /** The big bones and bones that respawn in the Wilderness bone yard, to Prayer 99. */
 export const BONE_YARD_STEP = 'scripts/route/bone-yard.ts 99 CAP=12000';
-/** The cakes of a 30 Hitpoints account for one stay in the bone yard to Prayer 99 (the order cut prayer-board). */
-const YARD_CAKES = 15;
+/** The cakes of a 30 Hitpoints account for one stay in the bone yard to Prayer 99 (the order cut prayer-board), those that stay in the
+ *  bank for the way back after a death, and the fewest that it goes back with. */
+const YARD_CAKES = 15, YARD_SPARE = 10, YARD_CAKES_LEAST = 9;
 /** The bones of Traiborn's key in Demon Slayer (qp-free-late). */
 export const DEMON_BONES = 25;
 /** The dragon camp of ranged-dragons and pray-finish: Ranged 99, then the bones that Prayer 99 needs beside the quest XP
@@ -2180,11 +2181,15 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
         ] }),
         'merlins-crystal': spec => ({ ...spec, steps: [
             { text: 'scripts/route/sell-goods.ts aemad', quest: "Merlin's Crystal", skipIfOwnedIds: [995], skipIfOwnedMin: 1_000 },
-            { text: `scripts/route/stall-cakes.ts ${YARD_CAKES} BANK_PACK=1 KEEP_BREAD=1`, quest: "Merlin's Crystal", skipIfOwnedIds: [1891], skipIfOwnedMin: YARD_CAKES },
+            { text: `scripts/route/stall-cakes.ts ${YARD_CAKES + YARD_SPARE} BANK_PACK=1 KEEP_BREAD=1`, quest: "Merlin's Crystal", skipIfOwnedIds: [1891], skipIfOwnedMin: YARD_CAKES + YARD_SPARE },
             strictSweep('merlin', "Merlin's Crystal"),
         ] }),
         'holy-grail': spec => ({ ...spec, steps: [strictSweep('grail', 'Holy Grail')] }),
-        'pray-finish': spec => ({ ...spec, steps: [{ text: `scripts/route/bone-yard.ts 99 CAP=26000 FOOD_PACK=${YARD_CAKES} YARD_ARMOUR=1`, trains: { skill: 'Prayer', level: 99 } }] }),
+        // A death takes the cakes of the pack, and the row then plays again from its first step.
+        'pray-finish': spec => ({ ...spec, steps: [
+            { text: `scripts/route/stall-cakes.ts ${YARD_CAKES} BANK_PACK=1`, trains: { skill: 'Prayer', level: 99 }, skipIfOwnedIds: [1891, 1901], skipIfOwnedMin: YARD_CAKES_LEAST },
+            { text: `scripts/route/bone-yard.ts 99 CAP=26000 FOOD_PACK=${YARD_CAKES} YARD_ARMOUR=1 YARD_ONLY=1`, trains: { skill: 'Prayer', level: 99 } },
+        ] }),
     },
     // The nails and the adamant axe come from the mine under the Grand Tree, where that quest ends, and from the anvil of
     // Varrock on the way to the willows. The Mining Guild trip after The Knight's Sword goes, and the bank stop for the next

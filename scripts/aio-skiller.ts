@@ -262,7 +262,7 @@ export const SKILLER_ROUTES: readonly SkillerRouteSpec[] = [
  // Herblore
  {skill:'herblore',method:'potions',script:'scripts/aio-skiller.ts',defaultArgs:['artisan','herblore','potions'],description:'Clean herbs, make unfinished potions, and brew finished potions'},
  {skill:'herblore',method:'meats',script:'scripts/aio-skiller.ts',defaultArgs:['artisan','herblore','meats'],description:'Gather/prepare meats for Druidic Ritual Herblore unlock'},
- {skill:'herblore',method:'specialist',script:'scripts/herblore-specialist.ts',description:'Fresh-clock 1-to-99 Herblore via Games necklace Druidic Ritual and Edgeville 10-potion bank cycles'},
+ {skill:'herblore',method:'specialist',script:'scripts/herblore-specialist.ts',description:'Fresh-clock 1-to-99 Herblore via Games necklace Druidic Ritual and Edgeville bank trips'},
  // Runecraft
  {skill:'runecraft',method:'bank-craft',script:'scripts/aio-skiller.ts',defaultArgs:['runecraft','bank-craft'],description:'Craft banked essence at best unlocked altar (air/mind/water/earth/fire/body/cosmic)'},
  {skill:'runecraft',method:'fire-yanille',script:'scripts/aio-skiller.ts',defaultArgs:['runecraft','fire-yanille'],description:'Strict self-mined Distentor/Aubury essence to Air (1..14) and Fire Altar Runecraft'},
