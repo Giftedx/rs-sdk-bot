@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1798676831366,
+ "at": 1798677447405,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -421,6 +421,72 @@
   },
   {
    "account": "Shaftmaker",
+   "script": "scripts/aio-logistics.ts",
+   "args": [
+    "bank-all"
+   ],
+   "enabled": false,
+   "repeat": false,
+   "goal": "kit holder for the Haggis specialist runs",
+   "role": "reserved"
+  },
+  {
+   "account": "Magicwanda",
+   "script": "scripts/aio-logistics.ts",
+   "args": [
+    "bank-all"
+   ],
+   "enabled": false,
+   "repeat": false,
+   "goal": "kit holder for the Haggis specialist runs",
+   "role": "reserved"
+  },
+  {
+   "account": "mmsmk1232",
+   "script": "scripts/aio-logistics.ts",
+   "args": [
+    "bank-all"
+   ],
+   "enabled": false,
+   "repeat": false,
+   "goal": "kit holder for the Haggis specialist runs",
+   "role": "reserved"
+  },
+  {
+   "account": "Fatstack",
+   "script": "scripts/aio-logistics.ts",
+   "args": [
+    "bank-all"
+   ],
+   "enabled": false,
+   "repeat": false,
+   "goal": "kit holder for the Haggis specialist runs",
+   "role": "reserved"
+  },
+  {
+   "account": "Fingerblastr",
+   "script": "scripts/aio-logistics.ts",
+   "args": [
+    "bank-all"
+   ],
+   "enabled": false,
+   "repeat": false,
+   "goal": "kit holder for the Haggis specialist runs",
+   "role": "reserved"
+  },
+  {
+   "account": "PickpockDick",
+   "script": "scripts/aio-logistics.ts",
+   "args": [
+    "bank-all"
+   ],
+   "enabled": false,
+   "repeat": false,
+   "goal": "kit holder for the Haggis specialist runs",
+   "role": "reserved"
+  },
+  {
+   "account": "Abracadickra",
    "script": "scripts/aio-logistics.ts",
    "args": [
     "bank-all"
