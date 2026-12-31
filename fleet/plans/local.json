@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1798703924870,
+ "at": 1798707667687,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -581,7 +581,7 @@
     "FLEET_RUN_ID": "specialist-haggismining-1798697769",
     "STALL_TICKS": "3000"
    },
-   "enabled": true,
+   "enabled": false,
    "repeat": false,
    "goal": "Mining specialist haggismining: hand over the mining-beat kit",
    "role": "specialist-supplier"
@@ -603,7 +603,7 @@
     "STALL_TICKS": "3000",
     "FLEET_RUN_ID": "specialist-haggissmith-1798700008"
    },
-   "enabled": true,
+   "enabled": false,
    "repeat": false,
    "goal": "Smithing specialist haggissmith: supplier 1 of 2",
    "role": "specialist-supplier"
@@ -613,21 +613,16 @@
    "script": "scripts/aio-logistics.ts",
    "args": [
     "specialist-supplier",
-    "haggissmith",
-    "--kit=smithing",
-    "--runner=1/2",
-    "2000"
+    "haggiswood",
+    "--kit=woodcutting-oaks"
    ],
    "env": {
-    "LOOT_WATCH": "0",
-    "PRAYER_GUARD": "0",
-    "EAT_GUARD": "0",
-    "STALL_TICKS": "3000",
-    "FLEET_RUN_ID": "specialist-haggissmith-1798700008"
+    "FLEET_RUN_ID": "specialist-haggiswood-1798707616",
+    "STALL_TICKS": "3000"
    },
    "enabled": true,
    "repeat": false,
-   "goal": "Smithing specialist haggissmith: supplier 2 of 2",
+   "goal": "Woodcutting specialist haggiswood: hand over the woodcutting-oaks kit",
    "role": "specialist-supplier"
   }
  ],
@@ -650,6 +645,7 @@
   "fingerblastr",
   "fingersmith",
   "hocuspokeus",
+  "knightrider",
   "mineyourbiz",
   "mmtha0205",
   "mmthv2350",
