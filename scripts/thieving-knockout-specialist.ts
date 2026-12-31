@@ -36,10 +36,10 @@ const FEUD_VARP = 435, FEUD_ASKED = 3, FEUD_PAID = 5;
 const RELOG_TICKS = 6;
 
 export interface KnockoutArgs { account: string; supplier: string; guards: string[]; crew: string[]; cap: number; fromQuest: boolean; until: string }
-/** The names come from the arguments, from SUPPLIER, GUARDS and CREW, or in a rehearsal from PRACTICE_SUPPLIER: the supplier, the fighters and four helpers. */
+/** The names come from the arguments, or from SUPPLIER, GUARDS and CREW. A rehearsal gives all helpers in PRACTICE_SUPPLIER and a live launch gives them in SUPPLIER: the supplier, the fighters and four helpers. */
 export function parseKnockoutArgs(argv: readonly string[], env: Readonly<Record<string, string | undefined>> = {}): KnockoutArgs {
     const names = argv.filter(a => !a.includes('=') && !a.startsWith('-'));
-    const made = (env.PRACTICE_SUPPLIER ?? '').split(',').map(n => n.trim()).filter(Boolean);
+    const made = (env.PRACTICE_SUPPLIER || env.SUPPLIER || '').split(',').map(n => n.trim()).filter(Boolean);
     const practice: Record<string, string> = made.length >= 7 ? { SUPPLIER: made[0]!, GUARDS: made.slice(1, -4).join(), CREW: made.slice(-4).join() } : {};
     const opt = (key: string) => argv.find(a => a.startsWith(`${key}=`))?.slice(key.length + 1) ?? practice[key] ?? env[key];
     const list = (key: string) => (opt(key) ?? '').split(',').map(n => n.trim()).filter(Boolean);

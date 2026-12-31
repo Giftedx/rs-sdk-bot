@@ -871,7 +871,7 @@ describe('the cuts of an account order', () => {
         expect(texts('wc-3t-draynor', cuts)[0]).toContain('gnome-mine.ts smith');
         expect(texts('wc-3t-draynor', cuts).slice(1)).toEqual(texts('wc-3t-draynor', ['early-lundail']));
         expect(() => texts('knights-sword', ['gnome-mine'])).toThrow('needs the kit of early-lundail');
-        expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('gnome-mine')).map(([name]) => name)).toEqual(['NextSafe', 'SmithOnly', 'SmithLamps', 'SlayOnly', 'RuneOnly', 'PrayOnly', 'CookOnly', 'MagicOnly', 'FishOnly', 'MineOnly', 'AttackOnly', 'SneakOnly', 'DefenceOnly', 'WoodOnly', 'RangeOnly', 'HerbOnly']);
+        expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('gnome-mine')).map(([name]) => name)).toEqual(['NextSafe', 'SmithOnly', 'SmithLamps', 'SlayOnly', 'RuneOnly', 'PrayOnly', 'CookOnly', 'MagicOnly', 'FishOnly', 'MineOnly', 'AttackOnly', 'SneakOnly', 'DefenceOnly', 'WoodOnly', 'RangeOnly', 'HerbOnly', 'FireOnly']);
     });
     test('wood-board plays the first row from level 1 with no kit, coins or quest', () => {
         const cuts = loadIronmanAccountCuts('HaggisFeWood');
@@ -881,6 +881,14 @@ describe('the cuts of an account order', () => {
         const plan = simulateIronmanSchedule(loadIronmanAccountOrder('HaggisFeWood')!, loadIronmanActivities(), { takenAt: 'none', boards: new Map() }, 'realistic', undefined, cuts);
         expect(plan.unfinishedBoards).toBe(0);
         expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('wood-board')).map(([name]) => name)).toEqual(['WoodOnly']);
+    });
+    test('fire-board plays one script to Firemaking 99 in the start stage and in its row, for FireOnly alone', () => {
+        const row = loadIronmanAccountOrder('HaggisIronFm')![0]!, cuts = loadIronmanAccountCuts('HaggisIronFm');
+        expect(row).toBe('fm-30-unlock');
+        for (const id of ['start', row]) expect(texts(id, cuts)).toEqual(['scripts/iron-firemaking-solo.ts -- CAP=6200']);
+        expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('fire-board')).map(([name]) => name)).toEqual(['FireOnly']);
+        // The live runner plans the whole order before the first row, so the rows after it must hold too.
+        expect(simulateIronmanSchedule(loadIronmanAccountOrder('HaggisIronFm')!, loadIronmanActivities(), { takenAt: 'none', boards: new Map() }, 'realistic', undefined, cuts).unfinishedBoards).toBe(0);
     });
     test('slay-board steals the food of Lost City, and leaves out the river trip and the nail kit', () => {
         const cuts = loadIronmanAccountCuts('SlayOnly'), steps = texts('slayer-99', cuts), at = (part: string) => steps.findIndex(t => t.includes(part));

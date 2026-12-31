@@ -211,9 +211,9 @@ function danger(s: Session): string | null {
 }
 
 /** The suppliers of a leg: the tanks for the duels, else the holder and the runners. */
-async function helpersOf(leg: string): Promise<Record<string, string>> {
-    const practice = !!process.env.PRACTICE_SUPPLIER, all = parseExternalSuppliers();
-    const tanks = practice ? all.slice(1 + MAXED_RUNNERS) : (process.env.TANKS ?? '').split(',').map(t => t.trim()).filter(Boolean);
+export async function helpersOf(leg: string, env: Readonly<Record<string, string | undefined>> = process.env): Promise<Record<string, string>> {
+    const practice = !!env.PRACTICE_SUPPLIER, all = parseExternalSuppliers(env);
+    const tanks = practice ? all.slice(1 + MAXED_RUNNERS) : (env.TANKS ?? '').split(',').map(t => t.trim()).filter(Boolean);
     const names = (leg === 'ranged' ? tanks : all.slice(0, 1 + MAXED_RUNNERS)).join(','), key = practice ? 'PRACTICE_' : '';
     // The runners go on while the account is logged out, so its clock reads the ticks of the practice world.
     return { [key + 'SUPPLIER']: names, [key + 'TANKS']: tanks.join(','), ...(practice ? { PRACTICE_TICK_PORT: String((await import('../packages/practice/src/rehearse')).ISOLATED.save) } : {}) };
