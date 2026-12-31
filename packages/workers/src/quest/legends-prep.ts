@@ -880,6 +880,8 @@ export interface WildLaps {
     hunters?: () => readonly string[];
     /** The ticks since the world feed sent the players last. The laps go on the log soon after that (courses.ts logClickMayGo). */
     rosterAge?: () => number | undefined;
+    /** The error that keeps the account in the cellar, where nobody can attack, until the course was empty for a while. */
+    blocked?: () => string | undefined;
     /** The combat level of the account: it says who can attack here. */
     combat?: () => number | undefined;
 }
@@ -1041,6 +1043,8 @@ export async function lundailWayOut(q: QuestPrepHandle, slashId: number, laps?: 
         await fromBank(q, () => q.walk('to lundail lever out', [{ x: 2539, z: 4713, tol: 2 }]));
         if (slashId !== LUNDAIL_KNIFE) await equipFirstOwned(q, [slashId]);
         await pullOnlyWhenOpen(q, false, guard);
+        const busy = laps && laps.left(2) > 0 ? laps.blocked?.() : undefined;
+        if (busy) await q.fail(busy);
         await opUntilLoc(q, 'lundail lever out', { id: 5960, x: 2539, z: 4712 }, 1, () => z(q) < 4600);
     }
     if (inLundailHut(q.pos())) {

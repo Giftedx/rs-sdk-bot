@@ -266,6 +266,25 @@ export async function waitSiteClear(o: SiteGateOptions): Promise<SiteGateResult>
     }
 }
 
+/** The ticks without another player that open a site: the wait after a stop and its looks (SITE_CLEAR_LOOKS) take as long. */
+export const SITE_QUIET_TICKS = 300;
+/**
+ * How long a site was empty, from the rosters that a worker sees on its way there. `cleared`: the census found the site empty just
+ * before the login (SITE_CLEARED_ENV), which counts until a player is seen.
+ */
+export class SiteQuiet {
+    private since: number | undefined;
+    private last = -Infinity;
+    constructor(private cleared = false) {}
+    /** A roster of server tick `tick` with `others` players at the site. A gap in the feed starts the count again. */
+    see(tick: number, others: number): void {
+        if (others > 0) { this.since = undefined; this.cleared = false; }
+        else if (this.since === undefined || tick - this.last > 30) this.since = tick;
+        this.last = tick;
+    }
+    open(): boolean { return this.cleared || (this.since !== undefined && this.last - this.since >= SITE_QUIET_TICKS); }
+}
+
 /** A roster older than this says nothing about the site. */
 const WATCH_FRESH_MS = 15_000;
 /**

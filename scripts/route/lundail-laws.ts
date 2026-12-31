@@ -37,7 +37,7 @@ import { canSlashLundail, acquireCosmicRunes, cellarTeleportKnown, inLundailCell
 import { pendingQuestAgilityXp, wildernessLapsTo } from '../../packages/workers/src/agility/courses';
 import { questFlags } from '../../packages/core/src/quest-status';
 import { accountServer } from '../../packages/core/src/quest-complete';
-import { censusExclude, LUNDAIL_WAY_WORD, playersIn, playersInView, siteBox, throughLever, type Mover, type RosterRow } from '../../packages/core/src/site-census';
+import { censusExclude, LUNDAIL_WAY_WORD, playersIn, playersInView, SITE_CLEARED_ENV, SITE_QUIET_TICKS, siteBox, SiteQuiet, throughLever, type Mover, type RosterRow } from '../../packages/core/src/site-census';
 import { ownedAccounts } from '../../packages/core/src/tradeguard';
 import { inWilderness } from '../../packages/core/src/danger';
 import type { Session } from '../../packages/core/src/inprocess';
@@ -316,7 +316,9 @@ if (import.meta.main) {
     const server = accountServer(parsed.account), live = isLiveWorld(server);
     const exclude = live ? censusExclude({ site: 'wild-course', account: parsed.account, owned: ownedAccounts(server!) }) : new Set([parsed.account.toLowerCase()]);
     // PRACTICE_FEED=1: the practice world of the bench serves the world feed too.
-    const radar = new Radar(), closeRadar = server && (live || process.env.PRACTICE_FEED === '1') ? connectRadar(server, radar) : undefined;
+    const radar = new Radar(), quiet = new SiteQuiet(process.env[SITE_CLEARED_ENV] === 'wild-course');
+    radar.onRoster = () => quiet.see(radar.tick, hunters().length);
+    const closeRadar = server && (live || process.env.PRACTICE_FEED === '1') ? connectRadar(server, radar) : undefined;
     let q: Awaited<ReturnType<typeof openQuest>> | undefined;
     const me = () => q?.st()?.player as { worldX: number; worldZ: number; level: number; combatLevel: number; combat?: { inCombat?: boolean } } | undefined;
     /** The players near the way who can attack the account: the feed sees them all, the game only the nearest 15 tiles. */
@@ -375,7 +377,8 @@ if (import.meta.main) {
             return (name: string) => !!flags?.some((f) => f.name === name && f.state === 'complete');
         };
         const laps = lapsTo !== undefined && (q.s.sdk.getSkill('Agility')?.baseLevel ?? 0) >= 52
-            ? { left: (crossings: number) => wildernessLapsTo(q.s.sdk.getSkillXp('Agility') ?? 0, lapsTo!, pendingQuestAgilityXp(questDone(), late), crossings), hunters: () => { rosterAge(); return hunters().map((r) => r[1]); }, rosterAge, combat: () => me()?.combatLevel }
+            ? { left: (crossings: number) => wildernessLapsTo(q.s.sdk.getSkillXp('Agility') ?? 0, lapsTo!, pendingQuestAgilityXp(questDone(), late), crossings), hunters: () => { rosterAge(); return hunters().map((r) => r[1]); }, rosterAge,
+                blocked: () => (radar.fresh() && !quiet.open() ? wildHunterError([hunters().map((r) => r[1]).join(',') || `no ${SITE_QUIET_TICKS} quiet ticks yet`], me()?.combatLevel) : undefined), combat: () => me()?.combatLevel }
             : undefined;
         const resumed = inLundailCellar(q.pos()) || onLundailWay(q.pos()) || (!!laps && onWildLapsWay(q.pos()));
         let bank = await lundailStartBank(handle, laps, guard);

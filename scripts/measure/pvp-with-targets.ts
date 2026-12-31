@@ -16,6 +16,7 @@ import { leaveCombat } from '../../packages/core/src/combat-leave';
 import { parseStep } from '../../packages/core/src/chain-step';
 import { RELOG_PENALTY_TICKS } from '../../packages/core/src/relog-cost';
 import { childResult, streamChildOutput } from '../../packages/core/src/run-child';
+import { SITE_CLEARED_ENV } from '../../packages/core/src/site-census';
 import { practiceOfflineWait, shouldWaitOffline } from '../../packages/core/src/wait-offline';
 import { tickWaits } from '../../packages/core/src/tick-stream';
 import { LIVE_TICK_MS } from '../../packages/core/src/websocket-proxy';
@@ -32,7 +33,8 @@ const names = targetList.split(',').filter(Boolean);
 // The targets stand with no prayer guard (TARGET_PRAYER_GUARD=1 keeps it): a maxed target whose guard switches its
 // protection prayer is a duel that a route's short fight cap turns into a coin toss, and the case tests the route.
 // The route's child keeps the environment of this process.
-const childEnv = { ...process.env };
+// The targets come later, so the site is empty at the first login. SITE_CLEARED=no plays a worker that must see that itself.
+const childEnv: Record<string, string | undefined> = { [SITE_CLEARED_ENV]: 'wild-course', ...process.env };
 if (process.env.TARGET_PRAYER_GUARD !== '1') process.env.PRAYER_GUARD = '0';
 const landsAt = process.env.TARGET_LANDS ? new RegExp(process.env.TARGET_LANDS) : undefined;
 const [toX, toZ] = (process.env.TARGET_TO ?? '').split(',').map(Number);
@@ -126,7 +128,8 @@ if (mode.endsWith('.ts')) {
             continue;
         }
         waits++;
-        if (!done) {
+        childEnv[SITE_CLEARED_ENV] = 'wild-course';
+        if (!done && targets.length) {
             done = true;
             // Monsters of the Wilderness can hold the logout of a target. That is no result of the account under test.
             await Promise.all(targets.map(async t => {
