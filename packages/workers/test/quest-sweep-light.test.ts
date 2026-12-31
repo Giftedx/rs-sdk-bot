@@ -716,6 +716,8 @@ test('fish-shilo-kit-on-hand reuses torch, widens Jiminua reach, and caps zombie
     expect(zombiequeenMealCap(99)).toBe(10);
     expect(zombiequeenMealCap(99, [], [{ id: 329, count: 24 }])).toBe(7);
     expect(zombiequeenMealCap(99, [], [{ id: 329, count: 5 }])).toBe(5);
+    // A low account takes four spare meals, not two: 64 Hitpoints of heal are 8 salmon.
+    expect(zombiequeenMealCap(50, [], [{ id: 329, count: 24 }])).toBe(12);
     expect(zombiequeenMealCap(99, [], [{ id: 385, count: 14 }])).toBe(6);
     expect(zombiequeenMealCap(99, [], [{ id: 385, count: 1 }, { id: 329, count: 24 }])).toBe(6);
     expect(zombiequeenMealCap(99, [], [{ id: 2309, count: 2 }])).toBe(10);

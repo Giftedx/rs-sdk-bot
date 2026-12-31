@@ -967,6 +967,9 @@ function mealHealTotal(items: readonly Item[], need: ReadonlyMap<number, number>
 /** The meals beside the heal of the plan, when the account owns them. A fall from the ledge took 32 Hitpoints after 86 of the
  *  undead, and the account left at 25 with no meal (hosted run 52670562783 seed 8). */
 const SHILO_SPARE_MEALS = 2;
+/** Two more below this Hitpoints level: a bridge fall costs 30% of the level, and accounts of level 49 to 53 lost the quest with
+ *  10 meals on seeds 7 and 9 to 12 of hosted runs 52922215460 and 52922223240. */
+const SHILO_LOW_HITPOINTS = 70;
 export function zombiequeenMealCap(
     hitpoints: number,
     pack: readonly Item[] = [],
@@ -985,7 +988,7 @@ export function zombiequeenMealCap(
         const probe = new Map<number, number>(mealEntries.map(([id, count]) => [id, Math.min(count, cap)]));
         const withdrawn = mealPlan(probe, pack, bank, questWithdraw, need);
         const carried = fullFightWithdrawal(minMeals, probe, withdrawn, need) ? withdrawn : [...pack, ...withdrawn];
-        if (mealHealTotal(carried, need) >= heal) return Math.max(cap, Math.min(breadCap, owned(cap + SHILO_SPARE_MEALS)));
+        if (mealHealTotal(carried, need) >= heal) return Math.max(cap, Math.min(breadCap, owned(cap + SHILO_SPARE_MEALS + (hitpoints < SHILO_LOW_HITPOINTS ? 2 : 0))));
     }
     return breadCap;
 }

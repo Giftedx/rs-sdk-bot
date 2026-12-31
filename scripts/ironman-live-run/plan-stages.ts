@@ -2036,6 +2036,11 @@ export const AGILITY_25_STEP: RowStep = {
 export const AGILITY_36_STEP: RowStep = {
     text: 'scripts/aio-skiller.ts agility order gnome 36 AGI_POTION=0 AGI_MAX_TICKS=4000 AGI_END_GROUND=1', trains: { skill: 'Agility', level: 36 },
 };
+/** The course to Agility 60 before Shilo Village. The bridge and the rocks there refuse 46% of the tries at 36 and 30% at 60
+ *  (quest_zombiequeen.rs2 stat_random 75,250), and a fall from the bridge costs 30% of the Hitpoints level. */
+const AGILITY_60_STEP: RowStep = {
+    text: 'scripts/aio-skiller.ts agility order gnome 60 AGI_POTION=0 AGI_MAX_TICKS=4000 AGI_END_GROUND=1', trains: { skill: 'Agility', level: 60 },
+};
 /** The coins of One Small Favour at Crafting 25 to 40: the fares, and the landing lights whose gems break at 500 coins each. */
 const LAMP_COINS = 3_000;
 /** The laws of the Runecraft board: about 60 casts to Magic 51, the trips below Runecraft 54 and the teleports of the quests. */
@@ -2426,7 +2431,7 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
             ...(PLAN_ROWS['sheep-shearer'] as StepRow).steps,
             // The river lies on the way to the gnome course. Two of three accounts without fish died in the Shilo Village fight.
             { ...RUNE_RIVER_STEP, quest: 'Shilo Village' },
-            { text: 'scripts/aio-logistics.ts walk-to 2461 3382 0', skipAtLevel: AGILITY_36_STEP.trains }, AGILITY_36_STEP,
+            { text: 'scripts/aio-logistics.ts walk-to 2461 3382 0', skipAtLevel: AGILITY_60_STEP.trains }, AGILITY_60_STEP,
             // Shilo Village fills the prayer points in Ardougne first: two boats.
             ...stepSetting(spec, ' sweep junglepotion ', 'QUEST_SPARE_COINS=60').steps] }),
         'lundail-runes': spec => ({ ...spec, steps: spec.steps.map(s => ({ ...s, text: s.text.replace(/lundail-laws\.ts \d+/, `lundail-laws.ts ${RUNE_BOARD_LAWS}`), skipIfOwnedMin: RUNE_BOARD_LAWS })) }),

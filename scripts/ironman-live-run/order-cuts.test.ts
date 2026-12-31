@@ -890,9 +890,12 @@ describe('the cuts of an account order', () => {
         expect(steps.every(s => s.skipIfOwnedIds?.includes(1446))).toBe(true);
         expect(fights.map(s => s.tries)).toEqual([...Array(9).fill(1), undefined]);
         fights.forEach(fight => expect(steps[steps.indexOf(fight) - 2]!.text).toContain('stall-cakes.ts'));
-        // The account fought Shilo Village with a bronze sword, and seeds 7 and 8 of hosted run 52921435811 lost that fight.
+        // The account fought Shilo Village with a bronze sword, and seeds 7 and 8 of hosted run 52921435811 lost that fight. The guards
+        // of the talisman give Hitpoints and Defence first.
         const order = loadIronmanAccountOrder('RuneOnly')!;
-        expect(order.indexOf('rune-pickaxe')).toBeLessThan(order.indexOf('shilo-village'));
+        expect(order.indexOf('rune-pickaxe')).toBeLessThan(order.indexOf('body-talisman'));
+        expect(order.indexOf('body-talisman')).toBeLessThan(order.indexOf('shilo-village'));
+        expect(texts('shilo-village', cuts).some(t => t.includes('agility order gnome 60'))).toBe(true);
         const shilo = texts('shilo-village', cuts);
         expect(shilo.findIndex(t => t.includes('river-trout.ts'))).toBeLessThan(shilo.findIndex(t => t.includes('sweep zombiequeen')));
         const loop = texts('rc-fire-yanille', cuts);
