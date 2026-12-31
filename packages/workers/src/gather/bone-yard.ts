@@ -91,32 +91,37 @@ export class YardVisitors {
 
 /** Input ticks that a bury takes (bury_bone.rs2 p_delay(0)), and the tick on which the server takes the next click. */
 const BURY_TICKS = 2;
-const LOOK_AHEAD = 3;
-const LOOK_WIDTH = 6;
 
 const tiles = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z));
 
+/** The search ends a tour after this many ticks, and holds this many tours and next bones at each step. */
+const TOUR_TICKS = 60, TOURS = 40, NEXT_BONES = 8;
+
 /**
- * The spawn to run to: the first of the three bones in a row that give the most Prayer XP a tick. `due[i]` is the tick on
- * which spawn i is up, and `speed` is in tiles a tick. Returns -1 without spawns.
+ * The spawn to run to: the first one of the tour of about 60 ticks that gives the most Prayer XP a tick. `due[i]` is the
+ * tick on which spawn i is up, `speed` is in tiles a tick, and `scale` is the live cut of a respawn. Returns -1 without spawns.
  */
-export function nextYardBone(spawns: readonly YardSpawn[], due: readonly number[], at: { x: number; z: number }, now: number, speed: number): number {
-    const search = (from: { x: number; z: number }, t: number, used: readonly number[], depth: number): { xp: number; end: number; first: number } => {
-        if (depth === 0) return { xp: 0, end: t, first: -1 };
-        const near = spawns
-            .map((spawn, i) => ({ i, end: Math.max(t + Math.ceil(tiles(from, spawn) / speed), due[i] ?? 0) + BURY_TICKS }))
-            .filter(c => !used.includes(c.i))
-            .sort((a, b) => spawns[b.i]!.xp / (b.end - t) - spawns[a.i]!.xp / (a.end - t))
-            .slice(0, LOOK_WIDTH);
-        let best = { xp: 0, end: t, first: -1 }, rate = -1;
-        for (const c of near) {
-            const rest = search(spawns[c.i]!, c.end, [...used, c.i], depth - 1);
-            const xp = spawns[c.i]!.xp + rest.xp, end = Math.max(c.end, rest.end);
-            if (xp / (end - t) > rate) { rate = xp / (end - t); best = { xp, end, first: c.i }; }
+export function nextYardBone(spawns: readonly YardSpawn[], due: readonly number[], at: { x: number; z: number }, now: number, speed: number, scale = 1): number {
+    type Tour = { at: { x: number; z: number }; t: number; xp: number; first: number; due: readonly number[] };
+    let tours: Tour[] = [{ at, t: now, xp: 0, first: -1, due }], best = { rate: -1, first: -1 };
+    while (tours.length) {
+        const next: Tour[] = [];
+        for (const tour of tours) {
+            const near = spawns.map((spawn, i) => ({ i, got: Math.max(tour.t + Math.ceil(tiles(tour.at, spawn) / speed), tour.due[i] ?? 0) }))
+                .sort((a, b) => spawns[b.i]!.xp / (b.got + BURY_TICKS - tour.t) - spawns[a.i]!.xp / (a.got + BURY_TICKS - tour.t)).slice(0, NEXT_BONES);
+            for (const { i, got } of near) {
+                const spawn = spawns[i]!, t = got + BURY_TICKS, xp = tour.xp + spawn.xp, first = tour.first < 0 ? i : tour.first;
+                if (t - now >= TOUR_TICKS) { if (xp / (t - now) > best.rate) best = { rate: xp / (t - now), first }; continue; }
+                next.push({ at: spawn, t, xp, first, due: tour.due.map((d, k) => (k === i ? got + Math.round(spawn.respawn * scale) : d)) });
+            }
         }
-        return best;
-    };
-    return search(at, now, [], LOOK_AHEAD).first;
+        const rate = (tour: Tour) => tour.xp / (tour.t - now + BURY_TICKS), seen = new Set<string>();
+        tours = next.sort((a, b) => rate(b) - rate(a)).filter(tour => {
+            const key = `${tour.at.x},${tour.at.z},${tour.t},${tour.xp}`;
+            return !seen.has(key) && !!seen.add(key);
+        }).slice(0, TOURS);
+    }
+    return best.first;
 }
 
 /** The view of a client on ground items (StateCollector scans 15 tiles), one tile less for the step of this tick. */

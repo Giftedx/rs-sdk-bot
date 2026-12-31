@@ -134,7 +134,7 @@ async function yardTrip(q: QuestPrepHandle, targetXp: number, keep: number, dead
             continue;
         }
         blockedTicks = 0;
-        const i = nextYardBone(xp() < targetXp ? spawns : plain, watch.due, at(), s.tick(), (q.st()?.player?.runEnergy ?? 0) > 5 ? 2 : 1);
+        const i = nextYardBone(xp() < targetXp ? spawns : plain, watch.due, at(), s.tick(), (q.st()?.player?.runEnergy ?? 0) > 5 ? 2 : 1, watch.scale);
         const spawn = spawns[i];
         if (!spawn) await q.fail('no bone spawns in the server maps');
         const spare = mealToDrop(q.inv(), mealIds(), PACK_SLOTS);

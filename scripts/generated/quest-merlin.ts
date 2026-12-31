@@ -160,7 +160,7 @@ try {
         await q.climb('keep stairs 2', stairs(/climb-up/i, { x: 2775, z: 3403 }, 15), /climb-up/i, levelIs(2));
         const mordred = () => (q.st()?.nearbyNpcs ?? []).find((n: any) => n.id === NPC.mordred);
         if (!mordred()) await q.waitUntil(() => !!mordred(), 10);
-        for (let t = 0; t < 200 && !q.dialogOpen(); t++) {
+        for (let t = 0; t < 600 && !q.dialogOpen(); t++) {
             await q.guard('mordred');
             const n = mordred();
             if (n && t % 4 === 0 && !q.engaged(n)) await q.s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: n.optionsWithIndex?.find((o: any) => /attack/i.test(o.text))?.opIndex ?? 2, reason: 'SDK' });
