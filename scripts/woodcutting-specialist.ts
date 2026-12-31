@@ -214,10 +214,12 @@ function inView(a: { x: number; z: number }, b: { x: number; z: number }): boole
 /**
  * The last swing of each attacker, after a hit in `tick`. The client reports the monster that the player faces as the source,
  * and that is no monster during a chop. So only the beat tells the attackers apart.
+ * `held` is true while a drink holds the player: the server then shows a hit after the hold, so the old beat stays.
  */
-export function nextSwings(last: readonly number[], tick: number): number[] {
+export function nextSwings(last: readonly number[], tick: number, held = false): number[] {
     const on = last.find(hit => (tick - hit) % SWING === 0) ?? last.find(hit => tick - hit > SWING);
-    return [...last.filter(hit => hit !== on), tick];
+    const swing = held && on !== undefined ? on + SWING * Math.floor((tick - on) / SWING) : tick;
+    return [...last.filter(hit => hit !== on), swing];
 }
 
 interface ChopStats { rolls: number; hits: number; tags: number; moves: number; noTree: number; buried: number; idle: number; trek: number }
@@ -235,7 +237,7 @@ async function chopTo99(s: Session, stop: () => boolean, stats: ChopStats): Prom
     let applied = s.tick();
     let attackers: number[] = [];
     let target: TreeStand | undefined;
-    let walkSent = -99, lastTag = -99, buriedAt = -99, clickedAt = -99, level = 0, levelAt = -99;
+    let walkSent = -99, lastTag = -99, buriedAt = -99, clickedAt = -99, drankAt = -99, level = 0, levelAt = -99;
     let tagged = -1, tagRunes = -1;
 
     const hitsUpTo = (): Set<number> => {
@@ -263,7 +265,7 @@ async function chopTo99(s: Session, stop: () => boolean, stats: ChopStats): Prom
             beat = next;
         }
         applied = now;
-        for (const tick of hits) stats.hits++, attackers = nextSwings(attackers, tick);
+        for (const tick of hits) stats.hits++, attackers = nextSwings(attackers, tick, tick > drankAt && tick <= drankAt + 3);
         const lvl = s.sdk.getSkill('Woodcutting')?.baseLevel ?? 1;
         if (lvl !== level) { level = lvl; levelAt = now; }
 
@@ -333,6 +335,7 @@ async function chopTo99(s: Session, stop: () => boolean, stats: ChopStats): Prom
 
         const drink = (at: number) => {
             if ((prayer?.level ?? 0) > at || !potion || (prayer?.baseLevel ?? 1) < PROTECT_LEVEL) return;
+            drankAt = t;
             acts.push({ type: 'useInventoryItem', slot: potion.slot, optionIndex: potion.optionsWithIndex?.find(o => /^drink$/i.test(o.text))?.opIndex ?? 1, reason: 'SDK' });
         };
         const clear = () => {

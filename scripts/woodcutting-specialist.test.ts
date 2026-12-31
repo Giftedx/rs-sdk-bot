@@ -43,6 +43,7 @@ test('the beat tells two attackers apart, and an overdue swing keeps its attacke
     expect(nextSwings([100], 102)).toEqual([100, 102]);
     expect(nextSwings([100, 102], 107)).toEqual([100, 107]);
     expect(nextSwings([100], 108)).toEqual([108]);
+    expect(nextSwings([100], 107, true)).toEqual([105]);
 });
 
 test('the prayer is on for the tick of a swing, the tick before it, and while no beat is known', () => {
