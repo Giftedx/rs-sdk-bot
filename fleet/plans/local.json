@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1798676214162,
+ "at": 1798676831366,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -410,6 +410,17 @@
   },
   {
    "account": "TrouserSnake",
+   "script": "scripts/aio-logistics.ts",
+   "args": [
+    "bank-all"
+   ],
+   "enabled": false,
+   "repeat": false,
+   "goal": "kit holder for the Haggis specialist runs",
+   "role": "reserved"
+  },
+  {
+   "account": "Shaftmaker",
    "script": "scripts/aio-logistics.ts",
    "args": [
     "bank-all"
