@@ -2,12 +2,14 @@
 // of Al Kharid to level 45 (their coins pay the camels), The Feud until the blackjack, the bandits of Pollnivneach to level 65 and
 // the Menaphite Thugs to level 99, one at a time in a closed house (scripts/iron-thief-lib.ts).
 // Usage: bun scripts/iron-thief.ts <account> [CAP=2700] [FROM=quest|bandits|thugs] [GOAL=99] [TICKS=<limit of a bench stage>] [CLOCK=<practice account>] [THIEF_TRACE=1]
+// Bench: extra:iron-thief-route plays all of it, extra:iron-thief-row as the row of the live order, and extra:iron-thief-quest,
+// extra:iron-thief-bandits and extra:iron-thief-thugs one stage each.
 // CLOCK: an idle account of the practice server. Its world stands still while nobody is logged in, and the thief stays out after a failed blow.
 import { existsSync } from 'node:fs';
 import type { Session } from '../packages/core/src/inprocess';
 import { finish, logoutSession, OBJ_COINS, openBot, skipTutorialFast } from './gathering-specialist-lib';
 import { BREAD, buyKebabs, buyTownKebabs, KEBAB, knockOutAlone, mealsLeft, passTollGate, pickAwake, SHRIMPS, Table, thiefStats, walkCorners, type ThiefOwner } from './iron-thief-lib';
-import { RELOG_GATE_WAIT, RELOG_REOPEN, relogSession } from '../packages/core/src/bot/relog';
+import { RELOG_GATE_WAIT, RELOG_REOPEN, relogSession } from '../packages/core/src/bot';
 import { setLoginWait } from '../packages/core/src/relog-chain';
 import { holdSessionEater } from '../packages/core/src/sustain';
 import { hpFloorOf } from '../packages/core/src/hp-floor';

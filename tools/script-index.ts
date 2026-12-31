@@ -39,6 +39,7 @@ export const OUTSIDE_CATALOG: Readonly<Record<string, string>> = {
  'scripts/generated/thieveguards.ts': 'practice measurement of 300 ticks from a preset guard thieving recording',
  'scripts/generated/thieveknights.ts': 'practice measurement of 300 ticks from a preset knight thieving recording',
  'scripts/haggis-gate.ts': 'the launch gate of the main account',
+ 'scripts/iron-thief.ts': 'Iron Man order SneakOnly: the live-runner starts it as the row thieve-knights, for a new account alone',
  'scripts/monitor.ts': 'fleet control: the watchdog of the machine and the swarm',
  'scripts/provision-readiness.ts': 'fleet control: checks the crew of an account provision',
  'scripts/companion-tank.ts': 'specialist route: holds one Deserted Keep post, or takes duels at the Duel Arena, for a combat specialist; tools/specialist-launch.ts --tanks starts it',
