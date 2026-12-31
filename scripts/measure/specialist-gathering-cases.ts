@@ -259,8 +259,8 @@ const CRAB_CAKE = (count: number) => Array.from({ length: count }, () => ({ id: 
 /** Treus Dayth for an account with the starter sword and 12 cakes, without prayer. Agility and Crafting stay at 1: the scripts of
  *  the quest name levels 15 and 35 in the journal only (hauntedmine_journal.rs2), and this case shows if a step refuses the account. */
 const TREUS_SWORD_CASE: BenchCase = {
-    key: 'extra:iron-treus-sword', script: 'scripts/aio-quester.ts', preset: 'quest_hauntedmine', timeoutMs: 900_000,
-    scriptArgs: ['sweep', 'hauntedmine', ...STRICT_SWEEP_CASE_ENV], output: /\bticks=(\d+)/,
+    key: 'extra:iron-treus-sword', script: 'scripts/generated/quest-hauntedmine.ts', preset: 'quest_hauntedmine', timeoutMs: 900_000,
+    scriptArgs: [], output: /\bticks=(\d+)/,
     presetConfig: { ...PRESETS.quest_hauntedmine!, position: { x: 2782, z: 4456, level: 0 }, coins: 0, bank: [],
         skills: { Attack: 83, Strength: 86, Defence: 1, Hitpoints: 50, Prayer: 1, Magic: 1, Agility: 1, Crafting: 1 },
         varps: { ...PRESETS.quest_hauntedmine!.varps, 382: 8, 383: (1 << 10) | (1 << 22) }, equipment: [{ id: 1277, count: 1, slot: 3 }],

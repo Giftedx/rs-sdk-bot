@@ -2212,7 +2212,7 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
         ] }),
         'holy-grail': spec => ({ ...spec, steps: [
             strictSweep('grail', 'Holy Grail'),
-            { text: 'scripts/iron-crabs.ts SKILL=defence CAP=9000', trains: { skill: 'Defence', level: 99 } },
+            { text: 'scripts/iron-crabs.ts -- SKILL=defence CAP=9000', trains: { skill: 'Defence', level: 99 } },
         ] }),
     },
     // A new account that plays for Prayer 99 alone: four quests, then the bone yard (extra:solo-prayer-yard). The men give
