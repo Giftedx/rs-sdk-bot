@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fallsWayOut, goOnInFalls, runWaterfall, TOMB_COFFIN_STAND, tombGoesOn, waterfallFood, prepareWaterfallPack, waterfallConserved, waterfallDialogue, waterfallResumeAtBookcase, dropWaterfallRunes, needsAlmeraTravel, talkToAlmera, waterfallPreRaftMissing, tombBanned, prayerAfterSpiders, waterfallEntryNeedsAltar, waterfallLedgeMissing, WATERFALL_CROSS_PRAYER, WATERFALL_ALMERA_BURST, WATERFALL_HUDON_BURST, WATERFALL_BOLREN_START_PLAN, canUseBolrenMazeExit, sendWaterfallDialogBurst } from './waterfall';
+import { fallsWayOut, goOnInFalls, runWaterfall, TOMB_COFFIN_STAND, tombGoesOn, waterfallFood, prepareWaterfallPack, waterfallConserved, waterfallDialogue, waterfallResumeAtBookcase, dropWaterfallRunes, needsAlmeraTravel, talkToAlmera, waterfallPreRaftMissing, tombBanned, prayerAfterSpiders, waterfallEntryNeedsAltar, waterfallShieldRat, waterfallLedgeMissing, WATERFALL_CROSS_PRAYER, WATERFALL_ALMERA_BURST, WATERFALL_HUDON_BURST, WATERFALL_BOLREN_START_PLAN, canUseBolrenMazeExit, sendWaterfallDialogBurst } from './waterfall';
 import type { Session } from '../../packages/core/src/inprocess';
 import { waterfallApproach } from './waterfall';
 import { installHpFloor } from '../../packages/core/src/hp-floor';
@@ -480,4 +480,15 @@ test('the chest gives a second amulet once the first is worn, and the statue get
     expect(await takeSpareAmulet(empty.s, empty.search, () => false)).toBe(false);
     await packAmulet(empty.s);
     expect([empty.pack.length, empty.worn.length]).toEqual([1, 0]);
+});
+
+test('the shield against the spiders is the nearest rat beside the ledge door', () => {
+    const at = { x: 2575, z: 9863 };
+    const npc = (name: string, tileX: number, tileZ: number) => ({ name, tileX, tileZ });
+    // Hosted route 52923943792 seed 7, tick 2443.
+    expect(waterfallShieldRat([npc('Rat', 2576, 9872), npc('Rat', 2572, 9865), npc('Skeleton', 2582, 9876), npc('Rat', 2571, 9877)], at)).toMatchObject({ tileX: 2572, tileZ: 9865 });
+    expect(waterfallShieldRat([npc('Rat', 2576, 9872), npc('Shadow spider', 2575, 9865)], at)).toBeNull();
+    // Two attacks on the 33 points at the ledge door end below the reserve, one does not.
+    expect(prayerAfterSpiders(33, 2)).toBeLessThan(WATERFALL_CROSS_PRAYER + 2);
+    expect(prayerAfterSpiders(33, 1)).toBeGreaterThan(WATERFALL_CROSS_PRAYER);
 });

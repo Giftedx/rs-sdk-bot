@@ -110,7 +110,8 @@ export interface RowStep {
     legendsPick?: 'Prayer' | 'Herblore';
     /** The step runs only when the account has this level: runes for spells the account cannot cast are no use. */
     needsLevel?: { skill: string; level: number };
-    /** A coin farm that pays for each later quest of the row, so the farm at the start of the row leaves those quests out. */
+    /** The later quests of the row need no coins before this step: it is a coin farm that pays for them, or they pay no fare. So the
+     *  farm at the start of the row leaves those quests out. */
     fundsRest?: true;
     /** The row is complete without this step: its needsLevel is no gate of the planner row. */
     extra?: true;
@@ -2147,6 +2148,22 @@ function lateStockSteps(quests: readonly { steps: readonly RowStep[]; stock: Lat
 }
 /** The pickaxe, the knife and the log of the 3-tick swing, and the runes of six steel bars and an adamant bar. */
 const GNOME_KIT = 'QUEST_SWEEP_NEXT_KIT=1275|1271|1273|1269|1267|1265:1,946:1,1511:1,561:7,554:28';
+/** The first two quests of an account for one board: the coins of the men and of Betty pay for the runes of Waterfall Quest. */
+const PAID_START: Readonly<Record<string, (spec: StepRow) => StepRow>> = {
+    'restless-ghost': spec => ({ ...spec, steps: [
+        { text: 'scripts/aio-skiller.ts thieving pickpocket-at-site man 6 30 840 MEMBERS=1 WALK=1 HP_FLOOR=3 EAT_AT=3 REST=1', skipAtLevel: { skill: 'Thieving', level: 5 } },
+        { text: 'scripts/generated/quest-priest.ts', quest: 'The Restless Ghost' },
+    ] }),
+    waterfall: spec => ({ ...spec, steps: [
+        { text: 'scripts/route/sell-goods.ts betty', quest: 'Waterfall Quest', skipIfOwnedIds: [557], skipIfOwnedMin: 6 },
+        strictSweep('waterfall', 'Waterfall Quest'),
+    ] }),
+};
+/** The six logs of Tree Gnome Village, the pack of the next rows, and the stop for the kit of Waterfall Quest. */
+const FIRST_LOGS_KIT = 'FM_UNLOCK_SPARE_LOGS=6 FM_UNLOCK_KEEP=946,1265,1511,555,556,557,995,2309,1277 FM_UNLOCK_WATERFALL=1';
+/** The Attack XP before the reward of Fight Arena (304,375) that makes level 99 with it. */
+export const ARENA_LAST_XP = xpForLevel(99) - 304_375;
+
 /** What each cut of an order (ironman-schedule.ts ORDER_CUTS) changes in the steps of a row, after the quest moves. */
 const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) => StepRow>>>> = {
     'camp-99': {
@@ -2189,18 +2206,23 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
         'knights-sword': spec => stepSetting(stepSetting(spec, ' sweep squire ', PASSING_STOPS[0]!), 'steel-nails.ts', `${NAIL_CASTS} BRONZE_WIRE=4 PACK_KEEP=2132:1,2134:1,2136:1,2138:1,1985:1,1059:1,329|333|1891|1893:4,995:100`),
         'dragon-slayer': spec => stepSetting(spec, 'steel-nails.ts', NAIL_CASTS),
     },
+    // A new account that plays for Attack 99 alone: four quests, and the fights of the last one bring Attack to the XP that its reward lacks.
+    // The order walks to Almera and pays no boat, and the rune sale to Betty pays for its kit, so no man is robbed first (fundsRest).
+    // Tree Gnome Village needs six logs, and no fire moves the Attack board, so this row cuts the logs alone. The knife
+    // (42 ticks) and the gloves of the ghost row are for later quests.
+    'attack-board': {
+        'restless-ghost': spec => stepReplace(spec, ' GHOST_ROUTE_KNIFE=1', '', ' GHOST_ROUTE_GLOVES=1', ''),
+        waterfall: spec => ({ ...spec, steps: [
+            { text: `scripts/route/fm-unlock.ts 1 ${FIRST_LOGS_KIT}`, quest: 'Waterfall Quest', skipIfOwnedIds: [1511], skipIfOwnedMin: 6, fundsRest: true },
+            ...spec.steps.map(s => s.text.includes('walk-to 2523 3495') ? { ...s, fundsRest: true as const } : s),
+        ] }),
+        'fight-arena': spec => stepSetting(spec, ' sweep arena', `ARENA_ATTACK_XP=${ARENA_LAST_XP}`),
+    },
     // A new account that plays for Prayer 99 alone: four quests, then the bone yard (extra:solo-prayer-yard). The men give
     // Thieving 5 for the cake stall, Betty the coins and the earth runes of Waterfall Quest, and Aemad the coins of Holy Grail.
     // The steel armour cuts the hits of the yard from 261 to about 165, so 15 cakes carry 30 Hitpoints through it.
     'prayer-board': {
-        'restless-ghost': spec => ({ ...spec, steps: [
-            { text: 'scripts/aio-skiller.ts thieving pickpocket-at-site man 6 30 840 MEMBERS=1 WALK=1 HP_FLOOR=3 EAT_AT=3 REST=1', skipAtLevel: { skill: 'Thieving', level: 5 } },
-            { text: 'scripts/generated/quest-priest.ts', quest: 'The Restless Ghost' },
-        ] }),
-        waterfall: spec => ({ ...spec, steps: [
-            { text: 'scripts/route/sell-goods.ts betty', quest: 'Waterfall Quest', skipIfOwnedIds: [557], skipIfOwnedMin: 6 },
-            strictSweep('waterfall', 'Waterfall Quest'),
-        ] }),
+        ...PAID_START,
         'merlins-crystal': spec => ({ ...spec, steps: [
             { text: 'scripts/route/sell-goods.ts aemad', quest: "Merlin's Crystal", skipIfOwnedIds: [995], skipIfOwnedMin: 1_000 },
             { text: `scripts/route/stall-cakes.ts ${YARD_CAKES + YARD_SPARE} BANK_PACK=1 KEEP_BREAD=1`, quest: "Merlin's Crystal", skipIfOwnedIds: [1891], skipIfOwnedMin: YARD_CAKES + YARD_SPARE },
@@ -2293,7 +2315,7 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
     // earth runes of Waterfall Quest and the arrow shafts of Fletching 10.
     'first-quests-carry': {
         'restless-ghost': spec => stepSetting(spec, 'quest-priest.ts', 'GHOST_ROUTE_GLOVES=1 GHOST_ROUTE_LOGS=1'),
-        'fm-30-unlock': spec => stepSetting(spec, 'fm-unlock.ts', 'FM_UNLOCK_SPARE_LOGS=6 FM_UNLOCK_KEEP=946,1265,1511,555,556,557,995,2309,1277 FM_UNLOCK_WATERFALL=1'),
+        'fm-30-unlock': spec => stepSetting(spec, 'fm-unlock.ts', FIRST_LOGS_KIT),
         waterfall: spec => ({ ...spec, steps: [ALMERA_WALK_STEP, strictSweep('waterfall', 'Waterfall Quest')] }),
         'knight-coins': spec => stepSetting(spec, 'strict-imp-beads.ts', 'STRICT_IMP_AEMAD=1'),
         'wc-3t-draynor': spec => ({ ...spec, steps: [...spec.steps, { text: 'scripts/route/fletch-unlock.ts 10', skipAtLevel: { skill: 'Fletching', level: 10 } }] }),
