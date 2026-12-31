@@ -14,12 +14,17 @@ import { hpFloorOf } from '../packages/core/src/hp-floor';
 import { mealIds } from '../packages/core/src/meals';
 import { setCombatStyleSeen } from '../packages/core/src/open-board-style';
 import { waitTicks, waitUntil } from '../packages/core/src/ticks';
+import { prayAtAltar } from '../packages/workers/src/logistics/recover';
 import { equipBatchFastOrBot } from '../packages/workers/src/combat/tick-combat';
 import { giantStyle } from '../packages/workers/src/combat/melee-gather';
-import { Areas, attackOp, bestWeapon, CRAB_EDGE, REST_SPOT, CRAB_FIELD, eatLine, inField, pickCrab, wakeTile, type CrabNpc } from './iron-crabs-lib';
+import { AREA_SPOTS, Areas, attackOp, bestWeapon, CRAB_EDGE, REST_SPOT, CRAB_FIELD, eatLine, inField, pickCrab, wakeTile, type CrabNpc } from './iron-crabs-lib';
 
 /** The walk to a new area starts here at the first gap between two crabs, and here in any case (the rule: 1,000). */
 const AREA_TICKS = 880, AREA_LAST = 960;
+/** So long without a fight or a hit, beside rocks: they no longer wake, whatever the count of this script says. */
+const STALL_TICKS = 25;
+/** The road north of Seers' Village is open to a weak account only with prayer points for Protect from Melee. The altar lies on the way. */
+const SEERS_ALTAR = { id: 409, x: 2694, z: 3462, level: 0, label: "altar of Seers' Village" }, ROAD_PRAYER = 8;
 
 if (import.meta.main) {
     // The gate of the client that refuses each packet that ends Iron Man status (ironman-loss-gate.ts), on practice as well.
@@ -59,6 +64,7 @@ if (import.meta.main) {
         const weapon = bestWeapon([...s.sdk.getInventory(), ...s.sdk.getEquipment()].map(i => i.id));
         if (weapon && !s.sdk.getEquipment().some(i => i.id === weapon)) await equipBatchFastOrBot(s, [weapon], { timeoutTicks: 6, stop: over });
         if (!inField(at())) {
+            if (!inField(at(), 60) && (st()?.prayers?.prayerPoints ?? 0) < ROAD_PRAYER) console.log(`CRAB_ALTAR ${JSON.stringify(await prayAtAltar(s, SEERS_ALTAR))} tick=${elapsed()}`);
             const there = await goTo(s, await getWorld(), { ...CRAB_EDGE, level: 0 }, accountOf(s));
             if (!there.ok && !inField(at(), 12)) throw Error(`no way to the crabs: ${JSON.stringify(there).slice(0, 200)}`);
         }
@@ -74,7 +80,7 @@ if (import.meta.main) {
         stageStart = elapsed(); stageXp = xp();
         let target = -1, clickedAt = -99, struckAt = s.tick(), lastXp = xp(), nextLog = 500;
         const areas = new Areas(), offAreas = s.onTick(() => { areas.age(at(), s.tick()); });
-        let moves = 0;
+        let moves = 0, movedAt = s.tick(), stalls = 0;
         const done = () => level() >= goal || elapsed() - stageStart >= limit;
         while (!over() && !done()) {
             if (shielding && guarded()) { shielding = false; await train(skill); phase('guarded'); }
@@ -99,13 +105,15 @@ if (import.meta.main) {
                 continue;
             }
             // No rock wakes for a player who stays, so he takes a short walk out of the field between two crabs, or at the latest in time.
-            if (age >= AREA_TICKS && (!current || age >= AREA_LAST)) {
-                const spot = areas.fresh(me);
+            // The count can be a tile off that of the server, so a stand-still ends the same way, at the next spot in turn.
+            const stalled = !current && now - Math.max(struckAt, movedAt) >= STALL_TICKS;
+            if (stalled || (age >= AREA_TICKS && (!current || age >= AREA_LAST))) {
+                const spot = stalled ? AREA_SPOTS[stalls++ % AREA_SPOTS.length]! : areas.fresh(me);
                 moves++; target = -1;
                 await goTo(s, await getWorld(), { ...spot, level: 0 }, accountOf(s));
-                clickedAt = -99;
-                console.log(`CRAB_MOVE ${moves} at=${at().x},${at().z} age=${areas.age(at(), s.tick())} ticks=${s.tick() - now} hp=${hp()}`);
-                if (areas.age(at(), s.tick()) >= AREA_TICKS) throw Error('the walk to a new area went nowhere');
+                clickedAt = -99; movedAt = s.tick();
+                console.log(`CRAB_MOVE ${moves}${stalled ? ' stalled' : ''} at=${at().x},${at().z} age=${areas.age(at(), s.tick())} ticks=${s.tick() - now} hp=${hp()}`);
+                if (!stalled && areas.age(at(), s.tick()) >= AREA_TICKS) throw Error('the walk to a new area went nowhere');
                 continue;
             }
             const prey = current ?? pickCrab(npcs);

@@ -2204,8 +2204,10 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
     // crabs. Merlin's Crystal and Holy Grail give 382,500 XP in 5,216 ticks (hosted run 52925523528), and the crabs give that in 2,800.
     'defence-board': {
         'restless-ghost': spec => ({ ...spec, steps: [
-            { text: 'scripts/iron-thief.ts -- BUY=scimitar CAP=2500', quest: 'The Restless Ghost', skipIfOwnedIds: [1329] },
+            // The quest first: he has full hitpoints and the food of the tutorial then. After the thief stage the swamp was closed to
+            // him at 9 hitpoints (hosted run 52931134222, seed 12).
             { text: 'scripts/generated/quest-priest.ts', quest: 'The Restless Ghost' },
+            { text: 'scripts/iron-thief.ts -- BUY=scimitar CAP=2500', skipIfOwnedIds: [1329] },
         ] }),
         waterfall: spec => {
             const paid = PAID_START.waterfall!(spec);
