@@ -300,7 +300,7 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
             save: () => save,
         })),
         planTicks: 592,
-        planSource: 'hosted-bench extra:fm-jogre-specialist median 592t, 570-630t over 16 seeds (Jogre bone fires between the log fires)',
+        planSource: 'hosted-bench skiller:firemaking:jogre median 592t, 570-630t over 16 seeds (Jogre bone fires between the log fires)',
         targetCap: 618,
     },
     {
