@@ -190,8 +190,9 @@ async function runLegs(account: string): Promise<void> {
     for (const key of [...Object.keys(SLAYER_MELEE_ENV), 'CAP']) delete process.env[key];
     const done = readDone(account).slice(), until = process.env.SLAYER_UNTIL ?? 'slayer', held = holdAccount(account);
     await warmRoutePlans();
-    // The camps of all tasks, from the altar of Lumbridge, from the door of Zanaris, from Chaeldar and from Camelot.
-    const starts = [WARM_HUBS[0]!, { x: 3201, z: 3169, level: 0 }, CHAELDAR_TILE, WARM_HUBS[2]!];
+    // The camps of all tasks, from the altar of Lumbridge, from the door of Zanaris, from Chaeldar, from Camelot and from Turael.
+    const turael = { x: 2931, z: 3536, level: 0 }, starts = [WARM_HUBS[0]!, { x: 3201, z: 3169, level: 0 }, CHAELDAR_TILE, WARM_HUBS[2]!, turael];
+    await warmRoutePlans(starts.map(from => [from, turael] as const).slice(0, -1));
     await warmRoutePlans([...Object.values(ALL_SLAYER_CAMPS), ...Object.values(STRONG_SLAYER_CAMPS)].flatMap(c => starts.map(from => [from, { x: c.x, z: c.z, level: c.level }] as const)));
     for (const leg of nextLegs(done)) {
         if (hasStopFile(account, ROOT)) return held.end(false, 'stop file');
