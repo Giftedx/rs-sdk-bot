@@ -347,6 +347,9 @@ export async function runHaggisStage2(
         };
     } catch (error) {
         stopFlag = true;
+        // The close below ends the process with a text that hides the cause.
+        const p = main.sdk.getState()?.player;
+        console.log(`STAGE2_FAIL ${String(error)} ticks=${main.tick() - t0} fm=${level(main, 'Firemaking')} at=${p?.worldX},${p?.worldZ} inv=${JSON.stringify(inv(main).map(i => i.id))} msgs=${JSON.stringify((main.sdk.getState()?.gameMessages ?? []).slice(-4).map(m => m.text))}`);
         await closeWithin([main, ...helpers], 3000).catch(() => {});
         throw error;
     }

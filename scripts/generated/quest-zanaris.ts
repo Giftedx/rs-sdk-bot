@@ -11,6 +11,7 @@ import { callSpiritAgain, ENTRANA_ALTAR, ENTRANA_VIAL, VIAL_IDS, entranaAltarWan
 import { questFlags } from '../../packages/core/src/quest-status';
 import { OWN_NPCS } from '../../packages/workers/src/quest/helpers';
 import { openQuest, readQuestJournalStage, type JournalQuestReader } from './quest-lib';
+import { unequipBatchFastOrBot } from '../../packages/workers/src/combat/tick-combat';
 import { walkTargetPersist, ZANARIS_SHED } from '../../packages/workers/src/logistics';
 
 const WARRIOR = { x: 3145, z: 3202 };
@@ -21,7 +22,7 @@ const ZOMBIES = { x: 2845, z: 9761 };                       // zombie_entranan s
 const TREE = { id: 1292, x: 2860, z: 9734 };                // dramentree, maps/m44_152.jm2 0 44 6
 const MAGIC_DOOR = { id: 2407, x: 2874, z: 9750 };          // zanarismagicdoor -> 0_50_58_50_60 (3250,3772)
 const SHED_DOOR = { id: 2406, x: 3202, z: 3169 };           // zanarisdoor, maps/m50_49.jm2 0 2 33
-const ITEM = { axe: 1351, knife: 946, branch: 771, staff: 772, prayerPot: [2434, 139, 141, 143] };
+const ITEM = { axe: 1351, runeAxe: 1359, knife: 946, branch: 771, staff: 772, prayerPot: [2434, 139, 141, 143] };
 const PFM = 14, ULT_STR = 10, INC_REF = 11;     // skill_prayer/configs/prayers.dbrow order (quest-grail.ts)
 
 export const ZANARIS_MIN_FOOD = 6;
@@ -195,7 +196,9 @@ try {
     if (needDungeon) {
         // 3. No axe on Entrana (monk_of_entrana.rs2:26-53): drop it. The monk at Port Sarim: "Yes, okay, I'm ready to go."
         if (!inEntranaIsland() && !inEntranaDungeon()) {
-            if (q.has(ITEM.axe)) { await q.s.direct({ type: 'dropItem', slot: q.slot(ITEM.axe)!, reason: 'SDK' }); await q.waitTicks(1); }
+            if (wornItem(ITEM.runeAxe)) await unequipBatchFastOrBot(q.s, [{ slot: 3, id: ITEM.runeAxe }]);
+            // The Slayer specialist holds the rune axe of its Woodcutting level.
+            for (const axe of [ITEM.axe, ITEM.runeAxe]) if (q.has(axe)) { await q.s.direct({ type: 'dropItem', slot: q.slot(axe)!, reason: 'SDK' }); await q.waitTicks(1); }
             await q.walk('to monks', [{ x: MONKS.x, z: MONKS.z + 2, tol: 3 }]);
             await q.talk('ship monk', /^monk of entrana$/i, [/yes, okay, i'm ready to go/i], () => q.lvl() === 1 && q.near(2834, 3331, 6), MONKS, 60, true);
             await shut();
