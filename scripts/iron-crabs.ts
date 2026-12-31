@@ -9,6 +9,7 @@ import type { Session } from '../packages/core/src/inprocess';
 import { accountOf, finish, getWorld, openBot } from '../packages/core/src/bot';
 import { KEBAB } from './iron-thief-lib';
 import { goTo } from '../packages/core/src/walk';
+import { holdSessionPrayer } from '../packages/core/src/prayer-guard/hold';
 import { holdSessionEater } from '../packages/core/src/sustain';
 import { hpFloorOf } from '../packages/core/src/hp-floor';
 import { mealIds } from '../packages/core/src/meals';
@@ -85,19 +86,26 @@ if (import.meta.main) {
         // The points left from the road buy a Strength prayer that is on for the tick of a swing. Crabs hit 1, so no prayer protects him here.
         const bonus = weaponStrength(bestWeapon(s.sdk.getEquipment().map(i => i.id)));
         const swings = createCombatSwingTracker(s);
-        let sentAt = -99, prayed = 0, said = -2;
+        let prayed = 0, said = -2, sentAt = -99, sentOn: number | undefined;
+        // The prayer guard answers each button with its own and spent 36 points in 170 ticks (hosted run 52936670224). So it stands back
+        // while only crabs attack, and it is back at once for any other attacker.
+        let hold: { release(): void } | undefined;
+        const stranger = () => (st()?.nearbyNpcs ?? []).some(n => n.targetIndex === 32768 + ((s.client as unknown as { selfSlot?: number }).selfSlot ?? -1) && n.name !== 'Rock Crab');
         const pray = async (now: number, close: boolean): Promise<void> => {
-            if (skill !== 'Strength' || now - sentAt < 1) return;
+            if (skill !== 'Strength') return;
+            if (stranger()) { hold?.release(); hold = undefined; return; }
+            hold ??= holdSessionPrayer(s.sdk);
             const prayers = st()?.prayers, points = prayers?.prayerPoints ?? 0;
             const on = STRENGTH_PRAYERS.find(p => prayers?.activePrayers?.[p.index])?.index;
             const due = close && !shielding && points > 0 && swings.lastSwingTick() >= 0 && swings.cooldownRemaining(now) === 1;
             const want = due ? swingPrayer(level(), goal, points, prayers?.prayerLevel ?? 1, bonus) : undefined;
             if (due && (want ?? -1) !== said) { said = want ?? -1; console.log(`CRAB_PRAYER ${said} tick=${elapsed()} level=${level()} points=${points} swings=${prayed}`); }
-            // The state can be a tick late: a second input for the same prayer would turn it back on, so each one waits for the state.
             const send = on ?? want;
             if (send === undefined || (on !== undefined && on === want)) return;
+            // The state can be a tick late, and a second input for the same prayer would undo the first.
+            if (now - sentAt < 2 && on === sentOn) return;
+            sentAt = now; sentOn = on;
             if (on === undefined) prayed++;
-            sentAt = now;
             await s.direct({ type: 'togglePrayer', prayerIndex: send, reason: 'SDK' });
         };
         let moves = 0, movedAt = s.tick(), stalls = 0;
@@ -153,7 +161,7 @@ if (import.meta.main) {
             if (elapsed() - stageStart >= nextLog) { nextLog += 500; phase('fight'); }
             await waitTicks(s, 1);
         }
-        offAreas(); swings.dispose();
+        offAreas(); swings.dispose(); hold?.release();
         ok = done();
         phase('end');
     } catch (error) { detail = `${String((error as Error)?.stack ?? error).slice(0, 500)} `; }
