@@ -365,7 +365,7 @@ export const SPECIALIST_GATHERING_EXTERNAL_CASES: BenchCase[] = [
         key: 'extra:fletch-probe-chop',
         script: 'scripts/iron-fletching-specialist.ts',
         preset: 'fresh_lumbridge',
-        presetConfig: { position: { x: 2765, z: 3470, level: 0 }, skills: { Thieving: 99 }, inventory: expandSupplyInventory({ 995: 80000, 946: 1, 1349: 1, 314: 8300 }) },
+        presetConfig: { position: { x: 2765, z: 3470, level: 0 }, skills: { Thieving: 99 }, inventory: expandSupplyInventory({ 995: 80000, 946: 1, 1349: 1, 314: 8700 }) },
         scriptArgs: ['CAP=10125', 'MAX_WALL_MIN=345'],
         solo: true,
         offlineWait: true,
