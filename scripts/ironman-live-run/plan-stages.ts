@@ -2285,7 +2285,7 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
     // account holds. DONE_TICKS is the most that the two steps before it take, so that its CAP covers the whole board.
     'magic-board': {
         'magic-curse-99': spec => ({ ...spec, steps: [
-            { text: 'scripts/aio-skiller.ts thieving bootstrap55 TARGET=55 CAP=2500', trains: { skill: 'Thieving', level: 55 } },
+            { text: 'scripts/aio-skiller.ts thieving bootstrap55 TARGET=55 CAP=2500 SELL_KIT=1', trains: { skill: 'Thieving', level: 55 } },
             { text: `scripts/aio-skiller.ts thieving knights TARGET_COINS=${MAGIC_BOARD_COINS} TICKS=4000`, trains: { skill: 'Magic', level: 19 }, skipIfCoins: MAGIC_BOARD_COINS_LEFT, skipIfOwnedIds: [STAFF_OF_EARTH] },
             { text: 'scripts/iron-magic-specialist.ts CAP=14795 DONE_TICKS=4700', trains: { skill: 'Magic', level: 99 }, tries: 4, mustPass: true },
         ], evidence: 'extra:iron-magic-coins, then extra:specialist-iron-magic' }),

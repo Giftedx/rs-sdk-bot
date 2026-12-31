@@ -385,7 +385,7 @@ export const SPECIALIST_GATHERING_EXTERNAL_CASES: BenchCase[] = [
         script: 'scripts/chain.ts',
         preset: 'fresh_lumbridge',
         presetConfig: FRESH_TUTORIAL_START,
-        scriptArgs: ['scripts/aio-skiller.ts thieving bootstrap55 TARGET=55 CAP=2500', 'scripts/aio-skiller.ts thieving knights TARGET_COINS=35000 TICKS=4000'],
+        scriptArgs: ['scripts/aio-skiller.ts thieving bootstrap55 TARGET=55 CAP=2500 SELL_KIT=1', 'scripts/aio-skiller.ts thieving knights TARGET_COINS=35000 TICKS=4000'],
         solo: true,
         offlineWait: true,
         pass: stdout => /ok=2 failed=0/.test(stdout),

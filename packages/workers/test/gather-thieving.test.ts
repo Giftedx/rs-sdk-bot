@@ -71,6 +71,7 @@ import {
     foodBiteHeal,
     foodReserve,
     foodTripDue,
+    thiefStarves,
     foodWaitLimit,
     guardHit,
     healOf,
@@ -705,6 +706,17 @@ test('a thief with few Hitpoints restocks while it still holds a reserve, and an
     expect(foodReserve(FRAIL_HP)).toBe(FRAIL_FLOOR);
     expect(foodReserve(99)).toBe(FRAIL_FLOOR);
     expect(FRAIL_RESERVE).toBeGreaterThan(FRAIL_FLOOR);
+});
+
+test('a frail thief without food ends the farm only when the shop and three stall trips gave nothing', () => {
+    // Route chain 52940430384 seed 10: 300 coins, 1 food and an open bakery. 52940469333 seed 9: 1 food in the rest after a guard hit.
+    const v = { tradeOnly: false, frail: true, shopOk: true, emptyTrips: 0 };
+    expect(thiefStarves(v)).toBe(false);
+    expect(thiefStarves({ ...v, shopOk: false })).toBe(false);
+    expect(thiefStarves({ ...v, shopOk: false, emptyTrips: 3 })).toBe(true);
+    expect(thiefStarves({ ...v, emptyTrips: 3 })).toBe(false);
+    expect(thiefStarves({ ...v, frail: false, shopOk: false, emptyTrips: 3 })).toBe(false);
+    expect(thiefStarves({ ...v, tradeOnly: true })).toBe(true);
 });
 
 test('a trade-only thief never goes to the shop or the stall, also while it is under a frail reserve', () => {

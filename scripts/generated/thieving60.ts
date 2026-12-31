@@ -39,6 +39,9 @@ const EAT_AT = 5;
 const HP_RESERVE = Number(process.env.HP_RESERVE ?? 2);
 const EXIT_BANK = { x: 2654, z: 3283 };
 const BANK_ITEMS = /^(coins|bread|cake|2\/3 cake|slice of cake|chocolate slice)$/i;
+// SELL_KIT=1: the starter items pay the two boats, sold at the general store of Lumbridge. A thief with 10 Hitpoints lost most of
+// them among the men there, and then stood up to 700 ticks until they were back.
+const SELL_KIT = process.env.SELL_KIT === '1', STORE = { x: 3211, z: 3245 };
 if (!Number.isInteger(TARGET) || TARGET < 1 || TARGET > 99 || !Number.isInteger(CAP) || CAP < 240) await finish([], false, 'TARGET must be1..99 and CAP at least240ticks');
 if (!Number.isInteger(HP_RESERVE) || HP_RESERVE < 0 || HP_RESERVE > 6) await finish([], false, 'HP_RESERVE must be 0..6');
 if (process.env.RELOG === '1') await finish([], false, 'RELOG is unsupported: train through ordinary stuns');
@@ -297,6 +300,22 @@ try {
         console.log(`MILESTONE approach ${now() - t0} at=${pos()?.worldX},${pos()?.worldZ},${pos()?.level}`);
         if (!down.ok) await end(false, `walk to the market from level ${p1.level}: ${down.reason} ${down.detail}`);
     }
+    // The store takes 5 clicks a tick, and a click of 10 sells all units of one kind that it pays for.
+    const sellKit = async (): Promise<void> => {
+        const isOpen = () => !!s.sdk.getState()?.shop?.isOpen;
+        await s.bot.walkTo(STORE.x, STORE.z, 2);
+        for (let i = 0; i < 3 && !isOpen() && !died; i++) await s.bot.openShop(/^shop\s?(keeper|assistant)$/i);
+        if (!isOpen()) { console.log('WARN the general store did not open'); return; }
+        const kinds = [...new Map(s.sdk.getInventory().filter(i => !COINS.test(i.name) && !STARTER_FOOD.test(i.name)).map(i => [i.id, i] as const)).values()];
+        for (let k = 0; k < kinds.length; k += 5) {
+            for (const i of kinds.slice(k, k + 5)) void s.direct({ type: 'shopSell', slot: i.slot, amount: i.count > 1 || countById(s.sdk.getInventory(), i.id) > 1 ? 10 : 1, reason: 'SDK' }).catch(() => undefined);
+            await waitTicks(s, 1);
+        }
+        await waitUntil(s, () => coins() >= 60, { timeoutTicks: 2 });
+        await s.direct({ type: 'closeShop', reason: 'SDK' });
+        mark(`sold-${coins()}`);
+    };
+    if (SELL_KIT && !inArdougne && !karamjaStart && coins() < 60) await sellKit();
     // ---- Step 1: Lumbridge men until 60 coins (the two boat fares, 30 each).
     const LUMB_MEN: Target = { name: 'man', re: /^man$/i, dmg: 1, spot: LUMBRIDGE, range: 15 };
     for (let i = 0; i < 600 && !inArdougne && !karamjaStart && coins() < 60 && !died && left() > 0; i++) {
