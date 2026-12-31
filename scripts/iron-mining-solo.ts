@@ -4,7 +4,7 @@
 // Usage: bun scripts/iron-mining-solo.ts <account> [CAP=ticks] [TRACE=ticks] [UNTIL=iron]
 import { existsSync } from 'node:fs';
 import { initPathfinding, isTileWalkable } from '../vendor/rs-sdk/sdk/pathfinding';
-import { disembark, sail } from '../packages/core/src/boat';
+import { disembark, sail, sendTalkPlan } from '../packages/core/src/boat';
 import { finish, openBot } from '../packages/core/src/bot';
 import { countById } from '../packages/core/src/inventory-count';
 import { attachOwnKillLootGuard } from '../packages/core/src/loot/own-kill';
@@ -90,8 +90,16 @@ async function chopLog(): Promise<void> {
     if (!held(LOG)) throw Error('no log');
 }
 
-async function boat(npc: RegExp, choices: RegExp[], deck: Tile): Promise<void> {
-    const crossed = await sail(s, { npc, choices, deck, stop: over, retryTicks: 1 });
+/** The answers of a boat talk: R goes to the next page, a number is the component of a choice (multi2:com_1 2461, multi3:com_2 2472). */
+const SAILOR: readonly ('R' | number)[] = ['R', 'R', 2461, 'R'], CUSTOMS: readonly ('R' | number)[] = ['R', 2461, 'R', 'R', 2472, 'R', 'R', 2461, 'R'];
+async function boat(npc: RegExp, choices: RegExp[], deck: Tile, plan: readonly ('R' | number)[]): Promise<void> {
+    const talk = async () => {
+        const n = (s.sdk.getState()?.nearbyNpcs ?? []).filter(q => npc.test(q.name) && q.optionsWithIndex.some(o => /^talk-to$/i.test(o.text))).sort((a, b) => a.distance - b.distance)[0];
+        if (!n) return { success: false, message: 'no sailor in view' };
+        await send({ type: 'interactNpc', npcIndex: n.index, optionIndex: n.optionsWithIndex.find(o => /^talk-to$/i.test(o.text))!.opIndex });
+        return { success: await waitUntil(s, () => over() || !!s.sdk.getState()?.dialog?.isOpen, { timeoutTicks: 12 }) };
+    };
+    const crossed = await sail(s, { npc, choices, deck, stop: over, retryTicks: 1, talk, answerAll: () => sendTalkPlan(s.client, plan) });
     if (!crossed.ok) throw Error(crossed.detail);
     const ashore = await disembark(s, { stop: over, attempts: 6, missTicks: 1 });
     if (!ashore.ok) throw Error(ashore.detail);
@@ -113,7 +121,7 @@ try {
     mark('sold');
     await walk([3089, 3266, 2], [3060, 3265, 3], [SARIM_DOCK.x, SARIM_DOCK.z, 2]);
     mark('sarim');
-    await boat(/^(seaman|captain tobias)/i, [/^yes please/i], { x: 2956, z: 3143 });
+    await boat(/^(seaman|captain tobias)/i, [/^yes please/i], { x: 2956, z: 3143 }, SAILOR);
     mark('karamja');
     await walk([TREES.x, TREES.z, 1]);
     await chopLog();
@@ -130,7 +138,7 @@ try {
     mark('knife');
     await runStraight(...TO_BRIMHAVEN);
     mark('brimhaven');
-    await boat(/^customs officer$/i, [/journey on this ship/i, /search away/i, /^ok\.?$/i], { x: 2683, z: 3268 });
+    await boat(/^customs officer$/i, [/journey on this ship/i, /search away/i, /^ok\.?$/i], { x: 2683, z: 3268 }, CUSTOMS);
     mark('ardougne');
     await walk([FIRST_ORE.x, FIRST_ORE.z, 0]);
     mark('copper');
