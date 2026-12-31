@@ -213,8 +213,10 @@ if (import.meta.main) {
             }
             planned = false;
             if (!buy && mealsLeft(main) < DESERT_MEALS) {
+                leaving = true;
                 await toKarim();
                 await buyKebabs(main, TOWN_MEALS, check);
+                leaving = false;
             }
             phase('warriors');
             if (buy) {
