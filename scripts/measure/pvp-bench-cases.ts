@@ -409,8 +409,8 @@ export function buildPvpCases(sparEngine: Record<string, string>): BenchCase[] {
       companions: [{ suffix: 'b', preset: 'fresh_lumbridge', presetConfig: kitFixture('tribrid-snare', x, z) }],
     }))),
     // A maxed player teleports to Ghorrock while the laps of the magic-alch-lundail row run, and runs to the fence of the course. The
-    // step names the place of the account at his login: `log` is the click on the log, and `skeletons` their ground after it.
-    ...([['pipe', 'PROGRESS .*step=pipe'], ['ropeswing', 'PROGRESS .*step=ropeswing'], ['stones', 'PROGRESS .*step=stones'], ['log', 'ACTION .*"at":"3001,3945,'], ['skeletons', 'PROGRESS .*step=log'], ['rocks', 'PROGRESS .*step=rocks']] as const).map(([step, line]): BenchCase => ({
+    // step names the place of the account at his login: `log` is the click on the log, `skeletons` their ground after it, and `pit` the climb after a fall.
+    ...([['pipe', 'PROGRESS .*step=pipe'], ['ropeswing', 'PROGRESS .*step=ropeswing'], ['pit', 'RECOVERY pit'], ['stones', 'PROGRESS .*step=stones'], ['log', 'ACTION .*"at":"3001,3945,'], ['skeletons', 'PROGRESS .*step=log'], ['rocks', 'PROGRESS .*step=rocks']] as const).map(([step, line]): BenchCase => ({
       key: `extra:lundail-laps-landing-${step}`, script: 'scripts/measure/pvp-with-targets.ts', preset: 'fresh_lumbridge', offlineWait: true, timeoutMs: 900_000,
       engineEnv: { WORLD_FEED: 'true', WORLD_FEED_TOKEN: '' },
       scriptArgs: ['{bot:b}', 'scripts/route/lundail-laws.ts', '107', 'RUNES_HELD=554:70,555:16,556:100,557:15', 'LAPS_TO_AGILITY=99', 'LATE_QUESTS="The Fremennik Trials"', 'IRONMAN_ELIGIBLE=1', 'PRACTICE_FEED=1',

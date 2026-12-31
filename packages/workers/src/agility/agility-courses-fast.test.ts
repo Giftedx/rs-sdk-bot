@@ -1121,7 +1121,7 @@ describe('the ground of the skeletons on the Wilderness course', () => {
             if (next) at = { worldX: next[0], worldZ: next[1], level: 0 };
             for (const cb of [...listeners]) cb();
         }, 1);
-        return { s: s as any, inputs, at: () => [at.worldX, at.worldZ], end: () => clearInterval(timer) };
+        return { s: s as any, inputs, at: () => [at.worldX, at.worldZ], drop: () => { carried.length = 0; }, end: () => clearInterval(timer) };
     };
 
     test('covers the log, which leads there, and not the tiles before it', () => {
@@ -1133,7 +1133,18 @@ describe('the ground of the skeletons on the Wilderness course', () => {
     test('a click on the log that is still pending is dropped where the laps end', async () => {
         const c = course(3002, 3945);
         try { expect(await leaveSkeletons(c.s)).toBe(true); } finally { c.end(); }
-        expect(c.inputs).toEqual([expect.objectContaining({ type: 'walkTo', x: 3002, z: 3945 })]);
+        expect(c.inputs).toEqual([expect.objectContaining({ type: 'walkTo', x: 3003, z: 3945 })]);
+    });
+
+    test('a walk to the log goes on until a walk to another tile ends it', async () => {
+        // The server goes on with the click after a walk to the own tile (extra:lundail-laps-landing-stones, seed 7).
+        const carried: [number, number][] = [[2995, 3957], [2995, 3955], [2997, 3953], [2999, 3951], [3001, 3949], [3001, 3947], [3001, 3945], [2997, 3945], [2994, 3945]];
+        const c = course(2995, 3959, {
+            carried,
+            onInput: (a, move) => { if (a.type === 'walkTo' && (a.x !== c.at()[0] || a.z !== c.at()[1])) { c.drop(); move(a.x, a.z); } },
+        });
+        try { expect(await leaveSkeletons(c.s)).toBe(true); await Bun.sleep(20); } finally { c.end(); }
+        expect(c.at()).toEqual([2996, 3959]);
     });
 
     test('an account that the log carries over leaves by the rocks', async () => {
