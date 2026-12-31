@@ -23,11 +23,16 @@ import { getWorld } from '../packages/core/src/bot';
 import { DUEL_RANGED_ENV } from '../packages/planner/src/specialists';
 import { withdrawItemsBatchFast } from '../packages/workers/src/bank-artisan/burst';
 import { equipBatchFastOrBot, unequipBatchFastOrBot } from '../packages/workers/src/combat/tick-combat';
-import { wildDragonThreat, wildLevel } from '../packages/workers/src/combat/survivability';
+import { fleetNames } from '../packages/workers/src/combat/survivability';
+import { followWorldRoster } from '../packages/core/src/roster-feed';
+import { isLiveWorld } from '../packages/core/src/websocket-proxy';
+import { accountServer } from '../packages/workers/src/pvp/wild-rules';
 import { MAXED_RUNNERS, MAXED_BANK_TRADES, MAXED_CHICKEN_PEN, MAXED_START_KIT, type MaxedKitRow } from '../packages/workers/src/logistics/maxed-kit';
 import { fastTradeExternalReceive, GLORY_IDS, parseExternalSuppliers, skillLevel } from './fast-skills-lib';
 import { rubTeleport, skipTutorialFast, dropTutorialJunk, walkWaypointsSafe } from './gathering-specialist-lib';
-import { holdAccount } from './held-legs';
+import { holdAccount, type Danger } from './held-legs';
+import { entryLack, lineThreat, waitHunterAway } from '../packages/workers/src/combat/wild-line';
+import { eatUp } from '../packages/workers/src/pvp/hunt-kits';
 import { resolveInProcessStep } from './ironman-live-run/plan-row-live';
 import { depositEverything, monsterGroups, sessionLeg, warmSlayerTrips } from './slayer-specialist';
 import { MAXED_RINGS, maxedBars, maxedGems, maxedHerbs } from './maxed-stock';
@@ -133,6 +138,18 @@ const fromArena: Play = async (s, stop) => {
 const toCourse: Play = async (s, stop) => {
     await walkWaypointsSafe(s, [[3094, 3491, 2]], stop);
     await packFromBank(s, MAXED_WILD_FOOD, stop);
+    const lack = () => { const p = s.sdk.getState()!.player!, pray = s.sdk.getSkill('Prayer'); return entryLack({ hp: p.hp, maxHp: p.maxHp, prayer: pray?.level ?? 0, basePrayer: pray?.baseLevel ?? 1 }); };
+    if (lack()) {
+        console.log(`WILD_ENTRY_LACK ${lack()}`);
+        await eatUp(s, stop);
+        if (lack()) {
+            const altar = await rechargePrayerNearest(s, await getWorld(), { destination: { x: 3094, z: 3491, level: 0 }, endLevel: 0 });
+            if (!altar.ok) throw Error('altar ' + altar.detail);
+        }
+        await walkWaypointsSafe(s, [[3094, 3491, 2]], stop);
+        await packFromBank(s, MAXED_WILD_FOOD, stop);
+        if (lack()) throw Error('Wilderness entry: ' + lack());
+    }
     await walkWaypointsSafe(s, TO_RIDGE, stop);
 };
 
@@ -202,12 +219,18 @@ function writeDone(account: string, done: readonly string[]): void {
     writeFileSync(progressFile(account), JSON.stringify({ done }) + '\n');
 }
 
-/** A player of another owner who can attack us in the Wilderness. */
-function danger(s: Session): string | null {
-    const state = s.sdk.getState(), at = state?.player;
-    // wildDragonThreat reads only z, and the altars and dungeons have a high z too.
-    const other = at && wildLevel(at.worldX, at.worldZ) > 0 ? wildDragonThreat(state) : null;
-    return other && `${other.name} (combat ${other.combatLevel}) at ${other.x},${other.z}`;
+/** A player of another owner who can attack us in the Wilderness, now or after the next steps to the north. */
+function lineWatch(): (s: Session) => Danger | null {
+    const ours = fleetNames();
+    let last = 0;
+    return s => {
+        const state = s.sdk.getState(), at = state?.player;
+        if (!at) return null;
+        const north = at.worldZ >= last;
+        last = at.worldZ;
+        const other = lineThreat(at, state.nearbyPlayers ?? [], ours, north);
+        return other && { text: `${other.name} (combat ${other.combatLevel}) at ${other.x},${other.z}`, name: other.name, line: other.line };
+    };
 }
 
 /** The suppliers of a leg: the tanks for the duels, else the holder and the runners. */
@@ -222,7 +245,8 @@ export async function helpersOf(leg: string, env: Readonly<Record<string, string
 async function runLegs(account: string): Promise<void> {
     for (const key of ['CAP', 'TARGET']) delete process.env[key];
     const from = process.env.MAXED_FROM ?? MAXED_LEGS[0]!.name, until = process.env.MAXED_UNTIL ?? 'slayer';
-    const done = readDone(account).slice(), held = holdAccount(account, { danger });
+    const done = readDone(account).slice(), held = holdAccount(account, { danger: lineWatch(), ...(isLiveWorld(accountServer(account))
+        ? { away: async d => console.log(`HELD_AWAY ${d.name} ${await waitHunterAway(d.name, { follow: followWorldRoster, stop: () => hasStopFile(account, ROOT) })}`) } : {}) });
     await warmSlayerTrips(LATE, ['rope', 'glarials_amulet_waterfall_quest', 'dusty_key']);
     const walks = LONG_WALKS.map(([a, b]) => [tile(a), tile(b)] as const);
     // The key trip ends with no Prayer points. Combat 80 to 90 with Hitpoints 60 to 96: the levels from the end of the Ranged leg to the first Slayer task.

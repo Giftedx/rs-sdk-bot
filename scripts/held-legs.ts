@@ -9,6 +9,7 @@ import { holdSessionPrayer } from '../packages/core/src/prayer-guard';
 import { holdSessionEater } from '../packages/core/src/sustain';
 import type { Session } from '../packages/core/src/inprocess';
 import { indentWriter } from '../packages/core/src/run-child';
+import { waitTicks } from '../packages/core/src/ticks';
 import { executionContext } from '../vendor/rs-sdk/sdk/execution-context';
 import { awaitServerAnswer, CUT_RETURNS, readServerHost } from './combat-quest-specialists';
 import { adoptStopRoute, borrowSession, closeLentDialog, lendRelog, openRoutedSession, runStepInProcess, type BorrowedSessionHandle } from './ironman-live-run/plan-row-live';
@@ -32,25 +33,43 @@ const CUT_GRACE_MS = 45_000;
 /** The time offline after a flight, and the most flights of one leg. The board clock does not run offline. */
 const FLIGHT_MS = 90_000, FLIGHTS = 20;
 
+/** A reason to leave the world now. `line` is the first z on which the player can attack, and `name` is his name. */
+export interface Danger { text: string; name: string; line: number }
+
 /**
- * `danger` gives the reason to leave the world now, or null. Then the account logs out, waits and plays the same leg again.
- * The server refuses a logout in combat, so the watch asks again on each tick.
+ * `danger` gives the reason to leave the world now, or null. Then the leg stops at once, the account goes south of the line if
+ * it is past it, logs out, waits (`away`, else a fixed time) and plays the same leg again.
+ * The server refuses a logout in combat, so the watch tries until the account is out.
  */
-export function holdAccount(account: string, o: { danger?: (s: Session) => string | null } = {}): HeldAccount {
+export function holdAccount(account: string, o: { danger?: (s: Session) => Danger | null; away?: (d: Danger) => Promise<unknown> } = {}): HeldAccount {
     const key = account.toLowerCase();
     const write = indentWriter(text => process.stdout.write(text));
     // The START, LOGOUT and RESULT lines of the run and its tick record are those of the script that holds the login.
     const record = { script: process.argv[1]!, argv: process.argv.slice(2), env: { ...process.env } };
     const log = (line: string) => { process.stdout.write(line + '\n'); };
-    let live: Session | null = null, ended = false, cut = false, legCancel: AbortController | null = null, fled = '', past = 0, lastTick: number | null = null;
+    let live: Session | null = null, ended = false, cut = false, legCancel: AbortController | null = null, fled: Danger | null = null, flight: Promise<void> | null = null, past = 0, lastTick: number | null = null;
     const watch = (real: Session): void => {
-        let leaving = false;
+        let reason: Danger | null = null;
+        const here = () => live === real && !ended;
+        const leave = async (why: Danger) => {
+            while (here()) {
+                if (await logoutSession(real).catch(() => null) === 'logged-out') { fled = why; return; }
+                if (here()) await Promise.race([waitTicks(real, 1), real.ended]);
+            }
+        };
         const off = real.onTick(() => {
-            if (live !== real || ended) { off(); return; }
-            const reason = leaving ? null : o.danger!(real);
-            if (!reason) return;
-            leaving = true;
-            void logoutSession(real).then(out => { if (out === 'logged-out') fled = reason; else leaving = false; }, () => { leaving = false; });
+            if (!here()) { off(); return; }
+            if (!reason) {
+                if (!(reason = o.danger!(real))) return;
+                console.log(`HELD_LEAVE ${reason.text} line=${reason.line} hp=${real.sdk.getState()?.player?.hp}`);
+                // The walk of the leg stops first: its next click would bring the account over the line.
+                legCancel?.abort(`hunter: ${reason.text}`);
+                flight = leave(reason);
+            }
+            const at = real.sdk.getState()?.player;
+            if (at && at.worldZ >= reason.line - 2 && real.tick() % 2 === 0) {
+                void real.direct({ type: 'walkTo', x: at.worldX, z: Math.max(at.worldZ - 14, reason.line - 4), running: true, reason: 'SDK' }).catch(() => undefined);
+            }
         });
     };
     const runSwitches = GUARD_KEYS.map(k => [k, process.env[k]] as const);
@@ -83,7 +102,8 @@ export function holdAccount(account: string, o: { danger?: (s: Session) => strin
                 lastTick = null;
                 live = real;
                 ended = cut = false;
-                fled = '';
+                fled = null;
+                flight = null;
                 if (o.danger) watch(real);
                 void real.ended?.then(e => {
                     if (live !== real) return;
@@ -120,10 +140,12 @@ export function holdAccount(account: string, o: { danger?: (s: Session) => strin
         for (let returns = 0, flights = 0; ; returns++) {
             const result = await play(step);
             if (/^RESULT ok\b/.test(result)) return result;
+            await flight;
             await Promise.race([live?.ended ?? Promise.resolve(), Bun.sleep(1_000)]);
-            if (fled && flights < FLIGHTS && !hasStopFile(account)) {
-                console.log(`HELD_FLIGHT n=${++flights} ${fled}`);
-                await Bun.sleep(FLIGHT_MS);
+            const from = fled as Danger | null;
+            if (from && flights < FLIGHTS && !hasStopFile(account)) {
+                console.log(`HELD_FLIGHT n=${++flights} ${from.text}`);
+                await (o.away ? o.away(from) : Bun.sleep(FLIGHT_MS));
                 returns--;
                 continue;
             }
