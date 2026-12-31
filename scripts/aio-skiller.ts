@@ -228,6 +228,7 @@ export const SKILLER_ROUTES: readonly SkillerRouteSpec[] = [
  {skill:'firemaking',method:'line',script:'scripts/aio-skiller.ts',defaultArgs:['artisan','firemaking','line'],description:'Train a runner on a firemaking line supplied by named owned helper accounts'},
  {skill:'firemaking',method:'ge',script:'scripts/aio-skiller.ts',defaultArgs:['artisan','firemaking','ge'],description:'GE-supplied firemaking batch'},
  {skill:'firemaking',method:'specialist',script:'scripts/firemaking-specialist.ts',description:'Fresh-clock specialist Firemaking 1 to 99 lighting pre-dropped Lumbridge ground log lines'},
+ {skill:'firemaking',method:'jogre',script:'scripts/firemaking-jogre.ts',description:'Fresh-clock specialist Firemaking 1 to 99 with Jogre bone fires between the log fires, laid by 8 helpers'},
  // Fletching
  {skill:'fletching',method:'arrows',script:'scripts/aio-skiller.ts',defaultArgs:['artisan','fletching','arrows'],description:'Fletch shafts, headless arrows, and tipped arrows (bronze..rune)'},
  {skill:'fletching',method:'shafts',script:'scripts/aio-skiller.ts',defaultArgs:['artisan','fletching','shafts'],defaultEnv:{MODE:'shafts'},description:'Fletch arrow shafts from banked logs'},

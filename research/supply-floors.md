@@ -477,7 +477,7 @@ oak 4, willow 6, maple 10, yew 21, magic 100 (4 spare), Jogre bones 96. Jogres d
 | Check (MEASURED, practice) | Result |
 |---|---|
 | `extra:fm-jogre-cadence`, 12 magic logs and 7 bone fires | 44 ticks, no log later than 4 ticks |
-| `extra:fm-jogre-specialist`, 16 seeds, fresh start to logout | 570-630, median 592; 15 of 16 at most 618 |
+| `skiller:firemaking:jogre`, 16 seeds, fresh start to logout | 570-630, median 592; 15 of 16 at most 618 |
 
 The spread is the failed rolls below level 43. All of them come in the first 12 logs.
 

@@ -44,7 +44,7 @@ const specialistPass = (stdout: string): boolean =>
 /** The Jogre bone route of Firemaking, and its timer on 12 logs without helpers. */
 export const FIREMAKING_JOGRE_CASES: BenchCase[] = [
     {
-        key: 'extra:fm-jogre-specialist',
+        key: 'skiller:firemaking:jogre',
         script: 'scripts/firemaking-jogre.ts',
         preset: 'fresh_lumbridge',
         presetConfig: FRESH_TUTORIAL_START,

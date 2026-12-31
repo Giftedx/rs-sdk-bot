@@ -48,6 +48,7 @@ export const BLOCKED_AIO_KEYS: ReadonlySet<string> = new Set([
     'skiller:cooking:specialist',
     'skiller:woodcutting:specialist',
     'skiller:firemaking:specialist',
+    'skiller:firemaking:jogre',
     'skiller:fletching:specialist',
     'skiller:mining:specialist',
     'skiller:mining:progressive',
@@ -455,6 +456,7 @@ const SKILLER_SPECS: readonly SkillerSeed[] = [
     { skill: 'firemaking', method: 'line', script: 'scripts/aio-skiller.ts', label: 'Runner line firemaking with helpers', location: HUB_TILES.draynor, xpPerTick: 750, unitsPerTick: 0.25, gpPerTick: 0, minBatchUnits: 27, requiredLevel: 1 },
     { skill: 'firemaking', method: 'ge', script: 'scripts/aio-skiller.ts', label: 'GE-supplied firemaking batch', location: HUB_TILES.varrock_west, xpPerTick: 500, unitsPerTick: 0.22, gpPerTick: -2, minBatchUnits: 27, requiredLevel: 1 },
     { skill: 'firemaking', method: 'specialist', script: 'scripts/firemaking-specialist.ts', label: 'Firemaking 1-99 specialist route', location: HUB_TILES.lumbridge, xpPerTick: 1200, unitsPerTick: 0.25, gpPerTick: 0, minBatchUnits: 27, requiredLevel: 1 },
+    { skill: 'firemaking', method: 'jogre', script: 'scripts/firemaking-jogre.ts', label: 'Firemaking 1-99 specialist route with Jogre bones', location: HUB_TILES.lumbridge, xpPerTick: 1650, unitsPerTick: 0.25, gpPerTick: 0, minBatchUnits: 27, requiredLevel: 1 },
     // Fletching
     // The arrows route makes headless arrows (MODE=headless, fletching.ts runHeadless). The worker keeps 100 shafts
     // and 100 feathers in the bank, so each input names that reserve and the plan stages the batch plus the reserve.
