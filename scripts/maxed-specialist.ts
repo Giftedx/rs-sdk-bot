@@ -2,7 +2,8 @@
 // Usage: bun scripts/maxed-specialist.ts <account>        plays every leg that the account still lacks
 //        bun scripts/maxed-specialist.ts <account> <leg>  plays one leg of this file
 // Env: SUPPLIER  the holder of the kit maxed (scripts/aio-logistics.ts specialist-supplier), then the runners of the Body altar
-//      (kit runecraft, --role=runner). MAXED_UNTIL=<leg> ends after that leg, MAXED_FROM=<leg> starts at it, for a measurement.
+//      (kit runecraft, --role=runner). TANKS  the two duel tanks of the Ranged leg, mode ranged-duel of the measurement cases.
+//      MAXED_UNTIL=<leg> ends after that leg, MAXED_FROM=<leg> starts at it, for a measurement.
 // The finished legs are in .practice/maxed-specialist/<account>.json, so a second start goes on with the next leg.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -14,16 +15,19 @@ import type { Session } from '../packages/core/src/inprocess';
 import { countById } from '../packages/core/src/inventory-count';
 import { hasStopFile } from '../packages/core/src/practice-paths';
 import { waitTicks, waitUntil } from '../packages/core/src/ticks';
+import { DUEL_RANGED_ENV } from '../packages/planner/src/specialists';
+import { withdrawItemsBatchFast } from '../packages/workers/src/bank-artisan/burst';
 import { equipBatchFastOrBot } from '../packages/workers/src/combat/tick-combat';
 import { MAXED_BANK_TRADES, MAXED_CHICKEN_PEN, MAXED_START_KIT, type MaxedKitRow } from '../packages/workers/src/logistics/maxed-kit';
 import { fastTradeExternalReceive, GLORY_IDS, parseExternalSuppliers, skillLevel } from './fast-skills-lib';
 import { rubTeleport, skipTutorialFast, dropTutorialJunk, walkWaypointsSafe } from './gathering-specialist-lib';
 import { holdAccount } from './held-legs';
+import { BODY_RUNNER_COUNT } from './runecraft-specialist';
 import { resolveInProcessStep } from './ironman-live-run/plan-row-live';
 import { MAXED_RINGS, maxedBars, maxedGems, maxedHerbs } from './maxed-stock';
 import { runFletch99 } from './measure/haggis-first-five';
 import { seaSlugAndFly } from './measure/haggis-stage4';
-import { bankOpening, chargeLeg, knightPackLeg, OPENING_STEPS, ridgeExitLeg, slayerPackLeg, spidersLeg, wildPack, type BankOpening, type OpeningStep } from './measure/haggis-stage-seq';
+import { bankOpening, chargeLeg, knightPackLeg, OPENING_STEPS, ridgeExitLeg, slayerPackLeg, type BankOpening, type OpeningStep } from './measure/haggis-stage-seq';
 import { runStockBankPrep, windToDraynor } from './measure/haggis-tt-prep';
 
 const ROOT = resolve(import.meta.dir, '..');
@@ -40,8 +44,12 @@ const OPENING: BankOpening = {
     druid: items([[2132, 1], [2134, 1], [2136, 1], [2138, 1]]),
     prep: s => runStockBankPrep(s, MAXED_RINGS), gems: maxedGems(), smithing: maxedBars(), herbs: maxedHerbs(),
 };
-/** The spider pack with what the accounts have: 1,398 cannonballs, Ranging potion(3), and Prayer potions instead of Super restores. */
-export const MAXED_WILD_PACK = [...wildPack.filter(i => ![2, 2444, 3024].includes(i.id)), ...items([[2, 1398], [169, 3], [2434, 4]])];
+/** The bows of the duels, the ring to the Duel Arena and the glory back. */
+export const MAXED_DUEL_PACK = items([[841, 1], [857, 1], [861, 1], [884, 500], [892, 1500], [1731, 1], [2552, 1], [169, 3], [1712, 1]]);
+/** Only food goes into the Wilderness, so a death there costs the way back and nothing else. */
+export const MAXED_WILD_FOOD = items([[385, 12]]);
+/** From the bank of Edgeville to the gate of the Wilderness course. */
+const TO_RIDGE: [number, number, number][] = [[3094, 3500, 3], [3100, 3559, 4], [3100, 3690, 6], [3040, 3820, 5], [3012, 3904, 3], [2998, 3916, 1]];
 
 const missing = (offer: readonly { id: number; count: number }[], rows: readonly MaxedKitRow[]) =>
     rows.filter(r => countById(offer, r.certId ?? r.id) < r.count);
@@ -81,11 +89,34 @@ const start: Play = async (s, stop) => {
     return 'at Draynor';
 };
 
+async function packFromBank(s: Session, pack: readonly { id: number; amount: number }[], stop: () => boolean): Promise<void> {
+    await depositEverything(s);
+    const take = await withdrawItemsBatchFast(s, pack, { stop });
+    const short = pack.filter(i => countById(s.sdk.getInventory(), i.id) !== i.amount);
+    if (!take.ok || short.length) throw Error('pack ' + JSON.stringify({ take, short }));
+    await s.bot.closeBank();
+}
+/** The bow kit from the bank of Draynor. The duel script goes on from the kit in the pack. */
+const bows: Play = async (s, stop) => {
+    await walkWaypointsSafe(s, [DRAYNOR], stop);
+    await packFromBank(s, MAXED_DUEL_PACK, stop);
+};
+const toDraynor = (s: Session, stop: () => boolean) => rubTeleport(s, GLORY_IDS, /draynor/i,
+    p => p.level === 0 && p.worldX >= 3098 && p.worldX <= 3115 && p.worldZ >= 3240 && p.worldZ <= 3260, stop);
+const fromArena: Play = async (s, stop) => {
+    await toDraynor(s, stop);
+    await walkWaypointsSafe(s, [DRAYNOR], stop);
+};
+const toCourse: Play = async (s, stop) => {
+    await walkWaypointsSafe(s, [[3094, 3491, 2]], stop);
+    await packFromBank(s, MAXED_WILD_FOOD, stop);
+    await walkWaypointsSafe(s, TO_RIDGE, stop);
+};
+
 /** The bank trades. A trade that is in the bank already does not come again. */
 const kit: Play = async (s, stop) => {
     const holder = parseExternalSuppliers()[0]!;
-    await rubTeleport(s, GLORY_IDS, /draynor/i,
-        p => p.level === 0 && p.worldX >= 3098 && p.worldX <= 3115 && p.worldZ >= 3240 && p.worldZ <= 3260, stop);
+    await toDraynor(s, stop);
     await walkWaypointsSafe(s, [DRAYNOR], stop);
     await depositEverything(s);
     for (const rows of MAXED_BANK_TRADES) {
@@ -106,6 +137,9 @@ export const MAXED_LEGS: readonly Leg[] = [
     { name: 'start', cap: 2_000, play: start },
     worker('altars', 'scripts/runecraft-specialist.ts', [], { CAP: '6000' }),
     { name: 'kit', cap: 2_500, play: kit },
+    { name: 'bows', cap: 200, play: bows },
+    worker('ranged', 'scripts/ranged-specialist.ts', [], { ...DUEL_RANGED_ENV, CAP: '7000' }),
+    { name: 'from-arena', cap: 300, play: fromArena },
     ...OPENING_STEPS.map(opening),
     worker('woods', 'scripts/generated/woodcutting.ts', [], {
         WC_GIVERS: '', WC_SITE: 'draynor', TARGET: '99', PRAYER_TARGET: '99', WC_BANK_BONES: '1', WC_BURY: '1', CAP: '9000' }),
@@ -115,12 +149,11 @@ export const MAXED_LEGS: readonly Leg[] = [
     worker('knights', 'scripts/aio-skiller.ts', ['thieving', 'knights', 'TARGET_LEVEL=99', 'TICKS=6000', 'STUN_RELOG=0', 'STUN_SUPERHEAT_IRON=to80']),
     { name: 'charge', cap: 1_600, play: (s, stop, cap) => chargeLeg(s, stop, s.tick() + cap) },
     quest('desertrescue', { TOURIST_TRAP_PICKS: 'agility,agility', TOURIST_TRAP_STRENGTH: '1' }),
-    quest('dwarfcannon'),
     quest('waterfall'),
     worker('mine', 'scripts/route/zoo-iron.ts', ['99']),
     { name: 'fish', cap: 4_500, play: async (s, stop, cap) => JSON.stringify(await seaSlugAndFly(s, stop, cap, 800)) },
     worker('cook', 'scripts/aio-skiller.ts', ['cooking', 'food', '3000', 'tuna,lobster,swordfish,shark', 'TARGET_LEVEL=99']),
-    { name: 'spiders', cap: 8_000, play: (s, stop) => spidersLeg(s, stop, MAXED_WILD_PACK) },
+    { name: 'to-course', cap: 900, play: toCourse },
     worker('agility', 'scripts/aio-skiller.ts', ['agility', 'order', 'wilderness', '99', 'AGI_POTION=0', 'AGI_MAX_LAPS=100', 'AGI_MAX_TICKS=8500', 'AGI_PROGRESS_TICKS=150', 'AGI_ENTRY_TICKS=400']),
     { name: 'ridge-exit', cap: 600, play: ridgeExitLeg },
     quest('zanaris'),
@@ -154,6 +187,14 @@ async function sessionLeg(account: string, name: string, cap: number, play: Play
     await finish([s], ok, `maxed-${name} ticks=${s.tick() - at} ${detail}`);
 }
 
+/** The suppliers of a leg: the tanks for the duels, else the holder and the runners. */
+function helpersOf(leg: string): Record<string, string> {
+    const practice = !!process.env.PRACTICE_SUPPLIER, all = parseExternalSuppliers();
+    const tanks = practice ? all.slice(1 + BODY_RUNNER_COUNT) : (process.env.TANKS ?? '').split(',').map(t => t.trim()).filter(Boolean);
+    const names = (leg === 'ranged' ? tanks : all.slice(0, 1 + BODY_RUNNER_COUNT)).join(','), key = practice ? 'PRACTICE_' : '';
+    return { [key + 'SUPPLIER']: names, [key + 'TANKS']: tanks.join(',') };
+}
+
 async function runLegs(account: string): Promise<void> {
     for (const key of ['CAP', 'TARGET']) delete process.env[key];
     const from = process.env.MAXED_FROM ?? MAXED_LEGS[0]!.name, until = process.env.MAXED_UNTIL ?? 'slayer';
@@ -163,7 +204,7 @@ async function runLegs(account: string): Promise<void> {
         if (hasStopFile(account, ROOT)) return held.end(false, 'stop file');
         const at = held.tick();
         const step = await resolveInProcessStep(formatStep('play' in leg
-            ? { script: 'scripts/maxed-specialist.ts', args: [leg.name], env: {} } : { script: leg.script, args: leg.args, env: leg.env ?? {} }));
+            ? { script: 'scripts/maxed-specialist.ts', args: [leg.name], env: helpersOf(leg.name) } : { script: leg.script, args: leg.args, env: { ...helpersOf(leg.name), ...leg.env } }));
         const result = await held.run(step), ticks = held.tick() - at;
         total += ticks;
         console.log(`MAXED_LEG ${leg.name} ticks=${ticks} total=${total} ${result.slice(0, 260)}`);

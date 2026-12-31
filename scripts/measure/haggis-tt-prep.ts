@@ -163,13 +163,15 @@ async function withdrawExactBatch(s: Session, want: ReadonlyArray<readonly [numb
 }
 
 /** Loads of 26 rings: rubies to level 57, the diamonds, then the other rubies. */
+/** The staff, the nature runes and the cosmic runes stay in the pack. */
+const RING_SLOTS = 25;
 export function ringLoads({ ruby, diamond }: { ruby: number; diamond: number }): (readonly [number, number])[][] {
     const loads: (readonly [number, number])[][] = [];
     const first = Math.min(12, ruby);
     let rest = ruby - first, left = diamond;
     for (let head = first; head + left + rest > 0; head = 0) {
         const load: (readonly [number, number])[] = head ? [[1641, head]] : [];
-        const d = Math.min(26 - head, left), r = left - d ? 0 : Math.min(26 - head - d, rest);
+        const d = Math.min(RING_SLOTS - head, left), r = left - d ? 0 : Math.min(RING_SLOTS - head - d, rest);
         if (d) load.push([1643, d]);
         if (r) load.push([1641, r]);
         left -= d; rest -= r;

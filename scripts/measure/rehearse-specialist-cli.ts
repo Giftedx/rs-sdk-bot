@@ -195,10 +195,20 @@ function duelSuppliers(mode: 'duel-hitpoints' | 'duel-hitpoints-whip' | 'duel-de
     }));
 }
 
+/** Two duel tanks with no kit for the specialist. */
+function plainDuelTanks(mode: 'slayer-melee' | 'ranged-duel'): SpecialistSupplierDef[] {
+    const tanks = loadMod<typeof import('./specialist-combat-quests-cases')>('./specialist-combat-quests-cases').duelTankSaves([]);
+    return tanks.map((save, i): SpecialistSupplierDef => ({
+        script: 'scripts/measure/specialist-combat-quests-cases.ts',
+        args: ['--companion', '{ACTOR}', 'tank', mode, String(1 - i)],
+        env: PVP_COMPANION_GUARD_ENV,
+        save: () => ({ ...save, position: { ...tanks[1]!.position! }, inventory: [...tanks[1]!.inventory!] }),
+    }));
+}
+
 /** The holder of both kits, with the second one in the bank, and the two duel tanks. */
 function slayerSuppliers(): readonly SpecialistSupplierDef[] {
     const kits = getLogisticsKits();
-    const tanks = loadMod<typeof import('./specialist-combat-quests-cases')>('./specialist-combat-quests-cases').duelTankSaves([]);
     return [{
         script: 'scripts/aio-logistics.ts',
         args: ['specialist-supplier', '{ACTOR}', '--kit=slayer-run', '8000'],
@@ -207,12 +217,7 @@ function slayerSuppliers(): readonly SpecialistSupplierDef[] {
             inventory: expandKitToSave(kits.SLAYER_MELEE_KIT),
             bank: kits.SLAYER_SPECIALIST_KIT.map(k => ({ id: k.id, count: k.count })),
         }),
-    }, ...tanks.map((save, i): SpecialistSupplierDef => ({
-        script: 'scripts/measure/specialist-combat-quests-cases.ts',
-        args: ['--companion', '{ACTOR}', 'tank', 'slayer-melee', String(1 - i)],
-        env: PVP_COMPANION_GUARD_ENV,
-        save: () => ({ ...save, position: { ...tanks[1].position! }, inventory: [...tanks[1].inventory!] }),
-    }))];
+    }, ...plainDuelTanks('slayer-melee')];
 }
 
 /** The holder of the kit maxed at the chicken pen of Lumbridge, and the runners of the Body altar. */
@@ -236,7 +241,7 @@ function maxedSuppliers(): readonly SpecialistSupplierDef[] {
             inventory: expandKitToSave([{ id: ITEM_IDS.body_talisman, count: 1 }, { id: ITEM_IDS.blankrune, count: 26 }]),
             bank: [{ id: ITEM_IDS.blankrune, count: 1_100 }],
         }),
-    }))];
+    })), ...plainDuelTanks('ranged-duel')];
 }
 
 interface SpecialistSpecDefinition {
@@ -965,7 +970,7 @@ function readJsonIfExists<T>(path: string): T | null {
 
 function tailLines(path: string, maxLines = 80): string {
     if (!existsSync(path)) return '';
-    return readFileSync(path, 'utf8').split(/\r?\n/).slice(-maxLines).join('\n').trim();
+    return readFileSync(path, 'utf8').split(/\r?\n/).filter(l => !/DEPOSIT_RECEIPT|LEDGER /.test(l)).slice(-maxLines).join('\n').trim();
 }
 
 export function collectRehearsalSummary(outDir: string, seg: SpecialistSegmentSpec): RehearsalSummary {
