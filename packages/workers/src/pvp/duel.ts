@@ -5,7 +5,7 @@
 //   .practice/duel/<account>.json    {"label":"v2","options":{"eatAt":55}}   (added to scripts/pk-champion.json)
 // The records go to .practice/duel/<account>.ndjson, one line for each duel.
 // Usage: bun scripts/aio-pvp.ts <account> duel <rival> [duels, default 10] [KEY=value ...]
-//   DUEL_KIT=<kit>        the kit (packages/core/src/pk-kits/kits.ts), default duel-plate-open
+//   DUEL_KIT=<kit>        the kit (packages/core/src/pk-kits/kits.ts), default duel-verac-food
 //   DUEL_WAIT=<ticks>     how long the account waits for the rival's challenge or answer, default 1500
 //   DUEL_PARTNER=1        practice: the rival is an own account of this process, and it runs the same loop
 //   DUEL_PARTNER_KIT=<kit>  practice: the kit of the partner, default DUEL_KIT
@@ -346,7 +346,7 @@ export async function runDuels(s: Session, cfg: DuelConfig): Promise<DuelRun> {
 export async function runDuelCli(argv: readonly string[], env: Record<string, string | undefined> = process.env): Promise<number> {
     const [account, rival, count] = argv;
     if (!account || !rival) { console.log('RESULT fail usage: bun scripts/aio-pvp.ts <account> duel <rival> [duels] [DUEL_KIT=kit]'); return 2; }
-    const duels = Number(count ?? 10), kit = env.DUEL_KIT ?? 'duel-plate-open', waitFor = Number(env.DUEL_WAIT ?? 1500);
+    const duels = Number(count ?? 10), kit = env.DUEL_KIT ?? 'duel-verac-food', waitFor = Number(env.DUEL_WAIT ?? 1500);
     if (!Number.isSafeInteger(duels) || duels < 1 || !Number.isSafeInteger(waitFor) || waitFor < 1) { console.log('RESULT fail duel: the duels and DUEL_WAIT must be whole numbers from 1'); return 2; }
     const partnerKit = env.DUEL_PARTNER_KIT ?? kit;
     duelPlan(kit); duelPlan(partnerKit);

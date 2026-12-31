@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import type { SaveConfig } from '../../packages/practice/src/presets';
 import { CLONE_NAMES, cloneProfileName, cloneSpec, pooledProfile, type CloneMode, type CloneName } from '../../packages/workers/src/pvp/pk-gang-clone';
 import { KITS } from '../../packages/planner/src/pk-kits';
+import { itemId } from '../../packages/core/src/pk-kits/model';
 import { ARMY_TARGET_KIT, armyPlanKits } from '../../packages/core/src/pk-kits/kits';
 import type { BenchCase } from './bench-case-types';
 import { kitItems, kitSkills, kitVarps, ok } from './bench-case-helpers';
@@ -87,6 +88,17 @@ export const BUILD_BRACKETS_2: Readonly<Record<string, readonly string[]>> = {
 };
 
 export const BUILD_PAIRS_2 = buildPairs(BUILD_BRACKETS_2, new Set(BUILD_PAIRS.map(p => [...p].sort().join(':'))));
+
+const SPEC = { kit: [itemId('dragon_dagger_p')], bar: 'combat_stabsword:specbar', cost: 250, style: 'melee' } as const;
+/** The candidates for the fight options of a duel, each read against `same`. */
+const DUEL_OPTIONS: Readonly<Record<string, object>> = {
+  same: {}, 'reserve-0': { specReserve: 0 }, 'spec-any': { specReserve: 0, spec: { ...SPEC, below: 1 } }, 'spec-45': { specReserve: 0, spec: { ...SPEC, below: 0.45 } },
+  'eat-40': { eatAt: 40 }, 'eat-45': { eatAt: 45 }, 'eat-55': { eatAt: 55 }, 'eat-60': { eatAt: 60 },
+  'melee-first': { rotation: ['melee', 'ranged'] }, 'melee-twice': { rotation: ['melee', 'melee', 'ranged'] }, 'melee-only': { rotation: ['melee'] },
+  'by-armour': { styleByArmour: true, mixStyles: false }, 'no-mix': { mixStyles: false }, 'no-adapt': { adaptStyles: false }, 'no-counter': { counterRead: false },
+  'no-defence-prayer': { defencePrayer: false }, 'offensive-flick': { offensiveFlick: true }, 'no-flick': { prayerFlick: false }, 'restore-5': { restorePrayerAt: 5 },
+  'stand-off-2': { standOff: 2 }, 'accurate': { meleeStyle: 0 }, 'snap-2': { snapLead: 2 },
+};
 
 export const kitFixture = (kit: string, x: number, z = 3555): SaveConfig => ({
   position: { x, z, level: 0 },
@@ -968,6 +980,9 @@ export function buildPvpCases(sparEngine: Record<string, string>): BenchCase[] {
     // army's whip kit. The same kit on both sides is the control: the start side counts (pk-spar.ts).
     ...['duel-verac', 'duel-plate-nostaff', 'duel-robes-ice', ARMY_TARGET_KIT].flatMap(rival => Object.keys(KITS).filter(k => k.startsWith('duel-') && !k.endsWith('-open'))
       .map(kit => sparMatrix(`extra:spar-duelkit-${kit}-vs-${rival}-x8`, Array.from({ length: 8 }, (_, i) => ((i >> 1) % 2 ? [rival, kit] : [kit, rival]) as [string, string]), ['SPAR_A=champion', 'SPAR_B=champion']))),
+    // One fight option changed for the duel kit, on both kits the same, and against the plate. The sides change (SPAR_SWAP).
+    ...['duel-verac-food', 'duel-plate-nostaff'].flatMap(rival => Object.entries(DUEL_OPTIONS).map(([name, o]) => sparMatrix(`extra:spar-duelopt-${name}-vs-${rival}-x8`,
+      Array.from({ length: 8 }, (_, i) => ((i >> 1) % 2 ? [rival, 'duel-verac-food'] : ['duel-verac-food', rival]) as [string, string]), ['SPAR_A=champion', 'SPAR_B=champion', 'SPAR_SWAP=1', `SPAR_A_OPTS=${JSON.stringify(o)}`]))),
     // Ice Barrage as an attack: side A casts it at each chance, and not once before the target runs.
     sparMatrix('extra:spar-ice-barrage-often-x8', Array.from({ length: 8 }, () => ['late-whip-ice-barrage', 'late-whip-dagger'] as [string, string]),
       ['SPAR_A=champion', 'SPAR_B=champion', 'SPAR_CAP=900', 'SPAR_A_OPTS={"freeze":true,"freezeEarlyMax":null}']),
