@@ -198,9 +198,10 @@ export async function buyTownKebabs(s: Session, den: Den | undefined, count: num
 const STUN_TICKS = 6;
 /**
  * Picks the pockets of people who are awake until `done`. A failed pick costs `damage` hitpoints and 8 ticks. A relog costs as much, so
- * the thief stays and eats. False: he is out of meals, and has no more than `spareWithoutMeal` hitpoints.
+ * the thief stays and eats. False: he is out of meals, and has no more than `leaveAt` hitpoints, or the next
+ * failure could take the last one.
  */
-export async function pickAwake(owner: ThiefOwner, name: RegExp, damage: number, done: () => boolean, stats: ThiefStats, spareWithoutMeal = damage + 1): Promise<boolean> {
+export async function pickAwake(owner: ThiefOwner, name: RegExp, damage: number, done: () => boolean, stats: ThiefStats, leaveAt?: number): Promise<boolean> {
     let s = owner.session(), log = new Messages(s), sent = -99, target = -1, wait = 0, stunned = -99, blocked = 0;
     const table = new Table(s);
     while (!done()) {
@@ -211,12 +212,14 @@ export async function pickAwake(owner: ThiefOwner, name: RegExp, damage: number,
         const still = t - stunned < STUN_TICKS, ending = t - stunned >= STUN_TICKS && t - stunned <= STUN_TICKS + 2;
         // A kebab hurts only a thief with more than 4 hitpoints, and it heals 3 to 7: nothing is wasted at 4.
         // Without a meal more hitpoints stay, because the one he robbed can hit back, and the next meal is a walk away.
-        const spare = mealsLeft(s) ? damage : spareWithoutMeal;
-        if (!table.keep(still ? Math.max(damage, KEBAB_LINE) : damage) && !table.safe(spare)) return false;
+        const spare = mealsLeft(s) ? damage : leaveAt ?? damage + 1;
+        const fed = table.keep(still ? Math.max(damage, KEBAB_LINE) : damage);
+        // With a limit he goes at once: to stand here until the hitpoints grow back costs 100 ticks for each.
+        if ((!fed || (leaveAt !== undefined && !mealsLeft(s))) && !table.safe(spare)) return false;
         const picked = msgs.some(m => /^you pick the/i.test(m));
         if (picked) stats.picks++;
         // Somebody attacks: the server refuses each pick for 8 ticks after a hit, and a logout ends the attack.
-        if (msgs.some(m => /during combat/i.test(m)) && ++blocked >= 2) { stats.combat++; s = await owner.relog(); return pickAwake(owner, name, damage, done, stats, spareWithoutMeal); }
+        if (msgs.some(m => /during combat/i.test(m)) && ++blocked >= 2) { stats.combat++; s = await owner.relog(); return pickAwake(owner, name, damage, done, stats, leaveAt); }
         const near = people(s, name).filter(n => n.reachable !== false);
         const npc = near.find(n => n.index === target && n.distance <= 1) ?? near[0];
         if (!npc || still || !table.safe(spare)) stats.busy++;
