@@ -922,6 +922,20 @@ export function castHolds(from: { x: number; z: number }, sw: { x: number; z: nu
     return true;
 }
 
+/** True when a creature on one of `others` stands in the line of the spell. The target's own tile does not count. */
+export function castBlocked(from: { x: number; z: number }, sw: { x: number; z: number }, others: readonly { x: number; z: number }[]): boolean {
+    loadPathfinding().initPathfinding();
+    const grid = loadRsmod(), CREATURE = 0x100000;
+    const put = others.filter(o => !(o.x === sw.x && o.z === sw.z) && !grid.isFlagged(o.x, o.z, 0, CREATURE));
+    const tiles = [...new Map(put.map(o => [`${o.x},${o.z}`, o])).values()];
+    for (const o of tiles) grid.changePlayer(o.x, o.z, 0, 1, true);
+    try {
+        return !grid.hasLineOfSight(0, from.x, from.z, sw.x, sw.z, 1, 1, 1, 1, CREATURE);
+    } finally {
+        for (const o of tiles) grid.changePlayer(o.x, o.z, 0, 1, false);
+    }
+}
+
 export const QUIET_TICKS = 300;
 export const QUIET_STOP = `no cast in ${QUIET_TICKS} ticks`;
 export const splashBatchDone = (stop: string, gained: number) => gained > 0 && (stop === 'supplies' || stop === 'cap' || stop === QUIET_STOP);
@@ -1263,11 +1277,15 @@ export async function runSplash(
             const before = xp();
             const runes = runesHeld();
             const said = refusals();
+            const spot = (n: { tileX?: number; tileZ?: number; x: number; z: number }) => ({ x: n.tileX ?? n.x, z: n.tileZ ?? n.z });
+            const near = (st()?.nearbyNpcs ?? []).filter(n => n.index !== cow.index);
+            const blocked = castBlocked(TILE, spot(cow), near.map(spot)), who = near.filter(n => castBlocked(TILE, spot(cow), [spot(n)])).map(n => `${n.id}:${n.name}`);
             const reply = await s.direct({ type: 'spellOnNpc', npcIndex: cow.index, spellComponent: componentId(spell.component), reason: 'SDK' });
             await waitUntil(s, () => xp() > before || runesHeld() < runes || refusals() > said || ended, { timeoutTicks: CAST_WAIT });
             if (xp() > before || runesHeld() < runes) {
                 casts++;
                 quiet = s.tick();
+                console.log(`SPLASH_LOOK cast ${cow.id} ${spot(cow).x},${spot(cow).z}`);
                 // A splash shows failedspell_impact on the cow (player_magic.rs2 pvm_spell_fail) and leaves it open to
                 // the spell, so only a cast with no splash seen rests the cow. A rest after every splash made the worker
                 // pick a far cow that another cow blocks (extra:magic-curse-splash-iron-staff-vambs: 11 missed sends in 53).
@@ -1289,6 +1307,7 @@ export async function runSplash(
             } else {
                 missed++;
                 held.missed(cow.index, s.tick());
+                console.log(`SPLASH_LOOK miss ${cow.id} ${spot(cow).x},${spot(cow).z}`);
                 if (missed <= 40) {
                     const now = (st()?.nearbyNpcs ?? []).find(n => n.index === cow.index), me = st()?.player, said = (st()?.gameMessages ?? []).at(-1);
                     console.log(`SPLASH_MISS ${JSON.stringify({ reply, tick: s.tick(), sent: castTick, npc: cow.name, id: cow.id, spell: spell.component, from: `${cow.tileX ?? cow.x},${cow.tileZ ?? cow.z}`, to: now ? `${now.tileX ?? now.x},${now.tileZ ?? now.z}` : null, me: `${me?.worldX},${me?.worldZ}`, said: said && said.tick >= castTick ? said.text.slice(0, 60) : '' })}`);
