@@ -31,7 +31,7 @@ const GUARD_KEYS = ['PRAYER_GUARD', 'EAT_GUARD', 'RANDOM_EVENTS'] as const;
 const CUT_GRACE_MS = 45_000;
 
 /** The time offline after a flight, and the most flights of one leg. The board clock does not run offline. */
-const FLIGHT_MS = 90_000, FLIGHTS = 20;
+const FLIGHT_MS = 3_000, FLIGHTS = 1;
 
 /** A reason to leave the world now. `line` is the first z on which the player can attack, and `name` is his name. */
 export interface Danger { text: string; name: string; line: number }
