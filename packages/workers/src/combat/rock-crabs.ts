@@ -20,10 +20,12 @@ export interface CrabSeen {
     target?: number;
     /** Ticks since the last arrow left the bow. */
     sinceShot: number;
+    /** Step back from the crabs in the free ticks of the bow. */
+    kite?: boolean;
     /** Rocks that did not wake with the account beside them. */
     dead: ReadonlySet<number>;
 }
-export type CrabStep = { do: 'shoot'; index: number } | { do: 'take'; x: number; z: number; id: number } | { do: 'wake'; index: number; x: number; z: number } | { do: 'wait' };
+export type CrabStep = { do: 'shoot'; index: number } | { do: 'take'; x: number; z: number; id: number } | { do: 'wake'; index: number; x: number; z: number } | { do: 'back'; x: number; z: number } | { do: 'wait' };
 
 /**
  * A shortbow on Rapid shoots each 3 ticks, so the account can run 4 tiles between two shots and lose none. It uses that time for the
@@ -35,6 +37,7 @@ const far = (a: CrabTile, b: CrabTile): number => Math.max(Math.abs(a.x - b.x), 
 const nearest = <T extends CrabTile>(me: CrabTile, list: readonly T[], most = Infinity): T | undefined =>
     list.filter(t => far(t, me) <= most).sort((a, b) => far(a, me) - far(b, me))[0];
 
+const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]] as const;
 export function crabStep(seen: CrabSeen): CrabStep {
     const { me, crabs } = seen, target = crabs.find(c => c.index === seen.target);
     const rocks = seen.rocks.filter(r => !seen.dead.has(r.index)), worth = (p: { count: number } & CrabTile) => p.count > 1 || far(p, me) <= 1;
@@ -44,6 +47,12 @@ export function crabStep(seen: CrabSeen): CrabStep {
             if (old) return { do: 'take', x: old.x, z: old.z, id: old.id };
             const next = crabs.length === 1 && (target.hp ?? Infinity) <= WAKE_AT_HP ? nearest(me, rocks, 12) : undefined;
             if (next && far(next, me) > 1) return { do: 'wake', index: next.index, x: next.x, z: next.z };
+            if (seen.kite && seen.sinceShot === 0 && crabs.some(c => far(c, me) <= 1)) {
+                const gap = (t: CrabTile) => Math.min(...crabs.map(c => far(c, t)));
+                const back = SIDES.map(([dx, dz]) => ({ x: me.x + 2 * dx, z: me.z + 2 * dz })).filter(t => far(t, CRAB_BEACH) <= 8)
+                    .sort((a, b) => gap(b) - gap(a) || far(a, CRAB_BEACH) - far(b, CRAB_BEACH))[0];
+                if (back) return { do: 'back', ...back };
+            }
         }
         return { do: 'shoot', index: target.index };
     }
@@ -60,7 +69,7 @@ export interface CrabCamp { kills: number; shots: number; taken: number; ticks: 
 const DEAD_ROCK_TICKS = 40, WAKE_TICKS = 5, LOW_QUIVER = 15;
 
 /** Shoots crabs until `goal` or `stop`, or until no arrow is left. The session's guard eats. */
-export async function shootCrabs(s: Session, o: { arrows: readonly number[]; goal: () => boolean; stop: () => boolean }): Promise<CrabCamp> {
+export async function shootCrabs(s: Session, o: { arrows: readonly number[]; goal: () => boolean; stop: () => boolean; kite?: boolean }): Promise<CrabCamp> {
     const start = s.tick(), dead = new Map<number, number>();
     const worn = () => s.sdk.getEquipment().find(i => i.slot === 13 && o.arrows.includes(i.id))?.count ?? 0;
     const pack = () => s.sdk.getInventory().find(i => o.arrows.includes(i.id));
@@ -94,9 +103,9 @@ export async function shootCrabs(s: Session, o: { arrows: readonly number[]; goa
         }
         if (!count && !spare && !piles.length) { out.why = 'arrows'; return out; }
         for (const [index, at] of dead) if (now - at > DEAD_ROCK_TICKS) dead.delete(index);
-        const step = crabStep({ me, crabs, rocks, piles, target, sinceShot: now - shotAt, dead: new Set(dead.keys()) });
+        const step = crabStep({ me, crabs, rocks, piles, target, sinceShot: now - shotAt, kite: o.kite, dead: new Set(dead.keys()) });
         if (now - xpAt > 20 && target !== undefined) { last = ''; xpAt = now; }
-        const key = step.do === 'shoot' || step.do === 'wake' ? `${step.do} ${step.index}` : step.do === 'take' ? `take ${step.x},${step.z}` : 'wait';
+        const key = step.do === 'shoot' || step.do === 'wake' ? `${step.do} ${step.index}` : step.do === 'wait' ? 'wait' : `${step.do} ${step.x},${step.z}`;
         const here = `${me.x},${me.z}`;
         still = step.do === 'wake' && target === undefined && here === was ? still + 1 : 0;
         was = here;
@@ -111,6 +120,8 @@ export async function shootCrabs(s: Session, o: { arrows: readonly number[]; goa
         } else if (step.do === 'take') {
             out.taken++;
             await s.direct({ type: 'pickupItem', x: step.x, z: step.z, itemId: step.id, reason: 'SDK' });
+        } else if (step.do === 'back') {
+            await s.direct({ type: 'walkTo', x: step.x, z: step.z, running: true, reason: 'SDK' });
         } else if (step.do === 'wake' && far(me, step) > 1) {
             const side = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dz]) => ({ x: step.x + dx!, z: step.z + dz! })).sort((a, b) => far(a, me) - far(b, me))[0]!;
             await s.direct({ type: 'walkTo', ...side, running: true, reason: 'SDK' });

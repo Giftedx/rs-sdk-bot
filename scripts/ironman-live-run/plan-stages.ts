@@ -550,7 +550,7 @@ export const RANGED_30_ARROW_STEP: RowStep = {
     skipIfOwnedIds: [882], skipIfOwnedMin: RANGED_30_ARROWS, skipAtLevel: { skill: 'Ranged', level: 30 },
 };
 /** The cakes and the arrows of a new account at the rock crabs (cut `ranged-board`). Hickton in Catherby sells both kinds of arrow. */
-const CRAB_CAKES = 22, CRAB_IRON_ARROWS = 230, CRAB_BRONZE_ARROWS = 230;
+const CRAB_CAKES = 26, CRAB_IRON_ARROWS = 230, CRAB_BRONZE_ARROWS = 230;
 const crabArrows = (id: number, metal: string, count: number): RowStep => ({
     text: `scripts/aio-market.ts ITEMS=^${metal}.arrow$ STOCK_TARGET=${count} STOP_AT_TARGET=1 MAX_ITEMS=${count} MAX_SPEND=1900 FLOAT=1900 COIN_RESERVE=0 OFFLINE_WAIT_TICKS=1000 -- shop-buy data:archeryshop2 900`,
     trains: { skill: 'Ranged', level: 99 }, skipIfOwnedIds: [id], skipIfOwnedMin: count,
@@ -2227,7 +2227,9 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
     // A new account that plays for Ranged 99 alone. Hazeel Cult pays 2,005 coins and Thieving 5 for the cake
     // stall. The coins buy the arrows that the crabs break, and the starting bow is enough for them.
     'ranged-board': {
-        'ranged-dragons': spec => ({ ...spec, steps: [
+        'ranged-dragons': spec => ({ ...spec, stockBank: undefined, steps: [
+            // Alomone takes about 20 Hitpoints from an account that has 10. The farm of the boat fares gives Thieving 5.
+            { text: 'scripts/route/stall-cakes.ts 4', quest: 'Hazeel Cult', skipIfOwnedIds: [1891], skipIfOwnedMin: 4 },
             sweep('hazeelcult', 'Hazeel Cult'),
             { text: `scripts/route/stall-cakes.ts ${CRAB_CAKES} BANK_PACK=1`, trains: { skill: 'Ranged', level: 99 }, skipIfOwnedIds: [1891, 1901], skipIfOwnedMin: CRAB_CAKES },
             crabArrows(884, 'Iron', CRAB_IRON_ARROWS), crabArrows(882, 'Bronze', CRAB_BRONZE_ARROWS),
