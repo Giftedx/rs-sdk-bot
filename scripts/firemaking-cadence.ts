@@ -67,8 +67,8 @@ export async function runFmOps(s: Session, ops: readonly FmOp[], opt: { stop?: (
     const skip = (o: FmOp, why: string) => { skipped++; trace(`SKIP ${o.op} t=${s.tick()} ${why} me=${JSON.stringify(pos())}`); };
     const done = (ok: boolean, reason: string): FmRunResult => ({ ok, reason, fires, rearms, skipped });
     // The first click on a log starts a 3-tick attempt. A pickup in these ticks does not stop its clock.
-    const firstLog = ops.find(o => o.op === 'ground-log');
-    if (ops[0]?.op === 'take' && firstLog?.op === 'ground-log' && on(firstLog)) {
+    const firstLog = ops.find((o): o is Extract<FmOp, { id: number }> => o.op === 'ground-log');
+    if (ops[0]?.op === 'take' && firstLog && on(firstLog)) {
         void s.direct({ type: 'interactGroundItem', x: firstLog.x, z: firstLog.z, itemId: firstLog.id, optionIndex: 4, reason: 'SDK' });
         logDue = s.tick() + 1 + 3;
         await beat();
@@ -113,25 +113,26 @@ export async function runFmOps(s: Session, ops: readonly FmOp[], opt: { stop?: (
             continue;
         }
         const usable = (id: number) => level() >= (LOG_LEVELS[id] ?? 1);
-        const fromPack = (): number | undefined => [o.id, ...Object.keys(LOG_LEVELS).map(Number).reverse()].find(id => usable(id) && slot(id) !== undefined);
-        const lay = o.op === 'ground-log' && usable(o.id) && ground(o.id, at);
+        const logId: number = o.id;
+        const fromPack = (): number | undefined => [logId, ...Object.keys(LOG_LEVELS).map(Number).reverse()].find(id => usable(id) && slot(id) !== undefined);
+        const lay = o.op === 'ground-log' && usable(logId) && ground(logId, at);
         if (!lay) {
             const id = fromPack();
-            if (id === undefined) { skip(o, `no log ${o.id}`); continue; }
+            if (id === undefined) { skip(o, `no log ${logId}`); continue; }
             if (!on(at)) await walk(at);
             while (s.tick() + 1 < logDue) await beat();
             useOn(id);
         } else {
-            void s.direct({ type: 'interactGroundItem', ...at, itemId: o.id, optionIndex: 4, reason: 'SDK' });
+            void s.direct({ type: 'interactGroundItem', ...at, itemId: logId, optionIndex: 4, reason: 'SDK' });
             for (let n = 0; !on(at) && n < 12; n++) await beat();
         }
         // A failed roll repeats by itself each 4 ticks. A lost click does not, so it goes out again.
         let burned = false;
         for (let n = 0; n < 6 && !burned && !stop(); n++) {
             burned = await pushed(at, s.tick() + 14);
-            if (!burned) { trace(`RECLICK t=${s.tick()} log at ${at.x},${at.z}`); void s.direct({ type: 'interactGroundItem', ...at, itemId: o.id, optionIndex: 4, reason: 'SDK' }); }
+            if (!burned) { trace(`RECLICK t=${s.tick()} log at ${at.x},${at.z}`); void s.direct({ type: 'interactGroundItem', ...at, itemId: logId, optionIndex: 4, reason: 'SDK' }); }
         }
-        if (burned) lit(lay ? 'ground-log' : 'pack-log', at); else skip(o, `log ${o.id} did not light`);
+        if (burned) lit(lay ? 'ground-log' : 'pack-log', at); else skip(o, `log ${logId} did not light`);
     }
     while (s.tick() < free - 1) await beat();
     return done(true, 'done');

@@ -134,7 +134,7 @@ function smithingRunnerQueueSlice(runnerIdx: number, runnerCount: number): Pick<
 }
 
 interface SpecialistSupplierDef {
-    readonly script: 'scripts/aio-logistics.ts' | 'scripts/measure/specialist-combat-quests-cases.ts';
+    readonly script: 'scripts/aio-logistics.ts' | 'scripts/firemaking-jogre.ts' | 'scripts/measure/specialist-combat-quests-cases.ts';
     readonly args: readonly string[];
     readonly env?: Readonly<Record<string, string>>;
     readonly save: () => SaveConfig;
@@ -285,20 +285,16 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
     {
         account: 'Lightmylog',
         id: 'lightmylog-firemaking',
-        script: 'scripts/firemaking-specialist.ts',
+        script: 'scripts/firemaking-jogre.ts',
         env: { CAP: '900' },
-        suppliers: () => loadMod<typeof import('../firemaking-specialist')>('../firemaking-specialist').buildFiremakingSupplierConfigs().map((cfg): SpecialistSupplierDef => ({
-            script: 'scripts/aio-logistics.ts',
-            args: ['specialist-supplier', '{ACTOR}', '--kit=firemaking', `--role=${cfg.role}`, '1200'],
-            save: () => ({
-                position: cfg.position,
-                inventory: cfg.inventory,
-                bank: cfg.bank,
-            }),
+        suppliers: () => loadMod<typeof import('../firemaking-jogre')>('../firemaking-jogre').buildJogreHelperSaves().map((save, n): SpecialistSupplierDef => ({
+            script: 'scripts/firemaking-jogre.ts',
+            args: ['{ACTOR}', '--supplier', `--load=${n}`],
+            save: () => save,
         })),
-        planTicks: 749,
-        planSource: '400ms rehearsals 741-757t (waitLogs=0 across 3 seeds vs 667t zero-setup stat_random floor in supply-floors.md)',
-        targetCap: 646,
+        planTicks: 592,
+        planSource: 'hosted-bench extra:fm-jogre-specialist median 590t, 568-628t over 16 seeds (Jogre bone fires between the log fires)',
+        targetCap: 618,
     },
     {
         account: 'Morningwood',

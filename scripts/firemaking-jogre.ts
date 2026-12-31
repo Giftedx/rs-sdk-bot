@@ -108,6 +108,8 @@ export function buildJogreRoute(plan = JOGRE_PLAN): JogreRoute {
 
 /** The ticks between a drop and its fire: 100 until other players see it, 300 until it goes. */
 const DROP_AHEAD = 140;
+/** The ticks from the login to the first click. External helpers are in the world this long before the player. */
+const TO_LINE_TICKS = 15, PREWAIT_TICKS = DROP_AHEAD - TO_LINE_TICKS;
 /** The expected ticks of the failed rolls below level 43. All of them come in the first 12 logs. */
 const EARLY_FAIL_TICKS = 30;
 const useTick = (t: { tick: number }) => t.tick + Math.min(EARLY_FAIL_TICKS, t.tick * 0.6);
@@ -198,8 +200,8 @@ export async function serveJogreLoad(s: Session, mainName: string, n: number, st
         k = 1;
     }
     await goTo(s, JOGRE_WAIT_TILE, 3, stop);
-    // The player logs in when the first tiles show to it. Its way from the login to the line is about 15 ticks.
-    if (n === 0) await until(() => s.tick() - begin >= -first.dropTick - 15);
+    // The player logs in when the first tiles show to it.
+    if (n === 0) await until(() => s.tick() - begin >= -first.dropTick - TO_LINE_TICKS);
     onReady();
     await until(seen);
     for (; k < mine.length && !stop(); k++) {
@@ -262,6 +264,9 @@ if (import.meta.main) {
         tail = Promise.all(helpers.map((h, n) => serveJogreLoad(h, account, n, () => stopFlag, () => { if (--left === 0) go(); })
             .catch(e => { if (!stopFlag) console.log(`WARN helper ${n}: ${String(e)}`); if (--left === 0) go(); })));
         await ready;
+    } else {
+        // The first load shows to the player 100 ticks after the drop.
+        await Bun.sleep(Number(process.env.FM_PREWAIT_TICKS ?? PREWAIT_TICKS) * (process.env.SIM_LOCKSTEP === '1' ? 75 : 400));
     }
     const main = await openBot(account, { onStop: async () => { stopFlag = true; } });
     const t0 = main.tick();
