@@ -12,6 +12,7 @@ import { finish, logoutSession, OBJ_COINS, openBot, skipTutorialFast } from './g
 import { BREAD, buyKebabs, buyScimitar, buyTownKebabs, KEBAB, knockOutAlone, mealsLeft, passTollGate, pickAwake, SHRIMPS, Table, thiefStats, walkCorners, type ThiefOwner } from './iron-thief-lib';
 import { RELOG_GATE_WAIT, RELOG_REOPEN, relogSession } from '../packages/core/src/bot';
 import { setLoginWait } from '../packages/core/src/relog-chain';
+import { gateSoloWorker } from '../packages/core/src/ironman-ground';
 import { holdSessionEater } from '../packages/core/src/sustain';
 import { hpFloorOf } from '../packages/core/src/hp-floor';
 import { LIVE_TICK_MS } from '../packages/core/src/websocket-proxy';
@@ -56,8 +57,7 @@ export function parseIronThiefArgs(argv: readonly string[]): IronThiefArgs {
 }
 
 if (import.meta.main) {
-    // The gate of the client that refuses each packet that ends Iron Man status (ironman-loss-gate.ts), on practice as well.
-    process.env.IRONMAN_ELIGIBLE ??= '1';
+    gateSoloWorker();
     const { account, cap, from, goal, ticks, clock: clockName, buy } = parseIronThiefArgs(process.argv.slice(2));
     let stopFlag = false, over = false, relogging = false, relogs = 0, past = 0, sessStart = 0, lowest = 99, planned = false, leaving = false, paused = 0, failedAt = -Infinity, offlineTicks = 0, enough = Infinity;
     let main!: Session, clock: Session | undefined;
