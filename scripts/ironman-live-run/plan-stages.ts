@@ -2042,6 +2042,7 @@ const LAMP_COINS = 3_000;
 const RUNE_BOARD_LAWS = 130;
 /** The quests that `first-quests-carry` and its like put beside Rune Mysteries. A one-board account plays them after its board. */
 const LATE_FREE_QUESTS: readonly RowStep[] = [sweep('hunt', "Pirate's Treasure"), sweep('gobdip', 'Goblin Diplomacy'), sweep('haunted', 'Ernest the Chicken'), sweep('blackknight', "Black Knight's Fortress")];
+const SLAY_CAKES_STEP: RowStep = { text: 'scripts/route/stall-cakes.ts 20 BANK_PACK=1', skipIfOwnedIds: [...PLAIN_FOOD], skipIfOwnedMin: 20, skipAtLevel: { skill: 'Slayer', level: 30 } };
 /** The nails, the axe and the wire serve quests that an account for one board does not play. */
 const withoutNailKit = (spec: StepRow): StepRow => ({ ...spec, steps: spec.steps.filter(s => !s.text.includes('gnome-mine.ts')) });
 /** Fishing 74 to 99 and Cooking 99 at the Lumbridge river, with the cooks on fires of its own beside it (research/gathering-tricks.md). */
@@ -2208,7 +2209,6 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
     // iron. Sheep Shearer and its wool give Crafting 25, Druidic Ritual gives Herblore 28, and the gnome course gives Agility 36.
     // The furnace loop stays behind them for the XP that an account with one Smithing pick in the desert still lacks.
     'smith-lamps': {
-        'knights-sword': withoutNailKit,
         'smith-iron-furnace': spec => ({
             ...spec, fundingBank: 'nearest',
             steps: [
@@ -2406,6 +2406,8 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
     // An account for the Runecraft board alone (ORDER_CUTS rune-board). Plague City, 51 Magic and the body talisman open the
     // teleport loop, the two troll quests give the law talisman for its laws, and both lamps of One Small Favour replace half of the trips.
     'rune-board': {
+        // The guards of Ardougne stand beside the baker's stall. The account came with 27 of 50 Hitpoints and no fish.
+        'body-talisman': spec => ({ ...spec, steps: [{ text: 'scripts/route/stall-cakes.ts 10', skipIfOwnedIds: [1446] }, { text: 'scripts/eat-to-full.ts AT=45', skipIfOwnedIds: [1446] }, ...spec.steps] }),
         'knights-sword': withoutNailKit, 'grand-tree': withoutNailKit,
         'rune-mysteries': spec => ({ ...spec, steps: spec.steps.filter(s => s.quest === 'Rune Mysteries Quest') }),
         'family-crest': spec => ({ ...spec, steps: [...spec.steps, ...LATE_FREE_QUESTS] }),
@@ -2426,7 +2428,9 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
         'knights-sword': withoutNailKit, 'grand-tree': withoutNailKit,
         'rune-mysteries': spec => ({ ...spec, steps: spec.steps.filter(s => s.quest === 'Rune Mysteries Quest') }),
         'family-crest': spec => ({ ...spec, steps: [...spec.steps, ...LATE_FREE_QUESTS] }),
-        'slayer-99': spec => ({ ...spec, steps: [strictSweep('zanaris', 'Lost City'), ...spec.steps] }),
+        // The coin farm of the row ends beside the baker's stall. The river trip for the meals took 1,089 to 1,323 ticks
+        // and failed in one of three plays, so the Slayer worker buys its fish at Alfonse's (buySlayerMeals).
+        'slayer-99': spec => ({ ...spec, steps: [SLAY_CAKES_STEP, strictSweep('zanaris', 'Lost City'), ...spec.steps.filter(s => s.text !== SLAYER_MEALS_STEP.text)] }),
     },
     'two-smithing-picks': {
         'tourist-trap': spec => stepReplace(spec, 'TOURIST_TRAP_PICKS=agility,smithing', 'TOURIST_TRAP_PICKS=smithing,smithing'),
