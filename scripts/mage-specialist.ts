@@ -43,8 +43,11 @@ import {
 
 const NATURE_RUNE = 561;
 const SAPPHIRE_NOTE = 1638;
-/** Staff of fire and Amulet of glory(4). Kolodion refuses armour, and an amulet is not armour (can_enter_mage_arena). */
-const ARENA_WEAR: readonly number[] = [ITEM_IDS.staff_of_fire, 1712];
+/**
+ * Staff of fire, Amulet of glory(4), Wizard boots and Black robe. Kolodion refuses only the armour categories, and these have none
+ * (can_enter_mage_arena). The boots and the robe add 7 to the magic attack bonus.
+ */
+const ARENA_WEAR: readonly number[] = [ITEM_IDS.staff_of_fire, 1712, 2579, 581];
 const DUELING_RING_IDS: readonly number[] = [2552, 2554];
 const PRAYER_POTION_IDS: readonly number[] = [2434, 139, 141, 143];
 /** The ticks from a spell to the next packet that the server takes: enchant.rs2 and low alchemy delay by 1, high alchemy by 3 (alchemy.rs2). */
@@ -356,18 +359,39 @@ async function loadForFight(spec: Session, caster: Caster, deadline: number): Pr
 
 /** The XP that alchemy gives on the walks in the chamber. A larger gap is worth a visit to Gundai for diamond rings. */
 const CHAMBER_ALCH_XP = 9_000;
-const CHARGE_KEEP: ReadonlySet<number> = new Set([...FIGHT_KEEP, ITEM_IDS.bloodrune]);
+/** What stays for the enchants and for Charge. Alchemy gives less XP a tick than a diamond ring, so its runes and notes leave the slots. */
+const CHARGE_KEEP: ReadonlySet<number> = new Set([
+ ITEM_IDS.cosmicrune, ITEM_IDS.earthrune, ITEM_IDS.airrune, ITEM_IDS.bloodrune, ITEM_IDS.wizards_mind_bomb, ITEM_IDS.diamond_ring,
+]);
+const ALCH_KEEP: readonly number[] = [NATURE_RUNE, SAPPHIRE_NOTE];
+const CHAMBER_KEEP: ReadonlySet<number> = new Set([...CHARGE_KEEP, ...ALCH_KEEP]);
+/** Fewer rings than this are not worth one more talk with Gundai: alchemy gives them in less time. */
+const RELOAD_RINGS = 5;
 
-async function loadForCharge(spec: Session, deadline: number): Promise<void> {
- const rings = Math.ceil((xpForLevel(CHARGE_BASE) - skillXp(spec, 'Magic')) / 1675) - countItem(pack(spec), ITEM_IDS.diamond_ring);
- const bomb = countItem(pack(spec), ITEM_IDS.wizards_mind_bomb) > 0;
- if (rings * 1675 <= CHAMBER_ALCH_XP && bomb) return;
- await openGundaiBank(spec, deadline);
- await sendBankClicks(spec, depositAllBut(spec, CHARGE_KEEP), false);
- await sendBankClicks(spec, [
-  ...(bomb ? [] : withdraw(spec, ITEM_IDS.wizards_mind_bomb, 1)),
-  ...withdraw(spec, ITEM_IDS.diamond_ring, Math.min(28 - pack(spec).length - 4, rings)),
- ], true);
+async function loadForCharge(spec: Session, caster: Caster, deadline: number): Promise<void> {
+ const missing = () => Math.max(0, Math.ceil((xpForLevel(CHARGE_BASE) - skillXp(spec, 'Magic')) / 1675));
+ const held = () => countItem(pack(spec), ITEM_IDS.diamond_ring);
+ const bomb = () => countItem(pack(spec), ITEM_IDS.wizards_mind_bomb) > 0;
+ if ((missing() - held()) * 1675 <= CHAMBER_ALCH_XP && bomb()) return;
+ while (spec.tick() < deadline) {
+  await openGundaiBank(spec, deadline);
+  const stock = bankRows(spec).find(r => r.id === ITEM_IDS.diamond_ring)?.count ?? 0;
+  // Four rune stacks, the drinks, and two free slots for the cape and the staff.
+  const room = 28 - 4 - Math.max(1, countItem(pack(spec), ITEM_IDS.wizards_mind_bomb)) - 2;
+  const alch = missing() > Math.min(room, stock + held());
+  await sendBankClicks(spec, depositAllBut(spec, alch ? CHAMBER_KEEP : CHARGE_KEEP), false);
+  const bombs = bomb() ? 0 : 1;
+  const load = Math.max(0, Math.min(28 - pack(spec).length - bombs - (alch ? 3 : 2), missing() - held()));
+  await sendBankClicks(spec, [
+   ...withdraw(spec, ITEM_IDS.wizards_mind_bomb, bombs),
+   ...withdraw(spec, ITEM_IDS.diamond_ring, load),
+  ], true);
+  if (Math.min(missing() - held(), stock - load) < RELOAD_RINGS) return;
+  while (spec.tick() < deadline && held() > 0) {
+   await Promise.all(caster.cast({ until: CHARGE_BASE }));
+   await waitTicks(spec, 1);
+  }
+ }
 }
 
 const lastToggle = new WeakMap<Session, number>();
@@ -383,16 +407,29 @@ async function keepProtection(spec: Session): Promise<void> {
 }
 
 const FORM_IDS: readonly number[] = [907, 908, 909, 910, 911];
+/** The Hitpoints of the forms (mage_arena.npc). */
+const FORM_HITPOINTS: readonly number[] = [3, 65, 78, 78, 107];
+/** The mean damage of a wave, the XP of a wave with one low alchemy, and the XP of the rings between the fight and Charge. */
+const WAVE_DAMAGE = 6;
+const WAVE_XP = 2_200;
+const AFTER_FIGHT_XP = 30_000;
+
+/** Whether the XP at the end of the fight is too low for Charge, from the form that stands now. */
+export function shortOfCharge(xp: number, form: number): boolean {
+ const hitpoints = FORM_HITPOINTS.slice(form + 1).reduce((a, b) => a + b, (FORM_HITPOINTS[form] ?? 0) / 2);
+ return xp + (hitpoints / WAVE_DAMAGE) * WAVE_XP + AFTER_FIGHT_XP < xpForLevel(CHARGE_BASE);
+}
 
 /**
  * The five forms of Kolodion: a wave on each 5th tick, one item spell between two waves, and more while no form stands.
- * High alchemy holds for 5 ticks and delays the next wave, so the fight uses low alchemy.
+ * High alchemy holds for 5 ticks and delays the next wave by 1 tick for 850 XP more than low alchemy, so only a short fight uses it.
  */
 async function fightForms(spec: Session, caster: Caster, deadline: number): Promise<void> {
  let blood = countItem(pack(spec), ITEM_IDS.bloodrune);
  let lastWave = -99;
  let waves = 0;
  let lastPray = -99;
+ let form = 0;
  while (spec.tick() < deadline && (playerPos(spec)?.worldZ ?? 0) < 4500) {
   const inv = pack(spec);
   const doses = countItem(inv, ITEM_IDS.wizards_mind_bomb) > CHARGE_DRINKS ? FIGHT_DOSE_LEVELS : [];
@@ -406,11 +443,13 @@ async function fightForms(spec: Session, caster: Caster, deadline: number): Prom
   }
   acts.push(keepProtection(spec));
   const boss = spec.sdk.getNearbyNpcs().find(n => FORM_IDS.includes(n.id));
+  if (boss) form = FORM_IDS.indexOf(boss.id);
   const since = spec.tick() - lastWave;
+  const maxHold = shortOfCharge(skillXp(spec, 'Magic'), form) ? HIGH_ALCH.hold : HOLD;
   if (boss && since >= 4) {
    const wave = bestWave(boosted(spec), inv);
    if (!wave) {
-    acts.push(...caster.cast({ doses, until: CHARGE_BASE, maxHold: HOLD }));
+    acts.push(...caster.cast({ doses, until: CHARGE_BASE, maxHold }));
     await Promise.all(acts);
     await waitTicks(spec, 1);
     continue;
@@ -418,7 +457,7 @@ async function fightForms(spec: Session, caster: Caster, deadline: number): Prom
    if (spec.sdk.getState()?.dialog?.isOpen) acts.push(spec.direct({ type: 'closeModal', reason: 'SDK' }));
    acts.push(spec.direct({ type: 'spellOnNpc', npcIndex: boss.index, spellComponent: componentId(wave), reason: 'SDK' }));
   } else if (!boss || since === 1 || since === 2) {
-   acts.push(...caster.cast({ doses, until: CHARGE_BASE, maxHold: HOLD }));
+   acts.push(...caster.cast({ doses, until: CHARGE_BASE, maxHold }));
   }
   await Promise.all(acts);
   await waitTicks(spec, 1);
@@ -472,14 +511,14 @@ export async function runMageExternal(
  logPhase(spec, start, 'mage_arena');
  await fightForms(spec, caster, deadline);
  logPhase(spec, start, `mage_kolodion_done lvl=${skillLevel(spec, 'Magic')}`);
- await loadForCharge(spec, deadline);
+ await loadForCharge(spec, caster, deadline);
  const finishing = async () => {
   const base = skillLevel(spec, 'Magic');
   const drink = base >= CHARGE_BASE && boosted(spec) < 80 && caster.free() ? magicDrink(pack(spec), base) : undefined;
   if (drink) await caster.drink(drink.item.slot);
   else await Promise.all(caster.cast({ until: CHARGE_BASE }));
  };
- await takeCapeAndStaff(spec, start, deadline, finishing, CHARGE_KEEP);
+ await takeCapeAndStaff(spec, start, deadline, finishing, CHAMBER_KEEP);
  while (!stop() && skillLevel(spec, 'Magic') < CHARGE_BASE) {
   await finishing();
   await waitTicks(spec, 1);

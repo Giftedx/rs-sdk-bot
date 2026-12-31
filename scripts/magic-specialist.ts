@@ -483,13 +483,13 @@ async function completeMageArena(spec: Session, start: number, deadline: number)
  await takeCapeAndStaff(spec, start, deadline);
 }
 
-/** Talks to Kolodion (905) until he teleports the player into the arena. */
+/** Talks to Kolodion (905) until he teleports the player into the arena. "That's barbaric!" is one page shorter than "Can I fight here?". */
 export async function askKolodionForFight(spec: Session, deadline: number): Promise<void> {
  while (spec.tick() < deadline && (playerPos(spec)?.worldZ ?? 0) > 4500) {
   const d = spec.sdk.getDialog();
   if (d?.isOpen) {
    if (!d.isWaiting) {
-    const opt = d.options.find((o: any) => /can i fight|enter|yes|sure|ready|try|fight/i.test(o.text));
+    const opt = d.options.find((o: any) => /barbaric|yes indeedy|let's fight/i.test(o.text));
     await spec.direct({ type: 'clickDialogOption', optionIndex: opt?.index ?? d.options[0]?.index ?? 0, reason: 'SDK' });
    }
   } else {
