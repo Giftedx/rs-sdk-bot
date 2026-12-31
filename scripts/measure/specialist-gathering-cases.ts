@@ -249,6 +249,20 @@ const ironThiefCase = (key: string, presetConfig: SaveConfig, scriptArgs: string
     companions: [{ suffix: 'b', preset: 'fresh_lumbridge' }],
     pass: stdout => /^RESULT ok /m.test(stdout), timeoutMs: 1_200_000, output,
 });
+/** Defence and Strength on the rock crabs (scripts/iron-crabs.ts), with the skills and goods that the quests before them leave. */
+const crabCase = (key: string, presetConfig: SaveConfig, scriptArgs: string[]): BenchCase => ({
+    key, script: 'scripts/iron-crabs.ts', preset: 'fresh_lumbridge', presetConfig, scriptArgs, output: /\bxpPerTick=([\d.]+)/,
+    pass: stdout => /^RESULT ok /m.test(stdout), timeoutMs: 1_800_000,
+});
+const CRAB_CAKE = (count: number) => Array.from({ length: count }, () => ({ id: 1891, count: 1 }));
+export const IRON_CRAB_CASES: BenchCase[] = [
+    crabCase('extra:iron-crabs-defence', { position: { x: 2673, z: 3712, level: 0 }, skills: { Attack: 83, Strength: 83, Defence: 85, Prayer: 60, Hitpoints: 10 },
+        equipment: [{ id: 35, count: 1, slot: 3 }], inventory: CRAB_CAKE(8) }, ['SKILL=defence', 'TICKS=1000']),
+    crabCase('extra:iron-crabs-strength', { position: { x: 2673, z: 3712, level: 0 }, skills: { Attack: 83, Strength: 83, Hitpoints: 10 },
+        inventory: [{ id: 1277, count: 1 }, ...CRAB_CAKE(16)] }, ['SKILL=strength', 'TICKS=1000']),
+    crabCase('extra:iron-crabs-walk', { position: { x: 2757, z: 3477, level: 0 }, skills: { Attack: 83, Strength: 83, Defence: 85, Prayer: 60, Hitpoints: 10 },
+        inventory: [{ id: 35, count: 1 }, ...CRAB_CAKE(8)] }, ['SKILL=defence', 'TICKS=100']),
+];
 export const IRON_THIEF_CASES: BenchCase[] = [
     ironThiefCase('extra:iron-thief-thugs', { position: { x: 3351, z: 2960, level: 0 }, skills: { Thieving: 65, Hitpoints: 10 }, varps: IRON_THIEF_FEUD,
         equipment: [{ id: 4599, count: 1, slot: 3 }], inventory: IRON_THIEF_WINE }, ['FROM=thugs', 'TICKS=400'], /\bperTick=([\d.]+)/),

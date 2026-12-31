@@ -871,7 +871,7 @@ describe('the cuts of an account order', () => {
         expect(texts('wc-3t-draynor', cuts)[0]).toContain('gnome-mine.ts smith');
         expect(texts('wc-3t-draynor', cuts).slice(1)).toEqual(texts('wc-3t-draynor', ['early-lundail']));
         expect(() => texts('knights-sword', ['gnome-mine'])).toThrow('needs the kit of early-lundail');
-        expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('gnome-mine')).map(([name]) => name)).toEqual(['NextSafe', 'SmithOnly', 'SmithLamps', 'SlayOnly', 'RuneOnly', 'PrayOnly', 'SneakOnly']);
+        expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('gnome-mine')).map(([name]) => name)).toEqual(['NextSafe', 'SmithOnly', 'SmithLamps', 'SlayOnly', 'RuneOnly', 'PrayOnly', 'SneakOnly', 'DefenceOnly']);
     });
     test('slay-board steals the food of Lost City, and leaves out the river trip and the nail kit', () => {
         const cuts = loadIronmanAccountCuts('SlayOnly'), steps = texts('slayer-99', cuts), at = (part: string) => steps.findIndex(t => t.includes(part));
@@ -921,6 +921,13 @@ describe('the cuts of an account order', () => {
         expect(row).toBe('thieve-knights');
         expect(steps.map(t => t.split(' ')[0])).toEqual(['scripts/iron-thief.ts']);
         expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('thieving-board')).map(([name]) => name)).toEqual(['SneakOnly']);
+    });
+    test('defence-board plays four quests that pay for their own kit, then the rock crabs to 99, for DefenceOnly alone', () => {
+        const rows = loadIronmanAccountOrder('DefenceOnly')!.slice(0, 4), cuts = loadIronmanAccountCuts('DefenceOnly'), steps = rows.flatMap(row => texts(row, cuts));
+        expect(rows).toEqual(['restless-ghost', 'waterfall', 'merlins-crystal', 'holy-grail']);
+        expect(steps.map(t => t.split(' ')[0]!.split('/').at(-1))).toEqual(['aio-skiller.ts', 'quest-priest.ts', 'sell-goods.ts', 'aio-quester.ts', 'sell-goods.ts', 'stall-cakes.ts', 'aio-quester.ts', 'aio-quester.ts', 'iron-crabs.ts']);
+        expect(steps.at(-1)).toContain('SKILL=defence');
+        expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('defence-board')).map(([name]) => name)).toEqual(['DefenceOnly']);
     });
     test('early-lundail buys the runes of the Smithing rows at Magic 1, and each setting reaches its script', () => {
         const cuts = ['early-lundail'], step = (row: string, script: string, own: string[] = cuts) => parseStep(texts(row, own).find(t => t.includes(script))!);

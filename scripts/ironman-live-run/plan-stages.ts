@@ -2147,6 +2147,19 @@ function lateStockSteps(quests: readonly { steps: readonly RowStep[]; stock: Lat
 }
 /** The pickaxe, the knife and the log of the 3-tick swing, and the runes of six steel bars and an adamant bar. */
 const GNOME_KIT = 'QUEST_SWEEP_NEXT_KIT=1275|1271|1273|1269|1267|1265:1,946:1,1511:1,561:7,554:28';
+/** The first two quests of an account for one board: the coins of the men and of Betty pay for the runes of Waterfall Quest. */
+const PAID_START: Readonly<Record<string, (spec: StepRow) => StepRow>> = {
+    'restless-ghost': spec => ({ ...spec, steps: [
+        { text: 'scripts/aio-skiller.ts thieving pickpocket-at-site man 6 30 840 MEMBERS=1 WALK=1 HP_FLOOR=3 EAT_AT=3 REST=1', skipAtLevel: { skill: 'Thieving', level: 5 } },
+        { text: 'scripts/generated/quest-priest.ts', quest: 'The Restless Ghost' },
+    ] }),
+    waterfall: spec => ({ ...spec, steps: [
+        { text: 'scripts/route/sell-goods.ts betty', quest: 'Waterfall Quest', skipIfOwnedIds: [557], skipIfOwnedMin: 6 },
+        strictSweep('waterfall', 'Waterfall Quest'),
+    ] }),
+};
+/** The cakes for the first hits of the rock crabs: at Defence 85 one crab in twenty hits, for one hitpoint. */
+const CRAB_CAKES = 8;
 /** What each cut of an order (ironman-schedule.ts ORDER_CUTS) changes in the steps of a row, after the quest moves. */
 const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) => StepRow>>>> = {
     'camp-99': {
@@ -2188,6 +2201,19 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
         'smith-15-unlock': spec => stepSetting(spec, 'smith-unlock.ts', 'UNLOCK_TELEPORT=1 UNLOCK_SUPERHEAT=1 UNLOCK_BUCKET=1 PACK_KEEP=563:6,556:18,554:2,555:5'),
         'knights-sword': spec => stepSetting(stepSetting(spec, ' sweep squire ', PASSING_STOPS[0]!), 'steel-nails.ts', `${NAIL_CASTS} BRONZE_WIRE=4 PACK_KEEP=2132:1,2134:1,2136:1,2138:1,1985:1,1059:1,329|333|1891|1893:4,995:100`),
         'dragon-slayer': spec => stepSetting(spec, 'steel-nails.ts', NAIL_CASTS),
+    },
+    // A new account that plays for Defence 99 alone: four quests, then the rock crabs with Excalibur of Merlin's Crystal.
+    'defence-board': {
+        ...PAID_START,
+        'merlins-crystal': spec => ({ ...spec, steps: [
+            { text: 'scripts/route/sell-goods.ts aemad', quest: "Merlin's Crystal", skipIfOwnedIds: [995], skipIfOwnedMin: 1_000 },
+            { text: `scripts/route/stall-cakes.ts ${CRAB_CAKES} BANK_PACK=1 KEEP_BREAD=1`, quest: "Merlin's Crystal", skipIfOwnedIds: [1891], skipIfOwnedMin: CRAB_CAKES },
+            strictSweep('merlin', "Merlin's Crystal"),
+        ] }),
+        'holy-grail': spec => ({ ...spec, steps: [
+            strictSweep('grail', 'Holy Grail'),
+            { text: 'scripts/iron-crabs.ts SKILL=defence CAP=9000', trains: { skill: 'Defence', level: 99 } },
+        ] }),
     },
     // A new account that plays for Prayer 99 alone: four quests, then the bone yard (extra:solo-prayer-yard). The men give
     // Thieving 5 for the cake stall, Betty the coins and the earth runes of Waterfall Quest, and Aemad the coins of Holy Grail.
