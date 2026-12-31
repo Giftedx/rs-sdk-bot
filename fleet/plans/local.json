@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1798681610440,
+ "at": 1798682227921,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -401,12 +401,18 @@
    "account": "OreElse",
    "script": "scripts/aio-logistics.ts",
    "args": [
-    "bank-all"
+    "specialist-supplier",
+    "haggismagic",
+    "--kit=magic-bank"
    ],
-   "enabled": false,
+   "env": {
+    "FLEET_RUN_ID": "specialist-haggismagic-1798681939",
+    "STALL_TICKS": "3000"
+   },
+   "enabled": true,
    "repeat": false,
-   "goal": "kit holder for the Haggis specialist runs",
-   "role": "reserved"
+   "goal": "Magic specialist haggismagic: hand over the magic-bank kit",
+   "role": "specialist-supplier"
   },
   {
    "account": "TrouserSnake",
@@ -565,7 +571,6 @@
   "mmtha0205",
   "mmthv2350",
   "moneyshot",
-  "oreelse",
   "pickpockdick",
   "pocketpool",
   "pocketpython",
