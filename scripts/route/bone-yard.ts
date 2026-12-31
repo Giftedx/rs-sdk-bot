@@ -19,7 +19,7 @@ import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { isLiveWorld } from '../../packages/core/src/websocket-proxy';
 import { bonesToKeep, boneYardSpawns, keepWaitOver, mealToDrop, nextYardBone, PLAIN_BONES, VISITOR_CLEAR_MS, yardHunterError, yardMeals, YardVisitors, YardWatch } from '../../packages/workers/src/gather/bone-yard';
 import { PACK_SLOTS } from '../../packages/workers/src/logistics/loadout-space';
-import { bankCounts, depositAllExcept, fromBank, openBankChecked, prepHandle, unequipAll, withdrawIdsChecked, type QuestPrepHandle } from '../../packages/workers/src/quest/prep-utils';
+import { bankCounts, closeBankChecked, depositAllExcept, fromBank, openBankChecked, prepHandle, unequipAll, withdrawIdsChecked, type QuestPrepHandle } from '../../packages/workers/src/quest/prep-utils';
 import { buyFromShops } from '../../packages/workers/src/quest/sweep-travel';
 import { equipBatchFastOrBot } from '../../packages/workers/src/combat/tick-combat';
 import { connectRadar, Radar } from '../../packages/workers/src/pvp/wild-rules';
@@ -73,9 +73,14 @@ async function goToYard(q: QuestPrepHandle): Promise<void> {
     const shops = YARD_ARMOUR ? ARMOUR_SHOPS.filter(shop => !shop.items.some(i => armour.includes(i))) : [];
     const coins = shops.length ? Math.min(ARMOUR_COINS, owned[COINS] ?? 0) : 0;
     await withdrawIdsChecked(q, [...runes, ...armour.map(({ id }) => ({ id, amount: 1 })), ...(coins ? [{ id: COINS, amount: coins }] : []), ...meals]);
-    if (armour.length) await equipBatchFastOrBot(s, armour.map(i => i.id), { timeoutTicks: 6 });
     console.log(`BONE_YARD_KIT ${JSON.stringify({ meals, teleport, bank: Object.keys(bank).length })}`);
     await fromBank(q, async () => {
+        if (armour.length) {
+            // With the bank open the pack has no wear click.
+            await closeBankChecked(q);
+            await equipBatchFastOrBot(s, armour.map(i => i.id), { timeoutTicks: 6 });
+            console.log(`BONE_YARD_ARMOUR ${JSON.stringify({ shop: 'bank', worn: s.sdk.getEquipment().map(i => i.id), tick: s.tick() })}`);
+        }
         if (teleport && ((q.st() as any)?.prayers?.prayerPoints ?? 0) < YARD_PRAYER) {
             const altar = await rechargePrayerNearest(s, await getWorld(), { altars: WAY_ALTARS, maxCost: ALTAR_COST, legTimeoutTicks: 150 });
             // Without the points the trip still pays: the skeletons hit for 3 at most.
