@@ -563,7 +563,7 @@ export const SPECIALIST_SPECS: readonly SpecialistSpec[] = [
         variant: 'solo',
         script: 'scripts/attack-specialist.ts',
         defaultEnv: ATTACK_QUESTS_ENV,
-        planTicks: 2450,
+        planTicks: 2440,
         weight: 1.0,
         defaultStagingHolder: null,
         requiredSupplies: [

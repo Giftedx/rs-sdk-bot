@@ -666,8 +666,8 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
                 inventory: expandKitToSave(getLogisticsKits().resolveSupplierKitPlan('attack-quests').legs[0]!.kit),
             }),
         }],
-        planTicks: 2450,
-        planSource: 'estimate from the parts: Waterfall 1236t, Tree Gnome Village 570t, Fight Arena 391-440t (<=2607t vs #1 2661t)',
+        planTicks: 2440,
+        planSource: 'hosted rehearse-specialist-cli HaggisAttack 2437/2457/2359t (<=2607t vs #1 2661t)',
         targetCap: 2607,
     },
 ];
