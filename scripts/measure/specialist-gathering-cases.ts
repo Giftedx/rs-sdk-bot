@@ -7,6 +7,7 @@ import { FLETCHING_SPECIALIST_SUPPLIES } from '../fletching-specialist';
 import { FISHING_SPECIALIST_SUPPLIES } from '../fishing-specialist';
 import { MINING_SPECIALIST_SUPPLIES, MINING_SPECIALIST_LIVE_SUPPLIES } from '../mining-specialist';
 import { THIEVING_SPECIALIST_SUPPLIES, THIEVING_SPECIALIST_LIVE_SUPPLIES } from '../thieving-specialist';
+import { KNOCKOUT_THIEF_KIT } from '../thieving-knockout-specialist';
 import { WOODCUTTING_SPECIALIST_SUPPLIES } from '../woodcutting-specialist';
 
 const STACKABLE_SUPPLY_IDS = new Set([53, 39, 40, 41, 42, 43, 44, 313, 314, 556, 558, 995, 1996]);
@@ -187,6 +188,16 @@ const knockoutCase = (key: string, feud = FEUD_POCKETS, blackjack = 4599): Bench
     timeoutMs: 600_000,
     output: /\bperTick=([\d.]+)/,
 });
+/** The whole route: the thief, the supplier in Lumbridge (b), four helpers for the bandits (c to f) and four for the thugs (g to j). */
+const routeCase = (key: string, presetConfig: SaveConfig, extra: string[] = []): BenchCase => ({
+    key, script: 'scripts/thieving-knockout-specialist.ts', preset: 'fresh_lumbridge', presetConfig,
+    scriptArgs: ['{bot:b}', 'BANDITS={bot:c},{bot:d},{bot:e},{bot:f}', 'THUGS={bot:g},{bot:h},{bot:i},{bot:j}', 'KNOCKOUT_TRACE=1', ...extra],
+    companions: [
+        { suffix: 'b', preset: 'fresh_lumbridge', presetConfig: helperBesideLumbridge(KNOCKOUT_THIEF_KIT) },
+        ...[...BANDIT_HELPERS, ...KNOCKOUT_HELPERS.slice(0, 4)].map(([x, z], i) => ({ suffix: 'cdefghij'[i]!, preset: 'fresh_lumbridge' as const, presetConfig: blackjackHelper(x, z, FEUD_POCKETS, 4599) })),
+    ],
+    pass: specialistPass, timeoutMs: 1_200_000, output: /\bscored=(\d+)/,
+});
 export const KNOCKOUT_CASES: BenchCase[] = [
     knockoutCase('extra:thieving-knockout-picks'),
     // Helpers that finished The Feud (stage 28), with the blackjack of the market seller.
@@ -201,4 +212,7 @@ export const KNOCKOUT_CASES: BenchCase[] = [
         companions: BANDIT_HELPERS.map(([x, z], i) => ({ suffix: 'bcde'[i]!, preset: 'fresh_lumbridge', presetConfig: blackjackHelper(x, z, FEUD_POCKETS, 4599) })),
         output: /\bticks=(\d+)/,
     },
+    routeCase('extra:thieving-knockout-route', FRESH_TUTORIAL_START),
+    routeCase('extra:thieving-knockout-from-quest', { position: { x: 3315, z: 3235, level: 0 }, skills: { Thieving: 45, Hitpoints: 10 }, varps: { 173: 1 },
+        inventory: expandSupplyInventory(KNOCKOUT_THIEF_KIT) }, ['FROM=quest']),
 ];

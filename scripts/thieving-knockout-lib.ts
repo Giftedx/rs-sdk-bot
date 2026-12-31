@@ -7,6 +7,7 @@
 //   walls of the house stop the sight, and they keep the two thugs beside each other.
 import type { Session } from '../packages/core/src/bot';
 import { plannedWait } from '../packages/core/src/session-stand';
+import { waitTicks } from '../packages/core/src/ticks';
 
 export const SLEEP_TICKS = 5;
 /** A failed blow costs two delays of one tick, and then ~npc_retaliate(8) wakes a sleeper. */
@@ -153,6 +154,8 @@ export class KnockoutCrew {
     /** Tick in which the curtain opens for the second thug. */
     private go: number | undefined;
     private evict: number | undefined;
+    /** The thief stands at the curtain and wants to pass. */
+    guest = false;
     private evicting = false;
     private leaving = false;
     private closed = false;
@@ -412,6 +415,7 @@ export class KnockoutCrew {
     }
 
     private wanted(a: number | undefined, b: number | undefined, inside: (x: number | undefined) => boolean): 'open' | 'shut' {
+        if (this.guest) return 'open';
         if (this.evict !== undefined) return this.evicting ? 'open' : 'shut';
         if (!inside(a)) return this.leading[0] || this.leaving ? 'open' : 'shut';
         return !inside(b) && (this.leaving || this.go !== undefined) ? 'open' : 'shut';
@@ -455,4 +459,21 @@ export function pickSleepers(s: Session, crew: KnockoutCrew, onPick: (tick: numb
         void s.direct({ type: 'interactNpc', npcIndex: open.index, optionIndex: op.opIndex, reason: 'SDK' });
     });
     return { stop: off };
+}
+
+/** Brings the thief through the curtain, in or out. Helper 2 opens it as soon as the thief stands near, and shuts it behind him. */
+export async function passCurtain(s: Session, crew: KnockoutCrew, way: 'in' | 'out', limit = 60): Promise<boolean> {
+    const { den } = crew;
+    const me = () => { const p = s.sdk.getState()!.player!; return at(p.worldX, p.worldZ); };
+    const done = () => inDen(den, me()) === (way === 'in');
+    const open = () => s.sdk.getState()!.nearbyLocs.some(l => l.x === den.curtain.x && l.z === den.curtain.z && l.id === CURTAIN_OPEN);
+    try {
+        for (let i = 0; i < limit && !done(); i++) {
+            crew.guest = far(me(), den.curtain) <= 4;
+            const goal = way === 'in' ? (open() ? den.within : den.curtain) : (open() ? den.approach[0]! : den.within);
+            if (far(me(), goal) > 0) await s.direct({ type: 'walkTo', x: goal.x, z: goal.z, running: true, reason: 'SDK' });
+            await waitTicks(s, 1);
+        }
+    } finally { crew.guest = false; }
+    return done();
 }
