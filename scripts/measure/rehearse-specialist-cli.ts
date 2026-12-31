@@ -1046,6 +1046,9 @@ async function runSingleSeedRehearsal(
     const seedOk = exitCode === 0 && summary.ok && summary.wholeClock && targetOk;
     log(`HOSTED_REHEARSAL_SUMMARY ${JSON.stringify({ ...(seed !== undefined ? { seed } : {}), ...summary, targetOk })}`);
 
+    const workerLog = join(outAbs, `${seg.id}.log`);
+    // The clock of each leg of a long route.
+    if (existsSync(workerLog)) for (const line of readFileSync(workerLog, 'utf8').split(/\r?\n/)) if (/^(?:[A-Z]+_LEG|HELD_RETURN) /.test(line)) log(line);
     if (!seedOk) {
         const exts = ['log', 'err'];
         if (seg.suppliers && seg.suppliers.length > 1) {
