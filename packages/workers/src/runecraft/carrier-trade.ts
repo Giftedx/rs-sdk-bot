@@ -398,6 +398,11 @@ export const runeTickTrade = (value = process.env.RUNE_TICK_TRADE ?? '1'): boole
     return value === '1';
 };
 
+export const runeEarlyCraft = (value = process.env.RUNE_EARLY_CRAFT ?? '1'): boolean => {
+    if (value !== '0' && value !== '1') throw Error('RUNE_EARLY_CRAFT must be 0 or 1');
+    return value === '1';
+};
+
 const RUNE_LEVEL_DIALOG = /^(?:(?:@dbl@)?Congratulations, you just advanced a runecraft level\.|(?:Members can now|You can now) craft @dbl@\w+ Runes@bla@\.)$/i;
 
 export async function tickTransfer(
@@ -414,8 +419,8 @@ export async function tickTransfer(
     if (!await waitUntil(s, () => stop() || (ess(h, itemId) === amount && ess(s, itemId) === 0), { timeoutTicks: 10 }) || stop()) {
         throw Error('handoff stock unobserved');
     }
-    let failure: unknown, craftAt: number | undefined, finished = false;
-    const counts = { crafterRequests: 0, helperRequests: 0, crafterAccepts: 0, helperAccepts: 0, confirms: 0, closes: 0 };
+    let failure: unknown, craftAt: number | undefined, earlyAt: number | undefined, finished = false;
+    const counts = { crafterRequests: 0, helperRequests: 0, crafterAccepts: 0, helperAccepts: 0, confirms: 0, closes: 0, earlyCrafts: 0, earlyCancels: 0 };
     const fail = (e: unknown) => { failure ??= e; };
     const fire = (actor: Session, action: Parameters<Session['direct']>[0]) => {
         try { void Promise.resolve(actor.direct(action)).catch(fail); } catch (e) { fail(e); }
@@ -436,6 +441,16 @@ export async function tickTransfer(
         try {
             if (craftAt !== undefined) { if (craft.complete()) finished = true; return; }
             const st = state(s), t = st.trade;
+            if (earlyAt !== undefined && s.tick() > earlyAt) {
+                if (ess(h, itemId) === 0) {
+                    craftAt = earlyAt;
+                    credited();
+                    if (craft.complete()) finished = true;
+                    return;
+                }
+                // The player order changed in that tick: the altar click came first and closed the trade.
+                if (!t?.isOpen) { earlyAt = undefined; counts.earlyCancels++; }
+            }
             if (t?.isOpen) {
                 if (!partnerOk(t, h.name)) throw Error('unexpected carrier trade partner');
                 if (offered(t.myOffer) !== 0 || offered(t.theirOffer) > amount) throw Error('unexpected carrier trade stock');
@@ -447,13 +462,21 @@ export async function tickTransfer(
                     if (offered(t.theirOffer) !== amount) throw Error('incomplete carrier confirmation');
                     fire(s, { type: 'clickComponent', componentId: 3546, reason: 'SDK' });
                     counts.confirms++;
+                } else if (t.screen === 'confirm' && earlyAt === undefined && runeEarlyCraft() && offered(t.theirOffer) === amount) {
+                    // The accept and the confirm of the crafter both counted in one tick, so the server reads the helper
+                    // first. The helper confirms in this tick, and the altar click after it finds the essence in the pack.
+                    earlyAt = s.tick();
+                    counts.earlyCrafts++;
+                    void craft.send().catch(fail);
                 }
                 return;
             }
             if (st.dialog?.isOpen) {
                 if (!st.dialog.allComponents?.some(c => RUNE_LEVEL_DIALOG.test(c.text))) throw Error('carrier trade preserves unrelated dialogs');
-                fire(s, { type: 'closeModal', reason: 'SDK' });
-                counts.closes++;
+                // The trade request and the altar click close this window in the tick that reads them. A close packet closes
+                // the windows of the player's own turn, which can be the trade window that opened in that tick.
+                const asks = (ess(s, itemId) === 0 && index(s, h.name) !== undefined) || (ess(s, itemId) === amount && ess(h, itemId) === 0);
+                if (!asks) { fire(s, { type: 'closeModal', reason: 'SDK' }); counts.closes++; }
             }
             if (ess(s, itemId) === amount && ess(h, itemId) === 0) {
                 craftAt = s.tick();
