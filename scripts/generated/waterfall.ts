@@ -1205,6 +1205,11 @@ try {
     if (!inRoom && !has(ITEM.baxKey)) {
         await dash('falls crate', [[2574, 9873], [2584, 9876]]);
         await dash('falls crate', [[2589, 9887]]);
+        const spare = inv().length >= 28 ? inv().find(x => x.id === FOOD.id) : undefined;
+        if (spare) { // The crate puts the key on the ground when the pack is full.
+            void s.direct({ type: 'dropItem', slot: spare.slot, reason: 'SDK' });
+            await waitUntil(s, () => inv().length < 28 || died, { timeoutTicks: 3 });
+        }
         await step('falls crate', () => opLoc(LOC.baxCrate), () => has(ITEM.baxKey), 12, 3);
     }
     // Cause of the 8 failed runs (MEASURED practice, quest_waterfall_falls preset): the fire giant room is

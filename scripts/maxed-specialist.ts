@@ -202,11 +202,12 @@ function danger(s: Session): string | null {
 }
 
 /** The suppliers of a leg: the tanks for the duels, else the holder and the runners. */
-function helpersOf(leg: string): Record<string, string> {
+async function helpersOf(leg: string): Promise<Record<string, string>> {
     const practice = !!process.env.PRACTICE_SUPPLIER, all = parseExternalSuppliers();
     const tanks = practice ? all.slice(1 + MAXED_RUNNERS) : (process.env.TANKS ?? '').split(',').map(t => t.trim()).filter(Boolean);
     const names = (leg === 'ranged' ? tanks : all.slice(0, 1 + MAXED_RUNNERS)).join(','), key = practice ? 'PRACTICE_' : '';
-    return { [key + 'SUPPLIER']: names, [key + 'TANKS']: tanks.join(',') };
+    // The runners go on while the account is logged out, so its clock reads the ticks of the practice world.
+    return { [key + 'SUPPLIER']: names, [key + 'TANKS']: tanks.join(','), ...(practice ? { PRACTICE_TICK_PORT: String((await import('../packages/practice/src/rehearse/types')).ISOLATED.save) } : {}) };
 }
 
 async function runLegs(account: string): Promise<void> {
@@ -219,7 +220,7 @@ async function runLegs(account: string): Promise<void> {
         if (hasStopFile(account, ROOT)) return held.end(false, 'stop file');
         const at = held.tick();
         const step = await resolveInProcessStep(formatStep('play' in leg
-            ? { script: 'scripts/maxed-specialist.ts', args: [leg.name], env: helpersOf(leg.name) } : { script: leg.script, args: leg.args, env: { ...helpersOf(leg.name), ...leg.env } }));
+            ? { script: 'scripts/maxed-specialist.ts', args: [leg.name], env: await helpersOf(leg.name) } : { script: leg.script, args: leg.args, env: { ...await helpersOf(leg.name), ...leg.env } }));
         const result = await held.run(step), ticks = held.tick() - at;
         total += ticks;
         console.log(`MAXED_LEG ${leg.name} ticks=${ticks} total=${total} ${result.slice(0, 260)}`);
