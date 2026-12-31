@@ -300,7 +300,7 @@ export async function runStockBankPrep(s: Session, rings: { ruby: number; diamon
     while (level(s, 'Magic') < 75) {
         if (s.tick() - heated >= 400) throw Error(`Superheat stopped at Magic ${level(s, 'Magic')}`);
         const ore = inv(s).find(i => i.id === IRON_ORE), before = countId(s, IRON_ORE);
-        if (!ore) { await withdrawExactBatch(s, [[IRON_ORE, Math.min(26, Math.ceil((xpForLevel(75) - xp(s, 'Magic')) / 1325))]]); continue; }
+        if (!ore) { await withdrawExactBatch(s, [[IRON_ORE, Math.min(RING_SLOTS, Math.ceil((xpForLevel(75) - xp(s, 'Magic')) / 1325))]]); continue; }
         if (s.sdk.getState()?.dialog?.isOpen) await s.direct({ type: 'closeModal', reason: 'SDK' });
         await s.direct({ type: 'spellOnItem', slot: ore.slot, spellComponent: superheat, reason: 'SDK' });
         await waitTicks(s, 1);
