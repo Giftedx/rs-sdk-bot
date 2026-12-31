@@ -12,7 +12,7 @@ import { finish, getWorld, openBot, accountOf } from '../packages/core/src/bot';
 import { disembark, sail } from '../packages/core/src/boat';
 import { countById } from '../packages/core/src/inventory-count';
 import type { Session } from '../packages/core/src/inprocess';
-import { attachOwnKillLootGuard } from '../packages/core/src/loot/own-kill';
+import { attachOwnKillLootGuard } from '../packages/core/src/loot';
 import { waitTicks, waitUntil } from '../packages/core/src/ticks';
 import { goTo } from '../packages/core/src/walk';
 import { tileKnownBlocked } from '../packages/core/src/world';
