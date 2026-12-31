@@ -406,7 +406,7 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
                 }),
             }];
         },
-        planTicks: 118,
+        planTicks: 120,
         planSource: 'hosted specialist rehearsals of the Edgeville route with two shells: 116-120t, mean 117t, on 12 seeds (vs #1 126t)',
         targetCap: 122,
     },
@@ -426,7 +426,7 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
                 }),
             }];
         },
-        planTicks: 118,
+        planTicks: 120,
         planSource: 'hosted rehearse-specialist-cli HaggisCraft with 80 diamonds and 222 dragonstones, board 119/118/118/118/117/120t at seeds 7 to 12, mean 118t (<=122t vs #1 126t)',
         targetCap: 122,
     },

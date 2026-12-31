@@ -411,7 +411,7 @@ export const SPECIALIST_SPECS: readonly SpecialistSpec[] = [
         variant: 'solo',
         script: 'scripts/crafting-specialist.ts',
         defaultEnv: { CAP: '2500', CRAFTING_MODE: 'edge' },
-        planTicks: 118,
+        planTicks: 120,
         weight: 1.0,
         defaultStagingHolder: null,
         requiredSupplies: [
@@ -436,7 +436,7 @@ export const SPECIALIST_SPECS: readonly SpecialistSpec[] = [
         variant: 'solo',
         script: 'scripts/crafting-specialist.ts',
         defaultEnv: { CAP: '2500', CRAFTING_MODE: 'edge' },
-        planTicks: 118,
+        planTicks: 120,
         weight: 1.0,
         defaultStagingHolder: null,
         requiredSupplies: [

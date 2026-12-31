@@ -48,8 +48,8 @@ export const SPECIALIST_BOARDS: Readonly<Record<string, {name:string; category:n
  * Other pairs: 107 and 206, or 145 and 173. Each takes a few ticks more than 82 and 222.
  */
 export const CRAFTING_EDGE_STONES = {
-    diamond: 82,
-    dragonstone: 222,
+    diamond: 107,
+    dragonstone: 206,
 } as const;
 
 // Specialist accounts that have logged in: the owner recycles them into the fleet. They keep their board row (the
