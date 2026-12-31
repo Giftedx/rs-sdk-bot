@@ -23,6 +23,8 @@ export interface Den {
     min: Tile; max: Tile;
     /** The curtain to the street, and maybe one to a back room. */
     curtain: Tile; inner?: Tile;
+    /** The back room behind the inner curtain. The curtain hangs on the room side of its tile, so that tile belongs to the back room. */
+    back?: { min: Tile; max: Tile };
     /** The tile behind the curtain. */
     within: Tile;
     /**
@@ -45,7 +47,7 @@ const at = (x: number, z: number): Tile => ({ x, z });
 export const MENAPHITE_DEN: Den = {
     npc: /^menaphite thug$/i,
     min: at(3348, 2953), max: at(3351, 2956),
-    curtain: at(3350, 2957), inner: at(3350, 2952), within: at(3350, 2956),
+    curtain: at(3350, 2957), inner: at(3350, 2952), back: { min: at(3349, 2947), max: at(3351, 2952) }, within: at(3350, 2956),
     approach: [at(3351, 2958), at(3350, 2958), at(3350, 2957)],
     away: at(3351, 2961),
     deep: [at(3348, 2956), at(3350, 2953)], straight: at(3350, 2955),
@@ -56,7 +58,8 @@ export const MENAPHITE_DEN: Den = {
 
 type Npc = { index: number; name: string; x: number; z: number; tileX?: number; tileZ?: number; distance: number; animId: number; reachable?: boolean; optionsWithIndex: { text: string; opIndex: number }[] };
 export const npcTile = (n: Pick<Npc, 'x' | 'z' | 'tileX' | 'tileZ'>): Tile => ({ x: n.tileX ?? n.x, z: n.tileZ ?? n.z });
-export const inDen = (den: Den, t: Tile): boolean => t.x >= den.min.x && t.x <= den.max.x && t.z >= den.min.z && t.z <= den.max.z;
+const inBox = (t: Tile, min: Tile, max: Tile): boolean => t.x >= min.x && t.x <= max.x && t.z >= min.z && t.z <= max.z;
+export const inDen = (den: Den, t: Tile): boolean => inBox(t, den.min, den.max);
 const far = (a: Tile, b: Tile) => Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z));
 /** A click reaches an npc from the four tiles around it, and not from its own tile. */
 const beside = (a: Tile, b: Tile) => Math.abs(a.x - b.x) + Math.abs(a.z - b.z) === 1;
@@ -221,6 +224,9 @@ export class KnockoutCrew {
             void s.direct({ type: 'interactLoc', x: c.x, z: c.z, locId: c.id, optionIndex: op.opIndex, reason: 'SDK' });
             return true;
         };
+        /** The room, with the tile of the inner curtain while that one is open: a thug who gets up there can be struck from the room. */
+        const inRoom = (t: Tile): boolean => inDen(den, t) || (!!den.inner && far(t, den.inner) === 0 && curtain(den.inner)?.id === CURTAIN_OPEN);
+        const inBack = (t: Tile): boolean => !!den.back && inBox(t, den.back.min, den.back.max) && !inRoom(t);
         const say = (text: string) => this.note(`t=${this.now(s)} h${i} ${text}`);
 
         /** True while this thug follows. Else the talk goes on. */
@@ -251,15 +257,15 @@ export class KnockoutCrew {
         /** Leader `slot` finds a thug in the street and leads him into the house. */
         const fetch = (slot: 0 | 1): void => {
             const seen = thugsSeen(), other = this.thugs[1 - slot];
-            let mine = seen.find(n => n.index === this.thugs[slot]);
+            let mine = seen.find(n => n.index === this.thugs[slot] && !inBack(npcTile(n)));
             if (!mine) {
-                mine = seen.filter(n => n.index !== other && n.index !== this.evict && n.reachable !== false && far(npcTile(n), den.curtain) <= den.reach)
+                mine = seen.filter(n => n.index !== other && n.index !== this.evict && n.reachable !== false && !inBack(npcTile(n)) && far(npcTile(n), den.curtain) <= den.reach)
                     .sort((a, b) => far(npcTile(a), me()) - far(npcTile(b), me()))[0];
                 this.leading[slot] = false;
                 if (!mine) { walk(den.approach[0]!); return; }
                 this.thugs[slot] = mine.index;
             }
-            const outside = !inDen(den, npcTile(mine));
+            const outside = !inRoom(npcTile(mine));
             if (this.leading[slot] && s.tick() - ledAt > LEAD_TICKS && (slot === 0 || this.go !== undefined) && outside) {
                 this.leading[slot] = false; stop = 0;
                 if (slot === 1) this.go = undefined;
@@ -304,7 +310,7 @@ export class KnockoutCrew {
             }
             const seen = thugsSeen();
             const tileOf = (index: number | undefined) => { const n = index === undefined ? undefined : seen.find(x => x.index === index); return n && npcTile(n); };
-            const inside = (index: number | undefined) => { const p = tileOf(index); return !!p && inDen(den, p); };
+            const inside = (index: number | undefined) => { const p = tileOf(index); return !!p && inRoom(p); };
             const [a, b] = this.thugs;
             if (TRACE) {
                 const line = `at ${me().x},${me().z} thug ${this.thugs[i as 0 | 1]} lead=${this.leading} go=${this.go} evict=${this.evict} door=${curtain()?.id}`;
@@ -314,7 +320,7 @@ export class KnockoutCrew {
             if (i === 2) this.direct(t, a, b, seen, inside, tileOf);
             if (i === 2 && inDen(den, me()) && pull(den.curtain, this.wanted(a, b, inside))) return;
             // A curtain goes back to its first state after 200 ticks (misc_locs.rs2), and the inner one starts open.
-            if (i === 3 && den.inner && inDen(den, me()) && pull(den.inner, 'shut')) return;
+            if (i === 3 && den.inner && inDen(den, me()) && !seen.some(n => far(npcTile(n), den.inner!) === 0) && pull(den.inner, 'shut')) return;
 
             // The second leader takes his own thug out again, the last helper any other one.
             if (this.evict !== undefined && i === (this.evict === b ? 1 : evictor)) {
