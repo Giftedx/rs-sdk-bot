@@ -32,8 +32,6 @@ export const BRIMHAVEN_PILLAR_CYCLE_TICKS = 98;
 export const HP_REGEN_TICKS = 100;
 /** Minimum HP at which crossing a damaging obstacle without food is forbidden (HP_FLOOR triggers at <= 4 with 0 food). */
 export const BRIMHAVEN_SAFE_HP_FLOOR = 6;
-/** Food HP threshold inside the arena at which the runner proactively exits to restock cakes while still holding a buffer. */
-export const BRIMHAVEN_RESTOCK_FOOD_HP = 8;
 
 export type BrimhavenObstacleKind =
     | 'plank'
@@ -379,9 +377,9 @@ export function shouldLeaveBrimhavenForFood(opts: {
     targetLevel?: number;
 }): boolean {
     if (brimhavenTargetMet(opts.currentXp, opts.tickets, opts.targetLevel)) return false;
-    // Leave proactively once food drops to <= 8 HP (or 0 food while <= 8 HP) so the exit walk has a safe buffer above HP_FLOOR (4 HP).
-    return opts.foodHp <= BRIMHAVEN_RESTOCK_FOOD_HP && opts.hp <= 8
-        || opts.foodHp <= 0;
+    // The entry fee is spent, so an exit before the target ends the run without coins to go in again. Without food
+    // the planner takes only edges that cannot hurt, and those still give XP. Leave only when Hitpoints are nearly gone.
+    return opts.foodHp <= 0 && opts.hp <= 3;
 }
 
 export interface BrimhavenSimConfig {
@@ -571,7 +569,9 @@ export function chooseBrimhavenStep(inp: BrimhavenDecisionInput): BrimhavenStepD
         safeOnly,
         damageWeight: inp.damageWeightOverride,
     });
-    if (toHub && (inp.agilityLevel < chaseAllLvl || toHub.expectedTicks <= ticksLeft + 4)) {
+    // A step towards the hub pays XP and shortens the way to the next pillar, so only its own time must fit.
+    const firstStep = toHub && evaluateBrimhavenEdge(BRIMHAVEN_ARENA_EDGES[brimhavenEdgeKey(inp.gx, inp.gz, toHub.next.nx, toHub.next.nz)]!, inp.agilityLevel, inp.hp).expectedTicks;
+    if (toHub && (inp.agilityLevel < chaseAllLvl || firstStep! <= ticksLeft + 4)) {
         return { kind: 'step_edge', nx: toHub.next.nx, nz: toHub.next.nz, reason: 'hub', inPlace: false };
     }
     return { kind: 'wait', reason: safeOnly ? 'safe_hp_regen' : 'imminent_pillar' };
@@ -866,7 +866,9 @@ export const SOLO_EAT_ORDER: readonly number[] = [
  * Expected net HP loss over 67.24 laps (52 -> 99): ~28 HP obstacle fails (wilderness_course.rs2:106,135,161)
  * + ~70 HP Skeleton hits (all.npc:2301, max hit 3) - ~47 HP natural regen = ~51 HP net (~3x safety buffer).
  */
-export const SOLO_WILDY_FOOD_TARGET_HP = 84;
+/** Bananas to pick beside the road from Musa Point to Brimhaven: 2 Hitpoints each, free, and no detour to Ardougne. */
+export const SOLO_BANANAS = 21;
+export const SOLO_WILDY_FOOD_TARGET_HP = 112;
 /**
  * Target carried HP stolen at East Ardougne Baker's Stall BEFORE entering Brimhaven Agility Arena.
  * Covers worst-case arena damage (~72 HP across 200 seeds, mean ~34 HP) while retaining >= 150 HP for Wilderness
@@ -874,7 +876,7 @@ export const SOLO_WILDY_FOOD_TARGET_HP = 84;
  */
 export const SOLO_PRE_ARENA_FOOD_TARGET_HP = 132;
 /** Minimum carried food HP on Karamja before entering Brimhaven Arena; below this, sail to Ardougne for cakes first. */
-export const SOLO_ARENA_ENTER_MIN_FOOD_HP = 100;
+export const SOLO_ARENA_ENTER_MIN_FOOD_HP = 30;
 /** Maximum inventory slots filled during pre-arena cake stealing (keeps >= 2 slots free for Agility Arena tickets). */
 export const SOLO_PRE_ARENA_MAX_SLOTS = 26;
 /** Minimum carried HP accepted on a relog already inside or beside the Wilderness Course without going back to Ardougne. */
@@ -907,6 +909,7 @@ export type SoloPhase =
     | 'tutorial'
     | 'earn_coins'
     | 'travel_to_brimhaven'
+    | 'pick_bananas'
     | 'brimhaven_arena'
     | 'leave_brimhaven'
     | 'redeem_tickets'
@@ -1028,7 +1031,7 @@ export function foodHpInPack(inventory: readonly ItemRow[]): number {
  * and survives max 3+3 skeleton/fall combos); otherwise eat at <= 5 HP.
  */
 export function soloEatThreshold(maxHp: number, hasCakeBite: boolean): number {
-    if (maxHp <= 15) return hasCakeBite ? 6 : 5;
+    if (maxHp <= 15) return hasCakeBite ? 6 : maxHp - 2;
     return Math.max(6, Math.floor(maxHp * 0.55));
 }
 
@@ -1192,6 +1195,8 @@ export function chooseSoloPhase(state: SoloAccountState): SoloPhase {
     // Pre-52 Agility progression via Ardougne cakes + Brimhaven Agility Arena.
     if (!readyWildyLevel) {
         if (region === 'karamja') {
+            if (!state.brimhavenPaid && state.pos.worldX >= 2850 && state.inventory.length < 27
+                && state.inventory.reduce((n, i) => n + (i.id === SOLO_ITEMS.banana ? i.count : 0), 0) < SOLO_BANANAS) return 'pick_bananas';
             if (foodHp < SOLO_ARENA_ENTER_MIN_FOOD_HP) {
                 // Already paid Izzy (mid-arena food restock), or carrying enough for Ardy round-trip + Izzy fee -> get cakes first.
                 if (state.brimhavenPaid || state.coins >= SOLO_COINS.brimhavenFee + SOLO_COINS.boatFare * 2) {
@@ -1215,7 +1220,7 @@ export function chooseSoloPhase(state: SoloAccountState): SoloPhase {
             agilityXp: state.agilityXp,
             tickets,
             brimhavenPaid: state.brimhavenPaid,
-            includePreArenaCakes: true,
+            includePreArenaCakes: false,
             includeWydinFood: false,
         });
         const effectiveCoins = state.coins + (region === 'mainland' ? estimateBettyRuneValue(state.inventory) : 0);

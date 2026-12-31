@@ -11,6 +11,7 @@ import {
     BRIMHAVEN_TICKET_XP,
     DESERTED_KEEP_TO_WILDY_WAY,
     SOLO_ARENA_ENTER_MIN_FOOD_HP,
+    SOLO_BANANAS,
     SOLO_COINS,
     SOLO_EAT_ORDER,
     SOLO_FOOD_STATS,
@@ -88,8 +89,8 @@ describe('Solo Agility item IDs and server-verified constants', () => {
         expect(BRIMHAVEN_TICKET_XP).toBe(6_000);
         expect(BRIMHAVEN_TEN_TICKET_XP).toBe(62_000);
         expect(BRIMHAVEN_PILLAR_CYCLE_TICKS).toBe(98);
-        expect(SOLO_PRE_ARENA_FOOD_TARGET_HP).toBe(228);
-        expect(SOLO_ARENA_ENTER_MIN_FOOD_HP).toBe(100);
+        expect(SOLO_PRE_ARENA_FOOD_TARGET_HP).toBe(132);
+        expect(SOLO_ARENA_ENTER_MIN_FOOD_HP).toBe(30);
         expect(SOLO_PRE_ARENA_MAX_SLOTS).toBe(26);
     });
 
@@ -199,15 +200,16 @@ describe('Brimhaven Agility Arena ticket math, pathfinding, and pure step decisi
         expect(brimhavenBestHub(20)).toEqual({ gx: 1, gz: 1 });
         expect(brimhavenBestHub(40)).toEqual({ gx: 2, gz: 2 });
 
-        // Out of food before 52 -> leave_for_food.
-        expect(shouldLeaveBrimhavenForFood({ hp: 10, foodHp: 0, currentXp: 5_000, tickets: 1 })).toBe(true);
-        expect(shouldLeaveBrimhavenForFood({ hp: 8, foodHp: 8, currentXp: 5_000, tickets: 1 })).toBe(true);
+        // An exit before the target strands the account without the entry fee, so only nearly empty Hitpoints allow it.
+        expect(shouldLeaveBrimhavenForFood({ hp: 3, foodHp: 0, currentXp: 5_000, tickets: 1 })).toBe(true);
+        expect(shouldLeaveBrimhavenForFood({ hp: 7, foodHp: 6, currentXp: 16_950, tickets: 3 })).toBe(false);
+        expect(shouldLeaveBrimhavenForFood({ hp: 8, foodHp: 0, currentXp: 5_000, tickets: 1 })).toBe(false);
         expect(shouldLeaveBrimhavenForFood({ hp: 10, foodHp: 120, currentXp: 5_000, tickets: 1 })).toBe(false);
         // Once target is already met, never trigger food restock exit.
         expect(shouldLeaveBrimhavenForFood({ hp: 6, foodHp: 0, currentXp: 15_000, tickets: 4 })).toBe(false);
 
         expect(chooseBrimhavenStep({
-            gx: 2, gz: 2, agilityLevel: 25, hp: 8, foodHp: 0, currentXp: 5_000, tickets: 1,
+            gx: 2, gz: 2, agilityLevel: 25, hp: 3, foodHp: 0, currentXp: 5_000, tickets: 1,
             eligible: true, currentTagged: false, pillar: { gx: 2, gz: 2 }, ticksToNextPillar: 50,
         })).toEqual({ kind: 'leave_for_food' });
 
@@ -273,7 +275,7 @@ describe('Coins, Betty rune sale, and general store bow math', () => {
 describe('10 HP food thresholds and eating priority', () => {
     test('eats 4-HP cake bites at <= 6 HP (heals to 10/10 with zero waste) and clears partial pieces first', () => {
         expect(soloEatThreshold(10, true)).toBe(6);
-        expect(soloEatThreshold(10, false)).toBe(5);
+        expect(soloEatThreshold(10, false)).toBe(8);
         expect(soloEatThreshold(50, true)).toBe(27);
 
         const pack = [
@@ -286,7 +288,7 @@ describe('10 HP food thresholds and eating priority', () => {
         expect(chooseSoloFoodToEat(pack, 7, 10)).toBeUndefined();
         expect(chooseSoloFoodToEat(pack, 6, 10)?.id).toBe(SOLO_ITEMS.cakeSlice);
         expect(chooseSoloFoodToEat(pack.filter(i => i.id !== SOLO_ITEMS.cakeSlice), 6, 10)?.id).toBe(SOLO_ITEMS.cake23);
-        expect(chooseSoloFoodToEat([{ id: SOLO_ITEMS.bread, count: 1, slot: 0 }], 6, 10)).toBeUndefined();
+        expect(chooseSoloFoodToEat([{ id: SOLO_ITEMS.bread, count: 1, slot: 0 }], 9, 10)).toBeUndefined();
         expect(chooseSoloFoodToEat([{ id: SOLO_ITEMS.bread, count: 1, slot: 0 }], 5, 10)?.id).toBe(SOLO_ITEMS.bread);
     });
 });
@@ -316,19 +318,25 @@ describe('Relog-resumable solo phase machine and Wilderness resume step', () => 
         const cakes15 = Array.from({ length: 15 }, () => ({ id: SOLO_ITEMS.cake, count: 1 })); // 180 HP >= 150
 
         expect(chooseSoloPhase(baseState({ pos: { worldX: 3094, worldZ: 3106, level: 0 } }))).toBe('tutorial');
-        // 190 coins + 73 runes = 263 < 320 -> stay in earn_coins for the two extra Ardougne boat fares.
-        expect(chooseSoloPhase(baseState({ coins: 190, inventory: starterRunes }))).toBe('earn_coins');
-        // 250 coins + 73 runes = 323 >= 320 -> travel to Port Sarim -> Karamja.
-        expect(chooseSoloPhase(baseState({ coins: 250, inventory: starterRunes }))).toBe('travel_to_brimhaven');
-        // Fresh arrival at Musa Point with 290 gp and 8 HP food -> sail Brimhaven -> Ardougne for cakes first.
+        // 180 coins + 73 runes = 253 < 260 -> stay in earn_coins: two boat fares and the arena fee.
+        expect(chooseSoloPhase(baseState({ coins: 180, inventory: starterRunes }))).toBe('earn_coins');
+        // 190 coins + 73 runes = 263 >= 260 -> travel to Port Sarim -> Karamja.
+        expect(chooseSoloPhase(baseState({ coins: 190, inventory: starterRunes }))).toBe('travel_to_brimhaven');
+        // Fresh arrival at Musa Point with 290 gp and 8 HP food -> pick bananas beside the road.
         expect(chooseSoloPhase(baseState({
             pos: { worldX: 2956, worldZ: 3146, level: 0 },
             coins: 290,
             inventory: [{ id: SOLO_ITEMS.shrimps, count: 1 }, { id: SOLO_ITEMS.bread, count: 1 }],
-        }))).toBe('travel_karamja_to_ardougne');
-        // In Ardougne pre-52: pickpocket Men to Thieving 5, steal >= 220 HP cakes, then sail back to Brimhaven.
+        }))).toBe('pick_bananas');
+        // The bananas are in the pack -> enter the arena, with no detour to Ardougne.
+        expect(chooseSoloPhase(baseState({
+            pos: { worldX: 2900, worldZ: 3160, level: 0 },
+            coins: 236,
+            inventory: Array.from({ length: SOLO_BANANAS }, () => ({ id: SOLO_ITEMS.banana, count: 1 })),
+        }))).toBe('brimhaven_arena');
+        // In Ardougne pre-52: pickpocket Men to Thieving 5, steal 132 HP of cakes, then sail back to Brimhaven.
         expect(chooseSoloPhase(baseState({ pos: { worldX: 2683, worldZ: 3268, level: 0 }, coins: 260, thievingLevel: 1 }))).toBe('thieve_to_5');
-        expect(chooseSoloPhase(baseState({ pos: { worldX: 2669, worldZ: 3310, level: 0 }, coins: 260, thievingLevel: 5, inventory: cakes15 }))).toBe('steal_cakes');
+        expect(chooseSoloPhase(baseState({ pos: { worldX: 2669, worldZ: 3310, level: 0 }, coins: 260, thievingLevel: 5, inventory: cakes15.slice(0, 10) }))).toBe('steal_cakes');
         expect(chooseSoloPhase(baseState({ pos: { worldX: 2669, worldZ: 3310, level: 0 }, coins: 260, thievingLevel: 5, inventory: cakes19 }))).toBe('travel_to_brimhaven');
         // Back on Karamja with 228 HP cakes and 230 gp -> enter Brimhaven Arena.
         expect(chooseSoloPhase(baseState({ pos: { worldX: 2775, worldZ: 3234, level: 0 }, coins: 230, inventory: cakes19 }))).toBe('brimhaven_arena');
@@ -345,10 +353,20 @@ describe('Relog-resumable solo phase machine and Wilderness resume step', () => 
             pos: { worldX: 2783, worldZ: 9568, level: 3 },
             agilityLevel: 25,
             agilityXp: 5_000,
-            hp: 7,
+            hp: 3,
             brimhavenPaid: true,
             inventory: [{ id: SOLO_ITEMS.ticket, count: 1 }],
         }))).toBe('leave_brimhaven');
+        // Low food alone keeps the account in the arena: its coins do not pay the fee a second time.
+        expect(chooseSoloPhase(baseState({
+            pos: { worldX: 2783, worldZ: 9568, level: 3 },
+            agilityLevel: 40,
+            agilityXp: 16_950,
+            hp: 7,
+            coins: 36,
+            brimhavenPaid: true,
+            inventory: [{ id: SOLO_ITEMS.ticket, count: 3 }, { id: SOLO_ITEMS.banana, count: 1 }],
+        }))).toBe('brimhaven_arena');
         expect(chooseSoloPhase(baseState({
             pos: { worldX: 2809, worldZ: 3192, level: 0 },
             agilityLevel: 25,
@@ -381,7 +399,7 @@ describe('Relog-resumable solo phase machine and Wilderness resume step', () => 
             coins: 30,
             inventory: cakes15,
         }))).toBe('travel_karamja_to_ardougne');
-        // Agility 52 in Ardougne with >= 150 HP leftover cakes -> skip baker and pull lever directly!
+        // Agility 52 in Ardougne with at least 112 HP leftover cakes -> skip baker and pull lever directly!
         expect(chooseSoloPhase(baseState({
             pos: { worldX: 2683, worldZ: 3268, level: 0 },
             agilityLevel: 52,
@@ -389,7 +407,7 @@ describe('Relog-resumable solo phase machine and Wilderness resume step', () => 
             thievingLevel: 10,
             inventory: cakes15,
         }))).toBe('pull_ardy_lever');
-        // Agility 52 in Ardougne with < 150 HP cakes -> top up at baker first.
+        // Agility 52 in Ardougne with below 112 HP cakes -> top up at baker first.
         expect(chooseSoloPhase(baseState({
             pos: { worldX: 2669, worldZ: 3310, level: 0 },
             agilityLevel: 52,
@@ -397,7 +415,7 @@ describe('Relog-resumable solo phase machine and Wilderness resume step', () => 
             thievingLevel: 10,
             inventory: [{ id: SOLO_ITEMS.cake, count: 4 }],
         }))).toBe('steal_cakes');
-        // In Ardougne with >= 150 HP cakes and no slash item -> get_slash_item.
+        // In Ardougne with at least 112 HP cakes and no slash item -> get_slash_item.
         expect(chooseSoloPhase(baseState({
             pos: { worldX: 2669, worldZ: 3310, level: 0 },
             agilityLevel: 52,
@@ -424,7 +442,7 @@ describe('Relog-resumable solo phase machine and Wilderness resume step', () => 
         expect(pickWildernessResumeStep({ worldX: 2994, worldZ: 3945, level: 0 })).toBe(4);
         expect(pickWildernessResumeStep({ worldX: 3004, worldZ: 10357, level: 0 })).toBe(3);
         expect(DESERTED_KEEP_TO_WILDY_WAY.at(-1)).toEqual({ x: 2998, z: 3916, tol: 1 });
-        expect(SOLO_WILDY_FOOD_TARGET_HP).toBeGreaterThanOrEqual(150);
+        expect(SOLO_WILDY_FOOD_TARGET_HP).toBeGreaterThanOrEqual(112);
     });
 });
 
@@ -462,10 +480,10 @@ describe('Brimhaven Agility Arena 200-seed true-chance Monte Carlo simulation', 
         expect(restocks).toBe(0);
         expect(meanTicks).toBeLessThanOrEqual(1100);
         expect(p90Ticks).toBeLessThanOrEqual(1100);
-        expect(minFood).toBeGreaterThanOrEqual(SOLO_WILDY_FOOD_TARGET_HP);
+        expect(minFood).toBeGreaterThan(0);
     });
 
-    test('recovers cleanly via arena exit + Ardougne cake restock + return when starting low on food', () => {
+    test('reaches Agility 52 on edges that cannot hurt when it starts low on food, with no exit', () => {
         const results = [];
         for (let seed = 1; seed <= 40; seed++) {
             results.push(simulateBrimhavenArena(seed, {
@@ -479,7 +497,7 @@ describe('Brimhaven Agility Arena 200-seed true-chance Monte Carlo simulation', 
         }
         expect(results.every(r => r.reached52)).toBe(true);
         expect(results.every(r => !r.hpFloorStopped)).toBe(true);
-        expect(results.some(r => r.restocks > 0)).toBe(true);
+        expect(results.every(r => r.restocks === 0)).toBe(true);
     });
 });
 

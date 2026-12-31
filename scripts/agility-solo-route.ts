@@ -27,6 +27,7 @@ import {
     BRIMHAVEN_ARENA_EDGES,
     BRIMHAVEN_PILLAR_CYCLE_TICKS,
     DESERTED_KEEP_TO_WILDY_WAY,
+    SOLO_BANANAS,
     SOLO_COINS,
     SOLO_ITEMS,
     SOLO_PRE_ARENA_FOOD_TARGET_HP,
@@ -190,7 +191,7 @@ async function earnCoinsInLumbridge(s: Session, tools: SoloTools, stop: () => bo
         agilityXp: s.sdk.getSkillXp('Agility') ?? 0,
         tickets: 0,
         brimhavenPaid: brimhavenPaid(s),
-        includePreArenaCakes: true,
+        includePreArenaCakes: false,
         includeWydinFood: false,
     });
     const keepWhileChopping = new Set<number>([
@@ -449,11 +450,8 @@ async function stepBrimhavenAdjacentEdge(
         }
         await settleBrimhavenTrapLanding(s, xp0);
         const pAfter = s.sdk.getState()!.player!;
-        if (brimhavenOnDestSide(pAfter, ncx, ncz, dx, dz)) {
-            edgeCooldownUntil.delete(ek);
-        } else if (!inPlace) {
-            edgeCooldownUntil.set(ek, s.tick() + 10);
-        }
+        // A failed roll is chance: a second try is shorter than another way, so it leaves no block on the edge.
+        if (brimhavenOnDestSide(pAfter, ncx, ncz, dx, dz)) edgeCooldownUntil.delete(ek);
         return;
     }
 
@@ -518,7 +516,12 @@ async function stepBrimhavenAdjacentEdge(
 
     const cantReach = gameTextWatch(() => s.sdk.getState()?.gameMessages, /can't reach that|can't use that rope swing/i);
     const clickObs = () => s.direct({ type: 'interactLoc', x: obs.x, z: obs.z, locId: obs.id, optionIndex: 1, reason: 'SDK' }) as Promise<{ success?: boolean; data?: { routed?: boolean } } | undefined>;
-    const reply = await clickObs();
+    let reply = await clickObs();
+    if (isRopeSwing && (reply?.success === false || reply?.data?.routed === false)) {
+        await s.direct({ type: 'walkTo', x: cx + dx * 2, z: cz + dz * 2, running: true, reason: 'SDK' });
+        await waitUntil(s, () => s.sdk.getState()!.player!.worldX === cx + dx * 2 && s.sdk.getState()!.player!.worldZ === cz + dz * 2, { timeoutTicks: 4 });
+        reply = await clickObs();
+    }
     if (reply?.success === false || reply?.data?.routed === false || cantReach()) {
         edgeCooldownUntil.set(ek, s.tick() + 25);
         await waitTicks(s, 1);
@@ -575,7 +578,7 @@ async function stepBrimhavenAdjacentEdge(
     if (pEnd.level === 3 && (arrivedDest(pEnd) || (s.sdk.getSkillXp('Agility') ?? 0) > xp0)) {
         edgeCooldownUntil.delete(ek);
         await settleBrimhavenTrapLanding(s, xp0);
-    } else if (pEnd.level === 3 && !inPlace) {
+    } else if (pEnd.level === 3 && !inPlace && !started) {
         edgeCooldownUntil.set(ek, s.tick() + 20);
     }
 }
@@ -665,7 +668,10 @@ async function runBrimhavenTo52(s: Session, tools: SoloTools, stop: () => boolea
             pillar: tg ? { gx: tg.gx, gz: tg.gz } : null,
             ticksToNextPillar: Math.max(0, BRIMHAVEN_PILLAR_CYCLE_TICKS - (s.tick() - lastHintAt)),
             blocked: activeEdgeBlocks(edgeCooldownUntil, s.tick()),
-            idleMode: 'spikes_at_20',
+            idleMode: 'low_wall',
+            chaseAllPillarsFromLevel: 20,
+            opportunisticMaxTicks: 35,
+            damageWeightOverride: 1.5,
         });
 
         if (decision.kind === 'leave_for_food') {
@@ -918,6 +924,24 @@ async function walkDesertedKeepToWildyGate(s: Session, tools: SoloTools, stop: (
     }
 }
 
+const BANANA_TREES = new Set([2073, 2074, 2075, 2076, 2077]);
+
+/** Picks the trees of the Musa Point plantation from east to west, on the road to Brimhaven. */
+async function pickBananas(s: Session, tools: SoloTools, stop: () => boolean): Promise<void> {
+    await tools.walkNear(s, { x: 2929, z: 3159, level: 0 }, 2, 80, { stop });
+    const have = () => countById(s.sdk.getInventory(), SOLO_ITEMS.banana);
+    for (let t = 0; t < 90 && !stop() && have() < SOLO_BANANAS && s.sdk.getInventory().length < 27; t++) {
+        const p = s.sdk.getState()!.player!;
+        const tree = (s.sdk.getState()?.nearbyLocs ?? [])
+            .filter(l => BANANA_TREES.has(l.id) && l.reachable !== false)
+            .sort((a, b) => Math.max(Math.abs(a.x - p.worldX), Math.abs(a.z - p.worldZ)) - Math.max(Math.abs(b.x - p.worldX), Math.abs(b.z - p.worldZ)) || a.x - b.x)[0];
+        if (!tree) { await waitTicks(s, 1); continue; }
+        const n = have();
+        await s.direct({ type: 'interactLoc', x: tree.x, z: tree.z, locId: tree.id, optionIndex: 1, reason: 'SDK' });
+        await waitUntil(s, () => have() > n, { timeoutTicks: Math.max(3, tree.distance + 1) });
+    }
+}
+
 /** Runs the entire solo setup from any relog state until the account is ready for Wilderness laps at Agility >= 52. */
 export async function runSoloAgilitySetup(
     s: Session,
@@ -943,6 +967,9 @@ export async function runSoloAgilitySetup(
                 break;
             case 'travel_to_brimhaven':
                 await travelMainlandToBrimhaven(s, tools, stop);
+                break;
+            case 'pick_bananas':
+                await pickBananas(s, tools, stop);
                 break;
             case 'brimhaven_arena':
                 await runBrimhavenTo52(s, tools, stop);
