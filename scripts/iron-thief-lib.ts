@@ -210,8 +210,8 @@ export async function pickAwake(owner: ThiefOwner, name: RegExp, damage: number,
         if (msgs.some(m => /been stunned/i.test(m))) stunned = t;
         const still = t - stunned < STUN_TICKS, ending = t - stunned >= STUN_TICKS && t - stunned <= STUN_TICKS + 2;
         // A kebab hurts only a thief with more than 4 hitpoints, and it heals 3 to 7: nothing is wasted at 4.
-        // Without a meal one hitpoint more stays, because the one he robbed can hit back once.
-        const spare = damage + (mealsLeft(s) ? 0 : 1);
+        // Without a meal the damage of a second failure stays too: the next meal is a walk away.
+        const spare = damage * (mealsLeft(s) ? 1 : 2);
         if (!table.keep(still ? Math.max(damage, KEBAB_LINE) : damage) && !table.safe(spare)) return false;
         const picked = msgs.some(m => /^you pick the/i.test(m));
         if (picked) stats.picks++;
