@@ -114,18 +114,14 @@ export class CaptainHelper extends CampHelper {
         return !!s && !this.stopFlag && this.hp !== null && this.hp > 0 && this.hp <= 2 && this.castReady(s);
     }
 
-    /** Casts the last spell now. True when the rune is gone one tick later. */
+    /** Casts the last spell now. False when the captain is not in sight. */
     async finish(): Promise<boolean> {
         const s = this.session;
         const n = s && npcAt(s, /^mercenary captain$/i, CAPTAIN_SPAWN, 10);
         if (!s || !n) return false;
-        const runes = count(s, BLOOD_RUNE);
         this.fireAt = s.tick();
         await this.cast(s, n.index, 'magic:fire_wave');
-        await waitTicks(s, 1);
-        const flew = count(s, BLOOD_RUNE) < runes;
-        console.log(`CAPTAIN_LAST_SPELL t=${s.tick()} flew=${flew} hp=${n.hp} captain=${n.tileX},${n.tileZ}`);
-        return flew;
+        return true;
     }
 
     protected async work(s: Session): Promise<void> {
