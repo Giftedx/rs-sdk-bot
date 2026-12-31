@@ -27,8 +27,7 @@ import type { Travel } from './travel';
 import { getKnownDoorFacts, loadNavigationGraph, routeRightsKey, type RouteRightsGraph } from './world';
 import type { Account, Tile } from './world-types';
 
-/** A lockstep practice world waits for each plan, so it keeps all plans that a specialist makes before its login. */
-export const PLAN_CACHE_LIMIT = process.env.SIM_LOCKSTEP === '1' ? 4096 : 1024;
+export const PLAN_CACHE_LIMIT = 1024;
 export const PLAN_CACHE_TTL_MS = 60 * 60_000;
 export const PLAN_CACHE_NEAR_TILES = 4;
 
