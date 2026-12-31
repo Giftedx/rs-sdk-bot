@@ -19,8 +19,10 @@ export const MARKET_STALLS_EARLY: readonly Stall[] = [
 const BLOCKERS = [...BAKER_EAST_BLOCKERS, ...[[2655, 3311], [2662, 3314], [2656, 3302], [2663, 3296], [2667, 3303], [2657, 3314], [2658, 3297]].map(([x, z]) => ({ x: x!, z: z!, width: 2, length: 2 }))];
 const sight: StallSight = (x, z, toX, toZ) => geometricStallSight(x, z, toX, toZ, BLOCKERS);
 const AREA = { x: 2645, z: 3288, width: 36, length: 38 };
-/** One steal holds the thief for two ticks. */
-const STEAL_TICKS = 2, DEPTH = 5, NEVER = 999;
+/** From the arrival at a stall to the experience: the click, p_arrivedelay and p_delay. */
+const STEAL_TICKS = 3, DEPTH = 5, NEVER = 999;
+/** After a hit no stall opens for 10 ticks, and a guard follows for a few tiles only: the thief runs here and comes back. */
+const REFUGE = { x: 2686, z: 3306 }, COMBAT_TICKS = 11;
 const far = (a: Tile, b: Tile) => Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z));
 const inArea = (t: Tile) => t.x >= AREA.x && t.x < AREA.x + AREA.width && t.z >= AREA.z && t.z < AREA.z + AREA.length;
 
@@ -76,14 +78,16 @@ export async function stealMarket(s: Session, goal: number, stopped: () => boole
     const respawn = MARKET_STALLS_EARLY.map(st => st.respawn), gone = MARKET_STALLS_EARLY.map(() => -NEVER), hidden = MARKET_STALLS_EARLY.map(() => false);
     const res: MarketResult = { ticks: 0, steals: 0, refused: 0, hits: 0, meals: 0, ok: false };
     const t0 = s.tick();
-    let sent = -99, sentStall = -1, xp0 = s.sdk.getSkillXp('Thieving') ?? 0, hp0 = 99, ate = -99, walked = '', walkedAt = -99;
+    let sent = -99, sentStall = -1, xp0 = s.sdk.getSkillXp('Thieving') ?? 0, hp0 = 99, ate = -99, walked = '', walkedAt = -99, hitAt = -99, arrived = -99, plan: Stop | undefined;
+    let was = { x: 0, z: 0 };
     return await new Promise<MarketResult>(resolve => {
         const off = s.onTick(() => {
             const state = s.sdk.getState() as any, p = state?.player, t = s.tick();
             if (!p) return;
             const level = s.sdk.getSkill('Thieving')?.baseLevel ?? 1, xp = s.sdk.getSkillXp('Thieving') ?? 0, me = { x: p.worldX, z: p.worldZ };
             if (level >= goal || stopped()) { off(); res.ticks = t - t0; res.ok = level >= goal; resolve(res); return; }
-            if (p.hp < hp0 && hp0 < 99) res.hits++;
+            if (p.hp < hp0 && hp0 < 99) { res.hits++; hitAt = t; sentStall = -1; }
+            if (was.x !== me.x || was.z !== me.z) { was = me; arrived = t; }
             hp0 = p.hp;
             if (xp > xp0) {
                 xp0 = xp; res.steals++;
@@ -95,27 +99,42 @@ export async function stealMarket(s: Session, goal: number, stopped: () => boole
                 if (on && hidden[i] && t - gone[i]! >= 2 && t - gone[i]! < respawn[i]!) respawn[i] = t - gone[i]!;
                 hidden[i] = !on;
             });
+            const choose = (from: Tile, now: number) => {
+                const npcs = state.nearbyNpcs;
+                const stops: Stop[] = MARKET_STALLS_EARLY.flatMap((st, i) => {
+                    if (level < st.level) return [];
+                    const recipe = recipes.get(st.recipe)!;
+                    const free = sides[i]!.filter(side => !tileWatchedNextTick(side, npcs, recipe, sight));
+                    return free.map(side => ({ stall: i, xp: st.xp, respawn: respawn[i]!, tile: side, ready: shown[i] ? now : gone[i]! + respawn[i]!,
+                        from: (a: Tile) => side.steps.get(a.x * 4096 + a.z) ?? NEVER }));
+                });
+                // One tile of each stall: the nearest one.
+                const near = MARKET_STALLS_EARLY.flatMap((_, i) => stops.filter(o => o.stall === i).sort((a, b) => a.from(from) - b.from(from)).slice(0, 2));
+                return { next: nextStop(from, now, near, near.length > 5 ? 4 : DEPTH), npcs };
+            };
             const pack = state.inventory as any[];
             if (p.hp <= Math.max(6, p.maxHp * 0.6) && t - ate >= 3) {
                 const meal = pack.find(i => i?.id === SHARK) ?? pack.find(i => LOOT.slice(0, 3).includes(i?.id));
                 if (meal) { ate = t; res.meals++; void s.direct({ type: 'useInventoryItem', slot: meal.slot, optionIndex: 1, reason: 'SDK' }); return; }
             }
+            if (t - hitAt < COMBAT_TICKS) {
+                if (far(me, REFUGE) > 1) void s.direct({ type: 'walkTo', x: REFUGE.x, z: REFUGE.z, running: true, reason: 'SDK' });
+                return;
+            }
             if (sentStall >= 0) {
-                if (t - sent < 4) return;
+                // The step to the next stall is on its way when the delay of the steal ends.
+                if (t === Math.max(arrived, sent) + 2 && t > sent + 1) {
+                    const at = sentStall, held = gone[at]!, on = shown[at]!;
+                    gone[at] = t + 1; shown[at] = false;
+                    plan = choose(me, t + 1).next;
+                    gone[at] = held; shown[at] = on;
+                    if (plan && plan.from(me) > 0) void s.direct({ type: 'walkTo', x: plan.tile.x, z: plan.tile.z, running: true, reason: 'SDK' });
+                }
+                if (t - Math.max(arrived, sent) < 4) return;
                 res.refused++; sentStall = -1;
             }
-            const npcs = state.nearbyNpcs;
-            const stops: Stop[] = MARKET_STALLS_EARLY.flatMap((st, i) => {
-                if (level < st.level) return [];
-                const recipe = recipes.get(st.recipe)!;
-                const free = sides[i]!.filter(side => !tileWatchedNextTick(side, npcs, recipe, sight));
-                return free.map(side => ({ stall: i, xp: st.xp, respawn: respawn[i]!, tile: side, ready: shown[i] ? t : gone[i]! + respawn[i]!,
-                    from: (a: Tile) => side.steps.get(a.x * 4096 + a.z) ?? NEVER }));
-            });
-            // One tile of each stall: the nearest one.
-            const near = MARKET_STALLS_EARLY.flatMap((_, i) => stops.filter(o => o.stall === i).sort((a, b) => a.from(me) - b.from(me)).slice(0, 2));
-            const next = nextStop(me, t, near, near.length > 5 ? 4 : DEPTH);
-            if (trace) console.log(`MARKET t=${t - t0} at=${me.x},${me.z} hp=${p.hp} xp=${xp} shown=${shown.map(Number).join('')} respawn=${respawn.join('/')} next=${next ? `${next.stall}@${next.tile.x},${next.tile.z} in ${next.ready - t}` : '-'} fight=${npcs.filter((n: any) => /guard|knight/i.test(n.name) && !n.inCombat && far(n, me) <= 6).map((n: any) => `${n.name[0]}${n.x},${n.z}`).join(' ')}`);
+            const { next, npcs } = choose(me, t);
+            if (trace) console.log(`MARKET t=${t - t0} at=${me.x},${me.z} hp=${p.hp} xp=${xp} shown=${shown.map(Number).join('')} respawn=${respawn.join('/')} next=${next ? `${next.stall}@${next.tile.x},${next.tile.z} in ${next.ready - t}` : '-'} fight=${npcs.filter((n: any) => /guard|knight/i.test(n.name) && far(n, me) <= 7).map((n: any) => `${n.name[0]}${n.x},${n.z}${n.inCombat ? '!' : ''}`).join(' ')}`);
             if (!next) return;
             const st = MARKET_STALLS_EARLY[next.stall]!, dist = next.from(me);
             const sure = dist === 0 || (dist <= 2 && sides[next.stall]!.every(o => (o.steps.get(me.x * 4096 + me.z) ?? NEVER) > dist || (o.x === next.tile.x && o.z === next.tile.z)));
