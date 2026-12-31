@@ -60,6 +60,8 @@ export const mealsLeft = (s: Session): number => s.sdk.getInventory().filter(i =
 export class Table {
     private last = -99;
     constructor(private readonly s: Session) {}
+    /** True when the next failure cannot take the last hitpoint. A kebab can take some itself, so a meal on its way does not count. */
+    safe(damage: number): boolean { return (this.s.sdk.getState()?.player?.hp ?? 99) > damage; }
     keep(over: number): boolean {
         const hp = this.s.sdk.getState()?.player?.hp ?? 99;
         if (hp > over) return true;
@@ -169,7 +171,7 @@ export async function pickAwake(owner: ThiefOwner, name: RegExp, damage: number,
         if (picked) stats.picks++;
         const near = people(s, name).filter(n => n.reachable !== false);
         const npc = near.find(n => n.index === target && n.distance <= 1) ?? near[0];
-        if (!npc) stats.busy++;
+        if (!npc || !table.safe(damage)) stats.busy++;
         else if (picked || t - sent >= wait || npc.index !== target) {
             if (click(s, npc, /^pickpocket$/i)) { sent = t; target = npc.index; wait = npc.distance <= 1 ? 2 : Math.max(3, Math.ceil(npc.distance / 2) + 1); }
         }
@@ -271,14 +273,14 @@ export async function knockOutAlone(owner: ThiefOwner, den: Den, done: () => boo
                     const free = [[0, 1], [0, -1], [1, 0], [-1, 0]].map(([x, z]) => ({ x: here.x + x!, z: here.z + z! })).find(n => inDen(den, n) && !den.furniture.some(o => far(o, n) === 0));
                     if (free) { walk(free); break step; }
                 }
-                if (phase === SLEEP_TICKS - 1 || t - struckAt >= 2) { struckAt = t; click(s, mine, /^knock-out$/i); }
+                if (table.safe(BLOW_DAMAGE) && (phase === SLEEP_TICKS - 1 || t - struckAt >= 2)) { struckAt = t; click(s, mine, /^knock-out$/i); }
                 break step;
             }
             stats.busy++;
             if (inside.length === 1) {
                 // One waits in the house already: in, and the curtain shut behind.
                 const guest = following === inside[0]!.index ? undefined : gang.find(n => n.index === following);
-                if (guest && far(npcTile(guest), den.curtain) < 3) { leadOut(guest); break step; }
+                if (guest && far(npcTile(guest), den.curtain) < 3 && far(here, den.away) > 1) { leadOut(guest); break step; }
                 if (following !== undefined && following !== inside[0]!.index) { note('leaves a follower'); s = await owner.relog(); reset(); continue; }
                 if (!isOpen()) { if (far(here, den.curtain) > 2) walk(den.approach[1]!); else pull(den.curtain, 'open'); }
                 else walk(den.within);

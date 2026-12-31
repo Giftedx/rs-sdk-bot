@@ -83,12 +83,14 @@ if (import.meta.main) {
             } finally { relogging = false; }
         },
     };
-    /** An idle account ends after 900 ticks without a change, so this one drops an item now and then. */
+    /** An idle account ends after 900 ticks without a journey, so this one walks up and down the road now and then. */
     const keepClock = async (c: Session) => {
-        while (!over) {
-            await waitUntil(c, () => over, { timeoutTicks: 400 });
-            const item = c.sdk.getInventory()[0];
-            if (!over && item) await c.direct({ type: 'dropItem', slot: item.slot, reason: 'SDK' });
+        for (let leg = 0; !over; leg++) {
+            await waitUntil(c, () => over, { timeoutTicks: 300 });
+            for (const [x, z] of leg % 2 ? [[3231, 3219], [3222, 3218]] : [[3231, 3219], [3254, 3226]]) {
+                if (!over) await c.direct({ type: 'walkTo', x: x!, z: z!, running: true, reason: 'SDK' });
+                await waitTicks(c, 25);
+            }
         }
     };
     const wear = async (id: number) => {
