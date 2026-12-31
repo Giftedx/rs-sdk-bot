@@ -14,8 +14,7 @@
 import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
-import type { Session } from '../../../core/src/inprocess';
-import { transportParts } from '../../../core/src/inprocess/transport';
+import { transportParts, type Session } from '../../../core/src/inprocess';
 import { depositAllFast, withdrawManyFast, type BankFastSession } from '../../../core/src/bank-fast';
 import { leaveBank, openBankOrChest, type ChestBankSession } from '../../../core/src/bank-trip';
 import { isGameText } from '../../../core/src/game-messages';

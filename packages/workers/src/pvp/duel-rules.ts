@@ -1,13 +1,16 @@
 // The Duel Arena's own rules and texts (vendor content scripts/minigames/game_duelarena), with no session: the interface
 // ids, the end of a duel, the check of the two duel screens, and the fight options of a duel.
 import { playerNameForms } from '../../../../vendor/rs-sdk/sdk/action-quantity';
+import { componentId } from '../../../core/src/logout';
 import type { FightOptions } from './types';
 
-/** Interface ids (content pack/interface.pack) and the varp of the duel rules (pack/varp.pack). */
+/** Interface ids by their names in the content's pack/interface.pack, and the varp of the duel rules (pack/varp.pack). */
 export const DUEL_UI = {
-    select: 6575, selectOwn: 6669, selectOther: 6670, selectAccept: 6674,
-    confirm: 6412, confirmOwn: 6507, confirmOther: 6508, confirmOwnText: 6516, confirmOtherText: 6517, confirmAccept: 6520,
-    win: 6733,
+    select: componentId('duel_select_type'), selectOwn: componentId('duel_select_type:inv'), selectOther: componentId('duel_select_type:otherinv'),
+    selectAccept: componentId('duel_select_type:accept'),
+    confirm: componentId('duel_confirm'), confirmOwn: componentId('duel_confirm:inv'), confirmOther: componentId('duel_confirm:otherinv'),
+    confirmOwnText: componentId('duel_confirm:com_103'), confirmOtherText: componentId('duel_confirm:com_104'), confirmAccept: componentId('duel_confirm:accept'),
+    win: componentId('duel_win'),
 } as const;
 export const DUEL_OPTIONS_VARP = 286;
 /** Player option 1 in the challenge area; the fight option is 2, as in the Wilderness. */

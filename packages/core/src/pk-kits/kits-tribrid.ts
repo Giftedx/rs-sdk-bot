@@ -86,49 +86,6 @@ const duelRobes = (damageSpell: number, worn: Partial<KitSpec['worn']> = {}): Ki
 });
 
 export const TRIBRID_KITS: Readonly<Record<string, KitSpec>> = {
-    'duel-plate': duel(),
-    'duel-plate-nostaff': duel({}, false),
-    // The boosts in the pack too, to drink again when the first dose has worn off.
-    'duel-plate-pots': duel({}, false, ['4dose2strength', '4dose2attack', '4doserangerspotion']),
-    'duel-plate-food': { ...duel({}, false), carried: ['magic_shortbow', 'dragon_dagger_p', ...PRAYER_POTS], food: 23 },
-    'duel-plate-vamb': duel({ hands: 'black_dragon_vambraces' }, false),
-    'duel-karil': duel({ torso: 'barrows_karil_body', hands: 'black_dragon_vambraces' }),
-    'duel-dhide': duel({ torso: 'black_dragonhide_body', legs: 'black_dragonhide_chaps', hands: 'black_dragon_vambraces' }),
-    'duel-verac': duelSet('verac'),
-    // Nobody can run out of the pit, so the hold runes give way to food, and the prayer bonus of the set to one potion less.
-    'duel-verac-food': duelSet('verac', [], {}, { freeze: false }),
-    'duel-verac-food-1pot': duelSet('verac', [], {}, { freeze: false, potions: 1 }),
-    'duel-verac-food-staff': duelSet('verac', ['mystic_fire_staff'], {}, { freeze: false }),
-    'duel-verac-food-boosts': duelSet('verac', ['4dose2strength', '4dose2attack', '4doserangerspotion'], {}, { freeze: false }),
-    'duel-verac-food-whip': duelSet('verac', ['abyssal_whip'], {}, { freeze: false }),
-    'duel-verac-food-vamb': duelSet('verac', [], {}, { freeze: false, worn: { hands: 'black_dragon_vambraces' } }),
-    'duel-verac-food-karam': duelSet('verac', ['tbwt_cooked_karambwan', 'tbwt_cooked_karambwan', 'tbwt_cooked_karambwan'], { comboFood: true }, { freeze: false }),
-    'duel-verac-food-nospec': duelSet('verac', [], {}, { freeze: false, spec: false }),
-    'duel-verac-recoil': duelSet('verac', ['ring_of_recoil', 'ring_of_recoil'], {}, { freeze: false }),
-    'duel-verac-longbow': duelSet('verac', ['magic_longbow'], {}, { freeze: false, spec: false }),
-    'duel-verac-maul': duelSet('verac', ['granite_maul'], {}, { freeze: false }),
-    'duel-ahrim-blood': duelMage(SPELLS.bloodBarrage, BLOOD),
-    // The one-handed staff and a shield in place of the set effect, and dragonhide for its Magic defence.
-    'duel-staff-blood': duelMage(SPELLS.bloodBarrage, BLOOD, { weapon: 'staff_of_zaros', shield: 'dragon_sq_shield' }),
-    'duel-hide-blood': duelMage(SPELLS.bloodBarrage, BLOOD, { weapon: 'staff_of_zaros', shield: 'dragon_sq_shield', torso: 'black_dragonhide_body', legs: 'black_dragonhide_chaps' }),
-    // The normal spellbook, for an account without Desert Treasure: Saradomin Strike hits up to 30 under Charge, the same as
-    // Ice Barrage, with the god staff and the god cape. The second is the same in robes that a shop sells.
-    'duel-sara': duelStrike({}),
-    'duel-sara-mystic': duelStrike({ hat: 'mystic_hat', torso: 'mystic_robe_top', legs: 'mystic_robe_bottom' }),
-    'duel-ice-recoil': duelMage(SPELLS.iceBarrage, ICE_ALL, {}, ['ring_of_recoil', 'ring_of_recoil']),
-    'duel-ice-longbow': duelMage(SPELLS.iceBarrage, ICE_ALL, {}, ['magic_longbow']),
-    // The answer to robes, which have no Ranged defence: the bow each turn, in dragonhide for its Magic defence.
-    'duel-hide-bow': duelBow({}),
-    'duel-karil-bow': duelBow({ hat: 'barrows_karil_head', torso: 'barrows_karil_body', legs: 'barrows_karil_legs' }),
-    'duel-ahrim-ice': duelMage(SPELLS.iceBarrage, ICE_ALL),
-    'duel-guthan': duelSet('guthan'),
-    'duel-dharok': duelSet('dharok'),
-    'duel-robes-ice': duelRobes(SPELLS.iceBarrage),
-    'duel-robes-blood': duelRobes(SPELLS.bloodBarrage),
-    'duel-hide-ice': duelRobes(SPELLS.iceBarrage, { torso: 'black_dragonhide_body', legs: 'black_dragonhide_chaps', hands: 'black_dragon_vambraces', hat: 'barrows_torag_head' }),
-    // The same for an account with neither Legends' Quest (shield) nor the Mage Arena (cape).
-    'duel-plate-open': duel({ shield: 'rune_kiteshield', cape: 'black_cape' }, false),
-    'duel-dhide-open': duel({ torso: 'black_dragonhide_body', legs: 'black_dragonhide_chaps', hands: 'black_dragon_vambraces', shield: 'rune_kiteshield', cape: 'black_cape' }),
     // The army's kit: rune armour, dragon dagger, magic shortbow, Fire Wave.
     tribrid: { worn: { ...RUNE, weapon: 'dragon_dagger_p', shield: 'rune_kiteshield', ammo: ['rune_arrow', 300] },
         carried: ['mystic_fire_staff', 'magic_shortbow', ...WAVE, ...FREEZE, ...PRAYER_POTS], food: 18,
@@ -328,4 +285,47 @@ export const TRIBRID_KITS: Readonly<Record<string, KitSpec>> = {
     hybrid: { worn: { ...RUNE, weapon: 'dragon_dagger_p', shield: 'rune_kiteshield', ammo: ['rune_arrow', 300] },
         carried: ['magic_shortbow', ...PRAYER_POTS, ...BOOSTS], food: 21,
         switches: { ranged: ['magic_shortbow'], melee: ['dragon_dagger_p', 'rune_kiteshield'] }, options: { rotation: ['ranged', 'melee'] } },
+    'duel-plate': duel(),
+    'duel-plate-nostaff': duel({}, false),
+    // The boosts in the pack too, to drink again when the first dose has worn off.
+    'duel-plate-pots': duel({}, false, ['4dose2strength', '4dose2attack', '4doserangerspotion']),
+    'duel-plate-food': { ...duel({}, false), carried: ['magic_shortbow', 'dragon_dagger_p', ...PRAYER_POTS], food: 23 },
+    'duel-plate-vamb': duel({ hands: 'black_dragon_vambraces' }, false),
+    'duel-karil': duel({ torso: 'barrows_karil_body', hands: 'black_dragon_vambraces' }),
+    'duel-dhide': duel({ torso: 'black_dragonhide_body', legs: 'black_dragonhide_chaps', hands: 'black_dragon_vambraces' }),
+    'duel-verac': duelSet('verac'),
+    // Nobody can run out of the pit, so the hold runes give way to food, and the prayer bonus of the set to one potion less.
+    'duel-verac-food': duelSet('verac', [], {}, { freeze: false }),
+    'duel-verac-food-1pot': duelSet('verac', [], {}, { freeze: false, potions: 1 }),
+    'duel-verac-food-staff': duelSet('verac', ['mystic_fire_staff'], {}, { freeze: false }),
+    'duel-verac-food-boosts': duelSet('verac', ['4dose2strength', '4dose2attack', '4doserangerspotion'], {}, { freeze: false }),
+    'duel-verac-food-whip': duelSet('verac', ['abyssal_whip'], {}, { freeze: false }),
+    'duel-verac-food-vamb': duelSet('verac', [], {}, { freeze: false, worn: { hands: 'black_dragon_vambraces' } }),
+    'duel-verac-food-karam': duelSet('verac', ['tbwt_cooked_karambwan', 'tbwt_cooked_karambwan', 'tbwt_cooked_karambwan'], { comboFood: true }, { freeze: false }),
+    'duel-verac-food-nospec': duelSet('verac', [], {}, { freeze: false, spec: false }),
+    'duel-verac-recoil': duelSet('verac', ['ring_of_recoil', 'ring_of_recoil'], {}, { freeze: false }),
+    'duel-verac-longbow': duelSet('verac', ['magic_longbow'], {}, { freeze: false, spec: false }),
+    'duel-verac-maul': duelSet('verac', ['granite_maul'], {}, { freeze: false }),
+    'duel-ahrim-blood': duelMage(SPELLS.bloodBarrage, BLOOD),
+    // The one-handed staff and a shield in place of the set effect, and dragonhide for its Magic defence.
+    'duel-staff-blood': duelMage(SPELLS.bloodBarrage, BLOOD, { weapon: 'staff_of_zaros', shield: 'dragon_sq_shield' }),
+    'duel-hide-blood': duelMage(SPELLS.bloodBarrage, BLOOD, { weapon: 'staff_of_zaros', shield: 'dragon_sq_shield', torso: 'black_dragonhide_body', legs: 'black_dragonhide_chaps' }),
+    // The normal spellbook, for an account without Desert Treasure: Saradomin Strike hits up to 30 under Charge, the same as
+    // Ice Barrage, with the god staff and the god cape. The second is the same in robes that a shop sells.
+    'duel-sara': duelStrike({}),
+    'duel-sara-mystic': duelStrike({ hat: 'mystic_hat', torso: 'mystic_robe_top', legs: 'mystic_robe_bottom' }),
+    'duel-ice-recoil': duelMage(SPELLS.iceBarrage, ICE_ALL, {}, ['ring_of_recoil', 'ring_of_recoil']),
+    'duel-ice-longbow': duelMage(SPELLS.iceBarrage, ICE_ALL, {}, ['magic_longbow']),
+    // The answer to robes, which have no Ranged defence: the bow each turn, in dragonhide for its Magic defence.
+    'duel-hide-bow': duelBow({}),
+    'duel-karil-bow': duelBow({ hat: 'barrows_karil_head', torso: 'barrows_karil_body', legs: 'barrows_karil_legs' }),
+    'duel-ahrim-ice': duelMage(SPELLS.iceBarrage, ICE_ALL),
+    'duel-guthan': duelSet('guthan'),
+    'duel-dharok': duelSet('dharok'),
+    'duel-robes-ice': duelRobes(SPELLS.iceBarrage),
+    'duel-robes-blood': duelRobes(SPELLS.bloodBarrage),
+    'duel-hide-ice': duelRobes(SPELLS.iceBarrage, { torso: 'black_dragonhide_body', legs: 'black_dragonhide_chaps', hands: 'black_dragon_vambraces', hat: 'barrows_torag_head' }),
+    // The same for an account with neither Legends' Quest (shield) nor the Mage Arena (cape).
+    'duel-plate-open': duel({ shield: 'rune_kiteshield', cape: 'black_cape' }, false),
+    'duel-dhide-open': duel({ torso: 'black_dragonhide_body', legs: 'black_dragonhide_chaps', hands: 'black_dragon_vambraces', shield: 'rune_kiteshield', cape: 'black_cape' }),
 };

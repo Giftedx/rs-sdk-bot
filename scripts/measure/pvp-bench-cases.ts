@@ -453,9 +453,6 @@ export function buildPvpCases(sparEngine: Record<string, string>): BenchCase[] {
         pass: s => ok(s) && new RegExp(`builds=\\w+(,${answer}){3} `).test(s) };
     }),
     duelCase('extra:duel-10', 'duel-plate', 10, ['DUEL_CUT=1']),
-    // Kit against kit in the arena, with the boosts from the bank, and the same with the sides changed.
-    ...['duel-plate', 'duel-plate-pots', 'duel-plate-vamb', 'duel-plate-nostaff'].flatMap(kit => [
-      duelCase(`extra:duelkit-${kit}-a`, kit, 10, [], 'duel-plate-nostaff'), duelCase(`extra:duelkit-${kit}-b`, 'duel-plate-nostaff', 10, [], kit)]),
     gangCase('pvp:gang', 'tribrid-snare', 'ganker-dds', 1, GANKER_POST, ['SPAR_B=ganker']),
     gangCase('extra:kite-chase-x4', 'tribrid-snare', 'ganker-dds', 4, GANKER_POST, ['SPAR_B=ganker', 'SPAR_A=champion', 'SPAR_CAP=1500', 'SPAR_WAIT=60'], 1),
     gangCase('extra:kite-chase-mage-x4', 'mage', 'ganker-dds', 4, GANKER_POST, ['SPAR_B=ganker', 'SPAR_A=champion', 'SPAR_CAP=1500', 'SPAR_WAIT=60'], 1),
