@@ -756,9 +756,8 @@ export const MAGIC_ARENA_GIVE: readonly { id: number; count: number }[] = [
     { id: SPECIALIST_ITEM_IDS.staff_of_fire, count: 1 },
     // Amulet of glory(4). It has the +10 magic attack of an Amulet of magic.
     { id: 1712, count: 1 },
-    // Wizard boots and Black robe.
-    { id: 2579, count: 1 },
-    { id: 581, count: 1 },
+    // Blue wizard hat: +2 magic attack.
+    { id: 579, count: 1 },
     { id: SPECIALIST_ITEM_IDS.wizards_mind_bomb, count: 1 },
     { id: SPECIALIST_ITEM_IDS.ring_of_dueling_8, count: 1 },
     { id: SPECIALIST_ITEM_IDS.knife, count: 1 },

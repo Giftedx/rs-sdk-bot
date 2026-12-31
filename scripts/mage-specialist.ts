@@ -44,10 +44,10 @@ import {
 const NATURE_RUNE = 561;
 const SAPPHIRE_NOTE = 1638;
 /**
- * Staff of fire, Amulet of glory(4), Wizard boots and Black robe. Kolodion refuses only the armour categories, and these have none
- * (can_enter_mage_arena). The boots and the robe add 7 to the magic attack bonus.
+ * Staff of fire, Amulet of glory(4) and Blue wizard hat. Kolodion refuses only the armour categories, and these have none
+ * (can_enter_mage_arena).
  */
-const ARENA_WEAR: readonly number[] = [ITEM_IDS.staff_of_fire, 1712, 2579, 581];
+const ARENA_WEAR: readonly number[] = [ITEM_IDS.staff_of_fire, 1712, 579];
 const DUELING_RING_IDS: readonly number[] = [2552, 2554];
 const PRAYER_POTION_IDS: readonly number[] = [2434, 139, 141, 143];
 /** The ticks from a spell to the next packet that the server takes: enchant.rs2 and low alchemy delay by 1, high alchemy by 3 (alchemy.rs2). */
@@ -200,40 +200,48 @@ async function castWalk(spec: Session, caster: Caster, points: readonly PathTile
  await walkPath(walker, [{ ...goal, tol: 1 }], { maxTicks: Math.max(10, deadline - spec.tick()) });
 }
 
+/** The base level that a drink lifts to the 7 of the sapphire enchant. */
+const FIRST_BASE = 5;
+
 /**
- * A Wizard's mind bomb opens Confuse at Magic 1, and two casts of it give Magic 7. A creature takes it once, so the second one goes to
- * another. The targets stand some tiles off, because a hit from them closes the menu of the ring of dueling.
+ * A Wizard's mind bomb opens Confuse at Magic 1. One cast of it and one Wind Strike give Magic 5. When the creature hits back, the server
+ * refuses a spell on another one, so both spells go to the same one. A spell holds the next spell for 5 ticks, but not a bone. The target
+ * stands some tiles off, because a hit from it closes the menu of the ring of dueling.
  */
-async function confuseToLevel7(spec: Session, deadline: number): Promise<void> {
+async function firstLevels(spec: Session, deadline: number): Promise<void> {
  const confuse = componentId('magic:confuse');
  const strike = componentId('magic:wind_strike');
- const first = { index: -1 };
  let target = -1;
- let since = 0;
+ let xp = 0;
+ let castAt = -99;
+ let buryAt = -99;
  while (spec.tick() < deadline) {
-  if (skillLevel(spec, 'Magic') >= 7) return;
-  if (first.index < 0 && skillXp(spec, 'Magic') > 0) { first.index = target; target = -1; since = spec.tick(); }
-  const drink = boosted(spec) < 3 ? magicDrink(pack(spec), skillLevel(spec, 'Magic')) : undefined;
+  if (skillLevel(spec, 'Magic') >= FIRST_BASE) return;
+  const now = skillXp(spec, 'Magic');
+  if (now > xp) { xp = now; castAt = spec.tick() - 1; }
+  const drink = xp === 0 && boosted(spec) < 3 ? magicDrink(pack(spec), skillLevel(spec, 'Magic')) : undefined;
+  const bone = pack(spec).find(i => i.id === ITEM_IDS.dragon_bones);
   if (drink) {
    await spec.direct({ type: 'useInventoryItem', slot: drink.item.slot, optionIndex: 1, reason: 'SDK' });
-  } else {
+  } else if (bone && spec.tick() - castAt < 3) {
+   if (spec.tick() - buryAt >= 2) {
+    buryAt = spec.tick();
+    if (spec.sdk.getState()?.dialog?.isOpen) await spec.direct({ type: 'closeModal', reason: 'SDK' });
+    await spec.direct({ type: 'useInventoryItem', slot: bone.slot, optionIndex: 1, reason: 'SDK' });
+   }
+  } else if (spec.tick() - buryAt >= 2) {
    const near = spec.sdk.getNearbyNpcs()
     .filter(n => n.distance <= 9 && n.reachable !== false && n.optionsWithIndex.some(o => /^attack$/i.test(o.text)) && /^(chicken|rat|giant rat|spider|giant spider|goblin|imp|man|woman)$/i.test(n.name))
-    .sort((a, b) => b.distance - a.distance);
-   // When the first creature hits back, the server refuses a spell on another one ("I'm already under attack"), so Wind Strike goes to
-   // the first one. A spell holds the next one for 5 ticks.
-   const second = first.index >= 0 && spec.tick() - since > 7;
-   const npc = second || boosted(spec) < 3
-    ? near.find(n => n.index === first.index) ?? near.at(-1)
-    : near.find(n => n.index === target) ?? near.find(n => n.index !== first.index);
+    .sort((x, y) => y.distance - x.distance);
+   const npc = near.find(n => n.index === target) ?? near[0];
    if (npc) {
-    if (!second) target = npc.index;
-    await spec.direct({ type: 'spellOnNpc', npcIndex: npc.index, spellComponent: second || boosted(spec) < 3 ? strike : confuse, reason: 'SDK' });
+    target = npc.index;
+    await spec.direct({ type: 'spellOnNpc', npcIndex: npc.index, spellComponent: xp > 0 || boosted(spec) < 3 ? strike : confuse, reason: 'SDK' });
    }
   }
   await waitTicks(spec, 1);
  }
- throw Error('confuseToLevel7 exceeded cap');
+ throw Error('firstLevels exceeded cap');
 }
 
 /**
@@ -484,7 +492,7 @@ export async function runMageExternal(
  logPhase(spec, start, 'mage_trade');
  await Promise.all(pack(spec).filter(i => ARENA_WEAR.includes(i.id)).map(i => spec.direct({ type: 'useInventoryItem', slot: i.slot, optionIndex: 2, reason: 'SDK' })));
  await waitTicks(spec, 1);
- await confuseToLevel7(spec, deadline);
+ await firstLevels(spec, deadline);
  logPhase(spec, start, `mage_bones lvl=${skillLevel(spec, 'Magic')} pray=${skillLevel(spec, 'Prayer')} worn=${spec.sdk.getState()?.equipment?.length}`);
  await ringToCastleWars(spec, deadline);
  await buryBones(spec, deadline, 2);
