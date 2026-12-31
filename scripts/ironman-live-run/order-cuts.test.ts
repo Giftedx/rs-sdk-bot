@@ -195,9 +195,9 @@ describe('the cuts of an account order', () => {
     });
 
     test('quest-herbs gives each hunt the herbs that its row and the later rows take', () => {
-        const order = loadIronmanAccountOrder('NextSafe')!, own = loadIronmanAccountCuts('NextSafe');
+        const order = loadIronmanAccountOrder('NextSafe')!, on = loadIronmanAccountCuts('NextSafe'), own = on.filter(cut => cut !== 'quest-herbs');
         const reserves = (row: string, cuts: string[]) => (planRowSpec(row, order, cuts) as { steps: RowStep[] }).steps.map(s => parseStep(s.text).env.HERB_RESERVE);
-        const all = '249:3,251:1,255:1,257:2', on = [...own, 'quest-herbs'];
+        const all = '249:3,251:1,255:1,257:2';
         expect(reserves('heroes-quest', on).filter(Boolean)).toEqual([all, all]);
         expect(reserves('qp-frem-ikov-misc', on).filter(Boolean)).toEqual([all]);
         expect(reserves('ranged-dragons', on).filter(Boolean)).toEqual([all]);
@@ -1003,7 +1003,7 @@ describe('the cuts of an account order', () => {
                 // No whole route of the next order has the late quests after The Golem and their stock of coins.
                 // sarim-shops was measured with full shelves only (hosted run 52666839645: Betty was too dear on each live shelf).
                 // NextSafe makes a batch at the Law altar in front of the last quests when the laws of Lundail and Tutab do not reach them.
-                expect(cuts[name]).toEqual([...cuts[run]!.filter(cut => !['sarim-shops', 'late-stock', 'between-a-rock', 'ghosts-ahoy', 'mountain-daughter', 'law-batch', 'desert-treasure'].includes(cut)), 'favour-runecraft', 'tutab-laws', ...(name === 'NextSafe' ? ['river-reserve'] : []), 'feud-coins', 'quest-again', 'late-casts', 'nature-wait', 'troll-meals', 'horror-meals', 'slayer-scimitar', 'edge-gap', 'toad-legs-pass', 'monk-robes', 'knight-food', 'steel-scimitar', ...(name === 'NextSafe' ? ['late-supplies'] : []), 'hunt-arrows', ...(name === 'NextSafe' ? ['ecto-bones', 'law-batch', 'camp-babies', 'gnome-mine'] : [])]);
+                expect(cuts[name]).toEqual([...cuts[run]!.filter(cut => !['sarim-shops', 'late-stock', 'between-a-rock', 'ghosts-ahoy', 'mountain-daughter', 'law-batch', 'desert-treasure'].includes(cut)), 'favour-runecraft', 'tutab-laws', ...(name === 'NextSafe' ? ['river-reserve'] : []), 'feud-coins', 'quest-again', 'late-casts', 'nature-wait', 'troll-meals', 'horror-meals', 'slayer-scimitar', 'edge-gap', 'toad-legs-pass', 'monk-robes', 'knight-food', 'steel-scimitar', ...(name === 'NextSafe' ? ['late-supplies'] : []), 'hunt-arrows', ...(name === 'NextSafe' ? ['ecto-bones', 'law-batch', 'camp-babies', 'gnome-mine', 'quest-herbs'] : [])]);
             }
         });
 
