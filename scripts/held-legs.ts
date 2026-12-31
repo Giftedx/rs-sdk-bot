@@ -9,6 +9,8 @@ import { holdSessionPrayer } from '../packages/core/src/prayer-guard';
 import { holdSessionEater } from '../packages/core/src/sustain';
 import type { Session } from '../packages/core/src/inprocess';
 import { indentWriter } from '../packages/core/src/run-child';
+import { leaveCombat } from '../packages/core/src/combat-leave';
+import { rsPathLength } from '../packages/core/src/world';
 import { tickWaits } from '../packages/core/src/tick-stream';
 import { waitTicks } from '../packages/core/src/ticks';
 import { executionContext } from '../vendor/rs-sdk/sdk/execution-context';
@@ -61,6 +63,12 @@ export function holdAccount(account: string, o: { danger?: (s: Session) => Dange
             try {
                 while (here()) {
                     if (await logoutSession(real).catch(() => null) === 'logged-out') { if (alive()) fled = why; return; }
+                    if (!here()) break;
+                    // A monster that hits the account holds the logout. A safe tile past the line is no way out.
+                    const length = await rsPathLength();
+                    const south = (a: Parameters<typeof length>[0], b: Parameters<typeof length>[1]) => b.z > why.line - 6 ? null : length(a, b, [], 1);
+                    const quiet = await executionContext.exit(() => leaveCombat(real, { walkTicks: 40, quietTicks: 25, pathLength: south })).catch(() => null);
+                    console.log(`HELD_QUIET ${JSON.stringify(quiet)} hp=${life()?.hp}`);
                     if (here()) await Promise.race([waitTicks(real, 1), real.ended]);
                 }
             } finally { tickWaits.active--; }
