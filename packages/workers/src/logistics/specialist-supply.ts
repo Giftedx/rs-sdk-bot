@@ -1585,9 +1585,11 @@ export async function runSpecialistServe(args: readonly string[], env: Record<st
     // This holder walks to the next trade while the clock of the specialist runs.
     if (plan.legs.length > 1) {
         const trips = plan.legs.flatMap((leg, i) => i ? [[plan.legs[i - 1]!.handoff, leg.bank] as const, [leg.bank, leg.handoff] as const] : [[leg.handoff, leg.bank] as const]);
-        await warmRoutePlans(trips);
+        // A holder can be a new account, and then the planner walks round more monsters.
+        const low = { hitpoints: 10, combatLevel: 3 };
+        await warmRoutePlans(trips, [], low);
         // The kit has a ring of dueling, and the planner then compares its teleports too.
-        await warmRoutePlans(trips, ['ring_of_dueling_8']);
+        await warmRoutePlans(trips, ['ring_of_dueling_8'], low);
     }
     const s = await openBot(holder);
     const stop = () => stopFile();

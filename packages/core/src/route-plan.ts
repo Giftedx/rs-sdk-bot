@@ -310,11 +310,13 @@ const WARM_TRIPS: readonly (readonly [Tile, Tile])[] = WARM_HUBS.flatMap(to => W
 /**
  * Plans walks before the login, while no clock runs. The first plan of a process starts the route finder and measures each
  * leg on the ground. That takes 0.4 to 1.6 s, up to 4 ticks. The finder keeps the measured legs, so a later plan takes about
- * 0.05 s. `items`: teleport items in the pack, which open other legs, as fewer coins for the fares do. It also stays for the breaks of a long run (WORKER_IDLE_MS is 30 s).
+ * 0.05 s. `items`: teleport items in the pack, which open other legs, as fewer coins for the fares do. `who`: the planner
+ * closes the ground of the monsters that can kill the account, so each group of levels has other legs. It also stays for the breaks of a long run (WORKER_IDLE_MS is 30 s).
  */
-export async function warmRoutePlans(trips: readonly (readonly [Tile, Tile])[] = WARM_TRIPS, items: readonly string[] = [], coins = 60_000): Promise<void> {
+export async function warmRoutePlans(trips: readonly (readonly [Tile, Tile])[] = WARM_TRIPS, items: readonly string[] = [], who: { hitpoints?: number; combatLevel?: number; coins?: number } = {}): Promise<void> {
     process.env.ROUTE_WORKER_IDLE_MS ??= '600000';
-    const acct: Account = { skills: { Magic: 60 }, varps: {}, items: [...items], coins };
+    const { hitpoints = 90, combatLevel = 120, coins = 60_000 } = who;
+    const acct: Account = { skills: { magic: 60, prayer: 90, hitpoints }, combatLevel, varps: {}, items: [...items], coins };
     const started = performance.now();
     setRouteWarming(true);
     try {
