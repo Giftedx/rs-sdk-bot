@@ -177,7 +177,7 @@ export const MAXED_LEGS: readonly Leg[] = [
     { name: 'knight-pack', cap: 320, play: knightPackLeg },
     worker('knights', 'scripts/aio-skiller.ts', ['thieving', 'knights', 'TARGET_LEVEL=99', 'TICKS=6000', 'STUN_RELOG=0', 'STUN_SUPERHEAT_IRON=to80']),
     { name: 'charge', cap: 1_600, play: (s, stop, cap) => chargeLeg(s, stop, s.tick() + cap, banked => chargePack(s.sdk.getSkillXp('Magic') ?? 0, banked(BLOOD_RUNE))) },
-    quest('desertrescue', { TOURIST_TRAP_PICKS: 'agility,agility', TOURIST_TRAP_STRENGTH: '1' }),
+    quest('desertrescue', { TOURIST_TRAP_PICKS: 'agility,agility', TOURIST_TRAP_STRENGTH: '1', QUEST_MEALS: '6' }),
     quest('waterfall'),
     worker('mine', 'scripts/route/zoo-iron.ts', ['99']),
     { name: 'fish', cap: 4_500, play: async (s, stop, cap) => JSON.stringify(await seaSlugAndFly(s, stop, cap, 800)) },
