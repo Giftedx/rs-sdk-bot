@@ -739,6 +739,7 @@ export async function rubRingOfDueling(
     };
     // A hit closes the menu. The wait changes with each try, so that the tries leave the rhythm of an attacker.
     let tries = 0;
+    let rubs = 0;
     while (!stop() && s.tick() < deadline) {
         if (arrived()) return;
         const loopTick = s.tick();
@@ -762,7 +763,7 @@ export async function rubRingOfDueling(
                 if (s.tick() <= loopTick) return false;
                 const curD: any = s.sdk.getDialog();
                 return !!curD?.isOpen && !curD.isWaiting && (curD.options ?? []).some((o: any) => optionRe.test(o.text ?? ''));
-            }, { timeoutTicks: 4 });
+            }, { timeoutTicks: 4 + (rubs++ % 3) });
         }
         if (!arrived() && !stop() && s.tick() === loopTick) {
             await waitTicks(s, 1);

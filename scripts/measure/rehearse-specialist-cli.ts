@@ -648,7 +648,7 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
                 inventory: expandKitToSave(getLogisticsKits().resolveSupplierKitPlan('magic-bank').legs[0]!.kit),
             }),
         }],
-        planTicks: 1130,
+        planTicks: 1110,
         planSource: 'hosted-bench skiller:magic:specialist 1122/1112/1090t with seven suppliers (<=1297t vs #1 1324t)',
         targetCap: 1297,
     },

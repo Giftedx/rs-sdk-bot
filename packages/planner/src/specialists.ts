@@ -594,7 +594,7 @@ export const SPECIALIST_SPECS: readonly SpecialistSpec[] = [
         variant: 'solo',
         script: 'scripts/magic-specialist.ts',
         defaultEnv: MAGIC_BANK_ENV,
-        planTicks: 1130,
+        planTicks: 1110,
         weight: 1.0,
         defaultStagingHolder: null,
         requiredSupplies: [
