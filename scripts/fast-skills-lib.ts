@@ -379,6 +379,15 @@ export async function waitNearPlayer(
  throw Error(`helper ${mover.name} failed to reach ${target.name}`);
 }
 
+const CRAFT_DELAY_TICKS = 4;
+
+/** Waits until a trade request counts again after an altar click at `clickTick`. The server crafts one tick after the
+ * click and refuses input for 4 ticks. A level window stays open: the next trade request closes it. */
+export async function waitCraftDelay(s: Session, clickTick: number): Promise<void> {
+ const left = clickTick + 1 + CRAFT_DELAY_TICKS - s.tick();
+ if (left > 0) await waitTicks(s, left);
+}
+
 export type ClaimGate = { wait(): Promise<void>; release(): void };
 
 export function createClaimGate(): ClaimGate {
@@ -541,8 +550,10 @@ export async function burstTradeInner(spec: Session, helper: Session, opts: Burs
    sawConfirm = true;
    const helperConfirmingNow = ht.isOpen && ht.screen === 'confirm' && !ht.myAccepted;
    const specNeedsConfirm = st.isOpen && st.screen === 'confirm' && !st.myAccepted;
-   if (opts.confirmOverlapOnHelper && !specNeedsConfirm && st.myAccepted && helperConfirmingNow && opts.onConfirmSend) {
-    // Helper entered World.playerLoop first: send helper's confirm synchronously before spec's post-trade op.
+   if (!specNeedsConfirm && st.myAccepted && helperConfirmingNow && opts.onConfirmSend) {
+    // The accept and the confirm of the spec both counted in one tick, so the server reads the helper first. The
+    // helper confirms in this tick, and the spec's click after it finds the goods in the pack. If the order changes
+    // in this tick, the click closes the trade and the loop asks again.
     await helper.direct({ type: 'clickComponent', componentId: TRADE_CONFIRM_ACCEPT, reason: 'SDK' });
     await opts.onConfirmSend();
    } else {
