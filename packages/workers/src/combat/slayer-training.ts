@@ -2,6 +2,7 @@
 // The master and gem dialogues expose the assignment. The two permanent Slayer varps do not transmit.
 import { shelfClock } from '../../../core/src/shop-memory';
 import { accountOf, finish, getWorld, isRelogEnded, openBot, relogAllowed, relogSession, sessionDied } from '../../../core/src/bot';
+import { PRAYER_ALTARS } from '../../../core/src/altar-catalog';
 import { ensureBankOpen, findNearestBank } from '../../../core/src/bank-trip';
 import { inWilderness } from '../../../core/src/danger';
 import { depositPack } from '../../../core/src/deposit';
@@ -1864,7 +1865,7 @@ async function topUpSlayerPrayer(s: Session, walk: Walk, stop: () => boolean): P
     const p = s.sdk.getState()?.player;
     if (!p || inZanarisRealm(p) || !slayerTopUpDue(s.sdk.getState()?.prayers?.prayerPoints ?? 0, s.sdk.getSkill('Prayer')?.baseLevel ?? 1)) return;
     await rechargeSlayerPrayer(s, walk, stop, 'Slayer way to Chaeldar', {
-        recharge: (session, o) => rechargeCombatAltarIfLow(session, { ...o, maxCost: SLAYER_TOP_UP_COST }),
+        recharge: (session, o) => rechargeCombatAltarIfLow(session, { ...o, maxCost: SLAYER_TOP_UP_COST, altars: PRAYER_ALTARS.filter(a => a.name === 'Lumbridge Church Altar') }),
     });
 }
 
