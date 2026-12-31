@@ -175,6 +175,69 @@ const GUIDE_TICKS = 30;
 /** The page count of a talk that ends with a thug who follows. A refusal has two pages. */
 const LURE_PAGES = 3;
 
+/** The talk that makes an npc follow. A quarter of the bandits and the Menaphites refuse (blackjack.rs2), and the talk begins again. */
+class Lure {
+    /** The npc who follows. */
+    following: number | undefined;
+    private followed = -99;
+    private clicked = -99;
+    private pages = 0;
+    private lostAt = -1;
+    constructor(private readonly s: Session, private readonly now: () => number, private readonly say: (text: string) => void, private readonly onClick: () => void = () => {}) {}
+    /** True while this npc follows. Else the talk goes on. */
+    lead(n: Npc, lastBlow = -99): boolean {
+        const { s } = this, dialog = s.sdk.getDialog() as any, p = s.sdk.getState()!.player!;
+        if (dialog?.isOpen) {
+            if (!dialog.isWaiting) { this.pages++; void s.direct({ type: 'clickDialogOption', optionIndex: 0, reason: 'SDK' }); }
+            return false;
+        }
+        if (this.pages > 0) {
+            this.following = this.pages >= LURE_PAGES ? n.index : undefined;
+            this.followed = this.now();
+            this.pages = 0; this.clicked = -99; this.lostAt = -1;
+            this.say(`lure ${n.index} ${this.following === undefined ? 'refused' : 'follows'}`);
+        }
+        // A blow ends the walk behind the leader.
+        if (this.following === n.index && lastBlow > this.followed) this.following = undefined;
+        if (this.following === n.index) {
+            if (far(npcTile(n), at(p.worldX, p.worldZ)) <= 6) this.lostAt = -1;
+            else if (this.lostAt < 0) this.lostAt = s.tick();
+            else if (s.tick() - this.lostAt > 14) { this.following = undefined; this.say(`lost ${n.index}`); }
+            if (this.following !== undefined) return true;
+        }
+        if (s.tick() - this.clicked >= 8) {
+            this.clicked = s.tick(); this.onClick();
+            const op = n.optionsWithIndex.find(o => /^lure$/i.test(o.text));
+            if (op) void s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: op.opIndex, reason: 'SDK' });
+        }
+        return false;
+    }
+}
+
+/** The street of the bandits from north to south, and the place in the npc list of the one who can come along it. He follows no leader who is more than 10 tiles from his spawn. */
+const BANDIT_WAY: readonly Tile[] = [at(3356, 2995), at(3356, 2991), at(3356, 2987), at(3355, 2985)];
+const SOUTH_BANDIT = 33;
+/** Leads a bandit south, so that the thief has a shorter way to his two talks with one. `at` gives the tile of that bandit. */
+export function leadBanditSouth(s: Session): { at: () => Tile | undefined; stop: () => void } {
+    let base: number | undefined, mine: number | undefined, tile: Tile | undefined, moved = -99;
+    const lure = new Lure(s, () => s.tick(), text => { if (TRACE) console.log(`GUIDE t=${s.tick()} ${text}`); });
+    const off = s.onTick(() => {
+        const state = s.sdk.getState() as any;
+        if (!state?.player) return;
+        const me = at(state.player.worldX, state.player.worldZ), seen = (state.nearbyNpcs as Npc[]).filter(n => BANDIT_DEN.npc.test(n.name));
+        const walk = (t: Tile) => { if (far(me, t) > 0 && s.tick() - moved >= 2) { moved = s.tick(); void s.direct({ type: 'walkTo', x: t.x, z: t.z, running: true, reason: 'SDK' }); } };
+        base ??= townBase(state.nearbyNpcs);
+        mine ??= base === undefined ? undefined : base + SOUTH_BANDIT;
+        const n = seen.find(x => x.index === mine);
+        tile = n && lure.following === n.index ? npcTile(n) : undefined;
+        if (!n) { walk(BANDIT_WAY[0]!); return; }
+        if (!lure.lead(n) || far(npcTile(n), me) > 2) return;
+        const next = BANDIT_WAY.find(w => w.z < npcTile(n).z - 1);
+        if (next) walk(next);
+    });
+    return { at: () => tile, stop: off };
+}
+
 export interface KnockoutStats { blows: number; glances: number; seen: number; lures: number; evicted: number; picks: number; stuns: number; meals: number }
 
 /** The helpers: 0 and 1 lure a thug each, 2 moves the curtain, 3 the inner one, the last one leads a thug too many out, and all of them strike. */
@@ -276,8 +339,8 @@ export class KnockoutCrew {
 
     private helper(s: Session, i: number): () => void {
         const { den, sleep } = this, evictor = this.helpers.length - 1;
-        let lastMessage = -1, struck: number | undefined, following: number | undefined, lureAt = -99, pages = 0, lostAt = -1, moved = -99;
-        let stuck = 0, stop = 0, waited = 0, ledAt = -99, ate = -99, stunned = -99, outAt = -99, followed = -99, shown = '';
+        let lastMessage = -1, struck: number | undefined, moved = -99;
+        let stuck = 0, stop = 0, waited = 0, ledAt = -99, ate = -99, stunned = -99, outAt = -99, shown = '';
         const st = () => s.sdk.getState() as any;
         const thugsSeen = (): Npc[] => (st()?.nearbyNpcs ?? []).filter((n: Npc) => den.npc.test(n.name));
         const me = (): Tile => ({ x: st().player.worldX, z: st().player.worldZ });
@@ -303,31 +366,8 @@ export class KnockoutCrew {
         const inRoom = (t: Tile): boolean => inDen(den, t) || (!!den.inner && far(t, den.inner) === 0 && curtain(den.inner)?.id === CURTAIN_OPEN);
         const inBack = (t: Tile): boolean => !!den.back && inBox(t, den.back.min, den.back.max) && !inRoom(t);
         const say = (text: string) => this.note(`t=${this.now(s)} h${i} ${text}`);
-
-        /** True while this thug follows. Else the talk goes on. */
-        const lured = (n: Npc): boolean => {
-            const dialog = s.sdk.getDialog() as any;
-            if (dialog?.isOpen) {
-                if (!dialog.isWaiting) { pages++; void s.direct({ type: 'clickDialogOption', optionIndex: 0, reason: 'SDK' }); }
-                return false;
-            }
-            if (pages > 0) {
-                following = pages >= LURE_PAGES ? n.index : undefined;
-                followed = this.now(s);
-                pages = 0; lureAt = -99; lostAt = -1;
-                say(`lure ${n.index} ${following === undefined ? 'refused' : 'follows'}`);
-            }
-            // A blow ends the walk behind the leader.
-            if (following === n.index && (sleep.lastBlow(n.index) ?? -99) > followed) following = undefined;
-            if (following === n.index) {
-                if (far(npcTile(n), me()) <= 6) lostAt = -1;
-                else if (lostAt < 0) lostAt = s.tick();
-                else if (s.tick() - lostAt > 14) { following = undefined; say(`lost ${n.index}`); }
-                if (following !== undefined) return true;
-            }
-            if (s.tick() - lureAt >= 8) { lureAt = s.tick(); this.stats.lures++; click(n, /^lure$/i); }
-            return false;
-        };
+        const lure = new Lure(s, () => this.now(s), say, () => { this.stats.lures++; });
+        const lured = (n: Npc): boolean => lure.lead(n, sleep.lastBlow(n.index));
 
         /** Leader `slot` finds a thug in the street and leads him into the house. */
         const fetch = (slot: 0 | 1): void => {
@@ -358,7 +398,7 @@ export class KnockoutCrew {
                 if (stuck > 0 && this.toCurtain(from) > 2) {
                     const others = (st().nearbyNpcs as Npc[]).filter(n => n.index !== mine!.index).map(npcTile), left = this.toCurtain(from);
                     const to = leadStep(from, me(), n => this.toCurtain(n) <= Math.max(1, left - 2), this.street(others), this.street(), 5)?.to ?? from;
-                    if (--stuck === 0) { this.caught.set(mine.index, this.now(s) + 100); this.thugs[slot] = undefined; following = undefined; say(`${mine.index} stays caught`); }
+                    if (--stuck === 0) { this.caught.set(mine.index, this.now(s) + 100); this.thugs[slot] = undefined; lure.following = undefined; say(`${mine.index} stays caught`); }
                     if (far(me(), to) > 0) { moved = s.tick(); void s.direct({ type: 'walkTo', x: to.x, z: to.z, running: true, reason: 'SDK' }); }
                     return;
                 }
@@ -430,13 +470,13 @@ export class KnockoutCrew {
                 const n = seen.find(x => x.index === this.evict);
                 if (!n || !inDen(den, npcTile(n)) && far(npcTile(n), den.curtain) >= 2) {
                     this.evict = undefined; this.evicting = false; this.stats.evicted++; this.leading[1] = false;
-                    if (i === evictor) following = undefined;
+                    if (i === evictor) lure.following = undefined;
                     return;
                 }
                 // He was outside when the thug came in, or the thug does not come after him.
-                if (following !== n.index) outAt = s.tick();
-                else if (inDen(den, npcTile(n)) && s.tick() - outAt > LEAD_TICKS) following = undefined;
-                if (inDen(den, npcTile(n)) && !inDen(den, me()) && following !== n.index) {
+                if (lure.following !== n.index) outAt = s.tick();
+                else if (inDen(den, npcTile(n)) && s.tick() - outAt > LEAD_TICKS) lure.following = undefined;
+                if (inDen(den, npcTile(n)) && !inDen(den, me()) && lure.following !== n.index) {
                     if (far(me(), den.curtain) > 8) { walk(den.approach[0]!); return; }
                      this.evicting = true;
                     if (!isShut()) walk(den.within); else pull(den.curtain, 'open');
@@ -454,9 +494,9 @@ export class KnockoutCrew {
             // The first one has to lie where nobody in the street sees him before the second one comes in: his leader takes him back there.
             const shift = this.evict === undefined && !inside(b) && this.leading[1] && this.go === undefined && inside(a) && !this.hides(tileOf(a)!);
             if (i === 0 && inside(a) && !inside(b) && inDen(den, me())) {
-                if (following === a && this.leading[0]) {
+                if (lure.following === a && this.leading[0]) {
                     if (far(me(), den.deep[0]) > 0) walk(den.deep[0]);
-                    else if (this.hides(tileOf(a)!) || s.tick() - ledAt > LEAD_TICKS) { this.leading[0] = false; following = undefined; }
+                    else if (this.hides(tileOf(a)!) || s.tick() - ledAt > LEAD_TICKS) { this.leading[0] = false; lure.following = undefined; }
                     if (this.leading[0]) return;
                 } else if (shift && sleep.awake(a!, next)) {
                     if (lured(seen.find(x => x.index === a)!)) { this.leading[0] = true; ledAt = s.tick(); walk(den.deep[0]); }

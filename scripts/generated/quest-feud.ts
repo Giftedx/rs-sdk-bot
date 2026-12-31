@@ -57,7 +57,7 @@ const BLADE = /scimitar|dagger|sword|whip|axe|mace|maul|spear/i;
 const PROTECT_FROM_MELEE = 14;
 
 /** FEUD_ON_ARRIVAL runs once where the desert way passes the house of the bandits. A thief empties their pockets there before the town part. */
-const handoff = globalThis as { QUEST_SCRIPT_ID?: string; QUEST_SESSION?: Session; FEUD_ON_ARRIVAL?: () => Promise<void> };
+const handoff = globalThis as { QUEST_SCRIPT_ID?: string; QUEST_SESSION?: Session; FEUD_ON_ARRIVAL?: () => Promise<void>; FEUD_BANDIT?: () => { x: number; z: number } | undefined };
 const prevQuestId = handoff.QUEST_SCRIPT_ID;
 handoff.QUEST_SCRIPT_ID = 'quest-feud';
 // A thief can have 10 hitpoints, and the line of the later fights would make it eat all its food.
@@ -201,6 +201,8 @@ try {
     };
 
     const operator = (label: string, ok: () => boolean, pats: RegExp[] = []) => talk(label, NPC.operator, OPERATOR, pats, ok);
+    /** Beside the bandit whom a helper leads (FEUD_BANDIT), else beside the nearest one. */
+    const bandit = (): Spot => { const led = handoff.FEUD_BANDIT?.(); return led ? { ...led, tol: 1 } : openBandit(npcs(NPC.bandit)); };
     /** A villager of this look (0: any), walking his town to find one. */
     const findVillager = async (look = 0) => {
         for (const at of [undefined, ...VILLAGERS]) {
@@ -351,11 +353,11 @@ try {
             await charmKit();
         },
         'ask menaphite': () => talk('ask a Menaphite', NPC.thug, openThug(npcs(NPC.thug), THUG), [], () => (state().asked & 2) > 0 || stage() > 2),
-        'ask bandit': () => talk('ask a bandit', NPC.bandit, openBandit(npcs(NPC.bandit)), [], () => stage() > 2),
+        'ask bandit': () => talk('ask a bandit', NPC.bandit, bandit(), [], () => stage() > 2),
         camels: () => talk('camel man', NPC.camel, CAMEL_MAN, [/^Are those camels around the side/i, /^What price do you want/i, /^Would 500 gold/i], () => stage() > 3),
         // Its own label: the recorded clicks of 'camel man' (talk-plans.json) buy the camels, and here they answer "I decided to get rid of the camels".
         'lost receipt': () => talk('camel man, lost receipt', NPC.camel, CAMEL_MAN, [/I've lost the receipt/i], () => held(I.receipt) > 0),
-        'receipt bandit': () => talk('receipt for the bandits', NPC.bandit, openBandit(npcs(NPC.bandit)), [], () => (state().paid & 1) > 0 || stage() > 4),
+        'receipt bandit': () => talk('receipt for the bandits', NPC.bandit, bandit(), [], () => (state().paid & 1) > 0 || stage() > 4),
         'receipt menaphite': async () => { await pour(); await operator('receipt for the Menaphites', () => stage() > 4, [/^Yes, of course, those bandits/i]); },
         join: async () => { await operator('join', () => stage() > 5, [/^Yes, of course, those bandits/i]); await snake(); await dung(); },
         'first pocket': () => pocket('first pocket', 0, () => stage() > 6),

@@ -11,7 +11,7 @@ import {
     closeWithin, drinkEnergyIfLow, dropTutorialJunk, finish, logoutSession, OBJ_COINS, OBJ_DUELING_8, OBJ_SHARK, openBot, receiveTradeFast, RING_OF_DUELING_IDS,
     rubTeleport, settleHelper, skipTutorialFast, startHelperTradeArm, waitTicks,
 } from './gathering-specialist-lib';
-import { BANDIT_DEN, KnockoutCrew, MENAPHITE_DEN, passCurtain, pickSleepers, type Den } from './thieving-knockout-lib';
+import { BANDIT_DEN, KnockoutCrew, leadBanditSouth, MENAPHITE_DEN, passCurtain, pickSleepers, type Den } from './thieving-knockout-lib';
 import { completeTotem } from './generated/quest-totem';
 import { openQuest } from './generated/quest-lib';
 import { MarketWatch, stealMarket } from './thieving-market-lib';
@@ -27,7 +27,7 @@ const DEPOT_TO_MARKET: [number, number, number][] = [[2648, 3274, 2], [2656, 327
 const TRACE = process.env.KNOCKOUT_TRACE === '1' || process.argv.includes('KNOCKOUT_TRACE=1');
 const LEVEL_TOTEM = 21, LEVEL_THUGS = 65;
 /** The variable of The Feud: its stage is in the lowest five bits, and from this one on the thief talks with no thug any more (their receipt goes to the Operator). */
-const FEUD_VARP = 435, FEUD_ASKED = 3;
+const FEUD_VARP = 435, FEUD_ASKED = 3, FEUD_PAID = 5;
 /** The logged-in ticks that the board adds for one relog. */
 const RELOG_TICKS = 6;
 
@@ -194,18 +194,18 @@ if (import.meta.main) {
         }
         check();
         // The fighters of the market are gone, so at most eight helpers are online at one time. The thugs go to sleep when the thief needs no talk with them.
-        const asked = () => (((main.client as unknown as { var?: number[] }).var?.[FEUD_VARP] ?? 0) & 31) >= FEUD_ASKED;
+        const feudStage = () => ((main.client as unknown as { var?: number[] }).var?.[FEUD_VARP] ?? 0) & 31;
         openBandits();
         const thugsIn = openCrew(MENAPHITE_DEN, thugs).then(async crew => {
             closeThugs = () => crew.retire(s => logoutSession(s));
-            await waitUntil(main, () => asked() || over, { timeoutTicks: cap });
+            await waitUntil(main, () => feudStage() >= FEUD_ASKED || over, { timeoutTicks: cap });
             crew.start();
             return crew;
         });
         // A failure shows at the await below.
         thugsIn.catch(() => {});
         // The quest keeps this session logged in and hands it back (quest-feud.ts, UNTIL=pockets).
-        const handoff = globalThis as { QUEST_SESSION?: Session; FEUD_ON_ARRIVAL?: () => Promise<void> };
+        const handoff = globalThis as { QUEST_SESSION?: Session; FEUD_ON_ARRIVAL?: () => Promise<void>; FEUD_BANDIT?: () => { x: number; z: number } | undefined };
         handoff.QUEST_SESSION = main;
         handoff.FEUD_ON_ARRIVAL = async () => {
             phase('desert');
@@ -216,7 +216,18 @@ if (import.meta.main) {
             await pickUntil(crew, LEVEL_THUGS);
             phase('bandits done');
             await passCurtain(main, crew, 'out');
-            void crew.retire(s => logoutSession(s)).catch(err => { console.log(`WARN bandit crew: ${String(err)}`); });
+            // One helper stays until the bandits have their receipt.
+            const guide = crew.helpers.at(-1)!;
+            void crew.retire(async s => {
+                if (s === guide) {
+                    const lead = leadBanditSouth(s);
+                    handoff.FEUD_BANDIT = lead.at;
+                    await waitUntil(main, () => feudStage() >= FEUD_PAID || over, { timeoutTicks: cap });
+                    lead.stop();
+                    handoff.FEUD_BANDIT = undefined;
+                }
+                await logoutSession(s);
+            }).catch(err => { console.log(`WARN bandit crew: ${String(err)}`); });
         };
         process.argv.push('UNTIL=pockets');
         await import('./generated/quest-feud');
