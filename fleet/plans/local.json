@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1798678066356,
+ "at": 1798678684556,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -494,6 +494,28 @@
    "enabled": false,
    "repeat": false,
    "goal": "kit holder for the Haggis specialist runs",
+   "role": "reserved"
+  },
+  {
+   "account": "Swordswallow",
+   "script": "scripts/aio-logistics.ts",
+   "args": [
+    "bank-all"
+   ],
+   "enabled": false,
+   "repeat": false,
+   "goal": "training target for the Haggis specialist runs",
+   "role": "reserved"
+  },
+  {
+   "account": "Spitroaster",
+   "script": "scripts/aio-logistics.ts",
+   "args": [
+    "bank-all"
+   ],
+   "enabled": false,
+   "repeat": false,
+   "goal": "training target for the Haggis specialist runs",
    "role": "reserved"
   }
  ],
