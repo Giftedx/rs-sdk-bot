@@ -1802,6 +1802,8 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
     'gnome-mine': {},
     // An account for the Ranged board alone: Hazeel Cult pays the arrows, and the rock crabs give the rest (extra:iron-crabs-full).
     'ranged-board': { rows: {
+        // The row after the crabs. The job of the account ends before it.
+        'knight-coins': row => ({ ...row, requires: [] }),
         waterfall: ({ coins: _, minLevel: _levels, ...row }) => row,
         'ranged-dragons': ({ minLevel: _levels, strict: _strict, setupTicks: _setup, ...row }) => ({ ...row, requires: [], train: { ...row.train!, xpPerTick: { ...row.train!.xpPerTick, floor: 125, realistic: 115 } } }),
     } },
