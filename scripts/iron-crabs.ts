@@ -97,7 +97,9 @@ if (import.meta.main) {
             hold ??= holdSessionPrayer(s.sdk);
             const prayers = st()?.prayers, points = prayers?.prayerPoints ?? 0;
             const on = STRENGTH_PRAYERS.find(p => prayers?.activePrayers?.[p.index])?.index;
-            const due = close && !shielding && points > 0 && swings.lastSwingTick() >= 0 && swings.cooldownRemaining(now) === 1;
+            // A hit shows one tick after its swing (player_melee.rs2: npc_queue), and an input counts in the next tick. So the button for the
+            // swing goes out 2 ticks before the tracker calls the weapon ready.
+            const due = close && !shielding && points > 0 && swings.lastSwingTick() >= 0 && swings.cooldownRemaining(now) === 2;
             const want = due ? swingPrayer(level(), goal, points, prayers?.prayerLevel ?? 1, bonus) : undefined;
             if (due && (want ?? -1) !== said) { said = want ?? -1; console.log(`CRAB_PRAYER ${said} tick=${elapsed()} level=${level()} points=${points} swings=${prayed}`); }
             const send = on ?? want;
