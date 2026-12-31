@@ -155,7 +155,7 @@ const WAY_LEVERS = [
 const LEVER_TICKS = 7;
 /** The players who hunt in the Wilderness and count at these levers too. Many strong players use Ardougne's bank or Lundail's shop, and
  *  they hunt nobody. */
-export const LEVER_HUNTERS: ReadonlySet<string> = new Set(['goondelf', 'ligma', 'sugma']);
+export const LEVER_HUNTERS: ReadonlySet<string> = new Set(['goondelf', 'ligma', 'sugma', 'goondalt']);
 /** The tile of `h` for the Lundail way: a hunter near a lever stands as many tiles beside its end as he must run to pull it. */
 export function throughLever(name: string, h: Mover): Mover {
     const lever = LEVER_HUNTERS.has(name.toLowerCase()) ? WAY_LEVERS.find(l => tileGap(h, l.from) <= l.within) : undefined;
