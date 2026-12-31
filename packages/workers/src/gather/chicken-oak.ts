@@ -6,16 +6,17 @@
 // - A tree click keeps an interaction, so the tick after it the player ends it with a use of one item on another.
 // - A chicken attacks each 4 ticks and its maximum hit is 0. Two chickens 2 ticks apart give one roll each 2 ticks.
 // - A chicken stays while the player is within 8 tiles of its spawn (NpcType maxrange 7).
+// - North of z 3439 one monster at a time can fight the player, so both chickens must swing from the multiway ground.
 import type { Session } from '../../../core/src/inprocess';
 import { RETALIATE_OFF, RETALIATE_ON } from '../../../core/src/retaliate';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 
 export type Tile = readonly [x: number, z: number];
 export const CHOP_STAND: Tile = [2648, 3436];
-/** A tile from which a punch reaches the chickens of the farm. */
-const TAG_STAND: Tile = [2651, 3439];
+/** A tile of the multiway ground from which a shortbow reaches the chickens of the farm. */
+const TAG_STAND: Tile = [2650, 3437];
 export const OAK: Tile = [2645, 3435];
-const SHORTBOW = 841, TINDERBOX = 590, OAK_LOGS = 1521;
+const SHORTBOW = 841, BRONZE_ARROWS = 882, TINDERBOX = 590, OAK_LOGS = 1521;
 
 const send = (s: Session, a: Record<string, unknown>) => s.direct({ ...a, reason: 'SDK' } as never);
 const walk = (s: Session, to: Tile) => send(s, { type: 'walkTo', x: to[0], z: to[1], running: true });
@@ -41,29 +42,41 @@ export function hitLog(s: Session) {
 }
 export type Hits = ReturnType<typeof hitLog>;
 
-/** One punch each at two chickens, then the tree with the bow and no arrows, so that nothing hurts them again. */
-export async function tagChickens(s: Session, hits: Hits, log: (l: string) => void = () => {}): Promise<number[]> {
+const mine = (target: number) => target >= 32768;
+
+/**
+ * One arrow each at two chickens from the ground where more than one monster can fight. The arrows then go back into the pack,
+ * so that nothing hurts the chickens again. Returns their indexes.
+ */
+export async function tagChickens(s: Session, log: (l: string) => void = () => {}): Promise<number[]> {
     await send(s, { type: 'clickComponent', componentId: RETALIATE_OFF });
     await walk(s, TAG_STAND);
-    await waitUntil(s, () => here(s)[0] === TAG_STAND[0] && here(s)[1] === TAG_STAND[1], { timeoutTicks: 20 });
+    await waitUntil(s, () => here(s)[0] === TAG_STAND[0] && here(s)[1] === TAG_STAND[1], { timeoutTicks: 40 });
+    const wield = async (id: number) => {
+        const item = s.sdk.getInventory().find(i => i.id === id);
+        if (item) await send(s, { type: 'useInventoryItem', slot: item.slot, optionIndex: item.optionsWithIndex!.find(o => /^wield$/i.test(o.text))!.opIndex });
+    };
+    const worn = () => s.sdk.getState()?.equipment.find(i => i?.id === BRONZE_ARROWS);
+    await wield(SHORTBOW);
     const tagged: number[] = [];
     for (let i = 0; i < 8 && tagged.length < 2; i++) {
-        const at = here(s);
-        const free = chickens(s).filter(n => !tagged.includes(n.index) && n.targetIndex < 0)
-            .sort((a, b) => Math.hypot(a.tileX! - at[0], a.tileZ! - at[1]) - Math.hypot(b.tileX! - at[0], b.tileZ! - at[1]))[0];
+        const free = chickens(s).filter(n => !tagged.includes(n.index) && n.targetIndex < 0).sort((a, b) => a.distance - b.distance)[0];
         if (!free) { await waitTicks(s, 2); continue; }
+        await wield(BRONZE_ARROWS);
+        await waitTicks(s, 1);
+        const before = worn()?.count ?? 0;
         await send(s, { type: 'interactNpc', npcIndex: free.index, optionIndex: free.optionsWithIndex.find(o => /^attack$/i.test(o.text))!.opIndex });
-        const answered = await waitUntil(s, () => { hits.read(); return hits.ticks.some(h => h.from === free.index); }, { timeoutTicks: 14 });
-        // More punches can kill it (3 Hitpoints), so the player steps at once.
+        await waitUntil(s, () => (worn()?.count ?? 0) < before, { timeoutTicks: 8 });
+        // More shots kill it (3 Hitpoints), so the player ends the attack at once and puts the arrows away.
         await walk(s, here(s));
+        const left = worn();
+        if (left) await send(s, { type: 'useEquipmentItem', slot: left.slot, optionIndex: 1 });
+        const answered = await waitUntil(s, () => chickens(s).some(n => n.index === free.index && mine(n.targetIndex)), { timeoutTicks: 6 });
         log(`tag ${free.index} at ${free.tileX},${free.tileZ} answered=${answered}`);
         if (answered) tagged.push(free.index);
     }
-    const bow = s.sdk.getInventory().find(i => i.id === SHORTBOW);
-    if (bow) await send(s, { type: 'useInventoryItem', slot: bow.slot, optionIndex: bow.optionsWithIndex!.find(o => /^wield$/i.test(o.text))!.opIndex });
     await send(s, { type: 'setCombatStyle', style: 1 });
     await send(s, { type: 'clickComponent', componentId: RETALIATE_ON });
-    await waitTicks(s, 1);
     return tagged;
 }
 
@@ -79,8 +92,10 @@ export type Flagged = (x: number, z: number, level: number, mask: number) => boo
 const X0 = 2638, X1 = 2662, Z0 = 3426, Z1 = 3450, W = X1 - X0 + 1, N = W * (Z1 - Z0 + 1);
 const idOf = (x: number, z: number) => (z - Z0) * W + x - X0;
 const tileOf = (i: number): Tile => [i % W + X0, Math.floor(i / W) + Z0];
-/** The tiles beside the oak (2645..2647 by 3435..3437). */
-const BESIDE_OAK: readonly Tile[] = [[2648, 3435], [2648, 3436], [2648, 3437], [2645, 3434], [2646, 3434], [2647, 3434], [2644, 3435], [2644, 3436], [2644, 3437]];
+/** The tiles on the east side of the oak (2645..2647 by 3435..3437): only there do all tiles beside the player lie in multiway ground. */
+const BESIDE_OAK: readonly Tile[] = [[2648, 3435], [2648, 3436], [2648, 3437]];
+/** maps/multiway.csv round the oak. A chicken that swings outside it, while another one fights the player, gives up. */
+export const isMulti = (x: number, z: number): boolean => x >= 2648 && z <= 3439;
 
 /** The step rule of a monster that follows the player (PathingEntity), with another monster as a wall. */
 export function theGrid(flagged: Flagged) {
@@ -139,6 +154,8 @@ export function planBeat(grid: Grid, from: Pair, limit = 400_000): Tile[] | unde
         if (seen.size > limit) return undefined;
         const a = grid.step(n.a, n.m, n.b), b = grid.step(n.b, n.m, a);
         const hitA = n.da === 0 && grid.beside(a, n.m), hitB = n.db === 0 && grid.beside(b, n.m);
+        // No swing from single-combat ground (npc_combat.rs2, npc_default_attack).
+        if ((hitA && !isMulti(...tileOf(a))) || (hitB && !isMulti(...tileOf(b)))) continue;
         const da = hitA ? 3 : Math.max(0, n.da - 1), db = hitB ? 3 : Math.max(0, n.db - 1);
         for (const m of [n.m, ...grid.near[n.m]!]) {
             if (span(m, home) > 7) continue;
@@ -164,10 +181,10 @@ export async function gather(s: Session, grid: Grid, hits: Hits, pair: readonly 
         const at = [tileOfNpc(npcs[0]), tileOfNpc(npcs[1])] as const, me = here(s);
         const due = last.map(h => (h === undefined || now - h > 8 ? 0 : Math.max(0, h + 4 - (now + 1)))) as [number, number];
         const path = planBeat(grid, { me, npcs: at, due });
-        if (t % 10 === 0 || (path && path.length === 1)) log(`gather me=${me} npcs=${at.join(' ')} due=${due} left=${path?.length ?? '-'}`);
+        if (t % 5 === 0 || (path && path.length === 1)) log(`gather me=${me} npcs=${at.join(' ')} due=${due} target=${npcs.map(n => n!.targetIndex)} last=${last.map(h => h === undefined ? '-' : now - h)} left=${path?.length ?? '-'}`);
         const gaps = last.every(h => h !== undefined && now - h < 4) && (Math.abs(last[0]! - last[1]!) % 4) === 2;
         if (path?.length === 1 && gaps) return s.tick() - begin;
-        const to = path?.[1] ?? (path ? me : CHOP_STAND);
+        const to = path?.[1] ?? (path ? me : TAG_STAND);
         if (to[0] !== me[0] || to[1] !== me[1]) await walk(s, to);
         else void clear(s);
         await waitTicks(s, 1);

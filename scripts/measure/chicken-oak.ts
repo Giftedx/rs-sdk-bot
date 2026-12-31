@@ -17,7 +17,7 @@ try {
     const start = s.tick(), hits = hitLog(s), log = (l: string) => console.log(`${s.tick() - start} ${l}`);
     initPathfinding();
     const grid = theGrid(isFlagged);
-    const pair = await tagChickens(s, hits, log);
+    const pair = await tagChickens(s, log);
     const led = await gather(s, grid, hits, pair, log);
     const setup = s.tick() - start, xp0 = s.sdk.getSkillXp('Woodcutting') ?? 0, from = s.tick(), seenHits = hits.ticks.length;
     let chop = 0, down = 0, swings = 0, logs = 0, xp = xp0;
