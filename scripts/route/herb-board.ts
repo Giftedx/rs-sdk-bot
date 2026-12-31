@@ -29,9 +29,9 @@ export const strikeFor = (magic: number, held: (id: number) => number) =>
 interface Prey { drop: number; npcs: readonly number[]; at: { x: number; z: number }; kite?: true; cast?: true }
 /** maps/m49_50.jm2 (rats), m47_51.jm2 (chickens and cows), m46_54.jm2 (bears): each stands beside the walk to Taverley. */
 export const MEATS: readonly Prey[] = [
-    { drop: 2134, npcs: [86, 87, 446], at: { x: 3197, z: 3205 } },
+    { drop: 2134, npcs: [86, 87, 446], at: { x: 3197, z: 3205 }, kite: true },
     { drop: 2138, npcs: [41, 1017], at: { x: 3019, z: 3287 } },
-    { drop: 2132, npcs: [81], at: { x: 3031, z: 3305 } },
+    { drop: 2132, npcs: [81], at: { x: 3031, z: 3305 }, kite: true },
     { drop: 2136, npcs: [105, 106], at: { x: 2967, z: 3462 }, kite: true, cast: true },
 ];
 const KAQEMEEX = { x: 2924, z: 3484 }, BETTY = { x: 3012, z: 3259 }, TRUFITUS = { x: 2809, z: 3086 };
@@ -55,7 +55,7 @@ async function hunt(q: Quest, prey: Prey): Promise<void> {
     const npcs = () => (s.sdk.getState()?.nearbyNpcs ?? []).filter(n => prey.npcs.includes(n.id) && n.healthPercent !== 0);
     const tile = (n: { x: number; z: number; tileX?: number; tileZ?: number }) => ({ x: n.tileX ?? n.x, z: n.tileZ ?? n.z });
     const me = () => { const p = q.pos()!; return { x: p.worldX, z: p.worldZ }; };
-    const arrowsNear = () => (s.sdk.getState()?.groundItems ?? []).filter(g => g.id === ARROWS && g.distance <= 6).sort((g, h) => g.distance - h.distance)[0];
+    const arrowsNear = () => (s.sdk.getState()?.groundItems ?? []).filter(g => g.id === ARROWS && g.distance <= 9).sort((g, h) => g.distance - h.distance)[0];
     const quiver = async () => { const a = s.sdk.getInventory().find(i => i.id === ARROWS); if (a) await s.bot.equipItem(a); };
     await quiver();
     const ammo = () => (s.sdk.getEquipment?.() ?? []).filter(Boolean).find(i => i.id === ARROWS)?.count ?? 0;
@@ -107,7 +107,8 @@ async function hunt(q: Quest, prey: Prey): Promise<void> {
             if (strike) await s.direct({ type: 'spellOnNpc', npcIndex: foe.index, spellComponent: componentId(strike.spell), reason: 'SDK' });
             else await s.direct({ type: 'interactNpc', npcIndex: foe.index, optionIndex: (foe.optionsWithIndex ?? []).find(o => /^attack$/i.test(o.text))?.opIndex ?? 2, reason: 'SDK' });
         };
-        // A long fight with a small animal costs Hitpoints too: at 7 the account steps away between the shots.
+        // The rat and the cow hit an account of 10 Hitpoints too, and the food must last to the bear, so all but the chicken
+        // are kept off.
         if (!prey.kite && level('Hitpoints') > 7) {
             if (ready <= 0 && now - Math.max(clicked, lastShot) >= BOW_TICKS + 1) { clicked = now; await shoot(); }
         } else if (ready <= 0 && (shots === 0 || kiteShotSafe({ me: here, foe: at, size, canStep }) || kiteGap(here, at, size) > BOW_RANGE)) {
@@ -120,8 +121,8 @@ async function hunt(q: Quest, prey: Prey): Promise<void> {
         if (process.env.HUNT_TRACE) console.log(`HUNT_T ${now} me=${here.x},${here.z} foe=${at.x},${at.z} gap=${kiteGap(here, at, size)} ready=${ready} hp=${level('Hitpoints')} foeHp=${foe.hp} ${strike?.spell ?? 'bow'} shots=${shots}`);
         await q.waitTicks(1);
     }
-    // Four of five arrows lie where the animal stood. The next fight needs them.
-    for (let t = 0; t < 12; t++) {
+    // Four of five arrows lie where the animal stood. The next fight needs them, and the bear takes 10 to 25.
+    for (let t = 0; t < (ammo() + held(ARROWS) < 16 ? 30 : 12); t++) {
         const pile = arrowsNear();
         if (!pile || prey === MEATS.at(-1)) break;
         if (t % 3 === 0) await s.direct({ type: 'pickupItem', x: pile.x, z: pile.z, itemId: ARROWS, reason: 'SDK' });
