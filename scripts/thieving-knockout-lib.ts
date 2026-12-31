@@ -6,6 +6,7 @@
 // - Another awake thug within five tiles with a line of sight stops the blow. One that sleeps does not. The curtains and the
 //   walls of the house stop the sight, and they keep the two thugs beside each other.
 import type { Session } from '../packages/core/src/bot';
+import { plannedWait } from '../packages/core/src/session-stand';
 
 export const SLEEP_TICKS = 5;
 const ANIM_ASLEEP = 838, ANIM_UP = 808;
@@ -32,20 +33,22 @@ export const inDen = (den: Den, t: Tile): boolean => t.x >= den.min.x && t.x <= 
 const far = (a: Tile, b: Tile) => Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z));
 
 /**
- * The start tick of each sleep. A session sees the start by the animation, but the client ends it after a step, and a failed blow
- * in the same tick covers it with the swing of the thug. So a sleep stays known for its five ticks, or until he stands up. A sleeper that is still down after them got a new blow in that tick:
- * without one it stands up (npc_come_to plays another animation).
+ * The start tick of each sleep. The animation shows for about two ticks, and a step or the swing after a failed blow ends it sooner,
+ * so a sleep stays known for its five ticks or until the npc stands up. An animation that starts anew is a new blow, also
+ * before the five ticks are over: the anger after a failed blow can wake a sleeper early.
  */
 export class SleepWatch {
     readonly since = new Map<number, number>();
+    private shown = new Set<number>();
     see(tick: number, npcs: readonly { index: number; animId: number }[]): void {
         const anim = new Map(npcs.map(n => [n.index, n.animId]));
         for (const [index, id] of anim) {
             const k = this.since.get(index);
-            if (id === ANIM_ASLEEP && (k === undefined || tick >= k + SLEEP_TICKS)) this.since.set(index, tick);
+            if (id === ANIM_ASLEEP && (k === undefined || tick >= k + SLEEP_TICKS || tick > k + 1 && !this.shown.has(index))) this.since.set(index, tick);
             else if (id !== ANIM_ASLEEP && k !== undefined && (tick >= k + SLEEP_TICKS || id === ANIM_UP)) this.since.delete(index);
         }
         for (const [index, k] of this.since) if (!anim.has(index) && tick >= k + SLEEP_TICKS) this.since.delete(index);
+        this.shown = new Set([...anim].filter(([, id]) => id === ANIM_ASLEEP).map(([index]) => index));
     }
     /** True when a pocket that the server runs in `tick` finds the npc asleep. */
     safe(index: number, tick: number): boolean {
@@ -63,6 +66,10 @@ export class SleepWatch {
 const TRACE = process.env.KNOCKOUT_TRACE === '1' || process.argv.includes('KNOCKOUT_TRACE=1');
 const TRACE_LINES = 4000;
 /** Ticks after a failed blow in which ~npc_retaliate(8) can wake the thug. */
+/** A thug beside his leader is in the house after about 5 ticks. */
+const LEAD_TICKS = 10;
+/** The chances of the second thug before his leader starts again in the street. */
+const MISSED = 3;
 const RETALIATE_FROM = 8, RETALIATE_TO = 12;
 
 export interface KnockoutStats { blows: number; glances: number; seen: number; lures: number; evicted: number; picks: number; stuns: number }
@@ -82,6 +89,7 @@ export class KnockoutCrew {
     private go = false;
     private leaving = false;
     private goAt = -99;
+    private missed = 0;
     private closed = false;
     private bothAwake = 0;
     private lines = 0;
@@ -111,7 +119,7 @@ export class KnockoutCrew {
     private helper(s: Session, i: number): () => void {
         const { den } = this, evictor = this.helpers.length - 1;
         const watch = new SleepWatch();
-        let lastMessage = -1, struck: number | undefined, following: number | undefined, lureAt = -99, pages = 0, lostAt = -1, moved = -99, stop = 0, waited = 0, shown = '';
+        let lastMessage = -1, struck: number | undefined, following: number | undefined, lureAt = -99, pages = 0, lostAt = -1, moved = -99, stop = 0, waited = 0, ledAt = -99, barred = -99, shown = '';
         const st = () => s.sdk.getState() as any;
         const thugsSeen = (): Npc[] => (st()?.nearbyNpcs ?? []).filter((n: Npc) => den.npc.test(n.name));
         const me = (): Tile => ({ x: st().player.worldX, z: st().player.worldZ });
@@ -169,7 +177,8 @@ export class KnockoutCrew {
                 this.thugs[slot] = mine.index;
             }
             // A thug that got lost in the street: the leader opens the curtain and goes after him.
-            if (following !== mine.index && inDen(den, me()) && !inDen(den, npcTile(mine))) { this.leaving = true; if (!isShut()) walk(den.away); return; }
+            if (this.leading[slot] && slot === 0 && s.tick() - ledAt > LEAD_TICKS && !inDen(den, npcTile(mine))) { this.leading[0] = false; this.note(`${mine.index} does not come`); }
+            if (!this.leading[slot] && inDen(den, me()) && !inDen(den, npcTile(mine))) { this.leaving = true; if (!isShut()) walk(den.away); return; }
             this.leaving = false;
             if (!lured(mine)) { this.leading[slot] = false; stop = 0; return; }
             const at = npcTile(mine);
@@ -183,7 +192,7 @@ export class KnockoutCrew {
                 waited = 0;
                 if (++stop < den.approach.length) { walk(den.approach[stop]!); return; }
                 stop = 0;
-                this.leading[slot] = true;
+                this.leading[slot] = true; ledAt = s.tick(); this.missed = 0;
                 this.note(`h${i} leads ${mine.index}`);
             }
             // The first one walks straight in. The second one waits in front of the shut curtain until the first one sleeps anew.
@@ -238,6 +247,13 @@ export class KnockoutCrew {
                 return;
             }
             const next = t + 1;
+            // The first one lies behind the curtain and bars the way of the second one: he gets no blow, and his leader takes him deeper.
+            const atDoor = seen.find(x => x.index === a && !inside(b) && this.leading[1] && far(npcTile(x), den.within) === 0);
+            if (atDoor && this.evict === undefined) {
+                this.go = this.cross = false;
+                if (i === 0 && watch.due(atDoor.index, next)) { if (barred !== t - 1) following = undefined; barred = t; if (lured(atDoor)) walk(den.deep); }
+                if (i !== 1) return;
+            }
             const order = [a, b].filter((x): x is number => inside(x) && (x === a || this.go));
             const target = order.find(x => watch.due(x, next)) ?? order.find(x => this.mayWakeEarly(x, this.mainTick() + 1));
             if (this.evict === undefined) {
@@ -245,6 +261,8 @@ export class KnockoutCrew {
                 if (i === 1 && !inside(b) && inside(a)) { fetch(1); return; }
             }
             if (i !== 1 || inside(b)) if (!inDen(den, me())) { if (!isShut()) walk(den.deep); else if (i !== 2) pull(den.curtain, 'open'); return; }
+            // Nobody in the room to strike: a wait on purpose for the session stand watch.
+            if (!order.length) plannedWait(s);
             const n = target === undefined ? undefined : seen.find(x => x.index === target);
             if (n && click(n, /^knock-out$/i)) { struck = target; this.note(`h${i} ${me().x},${me().z} strikes ${target}`); }
         };
@@ -261,7 +279,10 @@ export class KnockoutCrew {
         if (this.bothAwake > 2) { this.bothAwake = 0; this.evict = b; this.go = false; this.cross = false; this.note(`both awake, ${b} has to go`); return; }
         if (inside(b)) { this.go = true; this.cross = false; return; }
         // He did not come in while the first one slept: the curtain shuts again, and the next blow gives the next chance.
-        if (this.go && this.mainTick() - this.goAt > 3) { this.go = false; this.note(`${b} stayed out`); }
+        if (this.go && this.mainTick() - this.goAt > 3) {
+            this.go = false; this.note(`${b} stayed out`);
+            if (++this.missed >= MISSED) { this.missed = 0; this.leading[1] = false; }
+        }
     }
 
     private wanted(a: number | undefined, b: number | undefined, inside: (x: number | undefined) => boolean): 'open' | 'shut' {
