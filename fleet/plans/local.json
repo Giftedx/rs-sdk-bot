@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1798696916673,
+ "at": 1798697359479,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -585,22 +585,6 @@
    "repeat": false,
    "goal": "Magic specialist haggismage: hand over the magic-arena kit",
    "role": "specialist-supplier"
-  },
-  {
-   "account": "Woodpecker",
-   "script": "scripts/chain.ts",
-   "args": [
-    "scripts/generated/waterfall.ts --",
-    "scripts/aio-skiller.ts CAP=1000 TARGET_COUNT=12 -- fishing fishcook",
-    "scripts/aio-fighter.ts DEMAND_ID=mission:mission:pk-squad:item:1333 BATCH_UNITS=900 -- fire-giant"
-   ],
-   "env": {
-    "ROUNDS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "mission:mission:pk-squad:item:1333",
-   "role": "army"
   }
  ],
  "army": [
@@ -637,6 +621,7 @@
   "sporrandip",
   "swordinhand",
   "thefullmonty",
+  "woodpecker",
   "yewfirst"
  ],
  "builds": {
