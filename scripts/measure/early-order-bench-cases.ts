@@ -236,7 +236,9 @@ function orderCases(): BenchCase[] {
 
 /** A new Iron Man account that plays for one skill board only: 25 coins, no level and no quest. */
 function soloCases(): BenchCase[] {
-    const start = { position: { x: 3222, z: 3218, level: 0 }, varps: {}, inventory: items({ [COINS]: 25 }) };
+    const start = { position: { x: 3222, z: 3218, level: 0 }, varps: {}, bank: items({ [COINS]: 25 }),
+        // What the server gives a new account.
+        inventory: items({ 1351: 1, 590: 1, 303: 1, 315: 1, 1925: 1, 1931: 1, 2309: 1, 1265: 1, 1205: 1, 1277: 1, 1171: 1, 841: 1, 882: 25, 556: 25, 558: 15, 555: 6, 557: 4, 559: 2 }) };
     const men = (picks: number) => `scripts/aio-skiller.ts thieving pickpocket-at-site man ${picks} ${picks * 5} ${300 + picks * 90} MEMBERS=1 WALK=1 HP_FLOOR=3 EAT_AT=3 REST=1`;
     const sweep = (quest: string) => `scripts/aio-quester.ts sweep ${quest} ${STRICT_SWEEP_ENV.join(' ')}`;
     const wood = (rest: string) => `scripts/aio-skiller.ts woodcutting fresh45 WC_BURY=0 ${rest}`;
@@ -250,9 +252,9 @@ function soloCases(): BenchCase[] {
             `${sweep(one)}${one === 'arena' ? ' ARENA_ATTACK_XP=389708' : ''}`, `${sweep(two)}${two === 'arena' ? ' ARENA_ATTACK_XP=694083' : ''}`], start)),
         chain('extra:solo-fletching', [shafts, bows('draynor')], start),
         chain('extra:solo-fletching-lumbridge', [shafts, bows('lumbridge')], start),
-        chain('extra:solo-fletching-waterfall', [sweep('waterfall'), shafts, bows('draynor')], start),
+        chain('extra:solo-fletching-waterfall', ['scripts/generated/quest-priest.ts', sweep('waterfall'), shafts, bows('draynor')], start),
         chain('extra:solo-firemaking', ['scripts/route/fm-unlock.ts 30', burn], start),
-        chain('extra:solo-firemaking-waterfall', [sweep('waterfall'), 'scripts/route/fm-unlock.ts 30', burn], start),
+        chain('extra:solo-firemaking-waterfall', ['scripts/generated/quest-priest.ts', sweep('waterfall'), 'scripts/route/fm-unlock.ts 30', burn], start),
         // Druidic Ritual gives Herblore 3 and level 15. The purse wall opens at its stage of Jungle Potion.
         chain('extra:solo-herblore', [men(20), sweep('druid'), sweep('junglepotion'), 'scripts/route/herb-purse.ts 99 CAP=20000 EXIT=walk'], start),
         chain('extra:solo-herblore-quests', [men(20), sweep('druid'), sweep('junglepotion'), 'scripts/route/herb-purse.ts 25 CAP=2000 EXIT=walk'], start),
