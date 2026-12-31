@@ -245,7 +245,7 @@ interface ChopStats { rolls: number; hits: number; tags: number; moves: number; 
 
 /** Chop to 99 beside the jail, then at the willows. A monster that swings each 5 ticks and the knife give 2 rolls in 5 ticks. */
 async function chopTo99(s: Session, stop: () => boolean, stats: ChopStats): Promise<void> {
-    const willowFrom = Number(process.env.WC_WILLOW_FROM ?? 71);
+    const willowFrom = Number(process.env.WC_WILLOW_FROM ?? 45);
     let wood: { x0: number; x1: number; z0: number; z1: number } = JAIL_WOOD;
     const trace = Number(process.env.WC_TRACE ?? 0);
     const start = s.tick();
@@ -429,10 +429,11 @@ async function chopTo99(s: Session, stop: () => boolean, stats: ChopStats): Prom
             }
         }
         // The prayer click ends the chop, as a clear does. So it goes in a tick that ends or starts the chop, and first in that tick.
+        // The roll comes 2 ticks after a knife input, so the prayer for a swing in the tick of that roll goes on with the knife.
         const hp = s.sdk.getSkill('Hitpoints')?.level ?? 1;
         const needs = (at: number) => wood === JAIL_WOOD || hp <= 8 || wantsPrayer(attackers, at);
         const free = input !== 'none' || (!beat.chopping && !busy && tagRunes < 0);
-        if ((prayer?.baseLevel ?? 1) >= PROTECT_LEVEL && (prayer?.level ?? 0) > 0 && (guarded ? free && !needs(t) && !needs(t + 1) && !needs(t + 2) : needs(t) || (free && needs(t + 1)))) {
+        if ((prayer?.baseLevel ?? 1) >= PROTECT_LEVEL && (prayer?.level ?? 0) > 0 && (guarded ? free && !needs(t) && !needs(t + 1) && !needs(t + 2) : needs(t) || (free && (needs(t + 1) || (input === 'knife' && needs(t + 2)))))) {
             acts.unshift({ type: 'togglePrayer', prayerIndex: PROTECT_FROM_MELEE_PRAYER, reason: 'SDK' });
             if (input === 'none' && beat.chopping) input = 'clear';
         }
