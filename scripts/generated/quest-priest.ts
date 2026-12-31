@@ -109,6 +109,9 @@ export async function executePriest(q: Awaited<ReturnType<typeof openQuest>>, op
 
     // 3. The graveyard shed (door loc_1530 at 3247,3193): open the coffin, which spawns the ghost; talk with the amulet
     // worn: "Yep, now tell me what the problem is." sets 3 (restless_ghost.rs2:16-29, 130-139).
+    await openCoffin('trial');
+    for (let n = 0; n < 40; n++) { if (n > 2 && !q.npc(/^restless ghost$/i)) break; await q.waitTicks(3); }
+    console.log(`TRIAL coffin open with no ghost at ${q.s.tick()} ghost=${!!q.npc(/^restless ghost$/i)} open=${!!q.findLoc(l => l.x === COFFIN.x && l.z === COFFIN.z && (l.optionsWithIndex ?? []).some((o: any) => /^close$/i.test(o.text)))}`);
     await openCoffin('ghost');
     if (q.has(ITEM.amulet)) await q.step('wear amulet', () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.amulet)!, optionIndex: 2, reason: 'SDK' }), () => !q.has(ITEM.amulet), 3, 3);
     await q.talk('ghost', /^restless ghost$/i, [/yep, now tell me what the problem is/i], ghostState, GHOST, 60, false, GHOST_PLAN);
