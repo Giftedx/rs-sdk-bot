@@ -113,15 +113,50 @@ export function seesTile(from: Tile, to: Tile): boolean {
  */
 export const facesTile = (a: Tile, b: Tile): boolean => seesTile(a, b) && seesTile(b, a);
 
-/** The nearest tile to `from` with a clear throw at `stand`. */
-export function throwTile(stand: Tile, from: Tile): Tile | undefined {
-    const steps = oakSteps(from);
-    let best: Tile | undefined, bestCost = Infinity;
+const throwTiles = new Map<string, readonly Tile[]>();
+/** Each tile with a clear throw at `stand`. */
+function throwsAt(stand: Tile): readonly Tile[] {
+    const key = id(stand.x, stand.z), known = throwTiles.get(key);
+    if (known) return known;
+    const out: Tile[] = [], ground = oakSteps(OAK_START);
     for (let x = stand.x - THROW_RANGE; x <= stand.x + THROW_RANGE; x++) for (let z = stand.z - THROW_RANGE; z <= stand.z + THROW_RANGE; z++) {
-        const far = steps.get(id(x, z));
-        if (far === undefined || !facesTile({ x, z }, stand)) continue;
-        const cost = far + Math.max(Math.abs(x - stand.x), Math.abs(z - stand.z)) / 10;
-        if (cost < bestCost) { bestCost = cost; best = { x, z }; }
+        if (ground.has(id(x, z)) && facesTile({ x, z }, stand)) out.push({ x, z });
+    }
+    throwTiles.set(key, out);
+    return out;
+}
+/** Ticks of a run from `from` until the helper can throw at `stand`. */
+function ticksToThrow(from: Tile, stand: Tile): number {
+    const steps = oakSteps(from);
+    let best = 99;
+    for (const t of throwsAt(stand)) best = Math.min(best, steps.get(id(t.x, t.z)) ?? 99);
+    return Math.ceil(best / 2);
+}
+const lateCache = new Map<string, number>();
+/** Ticks by which a helper on `post` comes late for the first throw at the woodcutter's next oak. The throw is due one tick before the roll at the latest. */
+function lateFor(post: Tile, stand: Tile, oak: number): number {
+    const key = `${id(post.x, post.z)}|${id(stand.x, stand.z)}|${oak}`, known = lateCache.get(key);
+    if (known !== undefined) return known;
+    const next = optionsFrom(stand).find(p => p.tree === oak);
+    const late = next ? Math.max(0, ticksToThrow(post, STANDS[next.stand]!.at) - (next.ticks - 1)) : 0;
+    lateCache.set(key, late);
+    return late;
+}
+
+/**
+ * The tile for the helper while the woodcutter works on `stand`. `due` is the number of ticks until the first throw. A late first throw costs
+ * its ticks at once. A tile that comes late for the next oaks costs them at the next change of tree. `soon` tells if an oak stands by then.
+ */
+export function throwPost(stand: Tile, from: Tile, due: number, soon: (tree: number) => boolean): Tile | undefined {
+    const steps = oakSteps(from), oaks = OAK_TREES.flatMap((t, i) => (t.oak && !besideTree(stand, t) ? [i] : []));
+    let best: Tile | undefined, bestCost = Infinity;
+    for (const t of throwsAt(stand)) {
+        const far = steps.get(id(t.x, t.z));
+        if (far === undefined) continue;
+        let next = 0, weight = 0;
+        for (const i of oaks) { const w = soon(i) ? 1 : 0.2; next += w * lateFor(t, stand, i); weight += w; }
+        const cost = Math.max(0, Math.ceil(far / 2) - due) + (weight ? next / weight : 0) + far / 1_000;
+        if (cost < bestCost) { bestCost = cost; best = t; }
     }
     return best;
 }
@@ -180,6 +215,11 @@ export interface OakView {
     readonly levelled?: boolean;
 }
 const RATE = 400, OAK_XP = 937.5, TREE_XP = 625, TREE_BACK = 160;
+
+/** Fills the tables of throwPost for each tile beside an oak. The first use of a tile takes some ms, too long for a tick of the run. */
+export function warmPosts(): void {
+    for (const s of STANDS) if (s.trees.some(t => OAK_TREES[t]!.oak)) throwPost(s.at, OAK_THROWER_POST, 9, () => true);
+}
 
 /** Plays each choice forward `plays` times and gives the one with the most XP over the ticks that it takes. */
 export function chooseTree(v: OakView, o: { respawn?: number; plays?: number; horizon?: number; rate?: number; random?: () => number } = {}): TreeChoice | undefined {

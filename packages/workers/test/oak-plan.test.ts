@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { besideTree, chooseTree, facesTile, OAK_START, OAK_THROWER_POST, OAK_TREES, onOakGround, rollTicks, seesTile, throwerFault, throwTile } from '../src/gather/oak-plan';
+import { besideTree, chooseTree, facesTile, OAK_START, OAK_THROWER_POST, OAK_TREES, onOakGround, rollTicks, seesTile, stepsTo, throwerFault, throwPost } from '../src/gather/oak-plan';
 import { OAK_THROWER_KIT, SPECIALIST_KITS, WOODCUTTING_OAK_KIT } from '../src/logistics/specialist-supply';
 
 const seeded = (seed: number) => () => { seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff; return seed / 0x80000000; };
@@ -9,8 +9,11 @@ test('the helper stands only where both players see each other', () => {
     expect(seesTile(helper, stand)).toBe(true);
     expect(seesTile(stand, helper)).toBe(false);
     expect(facesTile(helper, stand)).toBe(false);
-    const place = throwTile(stand, helper)!;
+    const place = throwPost(stand, helper, 9, () => true)!;
     expect(facesTile(place, stand)).toBe(true);
+    // With no time left the helper takes a tile that it reaches at once.
+    const near = throwPost(stand, helper, 0, () => true)!;
+    expect(stepsTo(helper, near)).toBeLessThanOrEqual(stepsTo(helper, place));
     expect(onOakGround(OAK_START)).toBe(true);
     expect(onOakGround(OAK_THROWER_POST)).toBe(true);
 });

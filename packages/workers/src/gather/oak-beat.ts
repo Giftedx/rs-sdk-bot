@@ -15,7 +15,7 @@ import { RETALIATE_OFF, RETALIATE_ON } from '../../../core/src/retaliate';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { pairTick } from './pair-tick';
 import { sendClock } from './send-clock';
-import { besideTree, chooseTree, logChance, OAK_START, OAK_TREES, facesTile, MISSILES_LEVEL, stepsTo, THROW_RANGE, throwTile, type Tile } from './oak-plan';
+import { besideTree, chooseTree, warmPosts, logChance, OAK_START, OAK_TREES, facesTile, MISSILES_LEVEL, stepsTo, THROW_RANGE, throwPost, type Tile } from './oak-plan';
 
 const BONES = 536, KNIFE = 946, LOG = 1511, OAK_LOG = 1521, HANDS = [1059], THROWN = [864, 863], POTIONS = [2434, 139, 141, 143];
 /** Monk's robes and the glory: +14 Prayer, so a dose lasts 1.5 times as long. */
@@ -63,6 +63,7 @@ export async function readyChopper(s: Session): Promise<void> {
     }
     // The first search of a process takes 10 times longer than the later ones, so it runs before the first tree.
     for (let i = 0; i < 6; i++) chooseTree({ at: OAK_START, now: 0, level: 1 + 15 * i, back: OAK_TREES.map(() => 0) }, { plays: 120 });
+    warmPosts();
     await wieldRapid(s, [841]);
     await retaliate(s, true);
 }
@@ -117,14 +118,19 @@ export class KnifeThrower {
     did = '';
     constructor(readonly s: Session, readonly target: string) {}
 
-    /** No hit came on the tick that needed it: the server has the other order now. */
-    missed(): void { this.lead = 5 - this.lead; this.flips++; }
+    /** No hit came on tick `n`. The server has the other order now, unless the helper threw too late for this tick. Gives the tick of the hit. */
+    missed(n: number): number {
+        if (this.clickAt !== undefined && this.clickAt + this.lead > n) return this.clickAt + this.lead;
+        this.lead = 5 - this.lead;
+        this.flips++;
+        return n + 1;
+    }
 
     /** True when the helper throws now, so a late hit can still come. */
     get busy(): boolean { return this.attacking; }
 
     /** `plan` is new when `fresh` is set. A hit is wanted on the tick after its roll, and then on each second tick. */
-    step(n: number, plan: Plan, fresh: boolean, safe: boolean, facing: boolean): Promise<unknown>[] {
+    step(n: number, plan: Plan, fresh: boolean, safe: boolean, facing: boolean, soon: (tree: number) => boolean): Promise<unknown>[] {
         const st = this.s.sdk.getState(), at = pos(this.s), acts: Promise<unknown>[] = [];
         const count = st?.equipment.find(i => i && THROWN.includes(i.id))?.count ?? 0;
         this.did = '';
@@ -144,12 +150,12 @@ export class KnifeThrower {
             if (this.attacking) { this.holds++; send(swapHands(this.s)); this.attacking = false; this.did += 'S'; }
             this.attackAt = n + 1;
             // The helper follows the woodcutter, so it stands right when the prayer starts.
-            if (fresh) this.post = throwTile(plan.stand, at);
+            if (fresh) this.post = throwPost(plan.stand, at, plan.roll + 1 - this.lead - n, soon);
             if (this.post && !sameTile(this.post, at)) walk(this.post);
             return acts;
         }
         if (fresh && plan.knife) {
-            this.post = throwTile(plan.stand, at);
+            this.post = throwPost(plan.stand, at, plan.roll + 1 - this.lead - n, soon);
             if (this.post && !sameTile(this.post, at)) walk(this.post);
             else if (this.attacking) { send(swapHands(this.s)); this.did += 'S'; }
             this.attacking = false;
@@ -301,8 +307,7 @@ async function playOakBeat(s: Session, o: OakBeatOptions, prayer: () => Record<s
             if (!waited && o.thrower.busy) {
                 // The server drew a new order, so the hit comes one tick later. The rolls go on from there.
                 waited = true;
-                o.thrower.missed();
-                plan = { ...plan, roll: n + 2 };
+                plan = { ...plan, roll: o.thrower.missed(n) + 1 };
                 note += ' WAIT';
             } else {
                 waited = false;
@@ -345,7 +350,9 @@ async function playOakBeat(s: Session, o: OakBeatOptions, prayer: () => Record<s
             // A clear input ends the interaction with the tree, so the hit of the next tick counts.
             if (!drops(2) && !plan.knife) send(swapHands(s));
         }
-        acts.push(...o.thrower.step(n, plan, fresh, missilesOn(s), facing));
+        // An oak falls after about 8 logs, so 16 ticks from now the woodcutter goes to the next one.
+        const soon = (tree: number) => !!locs[tree] || back[tree]! <= n + 16;
+        acts.push(...o.thrower.step(n, plan, fresh, missilesOn(s), facing, soon));
         clock.sent();
         if (n - begin < (o.trace ?? 0)) {
             const h = pos(o.thrower.s);
