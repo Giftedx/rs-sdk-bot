@@ -38,14 +38,27 @@ async function retaliate(s: Session, on: boolean): Promise<void> {
 export class AfkSquares {
     squares: Spot[] = [];
     count = 0;
+    private was?: Spot;
     step(at: Spot): void {
+        // A teleport sets both squares. Only after one are the squares of a save with an unknown past known.
+        const jumped = !!this.was && cheb(this.was, at) > 2;
+        this.was = { x: at.x, z: at.z };
         this.count = Math.min(AFK_COUNT, this.count + 1);
         if (this.holds(at)) return;
-        this.squares = [{ x: at.x, z: at.z }, ...this.squares.slice(0, 1)];
+        this.squares = [{ x: at.x, z: at.z }, ...(jumped ? [{ x: at.x, z: at.z }] : this.squares.slice(0, 1))];
         this.count = 0;
     }
     holds(at: Spot): boolean { return this.squares.some(c => cheb(c, at) <= 10); }
     get last(): Spot | undefined { return this.squares[0]; }
+}
+
+/** Counts the squares of a session from now on. */
+export function watchSquares(s: Session): AfkSquares & { stop: () => void } {
+    const afk = Object.assign(new AfkSquares(), { stop: () => {} });
+    let seen = -1;
+    const off = s.onTick(() => { const p = pos(s); if (p && s.tick() !== seen) { seen = s.tick(); afk.step(p); } });
+    if (typeof off === 'function') afk.stop = off;
+    return afk;
 }
 
 /** The middle of the helper's tiles CAST_FROM and MEET_FROM. A square with its centre within 4 tiles of it holds both. */
@@ -58,11 +71,7 @@ export function squareSteps(last: Spot): { mid: Spot; home: Spot; wait: Spot } |
 }
 
 /** Waits near the mine until no monster hunts the helper, and leaves it at the quiet tile east of the mine. The helper comes from the east side. */
-export async function settleCaster(s: Session, stop: () => boolean, log: (line: string) => void = console.log): Promise<Spot> {
-    // The save can hold older squares, but a teleport or the first login makes a new one, and two walks of 24 tiles replace both.
-    const afk = new AfkSquares();
-    let seen = -1;
-    const off = s.onTick(() => { const p = pos(s); if (p && s.tick() !== seen) { seen = s.tick(); afk.step(p); } });
+export async function settleCaster(s: Session, afk: AfkSquares, stop: () => boolean, log: (line: string) => void = console.log): Promise<Spot> {
     const reach = async (to: Spot, running: boolean) => {
         for (let i = 0; i < 6 && !stop(); i++) {
             await go(s, to, running);
@@ -71,37 +80,35 @@ export async function settleCaster(s: Session, stop: () => boolean, log: (line: 
         return cheb(pos(s) ?? MEET, to) === 0;
     };
     const pace = (run: boolean) => s.direct({ type: 'clickComponent', componentId: run ? 153 : 152, reason: 'SDK' });
-    try {
-        await retaliate(s, false);
-        for (let tries = 0; tries < 12 && !stop(); tries++) {
-            // Far enough east to leave both old squares.
-            await reach({ x: 3172 - tries, z: 3748 }, true);
-            await reach({ x: 3136, z: 3760 }, true);
-            // Walk on until the newest square starts at a tile from which the next two fall right.
-            let steps = afk.last && squareSteps(afk.last);
-            for (let x = 3135; !steps && x >= 3130 && !stop(); x--) { await reach({ x, z: 3760 }, false); steps = afk.last && squareSteps(afk.last); }
-            if (!steps) { log(`CASTER squares again: last=${JSON.stringify(afk.last)}`); continue; }
-            const from = afk.last!;
-            await pace(false);
-            const placed = await reach(from, false) && await reach(steps.mid, false) && await reach(steps.home, false)
-                && cheb(afk.squares[0]!, steps.home) <= 1 && cheb(afk.squares[1]!, steps.mid) <= 1;
-            await pace(true);
-            if (!placed) { log(`CASTER squares again: ${JSON.stringify(afk.squares)}`); continue; }
-            await reach(steps.wait, true);
-            log(`CASTER waits at ${steps.wait.x},${steps.wait.z} squares=${JSON.stringify(afk.squares)}`);
-            for (let i = 0; i < AFK_COUNT + 20 && !stop(); i++) { await eat(s); await waitTicks(s, 1); }
-            // The proof: monsters walk beside the helper for 60 ticks and leave it alone.
-            const hit = () => (s.sdk.getState()?.combatEvents ?? []).some(e => e.type === 'damage_taken' && e.tick > proof);
-            const proof = s.tick();
-            await reach(CAST_FROM, true);
-            const hurt = await waitUntil(s, () => hit() || stop(), { timeoutTicks: 60 });
-            await reach(steps.wait, true);
-            if (stop()) break;
-            if (!hurt) return steps.wait;
-            log('CASTER a monster hit the helper: squares again');
-        }
-        throw Error('the helper found no quiet square');
-    } finally { if (typeof off === 'function') off(); }
+    await retaliate(s, false);
+    for (let tries = 0; tries < 12 && !stop(); tries++) {
+        // Far enough east to leave both old squares.
+        await reach({ x: 3172 - tries, z: 3748 }, true);
+        await reach({ x: 3136, z: 3760 }, true);
+        // Walk on until the newest square starts at a tile from which the next two fall right.
+        let steps = afk.last && squareSteps(afk.last);
+        for (let x = 3135; !steps && x >= 3130 && !stop(); x--) { await reach({ x, z: 3760 }, false); steps = afk.last && squareSteps(afk.last); }
+        if (!steps) { log(`CASTER squares again: last=${JSON.stringify(afk.last)}`); continue; }
+        const from = afk.last!;
+        await pace(false);
+        const placed = await reach(from, false) && await reach(steps.mid, false) && await reach(steps.home, false)
+            && cheb(afk.squares[0]!, steps.home) <= 1 && cheb(afk.squares[1]!, steps.mid) <= 1;
+        await pace(true);
+        if (!placed) { log(`CASTER squares again: ${JSON.stringify(afk.squares)}`); continue; }
+        await reach(steps.wait, true);
+        log(`CASTER waits at ${steps.wait.x},${steps.wait.z} squares=${JSON.stringify(afk.squares)}`);
+        for (let i = 0; i < AFK_COUNT + 20 && !stop(); i++) { await eat(s); await waitTicks(s, 1); }
+        // The proof: monsters walk beside the helper for 60 ticks and leave it alone.
+        const hit = () => (s.sdk.getState()?.combatEvents ?? []).some(e => e.type === 'damage_taken' && e.tick > proof);
+        const proof = s.tick();
+        await reach(CAST_FROM, true);
+        const hurt = await waitUntil(s, () => hit() || stop(), { timeoutTicks: 60 });
+        await reach(steps.wait, true);
+        if (stop()) break;
+        if (!hurt) return steps.wait;
+        log('CASTER a monster hit the helper: squares again');
+    }
+    throw Error('the helper found no quiet square');
 }
 
 async function eat(s: Session): Promise<void> {

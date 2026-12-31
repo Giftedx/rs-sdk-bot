@@ -8,7 +8,7 @@ import { existsSync } from 'node:fs';
 import { finish, openBot } from '../packages/core/src/bot';
 import type { Session } from '../packages/core/src/inprocess';
 import { waitTicks } from '../packages/core/src/ticks';
-import { answerCaster, CASTER_KIT, IronBeatCaster, MEET, settleCaster } from '../packages/workers/src/gather/iron-beat-run';
+import { answerCaster, CASTER_KIT, IronBeatCaster, MEET, settleCaster, watchSquares } from '../packages/workers/src/gather/iron-beat-run';
 import { dropTutorialJunk, itemQty, receiveTradeFast, rubTeleport, skipTutorialFast, walkWaypointsSafe } from './gathering-specialist-lib';
 
 const GLORY_IDS = [1712, 1710, 1708, 1706];
@@ -22,6 +22,7 @@ export async function wearCasterArmour(s: Session): Promise<void> {
 }
 
 export async function prepareCaster(s: Session, stop: () => boolean): Promise<void> {
+    const afk = watchSquares(s);
     if (itemQty(s, 556) === 0) {
         await skipTutorialFast(s, stop);
         await dropTutorialJunk(s, stop, 13);
@@ -32,7 +33,8 @@ export async function prepareCaster(s: Session, stop: () => boolean): Promise<vo
         await rubTeleport(s, GLORY_IDS, 1, p => p.worldX >= 3070 && p.worldX <= 3110 && p.worldZ >= 3480 && p.worldZ <= 3515, stop);
         await walkWaypointsSafe(s, [[3112, 3560, 4], [3126, 3650, 4], [3133, 3745, 1]], stop);
     }
-    await settleCaster(s, stop);
+    await settleCaster(s, afk, stop);
+    afk.stop();
 }
 
 async function run([helper, miner, , cap = '6000', stopFile]: string[]): Promise<void> {
