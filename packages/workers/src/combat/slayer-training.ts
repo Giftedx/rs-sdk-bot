@@ -48,6 +48,7 @@ import { nearestBanks } from '../quest/sweep-plan';
 import { TAVERLEY_ROUTE } from './melee-gather';
 import { reclaimAntiDragonShieldFromDuke } from './ranged-dragons';
 import { slayerBones } from './slayer-bones';
+import { woundBoardOf } from './slayer-escort';
 import { crowdLeaves, isCrowdStall, meanOthers, pickSlayerSite, slayerKillTicks, waitCrowdGone, type CrowdWait } from './slayer-crowd';
 import { watchFightTicks } from './swing-gaps';
 import { killWalk, watchNpcRespawns } from './npc-spot';
@@ -926,6 +927,8 @@ export function shouldLootSlayerLawRunes(ownedLaws: number, remainingXp: number,
     return remainingXp >= 30_000 && ownedLaws < 90 && hasSpaceOrStack;
 }
 
+/** Ticks that the slayer waits for a wounded monster before it starts a whole one. */
+const WOUND_WAIT_TICKS = 5;
 export function slayerTarget(
     s: Session,
     site: Camp,
@@ -940,10 +943,12 @@ export function slayerTarget(
     const radius = 15;
     const excluded = opts?.excluded;
     const now = opts?.now ?? (typeof s.tick === 'function' ? s.tick() : 0);
+    const board = woundBoardOf(s);
     const candidates = st.nearbyNpcs.flatMap(n => {
-        const defending = isNpcTargetingMe(st, n, self);
+        const defending = isNpcTargetingMe(st, n, self), wounded = !!board?.ready(n.index);
+        if (board?.busy(n.index)) return [];
         if (n.reachable === false || !site.ids.includes(n.id) || n.hp === 0 || findAttackOp(n) === undefined ||
-            isNpcTargetingOtherPlayer(st, n, self) || (n.inCombat && !defending) ||
+            (!wounded && (isNpcTargetingOtherPlayer(st, n, self) || (n.inCombat && !defending))) ||
             (!defending && excluded && (excluded.get(n.index) ?? -Infinity) > now)) return [];
         const to = { x: n.tileX ?? n.x, z: n.tileZ ?? n.z };
         // A worker can step beyond the camp boundary while the player closes. Finish a short pursuit
@@ -951,11 +956,13 @@ export function slayerTarget(
         const pursuing = n.index === victim;
         const limit = plan && (pursuing || defending) ? 2 * radius : radius;
         if (Math.max(Math.abs(to.x - site.x), Math.abs(to.z - site.z)) > limit) return [];
-        return [{ n, defending, pursuing, to }];
-    }).sort((a,b) => Number(b.defending) - Number(a.defending) ||
+        return [{ n, defending, pursuing, wounded, to }];
+    }).sort((a,b) => Number(b.defending) - Number(a.defending) || Number(b.wounded) - Number(a.wounded) ||
         Number(b.pursuing) - Number(a.pursuing) ||
         Number(!a.defending && !!site.spare?.includes(a.n.id)) - Number(!b.defending && !!site.spare?.includes(b.n.id)) ||
         Number(site.first?.includes(b.n.id) ?? false) - Number(site.first?.includes(a.n.id) ?? false) || a.n.distance - b.n.distance);
+    // A wounded monster that is nearly free is worth the wait.
+    if (board && candidates.length && !candidates.some(c => c.defending || c.pursuing || c.wounded) && board.soon(WOUND_WAIT_TICKS)) return;
     if (!plan) return candidates[0]?.n;
     // The client's reachable flag includes long paths across walls/tunnels (e.g. 153-tile Kalphite tunnels
     // or 24-38 tile routes around Taverley Hellhounds' central rock wall, exceeding server findPathToEntity's 25-step cap).
@@ -2985,6 +2992,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
         let crowdBox = slayerSiteBox(site);
         let campFrom = s.tick(), ownDamage = 0, damageAt = s.tick(), victimHit = false, victimBeside = false;
         const skipNpcUntil = new Map<number, number>();
+        const board = woundBoardOf(s);
         while (!stop()) {
             observeSpecialAttackInputDelay(s);
             const state = s.sdk.getState();
@@ -3002,6 +3010,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                 return true;
             };
             if (xp() > last) {
+                if (board) { board.stats[board.wounds.has(victim ?? -1) ? 'taken' : 'fresh']++; console.log('WOUND_KILL ' + JSON.stringify({ xp: xp() - last, ticks: s.tick() - victimSince, at: s.tick(), dealt: board.wounds.get(victim ?? -1)?.dealt ?? 0 })); board.drop(victim); }
                 last = xp();
                 since = s.tick();
                 lastRepositionAt = -99;
@@ -3106,7 +3115,8 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                 victimHit = true;
             }
             damageAt = Math.max(damageAt, ...(state.combatEvents ?? []).map(e => e.tick));
-            const inBoxNow = (state.nearbyPlayers ?? []).filter(o => o.x >= crowdBox.minX && o.x <= crowdBox.maxX && o.z >= crowdBox.minZ && o.z <= crowdBox.maxZ).length;
+            if (board) { board.camp = activeSite; board.victim = victim; }
+            const inBoxNow = (state.nearbyPlayers ?? []).filter(o => !board?.helpers.some(h => h.toLowerCase() === o.name.toLowerCase()) && o.x >= crowdBox.minX && o.x <= crowdBox.maxX && o.z >= crowdBox.minZ && o.z <= crowdBox.maxZ).length;
             others = meanOthers(others, inBoxNow);
             const { minTicks: minStall, maxTicks: maxStall } = slayerStallBudget(task.name, site === GROWN_DRAGON_CAMP, victim !== undefined && victimHit);
             const stalled = slayerCreditStalled(s.tick(), since, victim, state.combatEvents, maxStall, minStall);
@@ -3187,7 +3197,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                 }
                 const refusalAfter = Math.max(victimSince, lastRefusalTick);
                 const refusalTick = sawTargetRefusalMessage(state.gameMessages, refusalAfter);
-                const targetedByOther = !!active && isNpcTargetingOtherPlayer(state, active, self);
+                const targetedByOther = !!active && !board && isNpcTargetingOtherPlayer(state, active, self);
                 if (active && active.distance <= 1) victimBeside = true;
                 const chased = chaseEnded({ now, victimSince, hit: victimHit, beside: victimBeside });
                 if (chased) console.log('SLAYER_CHASE_ENDED ' + JSON.stringify({ task: task.name, npc: victim, at: [player.worldX, player.worldZ], ticks: now - victimSince }));
