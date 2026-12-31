@@ -1,6 +1,8 @@
 import { expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
-import { callSpiritAgain, ENTRANA_ALTAR, ENTRANA_VIAL, ENTRANA_VIAL_MAX_PACK, entranaAltarWanted, lostCityEatAt, lostCityRoute, wantsEntranaVial } from './quest-zanaris-plan';
+import { callSpiritAgain, ENTRANA_ALTAR, ENTRANA_VIAL, ENTRANA_VIAL_MAX_PACK, entranaAltarWanted, lostCityRoute, wantsEntranaVial, zombieEatAt } from './quest-zanaris-plan';
+import { fleeHit, floorLine } from '../packages/core/src/hp-floor';
+import { childOf } from './slayer-specialist';
 
 test('Lost City takes the Entrana vial only for an open Hero\'s Quest with no vial and pack room', () => {
     expect(wantsEntranaVial('not started', 0, 10)).toBe(true);
@@ -54,8 +56,15 @@ test('the Prayer 1 route preserves 40 casts for the spirit', () => {
     expect(() => lostCityRoute('unknown')).toThrow('Invalid LOST_CITY_ROUTE');
 });
 
-test('an account with few Hitpoints eats later, and the level stays over the floor and one hit of the tree spirit', () => {
-    expect(lostCityEatAt(45, undefined)).toBe(45);
-    expect(lostCityEatAt(45, '32')).toBe(32);
-    for (const bad of ['27', '46', '', 'x', '30.5']) expect(() => lostCityEatAt(45, bad)).toThrow('Invalid LOST_CITY_EAT_AT');
+test('the lower eat level of the axe wait stays over every floor, also after four full hits of a zombie', () => {
+    expect(zombieEatAt(45, undefined)).toBe(45);
+    const line = zombieEatAt(45, childOf('lost-city', 'HaggisSlayer').env.LOST_CITY_ZOMBIE_EAT_AT);
+    expect(line).toBe(32);
+    const zombie = fleeHit({ id: 76, combatLevel: 25 }, false), spirit = fleeHit({ id: 655, combatLevel: 101 }, false);
+    expect([zombie, floorLine(zombie), spirit, floorLine(spirit)]).toEqual([3, 6, 10, 20]);
+    // A lost click costs 6 ticks and a zombie hits each 4, so 4 hits can land before the meal.
+    expect(line - 4 * zombie).toBeGreaterThanOrEqual(floorLine(spirit));
+    // The line at the tree spirit does not change: two full hits leave more than its floor.
+    expect(lostCityRoute(undefined).eatAt - 2 * spirit).toBeGreaterThan(floorLine(spirit));
+    for (const bad of ['29', '46', '', 'x', '30.5']) expect(() => zombieEatAt(45, bad)).toThrow('Invalid LOST_CITY_ZOMBIE_EAT_AT');
 });

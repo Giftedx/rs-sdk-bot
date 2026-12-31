@@ -7,7 +7,7 @@
 // areas/area_port_sarim/scripts/monk_of_entrana.rs2, areas/area_entrana/scripts/cave_monk.rs2 and entrana_dungeon.rs2,
 // drop tables/scripts/zombie.rs2:102-111 (the Entrana zombie drops a bronze axe 50/128).
 import { componentId } from '../../packages/core/src/logout';
-import { callSpiritAgain, ENTRANA_ALTAR, ENTRANA_VIAL, VIAL_IDS, entranaAltarWanted, lostCityEatAt, lostCityRoute, wantsEntranaVial } from '../quest-zanaris-plan';
+import { callSpiritAgain, ENTRANA_ALTAR, ENTRANA_VIAL, VIAL_IDS, entranaAltarWanted, lostCityRoute, wantsEntranaVial, zombieEatAt } from '../quest-zanaris-plan';
 import { questFlags } from '../../packages/core/src/quest-status';
 import { OWN_NPCS } from '../../packages/workers/src/quest/helpers';
 import { openQuest, readQuestJournalStage, type JournalQuestReader } from './quest-lib';
@@ -81,8 +81,10 @@ export function validateEntranaDungeonEntry(input: {
 async function runLostCity(): Promise<void> {
 const route = lostCityRoute(process.env.LOST_CITY_ROUTE);
 const windBolt = route.windBolt;
+const axeWaitEatAt = zombieEatAt(route.eatAt, process.env.LOST_CITY_ZOMBIE_EAT_AT);
+let axeWait = false;
 // The default route eats lobster, swordfish or shark, whichever the pack holds (the sweep packs the best meals banked).
-const q = await openQuest({ cap: 3000, eatAt: lostCityEatAt(route.eatAt, process.env.LOST_CITY_EAT_AT), food: windBolt ? [route.food] : [route.food, 373, 385], lumbridgeOk: true, burst: true });
+const q = await openQuest({ cap: 3000, eatAt: () => (axeWait ? axeWaitEatAt : route.eatAt), food: windBolt ? [route.food] : [route.food, 373, 385], lumbridgeOk: true, burst: true });
 try {
     if (windBolt) {
         const casts = windBolt.axeCasts + windBolt.spiritCasts;
@@ -229,6 +231,7 @@ try {
         // 5. Zombies until a bronze axe drops (zombie.rs2:102-111).
         if (!q.has(ITEM.axe) && !wornItem(ITEM.axe)) {
             await q.strengthStyle('zombies');
+            axeWait = true;
             const axeOnGround = (): any => (q.st()?.groundItems ?? []).filter((g: any) => g.id === ITEM.axe).sort((a: any, b: any) => (a.distance ?? 0) - (b.distance ?? 0))[0];
             let lastZombie = -1;
             const axeRuneFloor = windBolt ? Math.max(windBolt.spiritCasts, q.cnt(562) - windBolt.axeCasts) : 0;
@@ -252,6 +255,8 @@ try {
             if (windBolt) console.log('AXE_HUNT '+JSON.stringify({
                 zombieTargets: zombies, chaosRemaining: q.cnt(562), axe: q.has(ITEM.axe),
             }));
+            // The account eats up to the line of the tree spirit on its walk to the tree.
+            axeWait = false;
             if (!q.has(ITEM.axe)) await q.fail('no bronze axe');
             q.milestone('axe');
         }
