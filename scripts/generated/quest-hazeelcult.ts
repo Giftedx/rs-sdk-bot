@@ -156,17 +156,19 @@ try {
 
     if (EVIL) {
         const alomone = { x: 2607, z: 9670 };
-        if (stage < 4) {
-            await turnValves();
+        // Clivet gives the poison again to a player who lost it.
+        if (stage < 4 || stage === 4 && !q.has(ITEM.poison)) {
+            if (stage < 4) await turnValves();
             await intoCave();
             if (!q.npc(/^clivet$/i)) await q.waitUntil(() => !!q.npc(/^clivet$/i), 130);
-            await q.talk('clivet', /^clivet$/i, [/what do you mean/i, /what would i have to do/i, /count me in/i], () => q.has(ITEM.poison), { x: 2566, z: 9683 }, 160);
+            // talk-plans.json has the refusal under the label `clivet`.
+            await q.talk('clivet join', /^clivet$/i, [/what do you mean/i, /what would i have to do/i, /count me in/i], () => q.has(ITEM.poison), { x: 2566, z: 9683 }, 160);
             await outOfCave();
             await toHouse();
             q.milestone(4);
         }
         // The poison and the key of the chest are one visit to the kitchen: the crate gives the key at each stage.
-        if (stage < 5 || stage < 7 && !q.has(ITEM.key)) {
+        if (stage < 5 || !q.has(ITEM.scroll) && !q.has(ITEM.key)) {
             await q.walk('to cellar', [{ x: HOUSE.cellar.x, z: HOUSE.cellar.z + 1, tol: 1 }]);
             await ladder('cellar', HOUSE.cellar, /climb-down/i, () => z() > 9000);
             if (q.has(ITEM.poison)) await q.step('poison', () => q.useOnLoc(ITEM.poison, loc(HOUSE.range)), () => !q.has(ITEM.poison), 14, 4);
