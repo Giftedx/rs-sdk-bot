@@ -234,7 +234,8 @@ try {
             const axeRuneFloor = windBolt ? Math.max(windBolt.spiritCasts, q.cnt(562) - windBolt.axeCasts) : 0;
             for (let t = 0; t < 1500 && !q.has(ITEM.axe); t++) {
                 await q.guard('zombies');
-                const g = axeOnGround();
+                const g = t > 650 ? axeOnGround() : undefined;
+                if (t % 50 === 0) console.log(`AXE_WAIT t=${t} hp=${q.s.sdk.getSkill('Hitpoints')?.level} food=${q.cnt(379)} zombies=${zombies}`);
                 if (g) { if (t % 3 === 0) await q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: g.id, reason: 'SDK' }); }
                 else {
                     const n = zombieTarget<any>((q.st()?.nearbyNpcs ?? []).filter((z: any) => /^zombie$/i.test(z.name)), (q.s.client as any)?.selfSlot);
