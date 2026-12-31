@@ -829,8 +829,13 @@ try {
             });
             // A hit keeps each other spider off for 8 ticks, and its event comes one tick after it.
             const hit = Math.max(-99, ...((st()?.combatEvents ?? []) as any[]).filter(e => e.type === 'damage_taken' && e.sourceType === 'npc').map(e => e.tick));
+            // After a hit the account runs on: the spider that hit it keeps the others off, and hits again when the account waits. A second
+            // attack takes the reserve of the giant room when fewer than 20 points are left, and a wait must leave that reserve too.
+            const age = s.tick() - hit, points = prayerPoints(), away = Math.max(Math.abs(x - me.x), Math.abs(z - me.z));
+            const mayWait = Math.min(12, (points - WATERFALL_CROSS_PRAYER) * 5 - away / 2 - 4);
+            const cost = age < 7 || waits >= mayWait ? 0 : points < 20 ? 2 * price : price;
             const to = flags && Number.isFinite(base.x + base.z)
-                ? quietStep((lx, lz) => (lx >= 0 && lz >= 0 && lx < 104 && lz < 104 ? flags[lx * 104 + lz] ?? null : null), base, me, { x, z }, spiders, { price: waits < 12 ? price : 0, shield: Math.max(0, 5 - (s.tick() - hit)) }) : undefined;
+                ? quietStep((lx, lz) => (lx >= 0 && lz >= 0 && lx < 104 && lz < 104 ? flags[lx * 104 + lz] ?? null : null), base, me, { x, z }, spiders, { price: cost, shield: Math.max(0, 5 - age) }) : undefined;
             if (!to) { console.log(`WATERFALL_QUIET ${label} no way at=${me.x},${me.z}`); return dash(label, [[x, z]], stop); }
             if (to.x === me.x && to.z === me.z) waits++;
             else await s.direct({ type: 'walkTo', x: to.x, z: to.z, running: true, reason: 'SDK' });
@@ -1268,7 +1273,7 @@ try {
             noteDrain(label);
             const now = s.tick(), me = pos()!, age = now - lastHit(), there = near(to.x, to.z, 0);
             // Few points left: no more slow steps beside the spiders (a death at 2577,9876 in a bench play).
-            if (age >= (there ? 5 : 7) || (there && age <= 1) || prayerPoints() < WATERFALL_CROSS_PRAYER) break;
+            if (age >= (there ? 5 : 7) || (there && age <= 2) || prayerPoints() < WATERFALL_CROSS_PRAYER) break;
             const rat: any = (st()?.nearbyNpcs ?? []).find((n: any) => n.index === target);
             const gap = rat ? Math.max(Math.abs((rat.tileX ?? rat.x) - me.worldX), Math.abs((rat.tileZ ?? rat.z) - me.worldZ)) : 0;
             behind = gap > 1 ? behind + 1 : 0;
