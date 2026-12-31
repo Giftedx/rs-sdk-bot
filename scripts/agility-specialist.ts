@@ -314,6 +314,14 @@ const cntId = (s: Session, id: number) => countRowsById(invOf(s), id);
 const cntIds = (s: Session, ids: readonly number[]) => countWhere(invOf(s), i => ids.includes(i.id));
 const cheb = (a: { worldX: number; worldZ: number }, b: { x: number; z: number }) => Math.max(Math.abs(a.worldX - b.x), Math.abs(a.worldZ - b.z));
 
+// AGI_TRACE=1 prints the tick of each phase and of each obstacle.
+const TRACE = process.env.AGI_TRACE === '1';
+function trace(s: Session, label: string): void {
+    if (!TRACE) return;
+    const p = posOf(s);
+    console.log(`AGI_T ${s.tick()} ${label} at=${p?.worldX},${p?.worldZ},${p?.level} hp=${skillCur(s, 'Hitpoints')} pray=${skillCur(s, 'Prayer')}`);
+}
+
 async function clearDialogTick(s: Session): Promise<void> {
     if (s.sdk.getState()?.dialog?.isOpen) {
         await s.direct({ type: 'closeModal', reason: 'SDK' });
@@ -870,18 +878,26 @@ async function runFastTouristTrap(s: Session, cap: number, _usePrayer: boolean, 
     await walkNear(s, { x: 3304, z: 3118 }, 2, 70);
     const passGate = await waitNearbyLoc(s, /shantay pass/i, { x: 3302, z: 3116 }, 5, 15);
     if (!passGate) throw Error('Shantay pass gate missing');
-    for (let t = 0; t < 25 && (posOf(s)?.worldZ ?? 9999) >= 3116; t++) {
+    // The gate sends a player who clicks it from the south back north (shantay_pass.rs2 oploc1), so one click at a time.
+    let gateClick = -99;
+    const gateMsgs = gameTextWatch(() => s.sdk.getState()?.gameMessages, /you go through the gate/i);
+    for (let t = 0; t < 45 && (posOf(s)?.worldZ ?? 9999) >= 3116; t++) {
+        trace(s, 'gate');
         const dlg: any = s.sdk.getDialog();
         if (dlg?.isOpen) {
+            gateClick = s.tick();
             if (!dlg.isWaiting) {
                 const yes = (dlg.options ?? []).find((o: any) => /doesn't scare me|yes/i.test(o.text));
                 await s.sdk.sendClickDialog(yes ? yes.index : 0);
             }
-        } else {
+        } else if (!gateMsgs() && s.tick() - gateClick >= 5) {
+            gateClick = s.tick();
             await s.direct({ type: 'interactLoc', x: passGate.x, z: passGate.z, locId: passGate.id, optionIndex: 1, reason: 'SDK' });
         }
         await waitTicks(s, 1);
     }
+    if ((posOf(s)?.worldZ ?? 9999) >= 3116) throw Error('Shantay pass not crossed');
+    trace(s, 'gate crossed');
     await dropAllMatching(s, new Set([ITEMS.shantayDisclaimer]), 6);
 
     const q = await openQuest({ session: s, burst: true, cap, eatAt: 11, food: [ITEMS.pineapplePizza, ITEMS.shark, ITEMS.chocolateCake], lumbridgeOk: true });
@@ -1173,15 +1189,18 @@ async function runFastTouristTrap(s: Session, cap: number, _usePrayer: boolean, 
 
         await q.talk('irena', /^irena$/i, [/what's the matter/i, /is there a reward/i, /okay irena, calm down/i], () => q.sawText(/red silk scarf/i), IRENA, 60);
         q.milestone(1);
+        trace(s, 'quest stage 1');
 
         // Mercenary Captain: PrayerGuard auto-activates Protect from Melee without switching manual=true.
         await maintainEnergy(s, 50);
         await fightCaptainForKey();
         await ensureFullPrayer();
         q.milestone(4);
+        trace(s, 'quest stage 4');
 
         await gateIn();
         q.milestone(5);
+        trace(s, 'quest stage 5');
         const gotClothes = () => worn(ITEMS.slaveShirt) && worn(ITEMS.slaveRobe) && worn(ITEMS.slaveBoots);
         const slavePats = [/i've just arrived/i, /oh yes, that sounds interesting/i, /what's that then/i, /i can try to undo them/i, /funny you should say that/i, /let's give it a go/i, /give it another go/i, /yes, i'll trade/i];
         const findBlockingRowdyGuard = (maxDist: number) => (q.st()?.nearbyNpcs ?? [])
@@ -1276,6 +1295,7 @@ async function runFastTouristTrap(s: Session, cap: number, _usePrayer: boolean, 
         // Keep Fire Staff, Air/Chaos runes for cave Rowdy Guard clears; only drop stray empty vials and disclaimers.
         await dropAllMatching(s, new Set([ITEMS.vial, ITEMS.shantayDisclaimer]), 5);
         q.milestone(8);
+        trace(s, 'quest stage 8');
 
         await mineIn();
         await ensureFullPrayer();
@@ -1308,6 +1328,7 @@ async function runFastTouristTrap(s: Session, cap: number, _usePrayer: boolean, 
         await maintainEnergy(s, 50);
         await shabim('shabim key', [/looking for a pineapple/i, /yes, i'm interested/i, /lost the key/i], () => q.has(ITEMS.bedKey));
         q.milestone(11);
+        trace(s, 'quest stage 11');
         onHalfway?.();
 
         const curtain = async () => {
@@ -1388,6 +1409,7 @@ async function runFastTouristTrap(s: Session, cap: number, _usePrayer: boolean, 
         await q.step('tent out', () => q.opLoc(loc(TENT_DOOR), 1), () => z() <= 3045, 10, 3);
         await shabim('shabim dart', [], () => q.has(ITEMS.pineapple));
         q.milestone(16);
+        trace(s, 'quest stage 16');
 
         await maintainEnergy(s, 50);
         await gateIn();
@@ -1873,12 +1895,14 @@ async function runWildernessCourseTo99(s: Session, cfg: AgilityRouteConfig, stop
             if (failSeen > 0) {
                 failSeen = 0;
                 fails++;
+                trace(s, `fail ${WILDERNESS_STEPS[i]!.name}`);
                 preBlock = s.tick();
             }
 
             const gained = skillXp(s, 'Agility') - stepXp;
             if (gained > 0) {
                 stepXp = skillXp(s, 'Agility');
+                trace(s, `lap ${laps} ${WILDERNESS_STEPS[i]!.name} +${gained}`);
                 if (skillLvl(s, 'Agility') >= 99) break;
                 if (gained >= 4989 * 2.2) laps++;
                 prog = nextWildernessProgress(prog, WILDERNESS_STEPS[i]!.name);
@@ -2197,6 +2221,7 @@ export async function runAgilitySpecialist(bot: string, argv: readonly string[] 
             }
         };
         await receiveTradePhase(trade1, 1, 200, cfg.route !== 'tourist');
+        trace(spec, 'trade 1');
         await spec.direct({ type: 'clickComponent', componentId: 153, reason: 'SDK' });
 
         let setupTicks = 0;
@@ -2205,9 +2230,13 @@ export async function runAgilitySpecialist(bot: string, argv: readonly string[] 
         if (cfg.route === 'tourist') {
             await wearItem(spec, ITEMS.fireStaff);
             await runFletchingTo10(spec);
+            trace(spec, 'fletching');
             await runPrayerTo43(spec, 46);
+            trace(spec, 'prayer');
             await pickpocketLumbridgeMen(spec, 14, 55);
+            trace(spec, 'thieving');
             await runImpCatcherAndEnchant(spec, cfg.cap);
+            trace(spec, 'imp catcher');
 
             await walkNear(spec, { x: 3185, z: 3436, level: 0 }, 2, 40);
             await clearAllDialogs(spec, 3);
@@ -2216,10 +2245,12 @@ export async function runAgilitySpecialist(bot: string, argv: readonly string[] 
                 throw Error(`pre-trade-2 inventory too full (${invOf(spec).length}): ${invOf(spec).map(i => i.id).join(',')}`);
             }
             await receiveTradePhase(TOURIST_TRADE_2, 2, 450);
+            trace(spec, 'trade 2');
             await wearItem(spec, ITEMS.desertShirt);
             await wearItem(spec, ITEMS.desertRobe);
             await wearItem(spec, ITEMS.desertBoots);
             await smithTo20AtVarrock(spec);
+            trace(spec, 'smithing');
             for (const id of [ITEMS.fireStaff, ITEMS.desertShirt, ITEMS.desertRobe, ITEMS.desertBoots]) await wearItem(spec, id);
             await dropExcept(spec, new Set([...GLORY_IDS, ITEMS.airRune, ITEMS.chaosRune, ITEMS.hammer, ITEMS.pineapplePizza, ITEMS.halfPineapplePizza, ITEMS.shark]), 8);
             if (invOf(spec).length > 6) {
@@ -2227,13 +2258,17 @@ export async function runAgilitySpecialist(bot: string, argv: readonly string[] 
             }
             await walkNear(spec, { x: 3185, z: 3436, level: 0 }, 2, 30);
             await receiveTradePhase(TOURIST_TRADE_2B, 3, 450);
+            trace(spec, 'trade 2b');
             await rubGlory(spec, /al kharid/i, { x: 3293, z: 3163 }, 20);
+            trace(spec, 'al kharid');
 
             await runFastTouristTrap(spec, cfg.cap, cfg.usePrayer, () => supplier?.startEdgevilleMove());
+            trace(spec, 'quest done');
             await rubGlory(spec, /edgeville/i, { x: 3087, z: 3496 }, 20);
             await walkNear(spec, { x: 3094, z: 3491, level: 0 }, 2, 25);
             await dropAllMatching(spec, new Set(invOf(spec).map(i => i.id).filter(id => !GLORY_IDS.includes(id))), 8);
             await receiveTradePhase(TOURIST_TRADE_3, 4, 450, true);
+            trace(spec, 'trade 3');
             if (supplierTask) {
                 await supplierTask;
                 if (supplier?.lastError()) throw supplier.lastError()!;
