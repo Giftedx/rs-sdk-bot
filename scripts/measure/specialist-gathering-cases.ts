@@ -10,7 +10,7 @@ import { THIEVING_SPECIALIST_SUPPLIES, THIEVING_SPECIALIST_LIVE_SUPPLIES } from 
 import { KNOCKOUT_THIEF_KIT, SUPPLIER_CAST_KIT } from '../thieving-knockout-specialist';
 import { WOODCUTTING_SPECIALIST_SUPPLIES } from '../woodcutting-specialist';
 
-const STACKABLE_SUPPLY_IDS = new Set([53, 39, 40, 41, 42, 43, 44, 313, 314, 556, 558, 995, 1996]);
+const STACKABLE_SUPPLY_IDS = new Set([53, 39, 40, 41, 42, 43, 44, 313, 314, 556, 558, 563, 566, 995, 1996]);
 
 export function expandSupplyInventory(counts: Readonly<Record<number, number>>): { id: number; count: number }[] {
     const items: { id: number; count: number }[] = [];

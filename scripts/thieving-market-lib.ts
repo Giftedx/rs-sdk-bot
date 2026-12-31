@@ -3,17 +3,19 @@
 // the owner within 5 tiles who sees the thief refuses. A steal never fails in another way. A stall comes back after 8 ticks (cakes) or 16 ticks (silk).
 // The silk stall at 2662,3314 has no owner: the only silk merchant stands at 2656,3301 (m41_51.jm2).
 import type { Session } from '../packages/core/src/bot';
+import { waitUntil } from '../packages/core/src/ticks';
 import { BAKER_EAST_BLOCKERS } from '../packages/workers/src/gather/baker-tuck';
 import { geometricStallSight, stallRecipes, tileWatchedNextTick, type StallSight } from '../packages/workers/src/gather/stall-sight';
 
 type Tile = { x: number; z: number };
 type Stall = Tile & { id: number; recipe: string; level: number; xp: number; respawn: number };
-const SILK = 2560, BAKER = 2561, LOOT = [1891, 2309, 1901, 950], SHARK = 385;
+const SILK = 2560, BAKER = 2561, FUR = 2563, LOOT = [1891, 2309, 1901, 950, 958], SHARK = 385;
 export const MARKET_STALLS_EARLY: readonly Stall[] = [
     { x: 2667, z: 3310, id: BAKER, recipe: 'stealing_bakery_stall', level: 5, xp: 400, respawn: 8 },
     { x: 2655, z: 3311, id: BAKER, recipe: 'stealing_bakery_stall', level: 5, xp: 400, respawn: 8 },
     { x: 2662, z: 3314, id: SILK, recipe: 'stealing_silk_stall', level: 20, xp: 600, respawn: 16 },
     { x: 2656, z: 3302, id: SILK, recipe: 'stealing_silk_stall', level: 20, xp: 600, respawn: 16 },
+    { x: 2663, z: 3296, id: FUR, recipe: 'stealing_fur_stall', level: 35, xp: 900, respawn: 32 },
 ];
 /** Every stall of the square hides what is behind it, also when it is bare. */
 const BLOCKERS = [...BAKER_EAST_BLOCKERS, ...[[2655, 3311], [2662, 3314], [2656, 3302], [2663, 3296], [2667, 3303], [2657, 3314], [2658, 3297]].map(([x, z]) => ({ x: x!, z: z!, width: 2, length: 2 }))];
@@ -66,6 +68,35 @@ export function nextStop(at: Tile, now: number, stops: readonly Stop[], depth = 
     return best?.first;
 }
 
+/** The chest with 50 coins in the house by the gem stall: 3,125 experience, more than level 43 to 45 needs. A pick of its door gives 375 more. */
+const CHEST_LEVEL = 43, CHEST_DOOR = { id: 2551, x: 2674, z: 3304 }, CHEST_STAIRS = { id: 1738, x: 2673, z: 3300 }, CHEST = { id: 2568, x: 2671, z: 3299 };
+const shouldRob = (me: Tile) => far(me, CHEST_DOOR) <= 20;
+/** Picks the lock of the door, climbs the stairs and robs the chest. Ends at `goal`. A pick that fails costs one tick. */
+export async function robChest(s: Session, goal: number, stopped: () => boolean): Promise<{ ticks: number; clicks: number }> {
+    const level = () => s.sdk.getSkill('Thieving')?.baseLevel ?? 1, t0 = s.tick();
+    let clicks = 0, last = -99, step = '';
+    if (level() >= CHEST_LEVEL) await waitUntil(s, () => {
+        if (level() >= goal || stopped()) return true;
+        const state = s.sdk.getState() as any, p = state?.player, t = s.tick();
+        if (!p) return false;
+        const me = { x: p.worldX, z: p.worldZ }, inside = me.x >= 2673 && me.x <= 2675 && me.z >= 3299 && me.z <= 3303;
+        const click = (name: string, l: { id: number; x: number; z: number }, op: RegExp, every: number) => {
+            const loc = state.nearbyLocs.find((o: any) => o.x === l.x && o.z === l.z && o.optionsWithIndex.some((q: any) => op.test(q.text)));
+            const o = loc?.optionsWithIndex.find((q: any) => op.test(q.text));
+            if (!o || (step === name && t - last < every)) return;
+            step = name; last = t; clicks++;
+            void s.direct({ type: 'interactLoc', x: loc.x, z: loc.z, locId: loc.id, optionIndex: o.opIndex, reason: 'SDK' });
+        };
+        const walk = (x: number, z: number) => { if (step !== 'walk' || t - last >= 4) { step = 'walk'; last = t; void s.direct({ type: 'walkTo', x, z, running: true, reason: 'SDK' }); } };
+        if (p.level === 1) click('chest', CHEST, /^search/i, 12);
+        else if (inside) click('stairs', CHEST_STAIRS, /^climb-up/i, 5);
+        else if (far(me, { x: 2674, z: 3305 }) > 0) walk(2674, 3305);
+        else click('door', CHEST_DOOR, /^pick/i, 1);
+        return false;
+    }, { timeoutTicks: 120 });
+    return { ticks: s.tick() - t0, clicks };
+}
+
 export interface MarketResult { ticks: number; steals: number; refused: number; hits: number; meals: number; ok: boolean }
 /** Steals until `goal`. */
 export async function stealMarket(s: Session, goal: number, stopped: () => boolean, trace = false): Promise<MarketResult> {
@@ -85,7 +116,7 @@ export async function stealMarket(s: Session, goal: number, stopped: () => boole
             const state = s.sdk.getState() as any, p = state?.player, t = s.tick();
             if (!p) return;
             const level = s.sdk.getSkill('Thieving')?.baseLevel ?? 1, xp = s.sdk.getSkillXp('Thieving') ?? 0, me = { x: p.worldX, z: p.worldZ };
-            if (level >= goal || stopped()) { off(); res.ticks = t - t0; res.ok = level >= goal; resolve(res); return; }
+            if (level >= goal || stopped() || goal === 45 && level >= CHEST_LEVEL && t - hitAt >= COMBAT_TICKS && sentStall < 0 && shouldRob(me)) { off(); res.ticks = t - t0; res.ok = level >= goal; resolve(res); return; }
             if (p.hp < hp0 && hp0 < 99) { res.hits++; hitAt = t; sentStall = -1; }
             if (was.x !== me.x || was.z !== me.z) { was = me; arrived = t; }
             hp0 = p.hp;

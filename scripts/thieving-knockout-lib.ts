@@ -35,6 +35,8 @@ export interface Den {
     approach: readonly Tile[];
     /** A free tile down the street, for a thug that has to go. */
     away: Tile;
+    /** He follows with one dumb step a tick, first aslant and then along x: the leader waits on `within` until he stands on the tile of the curtain. The open curtain shuts the west side of that tile, so a leader in the west pulls him in. */
+    narrow?: boolean;
     /** Where the leader of the first and of the second thug stops. */
     deep: readonly [Tile, Tile];
     /** Where the leader of the first thug waits for him, straight behind the curtain. From there he leads him aside. */
@@ -65,7 +67,7 @@ export const BANDIT_DEN: Den = {
     min: at(3356, 3000), max: at(3359, 3004),
     curtain: at(3358, 2999), within: at(3358, 3000),
     approach: [at(3357, 2997), at(3358, 2998), at(3358, 2999)],
-    away: at(3361, 2997),
+    away: at(3361, 2997), narrow: true,
     deep: [at(3356, 3004), at(3359, 3002)], straight: at(3357, 3001),
     hidden: [at(3356, 3003), at(3356, 3004), at(3357, 3004), at(3358, 3004)],
     furniture: [at(3356, 3000), at(3358, 3001), at(3357, 3002), at(3358, 3002), at(3357, 3003), at(3358, 3003)],
@@ -312,7 +314,10 @@ export class KnockoutCrew {
                 say(`leads ${mine.index}`);
             }
             if (slot === 1 && this.go === undefined) { ledAt = s.tick(); return; }
-            if (!isShut() || inDen(den, me())) walk(slot === 0 ? den.straight : den.deep[1]);
+            if (isShut() && !inDen(den, me())) return;
+            if (!den.narrow) { walk(slot === 0 ? den.straight : den.deep[1]); return; }
+            const goal = outside && far(npcTile(mine), den.curtain) > 0 ? den.within : den.straight;
+            if (far(me(), goal) > 0) void s.direct({ type: 'walkTo', x: goal.x, z: goal.z, running: true, reason: 'SDK' });
         };
 
         return () => {
@@ -393,6 +398,26 @@ export class KnockoutCrew {
             const spot = spotBeside(den, p, me(), order.map(x => tileOf(x)!), entry);
             if (spot) walk(spot);
         };
+    }
+
+    /** Takes the helpers away from thugs who are awake, and logs them out. */
+    async retire(leave: (s: Session) => Promise<unknown>): Promise<void> {
+        this.stop();
+        await Promise.all(this.helpers.map(async s => {
+            const stopEating = s.onTick(() => {
+                const state = s.sdk.getState() as any, meal = (state?.inventory ?? []).find((x: any) => x?.id === SHARK);
+                if ((state?.player?.hp ?? 99) < EAT_UNDER && meal) void s.direct({ type: 'useInventoryItem', slot: meal.slot, optionIndex: 1, reason: 'SDK' });
+            });
+            const gone = { x: this.den.away.x, z: this.den.away.z + (this.den.away.z > this.den.curtain.z ? 14 : -14) };
+            for (let i = 0; i < 14; i++) {
+                const p = s.sdk.getState()?.player;
+                if (!p || far({ x: p.worldX, z: p.worldZ }, gone) <= 2) break;
+                if (i % 3 === 0) void s.direct({ type: 'walkTo', x: gone.x, z: gone.z, running: true, reason: 'SDK' });
+                await waitUntil(s, () => false, { timeoutTicks: 1 });
+            }
+            stopEating();
+            await leave(s);
+        }));
     }
 
     private hides(t: Tile): boolean { return this.den.hidden.some(h => far(h, t) === 0); }

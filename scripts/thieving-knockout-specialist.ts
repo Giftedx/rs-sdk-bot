@@ -12,7 +12,7 @@ import {
     rubTeleport, settleHelper, skipTutorialFast, startHelperTradeArm, waitTicks,
 } from './gathering-specialist-lib';
 import { BANDIT_DEN, KnockoutCrew, MENAPHITE_DEN, passCurtain, pickSleepers, type Den } from './thieving-knockout-lib';
-import { MarketWatch, stealMarket } from './thieving-market-lib';
+import { MarketWatch, robChest, stealMarket } from './thieving-market-lib';
 import { runArdougneStunRelogThieving, walkDirectNoDetour } from './thieving-specialist';
 
 const BEER = 1917, SHANTAY_PASS = 1854, WATERSKIN_4 = 1823;
@@ -156,9 +156,10 @@ if (import.meta.main) {
             await walkDirectNoDetour(main, CAMELOT_WAY, stopped);
             check(); phase('ardougne');
             const market = await stealMarket(main, LEVEL_BANDITS, stopped, !!process.env.KNOCKOUT_TRACE);
+            await robChest(main, LEVEL_BANDITS, stopped);
             watch.stop();
             console.log(`MARKET_DONE kills=${watch.kills} ${JSON.stringify(market)}`);
-            if (!market.ok) throw Error(`level ${LEVEL_BANDITS} not reached`);
+            if (level() < LEVEL_BANDITS) throw Error(`level ${LEVEL_BANDITS} not reached`);
             phase('stalls');
             await rubTeleport(main, RING_OF_DUELING_IDS, /duel arena/i, p => p.level === 0 && p.worldX >= 3300 && p.worldX <= 3330 && p.worldZ >= 3220 && p.worldZ <= 3250, stopped);
         }
@@ -177,7 +178,7 @@ if (import.meta.main) {
         await pickUntil(banditCrew, LEVEL_THUGS);
         phase('bandits done');
         await passCurtain(main, banditCrew, 'out');
-        banditCrew.stop();
+        void banditCrew.retire(s => logoutSession(s)).catch(err => { console.log(`WARN bandit crew: ${String(err)}`); });
         await walkDirectNoDetour(main, [[3350, 2960, 2]], stopped);
         if (!await passCurtain(main, thugCrew, 'in')) throw Error('no way into the house of the Menaphites');
         phase('thugs');
