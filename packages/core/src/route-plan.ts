@@ -301,15 +301,21 @@ export function planTripOffThread(
     });
 }
 
+/** Towns and dungeon mouths of a long run. The church of Lumbridge, Falador, Camelot and Edgeville are the hubs. */
+const WARM_HUBS: readonly Tile[] = [{ x: 3243, z: 3207, level: 0 }, { x: 2945, z: 3368, level: 0 }, { x: 2757, z: 3477, level: 0 }, { x: 3094, z: 3491, level: 0 }];
+const WARM_PLACES: readonly Tile[] = [...WARM_HUBS, { x: 3201, z: 3169, level: 0 }, { x: 2884, z: 3398, level: 0 }, { x: 3046, z: 3237, level: 0 }, { x: 3092, z: 3243, level: 0 },
+    { x: 3213, z: 3424, level: 0 }, { x: 2662, z: 3305, level: 0 }, { x: 2796, z: 3615, level: 0 }, { x: 2924, z: 3178, level: 0 }, { x: 3378, z: 3269, level: 0 }];
+const WARM_TRIPS: readonly (readonly [Tile, Tile])[] = WARM_HUBS.flatMap(to => WARM_PLACES.filter(from => from !== to).map(from => [from, to] as const));
+
 /**
- * Plans one walk before the login. The first plan of a process starts the route finder, and the start is 0.4 to 1 s:
- * up to 3 ticks of a clock that runs. Then the finder stays for the breaks of a long run (WORKER_IDLE_MS is 30 s).
+ * Plans walks before the login, while no clock runs. The first plan of a process starts the route finder and measures each
+ * leg on the ground. That takes 0.4 to 1.6 s, up to 4 ticks. The finder keeps the measured legs, so a later plan takes about
+ * 0.05 s. It also stays for the breaks of a long run (WORKER_IDLE_MS is 30 s).
  */
-export async function warmRoutePlans(): Promise<void> {
+export async function warmRoutePlans(trips: readonly (readonly [Tile, Tile])[] = WARM_TRIPS): Promise<void> {
     process.env.ROUTE_WORKER_IDLE_MS ??= '600000';
-    try {
-        await planTripOffThreadOutcome({ x: 3223, z: 3222, level: 0 }, { x: 3092, z: 3243, level: 0 }, { skills: {}, varps: {}, items: [] });
-    } catch (e) { console.log('ROUTE_WARM failed: ' + String(e).slice(0, 160)); }
+    const acct: Account = { skills: { Magic: 60 }, varps: {}, items: [], coins: 60_000 };
+    try { for (const [from, to] of trips) await planTripOffThreadOutcome(from, to, acct); } catch (e) { console.log('ROUTE_WARM failed: ' + String(e).slice(0, 160)); }
 }
 
 async function planLocallyOutcome(

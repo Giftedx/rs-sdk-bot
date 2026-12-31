@@ -1583,7 +1583,7 @@ export async function runSpecialistServe(args: readonly string[], env: Record<st
 
     if (plan.name === 'smithing') await preloadRelay();
     // This holder walks to the next trade while the clock of the specialist runs.
-    if (plan.legs.length > 1) await warmRoutePlans();
+    if (plan.legs.length > 1) await warmRoutePlans(plan.legs.flatMap((leg, i) => [...(i ? [[bankTile, leg.handoff] as const] : []), [leg.handoff, bankTile] as const]));
     const s = await openBot(holder);
     const stop = () => stopFile();
     try {
