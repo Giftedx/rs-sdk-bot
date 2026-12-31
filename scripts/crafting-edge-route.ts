@@ -145,6 +145,8 @@ async function walkCutAndOpenBank(spec: Session, deadline: number): Promise<void
  let level = levelForXp(skillXp(spec, 'Crafting'));
  let boxes = 0;
  let lastCuts = 0;
+ const from = playerPos(spec);
+ let lastAt = from ? `${from.worldX},${from.worldZ}` : '';
  while (spec.tick() < deadline) {
   if (spec.sdk.getState()?.bank?.isOpen) return;
   const xp = skillXp(spec, 'Crafting');
@@ -153,19 +155,22 @@ async function walkCutAndOpenBank(spec: Session, deadline: number): Promise<void
   boxes = Math.max(0, boxes + (gained > 0 ? Math.max(1, Math.min(lastCuts, gained)) : 0) - 1);
   const ready = xp >= LEVEL_20_XP;
   const p = playerPos(spec);
-  const near = !!p && Math.max(Math.abs(p.worldX - EDGE_BANK_STAND.x), Math.abs(p.worldZ - EDGE_BANK_STAND.z)) <= 2;
+  const atStand = !!p && p.worldX === EDGE_BANK_STAND.x && p.worldZ === EDGE_BANK_STAND.z;
+  const at = p ? `${p.worldX},${p.worldZ}` : '';
   if (!ready && heldOpals(spec).length === 0) throw Error(`crafting: no opals left at ${xp} xp, below level 20`);
-  // The booth click opens the bank on arrival, so it waits for level 20 once the bank is near.
-  const click = !near || (ready && boxes < 2);
-  let room = USER_EVENTS - (click ? 1 : 0);
-  lastCuts = await cutOpals(spec, room);
-  room -= lastCuts;
-  console.log(`EDGE_WALK ${spec.tick()} xp=${xp} boxes=${boxes} cuts=${lastCuts} click=${click ? 1 : 0} near=${near ? 1 : 0} dlg=${spec.sdk.getState()?.dialog?.isOpen ? 1 : 0} inv=${spec.sdk.getInventory().length}`);
+  // A walk click stops the walk while level messages wait, and a drop lets it go on. So click once, then drop in each tick.
+  // The click of a far booth sends a walk and the op.
+  const walk = !atStand && at === lastAt;
+  const click = atStand && ready && boxes < 2;
+  const room = USER_EVENTS - (walk || click ? 1 : 0);
+  lastCuts = await cutOpals(spec, room - (walk || atStand ? 0 : 1));
   const spare = spec.sdk.getInventory().filter(i => !keep.has(i.id) || (ready && i.id === ITEM_IDS.uncut_opal));
-  await drop(spec, spare.slice(0, room).map(i => i.slot));
-  if (click && !(await clickBooth(spec))) {
-   await spec.direct({ type: 'walkTo', x: EDGE_BANK_STAND.x, z: EDGE_BANK_STAND.z, running: true, reason: 'SDK' });
-  }
+  await drop(spec, spare.slice(0, room - lastCuts).map(i => i.slot));
+  console.log(`EDGE_WALK ${spec.tick()} at=${at} xp=${xp} boxes=${boxes} cuts=${lastCuts} walk=${walk ? 1 : 0} click=${click ? 1 : 0} dlg=${spec.sdk.getState()?.dialog?.isOpen ? 1 : 0} inv=${spec.sdk.getInventory().length}`);
+  if (walk) await spec.direct({ type: 'walkTo', x: EDGE_BANK_STAND.x, z: EDGE_BANK_STAND.z, running: true, reason: 'SDK' });
+  if (click) await clickBooth(spec);
+  // The teleport tile counts as a stop, so the first tick walks.
+  lastAt = walk ? '' : at;
   await waitTicks(spec, 1);
  }
  throw Error('crafting: the bank did not open before the cap');
@@ -174,7 +179,7 @@ async function walkCutAndOpenBank(spec: Session, deadline: number): Promise<void
 /** Put the notes in the bank, then take the first load out. Withdraw-all in level order fills the pack with dragonstones. */
 async function bankFirstLoad(spec: Session, deadline: number): Promise<void> {
  const noteIds = new Set(EDGE_NOTED_GEMS.map(g => g.certId));
- const rank = (id: number) => (noteIds.has(id) ? 2 : GLORY_IDS.has(id) ? 1 : 0);
+ const rank = (id: number) => (noteIds.has(id) ? 2 : GLORY_IDS.includes(id) ? 1 : 0);
  while (spec.tick() < deadline) {
   const st = spec.sdk.getState();
   if (!st?.bank?.isOpen) {
