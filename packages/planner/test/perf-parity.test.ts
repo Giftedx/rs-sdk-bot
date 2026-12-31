@@ -203,7 +203,7 @@ test('tool planners keep their exact recommendations and a squad key finds its i
     expect(squadItemId('rune scimitar')).toBe(1333);
     expect(squadItemId('magic_shortbow')).toBe(861);
 
-    expect(SPECIALIST_SPECS).toHaveLength(34);
+    expect(SPECIALIST_SPECS).toHaveLength(35);
     expect(SPECIALIST_SPECS_BY_ACCOUNT.get('cutmyjewels')?.planTicks).toBe(119);
     expect(SPECIALIST_SPECS_BY_ACCOUNT.get('grindmyherb')?.planTicks).toBe(367);
     const cmp = compareSoloVsOverall(join(root, 'research', 'hiscores-live.json'), 'realistic');

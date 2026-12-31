@@ -7,7 +7,6 @@
 // FROM=quest starts a thief of level 45 or more at the Duel Arena with the kit in its pack. UNTIL=totem ends at level 55.
 import { existsSync } from 'node:fs';
 import type { Session } from '../packages/core/src/inprocess';
-import { getWorld, warmStaticBotTables } from '../packages/core/src/bot';
 import { waitUntil } from '../packages/core/src/ticks';
 import {
     closeWithin, dropTutorialJunk, finish, logoutSession, OBJ_COINS, OBJ_DUELING_8, OBJ_SHARK, openBot, receiveTradeFast, RING_OF_DUELING_IDS,
@@ -16,7 +15,7 @@ import {
 import { BANDIT_DEN, KnockoutCrew, leadBanditSouth, MENAPHITE_DEN, passCurtain, pickSleepers } from './thieving-knockout-lib';
 import { completeTotem } from './generated/quest-totem';
 import { openQuest } from './generated/quest-lib';
-import { warmLastPages } from './generated/last-page';
+import { warmQuestWalks } from './quest-warm';
 import { MarketWatch, stealMarket } from './thieving-market-lib';
 import { runArdougneStunRelogThieving, walkDirectNoDetour } from './thieving-specialist';
 
@@ -35,13 +34,6 @@ const LEVEL_TOTEM = 21, LEVEL_THUGS = 65;
 const FEUD_VARP = 435, FEUD_ASKED = 3, FEUD_PAID = 5;
 /** The logged-in ticks that the board adds for one relog. */
 const RELOG_TICKS = 6;
-
-/** The first walk of a quest loads the world graph and the talk pages (one to two seconds). Before the first login that costs no tick. */
-async function warmQuestWalks(): Promise<void> {
-    const [world, { sweepPlan }] = await Promise.all([getWorld(), import('../packages/workers/src/quest/sweep-travel'), warmStaticBotTables()]);
-    warmLastPages();
-    await sweepPlan(world, { x: 2918, z: 3176, level: 0 }, { x: 2791, z: 3182, level: 0 }, { skills: {}, varps: {}, items: [] }, 10_000).catch(() => null);
-}
 
 export interface KnockoutArgs { account: string; supplier: string; guards: string[]; crew: string[]; cap: number; fromQuest: boolean; until: string }
 /** The names come from the arguments, from SUPPLIER, GUARDS and CREW, or in a rehearsal from PRACTICE_SUPPLIER: the supplier, the fighters and four helpers. */
@@ -172,7 +164,7 @@ if (import.meta.main) {
         phase('reward');
     };
 
-    await warmQuestWalks();
+    await warmQuestWalks({ x: 2918, z: 3176 }, { x: 2791, z: 3182 });
     let ok = false, opened = false, detail = '', marketDone = () => {}, stopRunning = () => {}, closeThugs = async () => {};
     const inProcess = fromQuest ? undefined : await openHelper(supplierName, () => opened);
     let supplierDone: Promise<void> | undefined;
