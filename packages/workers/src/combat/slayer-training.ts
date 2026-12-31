@@ -48,7 +48,7 @@ import { nearestBanks } from '../quest/sweep-plan';
 import { TAVERLEY_ROUTE } from './melee-gather';
 import { reclaimAntiDragonShieldFromDuke } from './ranged-dragons';
 import { slayerBones } from './slayer-bones';
-import { slayerCannon, type SlayerCannon } from './slayer-cannon';
+import { slayerCannon, type SlayerCannon, CANNON_KIT, cannonSlots, cannonWithdrawals } from './slayer-cannon';
 import { woundBoardOf } from './slayer-escort';
 import { crowdLeaves, isCrowdStall, meanOthers, pickSlayerSite, slayerKillTicks, waitCrowdGone, type CrowdWait } from './slayer-crowd';
 import { watchFightTicks } from './swing-gaps';
@@ -2953,7 +2953,7 @@ async function huntCamp(s: Session, task: { name: SlayerTaskName; left: number }
         await enterSite();
         if (stop()) return 0;
         const cannon = cannonOf(s);
-        await cannon.place(site);
+        await cannon.place(site, task.name);
         // The fight ticks by cause for each task (swing-gaps.ts). A bank, altar or food trip is `away`.
         fightTicks = watchFightTicks(s, { ids: new Set(site.ids), speed: () => inferWeaponSpeedTicks(weaponNow()?.id, weaponNow()?.name),
             away: () => !near(s, site, 45) });
@@ -3394,7 +3394,7 @@ export function aggressiveFallbackStyle(
     return tab.styles.find(isAgg)?.index;
 }
 
-const SLAYER_STACKABLE_IDS: ReadonlySet<number> = new Set([995, 554, 555, 556, 557, 563]);
+const SLAYER_STACKABLE_IDS: ReadonlySet<number> = new Set([2, 995, 554, 555, 556, 557, 563]);
 const slayerPackLimit = (hasNecklace: boolean) => hasNecklace ? 23 : 22;
 
 export function slayerWithdrawals(pack: Stock, bank: Stock, magic = 1, maxCasts = 15, equipment: Stock = []) {
@@ -3419,6 +3419,8 @@ export function slayerWithdrawals(pack: Stock, bank: Stock, magic = 1, maxCasts 
     if (necklace) take(necklace, 1);
     const antiReqs = antidoteWithdrawals(pack, bank, 2 * bottle, Math.max(0, 2 - antidotes.reduce((n, d) => n + countById(pack, d.id), 0)));
     for (const r of antiReqs) { requests.push(r); usedSlots += r.amount; }
+    for (const r of cannonWithdrawals(pack, bank)) take(r.id, r.amount);
+    const cannon = cannonSlots(pack) || Math.min(5, requests.filter(r => CANNON_KIT.includes(r.id)).length);
     // Camelot and Falador share the same law and air stacks. Load up to maxCasts
     // in one visit (plus Air buffer for mid-grind looted Laws) so later tasks need no bank stop.
     const owned = (id: number) => have(id) + countById(bank, id);
@@ -3443,7 +3445,7 @@ export function slayerWithdrawals(pack: Stock, bank: Stock, magic = 1, maxCasts 
     // Withdraw already-banked Super Attack / Super Strength vials into spare slots (<= 20 total slots) for free combat DPS.
     const takeBoosts = (ids: readonly number[], maxVials: number) => {
         const heldVials = countById(pack, ids);
-        let want = Math.min(maxVials - heldVials, Math.max(0, 20 - usedSlots));
+        let want = Math.min(maxVials - heldVials, Math.max(0, 20 + Math.min(4, cannon) - usedSlots));
         for (const id of ids) {
             if (want <= 0) break;
             want -= take(id, want);
@@ -3451,7 +3453,7 @@ export function slayerWithdrawals(pack: Stock, bank: Stock, magic = 1, maxCasts 
     };
     // Attack alone can fill the remaining slots. Keep one of each when both fit, then favour max hit.
     const strength = countById(pack, SUPER_STRENGTH_IDS);
-    const room = 20 - usedSlots;
+    const room = 20 + Math.min(4, cannon) - usedSlots;
     const reserveAttack = (room >= 2 || strength > 0) && !countById(pack, SUPER_ATTACK_IDS) && countById(bank, SUPER_ATTACK_IDS) > 0;
     takeBoosts(SUPER_STRENGTH_IDS, Math.min(4, strength + room - Number(reserveAttack)));
     takeBoosts(SUPER_ATTACK_IDS, 4);
@@ -3462,7 +3464,7 @@ export function slayerWithdrawals(pack: Stock, bank: Stock, magic = 1, maxCasts 
     const needShield = !have(ANTI_DRAGON_SHIELD) && !countById(equipment, ANTI_DRAGON_SHIELD);
     const slots = Number(!have(DUSTY_KEY)) + Number(needShield) + Number(!owned(GEM));
     if (owned(DUSTY_KEY) && (!needShield || owned(ANTI_DRAGON_SHIELD)) &&
-        usedSlots + slots <= slayerPackLimit(holdsGamesNecklace(pack) || necklace !== undefined)) {
+        usedSlots + slots <= Math.min(27, cannon + slayerPackLimit(holdsGamesNecklace(pack) || necklace !== undefined))) {
         if (!have(DUSTY_KEY)) take(DUSTY_KEY, 1);
         if (needShield) take(ANTI_DRAGON_SHIELD, 1);
     }
@@ -3502,7 +3504,7 @@ async function provision(s: Session, walk: Walk, stop: () => boolean, forceBank 
     const packOutOfTele = magic >= 25 && countById(inv(), 563) === 0 && countById(bankSnap, 563) >= 4
         && countById(inv(), 556) + countById(bankSnap, 556) >= 12;
     const lowFoodOrPoisoned = !!poison?.poisoned || foodCount === 0 || (foodCount < 2 && hp < 60);
-    const packLimit = slayerPackLimit(holdsGamesNecklace(inv()));
+    const packLimit = Math.min(27, cannonSlots(inv()) + slayerPackLimit(holdsGamesNecklace(inv())));
     if (!forceBank && !lowFoodOrPoisoned && !packOutOfTele && armed(s) && inv().length <= packLimit && countById(inv(), 995) >= slayerMinCoinReserve(ownedIds())) return;
     const cavernTeleport = inLighthouseCavern(s.sdk.getState()?.player) && canCastCamelot(inv(), magic);
     if (!cavernTeleport) await leaveCamp(s, walk, stop);
@@ -3513,7 +3515,7 @@ async function provision(s: Session, walk: Walk, stop: () => boolean, forceBank 
     if (!(await ensureBankOpen(s, { requireObservation: true, stop })).ok || stop()) throw Error('Slayer bank unavailable');
     let observedBank: Stock = s.bankView?.() ?? [];
     try {
-        await depositPack(s, i => [995, GEM, EARMUFFS, MIRROR_SHIELD, LEAF_BLADED_SPEAR, GLARIAL_AMULET, DRAMEN_STAFF, DUSTY_KEY, ROPE, PASS, 554, 555, 556, 557, 563].includes(i.id) || BOOST_POTION_IDS.has(i.id) || (GAMES_NECKLACE_IDS as readonly number[]).includes(i.id));
+        await depositPack(s, i => CANNON_KIT.includes(i.id) || [995, GEM, EARMUFFS, MIRROR_SHIELD, LEAF_BLADED_SPEAR, GLARIAL_AMULET, DRAMEN_STAFF, DUSTY_KEY, ROPE, PASS, 554, 555, 556, 557, 563].includes(i.id) || BOOST_POTION_IDS.has(i.id) || (GAMES_NECKLACE_IDS as readonly number[]).includes(i.id));
         const trainSkill = slayerTrainSkill(skill => s.sdk.getSkill(skill)?.baseLevel ?? 1);
         await reconcileCombatLoadout(s, { style: 'melee', trainSkill, bankOpen: true,
             leaveBankOpen: true, strict: true, label: 'Slayer', stop, pin: slayerRobes(s), loadout: { requireWeapon: true, allowSharedXp: true } });

@@ -5,6 +5,19 @@ import { countById } from '../../../core/src/inventory-count';
 import type { Session } from '../../../core/src/inprocess';
 import { CANNON_BALL, CANNON_LIFE, CANNON_PARTS, pickupCannon, setupCannon, type PlacedCannon } from './cannon';
 
+/** The four parts and the balls, by id. */
+export const CANNON_KIT: readonly number[] = [6, 8, 10, 12, 2];
+/** The balls of one bank visit: a task fires about 500. */
+const PACK_BALLS = 1_500;
+type Stock = readonly { id: number; count: number }[];
+/** SLAYER_CANNON=1 takes the own cannon to the tasks. The whole kit goes, or nothing. */
+export function cannonWithdrawals(pack: Stock, bank: Stock, on = process.env.SLAYER_CANNON === '1'): { id: number; amount: number }[] {
+    if (!on || !CANNON_KIT.every(id => countById(pack, id) + countById(bank, id) >= (id === 2 ? MIN_BALLS : 1))) return [];
+    return CANNON_KIT.map(id => ({ id, amount: Math.min(countById(bank, id), (id === 2 ? PACK_BALLS : 1) - countById(pack, id)) })).filter(r => r.amount > 0);
+}
+/** The slots that the kit fills in the pack. */
+export const cannonSlots = (pack: Stock): number => CANNON_KIT.filter(id => countById(pack, id) > 0).length;
+
 /** The first load and one more: below it the cannon stays in the pack. */
 const MIN_BALLS = 60;
 /** Ticks between two loads. The cannon holds 30 balls and fires at most one a tick. */
@@ -12,6 +25,8 @@ export const SLAYER_RELOAD_TICKS = 45;
 /** The way to the cannon and back costs swings, so a load waits until the fight is near it. */
 const RELOAD_REACH = 7;
 /** Camps under the cannon ban (cannon_setup.rs2): the Slayer Tower, the Fremennik cave and the lighthouse cavern. */
+/** In these camps the cannon gave no gain (hosted run 52912481123): the walk to it costs more swings than it saves. */
+const POOR_CAMPS: ReadonlySet<string> = new Set(['ice giants', 'ice warriors', 'blue dragons']);
 export const cannonBarred = (at: { x: number; z: number }): boolean =>
     (at.x >= 3392 && at.x < 3456 && at.z >= 3520 && at.z < 3584)
     || (at.x >= 2688 && at.x < 2816 && at.z >= 9984 && at.z < 10048)
@@ -34,8 +49,8 @@ export function slayerCannon(s: Session) {
     };
     return {
         /** Sets the cannon up at the stand of the camp. */
-        async place(at: { x: number; z: number }): Promise<void> {
-            if (off || placed || cannonBarred(at) || !owned() || (balls()?.count ?? 0) < MIN_BALLS) return;
+        async place(at: { x: number; z: number }, task?: string): Promise<void> {
+            if (off || (task !== undefined && POOR_CAMPS.has(task)) || placed || cannonBarred(at) || !owned() || (balls()?.count ?? 0) < MIN_BALLS) return;
             try {
                 placed = await setupCannon(s, { centre: at });
                 placedAt = loadedAt = s.tick();

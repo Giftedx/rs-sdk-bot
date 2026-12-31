@@ -27,7 +27,7 @@ import { buryAllBones } from './prayer-specialist';
 import { walkWaypointsSafe } from './gathering-specialist-lib';
 
 const ROOT = resolve(import.meta.dir, '..');
-export const SLAYER_LEGS = ['melee', 'kit', 'logs', 'lost-city', 'key-pack', 'key', 'slayer'] as const;
+export const SLAYER_LEGS = ['melee', 'kit', 'logs', 'lost-city', 'key-pack', 'key', 'cannon', 'slayer'] as const;
 export type SlayerLeg = (typeof SLAYER_LEGS)[number];
 
 type Item = { id: number; amount: number };
@@ -159,7 +159,8 @@ export function childOf(leg: SlayerLeg, account: string): { args: string[]; env:
         case 'logs': return { args: ['scripts/generated/woodcutting.ts', account], env: { TARGET: String(SLAYER_LEG_LEVELS.Woodcutting), CAP: '900', WC_SITE: 'lumbridge', WC_BURY: '0' } };
         case 'lost-city': return { args: ['scripts/aio-quester.ts', account, 'zanaris'], env: {} };
         case 'key': return { args: ['scripts/aio-quester.ts', account, 'dusty-key'], env: {} };
-        case 'slayer': return { args: ['scripts/route/slayer-training.ts', account, '99', 'CAP=150000'], env: {} };
+        case 'cannon': return { args: ['scripts/aio-quester.ts', account, 'sweep', 'dwarfcannon'], env: { QUEST_SWEEP_STRICT_SOURCES: '1' } };
+        case 'slayer': return { args: ['scripts/route/slayer-training.ts', account, '99', 'CAP=150000'], env: { SLAYER_CANNON: '1' } };
         default: return { args: ['scripts/slayer-specialist.ts', account, leg], env: {} };
     }
 }
