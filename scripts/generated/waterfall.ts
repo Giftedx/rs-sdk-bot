@@ -1260,7 +1260,7 @@ try {
     const attackRat = (rat: any): Promise<unknown> => s.direct({ type: 'interactNpc', npcIndex: rat.index, optionIndex: rat.optionsWithIndex?.find((o: any) => /^attack$/i.test(o.text))?.opIndex ?? 2, reason: 'SDK' });
     /** Goes a tile at a time while the rat is beside the player, up to the tile where the run starts, or until its last hit wears off. */
     const leadRat = async (label: string, target: number, to: { x: number; z: number }, next: (x: number, z: number) => { x: number; z: number }, lastHit: () => number): Promise<void> => {
-        let still = 0, was = '';
+        let still = 0, was = '', behind = 0;
         for (let i = 0; i < 40 && !died; i++) {
             await guard(label);
             noteDrain(label);
@@ -1269,6 +1269,9 @@ try {
             if (age >= (there ? 5 : 7) || (there && age <= 1) || prayerPoints() < WATERFALL_CROSS_PRAYER) break;
             const rat: any = (st()?.nearbyNpcs ?? []).find((n: any) => n.index === target);
             const gap = rat ? Math.max(Math.abs((rat.tileX ?? rat.x) - me.worldX), Math.abs((rat.tileZ ?? rat.z) - me.worldZ)) : 0;
+            behind = gap > 1 ? behind + 1 : 0;
+            // In the hall a rat that a spider holds up does not come in time. The rest of the run is 5 ticks, and the last hit covers it.
+            if (behind >= 2 && age >= 2 && near(to.x, to.z, 2)) break;
             still = was === `${me.worldX},${me.worldZ}` && gap <= 1 ? still + 1 : 0;
             was = `${me.worldX},${me.worldZ}`;
             if (gap <= 1 && !there) {
@@ -1311,7 +1314,7 @@ try {
             tries++;
             if (first < 0) first = lastHit();
             await leadRat('hall edge', target, EDGE, (_x, z) => ({ x: laneX(z + 1), z: z + 1 }), lastHit);
-            if (near(EDGE.x, EDGE.z, 0)) return log('led');
+            if (near(EDGE.x, EDGE.z, 0) || (near(EDGE.x, EDGE.z, 2) && s.tick() - lastHit() < 7)) return log('led');
             const rat: any = (st()?.nearbyNpcs ?? []).find((n: any) => n.index === target);
             log(`lost rat=${rat ? `${rat.tileX ?? rat.x},${rat.tileZ ?? rat.z}` : 'gone'}`);
             if (prayerPoints() < WATERFALL_HALL_PRAYER) return;
