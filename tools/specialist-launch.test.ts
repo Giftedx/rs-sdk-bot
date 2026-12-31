@@ -339,7 +339,7 @@ describe('tools/specialist-launch CLI', () => {
                     account: 'tipmyshaft',
                     script: fx.script,
                     enabled: true,
-                    env: { CAP: '200', SUPPLIER: 'YewFirst', FLEET_RUN_ID: 'launch-tip-1' },
+                    env: { CAP: '200', SUPPLIER: 'YewFirst', TICK_RECORD: '1', FLEET_RUN_ID: 'launch-tip-1' },
                 },
             ],
         });
@@ -477,7 +477,7 @@ describe('tools/specialist-launch CLI', () => {
             account: 'tipmyshaft',
             script: fx.script,
             enabled: true,
-            env: { CAP: '200', SUPPLIER: 'YewFirst', FLEET_RUN_ID: 'launch-tip-2' },
+            env: { CAP: '200', SUPPLIER: 'YewFirst', TICK_RECORD: '1', FLEET_RUN_ID: 'launch-tip-2' },
         });
         expect(swarm.jobs[1]).toEqual({
             account: 'YewFirst',
@@ -591,6 +591,7 @@ describe('tools/specialist-launch CLI', () => {
             CAP: '200',
             SUPPLIER: 'YewFirst',
             TANKS: 'TankOne,TankTwo',
+            TICK_RECORD: '1',
             FLEET_RUN_ID: 'launch-tanks-1',
         });
 
@@ -772,7 +773,7 @@ describe('a launch with several holders', () => {
             ['tipmyshaft', script],
         ]);
         expect(jobs[0]!.env).toEqual({ EAT_GUARD: '0', STALL_TICKS: '3000', FLEET_RUN_ID: 'launch-two-1' });
-        expect(jobs[2]!.env).toEqual({ CAP: '200', SUPPLIER: 'TipsFirst,ArrowsNext', FLEET_RUN_ID: 'launch-two-1' });
+        expect(jobs[2]!.env).toEqual({ CAP: '200', SUPPLIER: 'TipsFirst,ArrowsNext', TICK_RECORD: '1', FLEET_RUN_ID: 'launch-two-1' });
         expect(jobs.every((j) => j.enabled)).toBe(true);
         const staging = JSON.parse(readFileSync(join(tempRoot, res.stagingPath!), 'utf8')) as { allocations: Array<{ holder: string; itemId: number }> };
         expect(staging.allocations.map((a) => `${a.holder}:${a.itemId}`)).toEqual([39, 40, 41, 42, 43, 44].map((id) => `TipsFirst:${id}`).concat('ArrowsNext:53'));
