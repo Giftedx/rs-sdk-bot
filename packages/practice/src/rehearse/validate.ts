@@ -12,6 +12,9 @@ const FORBIDDEN_SUPPLIER_ENV = /PASSWORD|SECRET|TOKEN|HAGGIS_RUN|WORKER_|DEMO_OK
 function checkSupplierSpec(sup: SupplierSpec) {
     if (!sup || typeof sup !== 'object' || !sup.save || typeof sup.save !== 'object' || Array.isArray(sup.save) || !/^scripts\/[\w/-]+\.ts$/.test(sup.script ?? ''))
         throw Error('invalid specialist supplier configuration');
+    // An account that the worker opens runs in the worker: its own arguments and environment would do nothing.
+    if (sup.openedBy !== undefined && (sup.openedBy !== 'worker' || sup.args?.length || Object.keys(sup.env ?? {}).length))
+        throw Error('invalid specialist supplier that the worker opens');
     if (Object.keys(sup.env ?? {}).some(k => !/^[_a-z][_a-z0-9]*$/i.test(k) || FORBIDDEN_SUPPLIER_ENV.test(k)))
         throw Error('invalid specialist supplier environment');
 }

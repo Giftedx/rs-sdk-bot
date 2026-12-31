@@ -14,9 +14,9 @@ import { RANGED_PVP_GLORY_KIT } from '../ranged-specialist';
 import { MELEE_PVP_CORE_KIT } from '../combat-quest-specialists';
 import { BODY_RUNNER_COUNT, RUNECRAFT_SUPPLY_BILL } from '../runecraft-specialist';
 import {
-    AGILITY_SPECIALIST_KIT,
     ATTACK_QUESTS_KIT,
     MINING_BEAT_KIT,
+    WOODCUTTING_OAK_KIT,
     COOKING_SPECIALIST_LIVE_KIT,
     FISHING_SPECIALIST_KIT,
     FLETCHING_SPECIALIST_LIVE_KIT,
@@ -43,6 +43,7 @@ import {
     resolveSpecialistTargetCap,
     runHostedRehearsal,
 } from './rehearse-specialist-cli';
+import { CAMP_TRADE_1, CAMP_TRADE_2, CAMP_TRADE_3, SPARE_BARS } from '../agility-camp-route';
 
 function countSupplyMap(items: readonly { id: number; count: number }[]): Record<number, number> {
     const out: Record<number, number> = {};
@@ -82,10 +83,13 @@ test('all ready specialists construct valid --specialist segments matching board
         'HaggisAttack',
         'HaggisMage',
         'HaggisMining',
+        'HaggisMiner',
         'HaggisFire',
         'HaggisCraft',
         'HaggisHerb',
         'HaggisSmith',
+        'HaggisWood',
+        'HaggisAgile',
     ]);
 
     const expectedBills: Record<string, readonly { id: number; count: number }[]> = {
@@ -103,7 +107,8 @@ test('all ready specialists construct valid --specialist segments matching board
         BigBoner: PRAYER_SUPPLY_BILL.map(b => ({ id: b.itemId, count: b.count })),
         SteelRod: SMITHING_SPECIALIST_KIT.map(k => ({ id: k.id, count: k.count })),
         Mineshafted: MINING_SPECIALIST_LIVE_KIT.map(k => ({ id: k.id, count: k.count })),
-        Polevaulter: AGILITY_SPECIALIST_KIT.map(k => ({ id: k.id, count: k.count })),
+        Polevaulter: [...CAMP_TRADE_1, ...CAMP_TRADE_2, ...CAMP_TRADE_3, ...SPARE_BARS].map(k => ({ id: k.id, count: k.count })),
+        HaggisAgile: [...CAMP_TRADE_1, ...CAMP_TRADE_2, ...CAMP_TRADE_3, ...SPARE_BARS].map(k => ({ id: k.id, count: k.count })),
         HiltsDeep: MELEE_PVP_CORE_KIT.map(k => ({ id: k.id, count: k.count })),
         RockSolid: MELEE_PVP_CORE_KIT.map(k => ({ id: k.id, count: k.count })),
         BigSwinger: MELEE_PVP_CORE_KIT.map(k => ({ id: k.id, count: k.count })),
@@ -116,6 +121,8 @@ test('all ready specialists construct valid --specialist segments matching board
         HaggisAttack: ATTACK_QUESTS_KIT.map(k => ({ id: k.id, count: k.count })),
         HaggisMage: MAGIC_ARENA_SPECIALIST_KIT.map(k => ({ id: k.id, count: k.count })),
         HaggisMining: MINING_BEAT_KIT.map(k => ({ id: k.id, count: k.count })),
+        HaggisMiner: MINING_BEAT_KIT.map(k => ({ id: k.id, count: k.count })),
+        HaggisWood: WOODCUTTING_OAK_KIT.map(k => ({ id: k.id, count: k.count })),
         HaggisFire: Object.entries(buildJogreRoute().counts).map(([id, count]) => ({ id: Number(id), count })),
         HaggisCraft: CRAFTING_EDGE_SUPPLY_BILL.map(b => ({ id: b.itemId, count: b.count })),
         HaggisHerb: HERBLORE_SUPPLY_BILL.map(b => ({ id: b.itemId, count: b.count })),
@@ -127,7 +134,7 @@ test('all ready specialists construct valid --specialist segments matching board
         TipMyShaft: 54,
         Saltysausage: 20,
         HaggisFlame: 618,
-        Morningwood: 2818,
+        Morningwood: 2791,
         Lochnessrod: 2924,
         Shaftshooter: 1663,
         PouchStuffed: 1845,
@@ -137,7 +144,8 @@ test('all ready specialists construct valid --specialist segments matching board
         BigBoner: 1143,
         SteelRod: 1056,
         Mineshafted: 3557,
-        Polevaulter: 6031,
+        Polevaulter: 5321,
+        HaggisAgile: 5321,
         HiltsDeep: 2554,
         RockSolid: 3937,
         BigSwinger: 3222,
@@ -150,6 +158,8 @@ test('all ready specialists construct valid --specialist segments matching board
         HaggisAttack: 2607,
         HaggisMage: 862,
         HaggisMining: 3557,
+        HaggisMiner: 3557,
+        HaggisWood: 2791,
         HaggisFire: 618,
         HaggisCraft: 122,
         HaggisHerb: 372,
@@ -169,7 +179,7 @@ test('all ready specialists construct valid --specialist segments matching board
         expect(seg.expect.skills).toEqual({ [expectedBoard]: 99 });
         expect(seg.plan!.ticks).toBeGreaterThan(0);
         // Empirical whole-clock baselines above strict targetCap stay offline while targetCap tracks the 2% record margin.
-        const maxPlanTicks = ({ Morningwood: 3300, PouchStuffed: 2200, BigBoner: 1250, Mineshafted: 3850 } as Record<string, number>)[account] ?? expectedTargets[account]!;
+        const maxPlanTicks = ({ PouchStuffed: 2200, BigBoner: 1250, Mineshafted: 3850 } as Record<string, number>)[account] ?? expectedTargets[account]!;
         expect(seg.plan!.ticks).toBeLessThanOrEqual(maxPlanTicks);
         expect(resolveSpecialistTargetCap(account)).toBe(expectedTargets[account]!);
         expect(seg.timeoutMs).toBeGreaterThanOrEqual(seg.plan!.ticks * 400 + 120_000);
@@ -184,11 +194,15 @@ test('all ready specialists construct valid --specialist segments matching board
                 expect(sup.args).toContain('{ACTOR}');
                 expect(sup.env?.FLEE_GUARD).toBe('0');
                 expect(sup.env?.DEATH_RECOVERY).toBe('0');
+            } else if (account === 'HaggisWood' && sup === sups[1]) {
+                expect([sup.script, sup.args]).toEqual(['scripts/companion-thrower.ts', ['--check']]);
             } else if (account === 'HaggisFlame' || account === 'HaggisFire') {
                 expect(sup.script).toBe('scripts/firemaking-jogre.ts');
                 expect(sup.args).toEqual(['{ACTOR}', '--supplier', `--load=${sups.indexOf(sup)}`]);
-            } else if (account === 'HaggisMining' && sup === sups[1]) {
-                expect([sup.script, sup.args]).toEqual(['scripts/companion-caster.ts', ['{ACTOR}', '0', '6000']]);
+            } else if (['HaggisMining', 'HaggisMiner'].includes(account) && sup === sups[1]) {
+                expect([sup.script, sup.args]).toEqual(['scripts/companion-caster.ts', ['--check']]);
+            } else if (['Polevaulter', 'HaggisAgile'].includes(account)) {
+                expect(sup).toEqual({ script: 'scripts/agility-camp-route.ts', args: [], openedBy: 'worker', save: sup.save });
             } else {
                 expect(sup.script).toBe('scripts/aio-logistics.ts');
                 expect(['specialist-supplier', 'gathering-supplier']).toContain(sup.args?.[0] ?? '');
@@ -276,7 +290,7 @@ test('account lookup is case-insensitive and rejects unknown accounts or invalid
     expect(resolveSpecialistSegment('FullBlooded').suppliers).toHaveLength(3);
 
     const byId = (rows: readonly (readonly number[])[]) => [...rows].sort((a, b) => a[0]! - b[0]!);
-    for (const [name, kit] of [['HaggisMelee', MELEE_PVP_SCIM_KIT], ['HaggisStr', MELEE_PVP_SCIM_WHIP_KIT], ['HaggisDef', MELEE_PVP_WHIP_KIT], ['HaggisRange', RANGED_DUEL_KIT], ['HaggisMagic', MAGIC_BANK_SPECIALIST_KIT], ['HaggisAttack', ATTACK_QUESTS_KIT], ['HaggisMage', MAGIC_ARENA_SPECIALIST_KIT], ['HaggisMining', MINING_BEAT_KIT]] as const) {
+    for (const [name, kit] of [['HaggisMelee', MELEE_PVP_SCIM_KIT], ['HaggisStr', MELEE_PVP_SCIM_WHIP_KIT], ['HaggisDef', MELEE_PVP_WHIP_KIT], ['HaggisRange', RANGED_DUEL_KIT], ['HaggisMagic', MAGIC_BANK_SPECIALIST_KIT], ['HaggisAttack', ATTACK_QUESTS_KIT], ['HaggisMage', MAGIC_ARENA_SPECIALIST_KIT], ['HaggisMining', MINING_BEAT_KIT], ['HaggisMiner', MINING_BEAT_KIT], ['HaggisWood', WOODCUTTING_OAK_KIT]] as const) {
         const duel = resolveSpecialistSegment(name);
         const spec = SPECIALIST_SPECS_BY_ACCOUNT.get(name.toLowerCase())!;
         expect(duel.suppliers).toHaveLength(['HaggisMagic', 'HaggisAttack', 'HaggisMage'].includes(name) ? 1 : 2);

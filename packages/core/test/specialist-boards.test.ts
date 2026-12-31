@@ -24,12 +24,12 @@ test('each skill board has a specialist, and each specialist a name from the nam
 test('the reserved list is the main account and every specialist that has never logged in', () => {
     expect([...RESERVED_ACCOUNTS].sort()).toEqual([
         'bigboner', 'bigswinger', 'castmyload', 'cutmyjewels', 'fullblooded',
-        'grindmyherb', 'haggis', 'haggiscraft', 'haggisfire', 'haggisflame', 'haggisherb', 'haggismage', 'haggismining', 'haggissmith',
+        'grindmyherb', 'haggis', 'haggisagile', 'haggiscraft', 'haggisfire', 'haggisflame', 'haggisherb', 'haggismage', 'haggisminer', 'haggissmith', 'haggiswood',
         'morningwood', 'polevaulter', 'pouchstuffed', 'rocksolid',
         'saltysausage', 'steelrod', 'stickyfinger', 'tipmyshaft',
     ]);
     // A recycled specialist (it has logged in) keeps its board row but is a normal fleet account; retired clocks too.
-    expect([...RECYCLED_SPECIALISTS].sort()).toEqual(['haggisattack', 'haggisdef', 'haggismagic', 'haggismelee', 'haggisrange', 'haggisstr', 'hiltsdeep', 'lochnessrod', 'mineshafted', 'shaftshooter']);
+    expect([...RECYCLED_SPECIALISTS].sort()).toEqual(['haggisattack', 'haggisdef', 'haggismagic', 'haggismelee', 'haggismining', 'haggisrange', 'haggisstr', 'hiltsdeep', 'lochnessrod', 'mineshafted', 'shaftshooter']);
     for (const name of [...RECYCLED_SPECIALISTS, 'justthetip', 'dipyourwick', 'nockandload', 'halfinch']) {
         expect(RESERVED_ACCOUNTS).not.toContain(name);
         expect(isActiveSpecialist(name)).toBe(false);

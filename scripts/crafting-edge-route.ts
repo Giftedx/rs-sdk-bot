@@ -3,42 +3,48 @@
 // click. The bank loads are planned around that queue, so the click falls on a tick with no box left.
 import { ownTileWalk } from '../packages/core/src/bank-trip';
 import type { Session } from '../packages/core/src/inprocess';
+import { CRAFTING_EDGE_STONES } from '../packages/core/src/specialist-boards';
 import { countItem, GLORY_IDS, ITEM_IDS, levelForXp, playerPos, skillLevel, skillXp, waitTicks } from './fast-skills-lib';
 
 export const EDGE_BANK_STAND = { x: 3094, z: 3491, level: 0 } as const;
 
-/** The gems from level 20 to 99, in level order. The first tiers come unnoted, so their level messages pass on the way to the bank. */
-export const EDGE_GEMS: readonly { id: number; certId?: number; level: number; xp: number; count: number }[] = [
- { id: ITEM_IDS.uncut_sapphire, level: 20, xp: 1250, count: 3 },
- { id: ITEM_IDS.uncut_emerald, level: 27, xp: 1687.5, count: 2 },
- { id: ITEM_IDS.uncut_ruby, certId: 1620, level: 34, xp: 2125, count: 5 },
- { id: ITEM_IDS.uncut_diamond, certId: 1618, level: 43, xp: 2687.5, count: 10 },
- { id: ITEM_IDS.uncut_dragonstone, certId: 1632, level: 55, xp: 3437.5, count: 278 },
-];
-/**
- * Opals start at level 1 and half of them break. The noted reserve is for a run that needs more than the usual number. Seven
- * fit in the pack with the chisel and all gems below dragonstone.
- */
-export const EDGE_OPALS = 13;
-export const EDGE_RESERVE_OPALS = 7;
-const OPAL_CERT = 1626;
+/** A chisel on this shell never fails (skill_crafting/scripts/snelm/snelm.rs2). */
+export const BLAMISH_MYRE_SHELL = 3345;
 
-/** What the supplier hands over: 9 item types in 24 slots. */
+/**
+ * What the chisel cuts from level 15 to 99, in level order. The shells and sapphires come unnoted, so their level messages
+ * pass on the way to the bank. Two shells give level 20 from any level 15.
+ */
+export const EDGE_GEMS: readonly { id: number; certId?: number; level: number; xp: number; count: number }[] = [
+ { id: BLAMISH_MYRE_SHELL, level: 15, xp: 812.5, count: 2 },
+ { id: ITEM_IDS.uncut_sapphire, level: 20, xp: 1250, count: 2 },
+ { id: ITEM_IDS.uncut_emerald, certId: 1622, level: 27, xp: 1687.5, count: 3 },
+ { id: ITEM_IDS.uncut_ruby, certId: 1620, level: 34, xp: 2125, count: 5 },
+ { id: ITEM_IDS.uncut_diamond, certId: 1618, level: 43, xp: 2687.5, count: CRAFTING_EDGE_STONES.diamond },
+ { id: ITEM_IDS.uncut_dragonstone, certId: 1632, level: 55, xp: 3437.5, count: CRAFTING_EDGE_STONES.dragonstone },
+];
+/** Opals start at level 1 and half of them break. Thirteen are too few for level 15 in about 1 run of 200. */
+export const EDGE_OPALS = 13;
+
+/** What the supplier hands over: 9 item types in 23 slots. */
 export const EDGE_GIVE: readonly { id: number; count: number }[] = [
  { id: ITEM_IDS.amulet_of_glory_4, count: 1 },
  { id: ITEM_IDS.chisel, count: 1 },
  { id: ITEM_IDS.uncut_opal, count: EDGE_OPALS },
  ...EDGE_GEMS.filter(g => g.certId === undefined).map(g => ({ id: g.id, count: g.count })),
- { id: OPAL_CERT, count: EDGE_RESERVE_OPALS },
  ...EDGE_GEMS.flatMap(g => (g.certId === undefined ? [] : [{ id: g.certId, count: g.count }])),
 ];
-const NOTES = new Set<number>([OPAL_CERT, ...EDGE_GEMS.flatMap(g => g.certId ?? [])]);
+const NOTES = new Set<number>(EDGE_GEMS.flatMap(g => g.certId ?? []));
 
 const GLORIES = new Set<number>(GLORY_IDS);
-const LEVEL_20_XP = 3105;
+const LEVEL_15_XP = 1860;
 const PACK_GEMS = 27;
 const USER_EVENTS = 5;
-const DRAGONSTONE = EDGE_GEMS[4]!;
+const DRAGONSTONE = EDGE_GEMS.find(g => g.id === ITEM_IDS.uncut_dragonstone)!;
+/** The stones that later loads take from the bank, in level order. */
+const BANK_STONES = EDGE_GEMS.filter(g => g.id === ITEM_IDS.uncut_diamond || g === DRAGONSTONE);
+/** The gem types of the first bank load. The diamonds fill the pack. */
+export const FIRST_LOAD = EDGE_GEMS.filter(g => g.certId !== undefined && g !== DRAGONSTONE).map(g => g.id);
 
 export interface EdgePlan {
  /** Ticks until the last cut, this tick included. */
@@ -124,10 +130,10 @@ function chiselSlot(spec: Session): number {
  return slot;
 }
 
-/** How many opals to cut now: enough for level 20 at the average gain, at most `max`. */
+/** How many opals to cut now: the fewest that can reach level 15, at most `max`. */
 export function opalCuts(xp: number, held: number, max: number): number {
- if (xp >= LEVEL_20_XP) return 0;
- return Math.min(held, max, Math.max(1, Math.ceil((LEVEL_20_XP - xp) / 375)));
+ if (xp >= LEVEL_15_XP) return 0;
+ return Math.min(held, max, Math.max(1, Math.ceil((LEVEL_15_XP - xp) / 375)));
 }
 
 export const heldOpals = (spec: Session) => spec.sdk.getInventory().filter(i => i.id === ITEM_IDS.uncut_opal);
@@ -140,7 +146,7 @@ export async function cutOpals(spec: Session, max: number): Promise<number> {
  return n;
 }
 
-/** The gems in the pack from level 20 up, in level order. */
+/** The shells and the gems from sapphire up in the pack, in level order. */
 const heldGems = (spec: Session): { id: number; slot: number; xp: number }[] => {
  const inv = spec.sdk.getInventory();
  return EDGE_GEMS.flatMap(g => inv.filter(i => i.id === g.id).map(i => ({ id: g.id, slot: i.slot, xp: g.xp })));
@@ -166,8 +172,8 @@ class LevelMessages {
 }
 
 /**
- * Walk to the bank from the teleport. On the way cut the opals to level 20, then the unnoted gems, and drop the junk.
- * One gem stays for the tick of the withdrawal. The amulet has value, so it goes to the bank with the notes.
+ * Walk to the bank from the teleport. On the way cut the opals to level 15, then the shells and sapphires, and drop the junk.
+ * One sapphire stays for the tick of the withdrawal. The amulet has value, so it goes to the bank with the notes.
  */
 async function walkCutAndOpenBank(spec: Session, messages: LevelMessages, deadline: number): Promise<void> {
  const keep = new Set<number>([ITEM_IDS.chisel, ITEM_IDS.uncut_opal, ...GLORIES, ...EDGE_GEMS.map(g => g.id), ...NOTES]);
@@ -177,11 +183,12 @@ async function walkCutAndOpenBank(spec: Session, messages: LevelMessages, deadli
   if (spec.sdk.getState()?.bank?.isOpen) return;
   const xp = skillXp(spec, 'Crafting');
   messages.seen(xp);
-  const ready = xp >= LEVEL_20_XP;
+  const ready = xp >= LEVEL_15_XP;
   const p = playerPos(spec);
   const atStand = !!p && p.worldX === EDGE_BANK_STAND.x && p.worldZ === EDGE_BANK_STAND.z;
   const at = p ? `${p.worldX},${p.worldZ}` : '';
   const toCut = ready ? heldGems(spec).slice(0, -1) : heldOpals(spec);
+  if (toCut.length === 0 && !ready) throw Error(`crafting: no opals left at ${xp} xp, below level 15`);
   // A walk click stops the walk while level messages wait, and a drop lets it go on. So click once, then drop in each tick.
   const walk = !atStand && at === lastAt;
   const click = atStand && toCut.length === 0 && messages.waiting < 2;
@@ -204,7 +211,10 @@ async function walkCutAndOpenBank(spec: Session, messages: LevelMessages, deadli
  throw Error('crafting: the bank did not open before the cap');
 }
 
-/** Bank the notes and take the first load out. Below level 20 the load has the reserve opals too. */
+/**
+ * Bank the notes and take the first load out. The dragonstones wait for the next visit: three withdrawals and the walk leave
+ * room for the sapphire, so a level message shows in this tick too.
+ */
 async function bankFirstLoad(spec: Session, messages: LevelMessages, deadline: number): Promise<void> {
  while (spec.tick() < deadline) {
   const st = spec.sdk.getState();
@@ -222,10 +232,8 @@ async function bankFirstLoad(spec: Session, messages: LevelMessages, deadline: n
    await waitTicks(spec, 1);
    continue;
   }
-  const ready = skillXp(spec, 'Crafting') >= LEVEL_20_XP;
-  const ids = [...(ready ? [] : [ITEM_IDS.uncut_opal]), ...EDGE_GEMS.filter(g => g.certId !== undefined).map(g => g.id)];
-  const rows = ids.flatMap(id => st.bank!.items?.filter(b => b.id === id) ?? []);
-  const first = ready ? heldGems(spec).slice(0, Math.max(0, USER_EVENTS - 1 - rows.length)) : [];
+  const rows = FIRST_LOAD.flatMap(id => st.bank!.items?.filter(b => b.id === id) ?? []);
+  const first = heldGems(spec).slice(0, Math.max(0, USER_EVENTS - 1 - rows.length));
   for (const row of rows) await spec.direct({ type: 'bankWithdraw', slot: row.slot, amount: -1, reason: 'SDK' });
   await ownTileWalk(spec);
   await cut(spec, chiselSlot(spec), first.map(g => g.slot));
@@ -234,18 +242,6 @@ async function bankFirstLoad(spec: Session, messages: LevelMessages, deadline: n
   return;
  }
  throw Error('crafting: the first bank load exceeded the cap');
-}
-
-/** Cut the reserve opals to level 20 after the first bank load. */
-async function cutReserveOpals(spec: Session, messages: LevelMessages, deadline: number): Promise<void> {
- while (spec.tick() < deadline) {
-  const xp = skillXp(spec, 'Crafting');
-  if (xp >= LEVEL_20_XP) return;
-  messages.seen(xp);
-  if (heldOpals(spec).length === 0) throw Error(`crafting: no opals left at ${xp} xp, below level 20`);
-  messages.cut(await cutOpals(spec, USER_EVENTS));
-  await waitTicks(spec, 1);
- }
 }
 
 /** From the teleport to level 99. The kit is in the pack. */
@@ -260,13 +256,12 @@ export async function craftAtEdgevilleBank(
  await walkCutAndOpenBank(spec, messages, deadline);
  onPhase('crafting_edge_bank');
  await bankFirstLoad(spec, messages, deadline);
- await cutReserveOpals(spec, messages, deadline);
  messages.seen(skillXp(spec, 'Crafting'));
  onPhase('crafting_edge_loaded');
 
  let boxes = messages.waiting;
- // The dragonstones that are still in the bank.
- let banked: number | null = null;
+ // How many of each stone are still in the bank.
+ let banked: number[] | null = null;
  while (spec.tick() < deadline && skillLevel(spec, 'Crafting') < target) {
   const st = spec.sdk.getState();
   const inv = spec.sdk.getInventory();
@@ -284,26 +279,36 @@ export async function craftAtEdgevilleBank(
   };
 
   if (st?.bank?.isOpen) {
-   const row = st.bank.items?.find(b => b.id === DRAGONSTONE.id);
-   if (!row) throw Error('crafting: no uncut dragonstones left in the bank');
+   const rows = BANK_STONES.map(g => st.bank!.items?.find(b => b.id === g.id));
+   if (!rows.some(Boolean)) throw Error('crafting: no uncut diamonds or dragonstones left in the bank');
    const seen = new Set<number>();
    const cutKinds = inv.filter(i => i.id !== ITEM_IDS.chisel && !EDGE_GEMS.some(g => g.id === i.id) && !seen.has(i.id) && !!seen.add(i.id));
-   const deposits = cutKinds.slice(0, USER_EVENTS - 2);
+   const slotsOf = (id: number) => inv.filter(i => i.id === id).length;
+   const deposits = cutKinds.sort((a, b) => slotsOf(b.id) - slotsOf(a.id)).slice(0, USER_EVENTS - 3);
    const kept = new Set(inv.filter(i => !deposits.some(d => d.id === i.id)).map(i => i.slot));
-   const free = Array.from({ length: 28 }, (_, s) => s).filter(s => !kept.has(s)).slice(0, row.count);
-   const first = held.slice(0, USER_EVENTS - 2 - deposits.length);
+   // The last diamonds do not fill the pack, so the dragonstones fill the rest of it in the same tick.
+   let free = 28 - kept.size;
+   const left = rows.map(r => r?.count ?? 0);
+   const takes = rows.flatMap((r, i) => {
+    const n = Math.min(free, left[i]!);
+    if (!r || n === 0) return [];
+    free -= n;
+    left[i]! -= n;
+    return [r.slot];
+   });
+   const first = held.slice(0, Math.max(0, USER_EVENTS - 1 - takes.length - deposits.length));
    for (const d of deposits) await spec.direct({ type: 'bankDeposit', slot: d.slot, amount: -1, reason: 'SDK' });
-   await spec.direct({ type: 'bankWithdraw', slot: row.slot, amount: -1, reason: 'SDK' });
+   for (const slot of takes) await spec.direct({ type: 'bankWithdraw', slot, amount: -1, reason: 'SDK' });
    await ownTileWalk(spec);
    await cut(spec, chisel, first.map(h => h.slot));
-   banked = Math.max(0, row.count - free.length);
+   banked = left;
    boxes = Math.max(0, levelsFrom(first.map(h => h.xp)) - 1);
    await waitTicks(spec, 1);
    continue;
   }
-  banked ??= DRAGONSTONE.count - inv.filter(i => i.id === DRAGONSTONE.id).length;
+  banked ??= BANK_STONES.map(g => g.count - inv.filter(i => i.id === g.id).length);
 
-  const gems = [...held.map(h => h.xp), ...Array.from({ length: banked }, () => DRAGONSTONE.xp)];
+  const gems = [...held.map(h => h.xp), ...BANK_STONES.flatMap((g, i) => Array.from({ length: banked![i]! }, () => g.xp))];
   const plan = planEdgeCuts(xp, goal, gems, held.length, boxes);
   if (!Number.isFinite(plan.ticks)) throw Error(`crafting: ${gems.length} gems left at ${xp} xp, too few for ${goal} xp`);
   const now = held.slice(0, plan.cuts);

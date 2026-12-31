@@ -35,9 +35,24 @@ export const SPECIALIST_BOARDS: Readonly<Record<string, {name:string; category:n
     // The same board again, with casts while it walks.
     haggismage: {name:'Magic', category:7},
     haggismining: {name:'Mining', category:15},
+    // The same board again: the clock of haggismining ran 1,490 ticks before its run was stopped.
+    haggisminer: {name:'Mining', category:15},
+    // The board of morningwood again, at the oaks with a helper that throws knives.
+    haggiswood: {name:'Woodcutting', category:9},
     haggisherb: {name:'Herblore', category:16},
     haggissmith: {name:'Smithing', category:14},
+    // The board and the route of polevaulter, with Haggis in the name.
+    haggisagile: {name:'Agility', category:17},
 };
+
+/**
+ * The two stones of the Crafting run that decide its length and its price. Each pair passes 99 with one stone lost: two of the diamonds are spare.
+ * Other pairs: 107 and 206, or 145 and 173. Each takes a few ticks more than 82 and 222.
+ */
+export const CRAFTING_EDGE_STONES = {
+    diamond: 82,
+    dragonstone: 222,
+} as const;
 
 // Specialist accounts that have logged in: the owner recycles them into the fleet. They keep their board row (the
 // board and its route spec stay), but no specialist launch gate, reservation or campaign applies to them; their board
@@ -45,7 +60,9 @@ export const SPECIALIST_BOARDS: Readonly<Record<string, {name:string; category:n
 export const RECYCLED_SPECIALISTS: readonly string[] = ['hiltsdeep', 'shaftshooter', 'lochnessrod', 'mineshafted',
     // Their scored runs are done. A later login keeps the stored time of a level-99 row (LoginServer.ts), so they can trade
     // their whip and other kit to the next run.
-    'haggismelee', 'haggisdef', 'haggisrange', 'haggismagic', 'haggisattack', 'haggisstr'];
+    'haggismelee', 'haggisdef', 'haggisrange', 'haggismagic', 'haggisattack', 'haggisstr',
+    // Stopped at tick 1,490 of its run, so its clock can no longer win.
+    'haggismining'];
 
 // A specialist account that still waits for its scored launch.
 export function isActiveSpecialist(name: string): boolean {

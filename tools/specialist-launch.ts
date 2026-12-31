@@ -304,6 +304,23 @@ export function assertMatchesMasterWorkerRelease(
     }
 }
 
+/**
+ * The environment of the live job. The launch token holds its hash, so the job and the hash both take it from here.
+ * TICK_RECORD=1 keeps the ticks of the live run, as every rehearsal does. The recorder takes about 0.3 ms a tick.
+ */
+function liveJobEnv(
+    env: Readonly<Record<string, string>>,
+    o: { holder?: string; tanks?: string; runId: string },
+): Record<string, string> {
+    return {
+        ...env,
+        ...(o.holder ? { SUPPLIER: o.holder } : {}),
+        ...(o.tanks ? { TANKS: o.tanks } : {}),
+        TICK_RECORD: '1',
+        FLEET_RUN_ID: o.runId,
+    };
+}
+
 export interface ValidatedRehearsal {
     readonly receiptPath: string;
     readonly receiptBinding: Binding;
@@ -421,12 +438,7 @@ export function validateHostedRehearsalReceipt(
             account,
             script,
             args,
-            env: {
-                ...env,
-                ...(opts.holder ? { SUPPLIER: opts.holder } : {}),
-                ...(opts.tanks ? { TANKS: opts.tanks } : {}),
-                FLEET_RUN_ID: runId,
-            },
+            env: liveJobEnv(env, { holder: opts.holder, tanks: opts.tanks, runId }),
         }),
     );
 
@@ -950,12 +962,7 @@ function activateLaunchInController(
             enabled: true,
             repeat: false,
             ...(rehearsal.args.length > 0 ? { args: [...rehearsal.args] } : {}),
-            env: {
-                ...rehearsal.env,
-                ...(holder ? { SUPPLIER: holder } : {}),
-                ...(tanks ? { TANKS: tanks } : {}),
-                FLEET_RUN_ID: runId,
-            },
+            env: liveJobEnv(rehearsal.env, { holder, tanks, runId }),
         },
         ...companions,
     ]);
@@ -1050,6 +1057,7 @@ export function runSpecialistLaunch(
         ? holderPlans({ root, account, board: board.name, holders, requirements: rehearsal.requirements, runId })
         : undefined;
     if (parts) assertHolders(root, account, parts, now);
+    const holderJobs = parts?.flatMap((p) => p.job ?? []) ?? [];
 
     const staging = buildStagingManifest(
         root,
@@ -1088,7 +1096,8 @@ export function runSpecialistLaunch(
             account,
             board: board.name,
             holder: parsed.holder,
-            holderJobs: parts?.map((p) => p.job),
+            holderJobs,
+            opened: parts?.filter((p) => !p.job).map((p) => p.name),
             tanks: parsed.tanks,
             requirements: rehearsal.requirements,
             env: rehearsal.env,
@@ -1109,17 +1118,17 @@ export function runSpecialistLaunch(
             now,
         );
         const run: LaunchRun = { root, account, rehearsal, runId };
-        if (parsed.launch && parts) {
+        if (parsed.launch && holderJobs.length > 0) {
             // The gate must pass before a holder starts. The ticket is written when all are ready, so its login window starts then.
             evaluate();
-            startHolders(run, parts.map((p) => p.job), now, opts.sleep ?? Bun.sleepSync);
+            startHolders(run, holderJobs, now, opts.sleep ?? Bun.sleepSync);
             now = opts.now ?? Date.now();
         }
         let token: ReturnType<typeof evaluate>;
         try {
             token = evaluate();
         } catch (error) {
-            if (parsed.launch && parts) stopHolders(root, parts.map((p) => p.job));
+            if (parsed.launch && holderJobs.length > 0) stopHolders(root, holderJobs);
             throw error;
         }
         const fullToken = {
