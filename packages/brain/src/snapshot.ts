@@ -3,7 +3,7 @@
 import { LIVE_SERVER } from '../../core/src/websocket-proxy';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { admittedByLevels, handNamed } from '../../core/src/army-roster';
+import { admittedByLevels, handNamed, specialistHelpers } from '../../core/src/army-roster';
 import { readLease } from '../../core/src/controllers';
 import { ironmanPartners } from '../../core/src/ironman-accounts';
 import { loadOwners, mySide, SIDE_NAME, type Owner } from '../../core/src/fleet';
@@ -1197,6 +1197,10 @@ export function inspectWorldSnapshot(opts: LoadWorldSnapshotOptions = {}): World
             }
         }
     }
+    // The helpers of a specialist in play get no job and no recovery walk, also while they are offline between two parts of its run.
+    const activeNow = new Set([...swarmRunByAccount.keys(), ...(opts.activeAccounts?.keys() ?? [])].map(a => a.toLowerCase()));
+    const specialistHeld = specialistHelpers(Array.isArray(swarmPlan?.jobs) ? swarmPlan.jobs : [], a => activeNow.has(a));
+    for (const a of specialistHeld) heldBySwarmPlan.add(a);
     const stopIndex = buildStopFileIndex(root);
     const lcIndexes = buildLifecycleRootIndexes(lcRoots, server);
 
@@ -1481,7 +1485,7 @@ export function inspectWorldSnapshot(opts: LoadWorldSnapshotOptions = {}): World
             account: name,
             lifecycle,
             reason: ownerPaused
-                ? (ownerHoldBySwarmPlan && !ownerStopPath ? 'swarm.json owner hold' : 'explicit owner stop')
+                ? (ownerHoldBySwarmPlan && !ownerStopPath ? (specialistHeld.has(lower) ? 'helper of a running specialist' : 'swarm.json owner hold') : 'explicit owner stop')
                 : dead
                     ? 'live death record'
                     : lifecycle === 'reserved'

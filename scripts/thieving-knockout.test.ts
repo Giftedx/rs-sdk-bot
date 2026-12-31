@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { clickTile, followStep, leadStep, stepMap, stepsFrom, type CanStep } from './npc-lead';
-import { deputy, BANDIT_DEN, inDen, MENAPHITE_DEN, SLEEP_TICKS, planPocket, PlayerOrder, Sleepers, townBase } from './thieving-knockout-lib';
+import { deputy, BANDIT_DEN, inDen, MENAPHITE_DEN, openWhenFree, SLEEP_TICKS, planPocket, PlayerOrder, Sleepers, townBase } from './thieving-knockout-lib';
 import { knockoutHelperSaves } from './measure/specialist-gathering-cases';
 import { KNOCKOUT_THIEF_KIT, parseKnockoutArgs } from './thieving-knockout-specialist';
 import { nextStop, stepsTo, type Stop } from './thieving-market-lib';
@@ -217,4 +217,21 @@ test('With an end three ticks away the blow comes at once', () => {
     sleep.blow(1, 12);
     expect(sleep.until(1)).toBe(15);
     expect(sleep.nextBlow(1)).toBe(17);
+});
+
+test('A helper login waits for a held claim for a bounded time, and no other error', async () => {
+    const held = 'fleet account claim held by swarm (yewfirst by pid 1 since 2026-01-01T00:00:00.000Z; logout confirmed)';
+    let at = 0, tries = 0, stop = false;
+    const io = { stopped: () => stop, waitMs: 5000, now: () => at, sleep: async (ms: number) => { at += ms; } };
+    const failing = (times: number, error = held) => async () => { if (++tries <= times) throw Error(error); return 'in'; };
+    expect(await openWhenFree(failing(3), io)).toBe('in');
+    expect([tries, at]).toEqual([4, 3000]);
+    tries = at = 0;
+    await expect(openWhenFree(failing(99), io)).rejects.toThrow(held);
+    expect([tries, at]).toEqual([6, 5000]);
+    tries = at = 0;
+    await expect(openWhenFree(failing(99, 'the account is dead'), io)).rejects.toThrow('dead');
+    stop = true;
+    await expect(openWhenFree(failing(99), io)).rejects.toThrow(held);
+    expect([tries, at]).toEqual([2, 0]);
 });

@@ -64,6 +64,7 @@ export const READY_SPECIALIST_ACCOUNTS = [
     'HaggisGems',
     'HaggisSlays',
     'HaggisSwipe',
+    'HaggisPinch',
     'HaggisMaxxed',
     'HaggisPrayer',
     'HaggisBones',
