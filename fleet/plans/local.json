@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1798757815095,
+ "at": 1798760293026,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -913,6 +913,42 @@
    "repeat": false,
    "goal": "Slayer specialist haggisslayer: hand over the slayer-run kit",
    "role": "specialist-supplier"
+  },
+  {
+   "account": "YewFirst",
+   "script": "scripts/aio-logistics.ts",
+   "args": [
+    "walk-to",
+    "3185",
+    "3436",
+    "0",
+    "--or=2619,3332,0",
+    "--or-bank"
+   ],
+   "env": {
+    "RECOVERY_TARGET_HUB": "varrock_west"
+   },
+   "enabled": true,
+   "repeat": false,
+   "role": "army"
+  },
+  {
+   "account": "TheFullMonty",
+   "script": "scripts/aio-logistics.ts",
+   "args": [
+    "walk-to",
+    "3185",
+    "3436",
+    "0",
+    "--or=2619,3332,0",
+    "--or-bank"
+   ],
+   "env": {
+    "RECOVERY_TARGET_HUB": "varrock_west"
+   },
+   "enabled": true,
+   "repeat": false,
+   "role": "army"
   }
  ],
  "army": [
@@ -947,9 +983,7 @@
   "sausagefest",
   "sporrandip",
   "swordinhand",
-  "thefullmonty",
-  "woodpecker",
-  "yewfirst"
+  "woodpecker"
  ],
  "builds": {
   "NabTheKnob": "pure-pray",
