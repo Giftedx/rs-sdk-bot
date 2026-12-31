@@ -152,6 +152,8 @@ interface Act {
     talk?: boolean;
     /** Ticks that the player stands still before the click goes out again. */
     wait?: number;
+    /** The act ends without `ok` after this many talks that a hit closed. */
+    hits?: number;
 }
 
 export async function runCampRoute(s: Session, crew: CampCrew, tools: Tools, cap: number, stop: () => boolean): Promise<void> {
@@ -203,12 +205,13 @@ export async function runCampRoute(s: Session, crew: CampCrew, tools: Tools, cap
         }
     };
     let lastTile: Tile = me();
-    const act = async (label: string, o: Act): Promise<void> => {
+    /** False only after `hits` closed talks. */
+    const act = async (label: string, o: Act): Promise<boolean> => {
         const wait = o.wait ?? 3, max = o.max ?? 60;
-        let sent = -1, planned = false, before = '', shut = false, still = 0, last = '', opened = false, near = false, retried = false;
+        let sent = -1, planned = false, before = '', shut = false, still = 0, last = '', opened = false, near = false, retried = false, closed = 0;
         for (let t = 0; t < max; t++) {
             await q.guard(label);
-            if (o.ok()) return step(label);
+            if (o.ok()) { step(label); return true; }
             const p = me(), key = `${p.x},${p.z},${p.level}`, now = page();
             if (key !== last) retried = false;
             still = key === last ? still + 1 : 0;
@@ -233,11 +236,12 @@ export async function runCampRoute(s: Session, crew: CampCrew, tools: Tools, cap
             } else if (sent < 0 || still >= wait || o.at && still === 1 && !retried || o.talk && opened && !q.dialogOpen()) {
                 // The first tick in which the player stands: a click that the server lost goes out again. It drops one in a delay.
                 if (still === 1) retried = true;
+                if (o.talk && opened && !q.dialogOpen() && ++closed === o.hits) { step(`${label} stopped by hits`); return false; }
                 click();
             }
             await waitTicks(s, 1);
         }
-        await q.fail(`step ${label} at ${me().x},${me().z}`);
+        return await q.fail(`step ${label} at ${me().x},${me().z}`);
     };
     const run = async (x: number, z: number, tol: number, max = 120, seen?: () => boolean): Promise<void> => {
         await q.guard('run');
@@ -331,8 +335,9 @@ export async function runCampRoute(s: Session, crew: CampCrew, tools: Tools, cap
             await act('gate out', { send: () => { takeOff(ID.slave); drop([ID.vial, ID.disclaimer], 1); opLoc(GATE, 1); }, ok: () => me().x <= 3273, at: GATE });
             wear(ID.slave);
         };
+        const MINE_DOORS = { id: 2675, x: 3301, z: 3036 };
         const mineIn = async () => {
-            await act('mine doors', { send: () => { wear(ID.slave); opLoc({ id: 2675, x: 3301, z: 3036 }, 1); }, ok: () => me().z > 9000, max: 70, at: { x: 3301, z: 3036 } });
+            await act('mine doors', { send: () => { wear(ID.slave); opLoc(MINE_DOORS, 1); }, ok: () => me().z > 9000, max: 70, at: MINE_DOORS });
             await act('mine entrance', { send: () => { closePage(); send({ type: 'walkTo', x: 3278, z: 9430, running: true, reason: 'SDK' }); }, ok: () => me().z >= 9427, max: 12 });
             for (const x of [3278, 3279]) (s.sdk as any).blockDoorTemporarily?.(0, x, 9426, 3_600_000);
             await run(3275, 9459, 2, 60);
@@ -466,17 +471,22 @@ export async function runCampRoute(s: Session, crew: CampCrew, tools: Tools, cap
         await mineOut();
         // A Rowdy Guard attacks who comes next to it, and a hit each 4 ticks closes the long talk with the driver. This way
         // stays 2 tiles from the ground on which the three guards walk (m51_47.jm2 npc 842, wanderrange 3).
-        await run(3301, 3024, 2, 20);
-        await run(3297, 3020, 2, 12);
-        await run(3284, 3020, 2, 20);
+        const pastGuards = async (x: number, z: number) => { await run(3301, 3024, 2, 30); await run(3297, 3020, 2, 12); await run(x, z, 2, 20); };
+        await pastGuards(3284, 3020);
         await act('winch', { send: () => opLoc({ id: 2667, x: 3279, z: 3017 }, 2), ok: () => /barrel coming to the surface|get me out of here/i.test(page()) || q.msgCount(/pull on the winch and a heavy barrel/i) > 0, wait: 6 });
         await act('upper barrel', { send: () => opLoc({ id: 2680, x: 3278, z: 3017 }, 2), mash: MASH, ok: () => q.has(ID.ana) });
         const CART = { id: 2682, x: 3287, z: 3023 };
         await act('ana on the wagon', { send: () => useOnLoc(ID.ana, CART), ok: () => !q.has(ID.ana) });
-        await act('driver', { talk: true,
+        const driver = (hits?: number) => act('driver', { talk: true, hits,
             send: talk(/^mine cart driver$/i), plan: PLAN.driver, ok: () => q.sawText(/jump in the cart then|get in the cart or i'll go without you/i),
             pats: [/^nice cart/i, /one wagon wheel/i, /one good turn/i, /fired\.\.\. no, shot/i, /in for a penny/i, /it's like this/i, /prison riot/i, /you can't leave me here/i],
         });
+        // A guard that follows the player closes the talk again and again. It loses a player who goes through the mine doors.
+        for (let i = 0; i < 6 && !await driver(3); i++) {
+            await act('mine doors', { send: () => { wear(ID.slave); opLoc(MINE_DOORS, 1); }, ok: () => me().z > 9000, max: 70, at: MINE_DOORS });
+            await mineOut();
+            await pastGuards(3286, 3021);
+        }
         await act('ride out', { send: () => { takeOff(ID.glory); opLoc(CART, 2); }, plan: ['R', 2471, 'R'], pats: [/yes, i'll get on/i], ok: () => q.has(ID.ana) && me().x < 3270 });
         await run(3303, 3110, 2, 90, () => { const n = q.npc(/^irena$/i); return !!n && n.distance <= 10; });
         step('run to irena');
