@@ -72,19 +72,18 @@ export function bestWave(level: number, inv: readonly { id: number; count: numbe
 export interface ItemSpell { slot: number; component: number; hold: number }
 
 /** The item spell with the most XP at this level: a held ring, else alchemy on the sapphire ring notes. */
-export function bestItemSpell(inv: readonly { id: number; slot: number }[], level: number): ItemSpell | undefined {
+export function bestItemSpell(inv: readonly { id: number; slot: number }[], level: number, maxHold = HIGH_ALCH.hold): ItemSpell | undefined {
  for (const tier of [...ENCHANT_TIERS].reverse()) {
   const ring = level >= tier.level ? inv.find(i => i.id === tier.ringId) : undefined;
   if (ring) return { slot: ring.slot, component: tier.component, hold: HOLD };
  }
  const note = inv.some(i => i.id === NATURE_RUNE) ? inv.find(i => i.id === SAPPHIRE_NOTE) : undefined;
- const alch = [HIGH_ALCH, LOW_ALCH].find(a => level >= a.level);
+ const alch = [HIGH_ALCH, LOW_ALCH].find(a => level >= a.level && a.hold <= maxHold);
  return note && alch && { slot: note.slot, component: alch.component(), hold: alch.hold };
 }
 
-/** The level that is worth a drink on the walk (the ruby enchant), and the one in the arena (the first wave). */
+/** The level that is worth a drink on the walk: the ruby enchant. */
 const WALK_DOSE_LEVEL = 49;
-const ARENA_DOSE_LEVEL = 62;
 
 /** Whether a drink that adds `adds` levels lifts the current level over `needed`. stat_boost never goes past the base level + `adds`. */
 export const doseOpens = (base: number, current: number, adds: number, needed: number): boolean =>
@@ -109,7 +108,7 @@ class Caster {
  }
 
  /** One spell, or the drink that opens the level `dose`, or nothing. */
- cast(opts: { dose?: number; until?: number } = {}): Promise<unknown>[] {
+ cast(opts: { dose?: number; until?: number; maxHold?: number } = {}): Promise<unknown>[] {
   const { spec } = this;
   if (!this.free()) return [];
   if (opts.until !== undefined && skillXp(spec, 'Magic') >= xpForLevel(opts.until)) return [];
@@ -117,7 +116,7 @@ class Caster {
   const base = skillLevel(spec, 'Magic');
   const drink = magicDrink(inv, base);
   if (drink && opts.dose !== undefined && doseOpens(base, boosted(spec), drink.adds, opts.dose)) return [this.drink(drink.item.slot)];
-  const spell = bestItemSpell(inv, boosted(spec));
+  const spell = bestItemSpell(inv, boosted(spec), opts.maxHold);
   if (!spell) return [];
   this.freeAt = spec.tick() + spell.hold;
   const acts: Promise<unknown>[] = [];
@@ -238,7 +237,7 @@ const depositAllBut = (spec: Session, keep: ReadonlySet<number>): BankClick[] =>
 };
 
 const WALK_KEEP: ReadonlySet<number> = new Set([
- ITEM_IDS.cosmicrune, ITEM_IDS.waterrune, ITEM_IDS.airrune, ITEM_IDS.earthrune, NATURE_RUNE, ITEM_IDS.knife, SAPPHIRE_NOTE, ITEM_IDS.ring_of_dueling_8, 2554,
+ ITEM_IDS.cosmicrune, ITEM_IDS.waterrune, NATURE_RUNE, ITEM_IDS.knife, SAPPHIRE_NOTE,
 ]);
 
 /** Turns the notes into rings at the Castle Wars chest. Most of the sapphire rings stay notes, which low alchemy takes one by one. */
@@ -250,7 +249,8 @@ async function loadForWalk(spec: Session, deadline: number): Promise<void> {
  await sendBankClicks(spec, [
   ...withdraw(spec, ITEM_IDS.wizards_mind_bomb, 1),
   ...withdraw(spec, ITEM_IDS.sapphire_ring, 7),
-  ...withdraw(spec, ITEM_IDS.ruby_ring, 12),
+  // One slot stays free for the coins of alchemy.
+  ...withdraw(spec, ITEM_IDS.ruby_ring, 14),
  ], true);
 }
 
@@ -275,7 +275,9 @@ const FIGHT_KEEP: ReadonlySet<number> = new Set([
  ITEM_IDS.cosmicrune, ITEM_IDS.waterrune, ITEM_IDS.airrune, ITEM_IDS.earthrune, NATURE_RUNE, SAPPHIRE_NOTE, ITEM_IDS.wizards_mind_bomb, ITEM_IDS.diamond_ring,
 ]);
 
-/** Reaches the base level that Kolodion wants with diamond rings from Gundai's bank, then loads the fight. */
+const DIAMOND_LEVEL = 57;
+
+/** Reaches the base level that Kolodion wants with ruby and diamond rings from Gundai's bank, then loads the fight. */
 async function loadForFight(spec: Session, caster: Caster, deadline: number): Promise<void> {
  const missing = () => Math.ceil((xpForLevel(ARENA_BASE) - skillXp(spec, 'Magic')) / 1675);
  while (spec.tick() < deadline) {
@@ -284,12 +286,13 @@ async function loadForFight(spec: Session, caster: Caster, deadline: number): Pr
   const free = 28 - pack(spec).length;
   if (missing() <= 0) {
    await sendBankClicks(spec, [
+    ...withdraw(spec, ITEM_IDS.airrune, 1e9),
     ...withdraw(spec, ITEM_IDS.bloodrune, 1e9),
     ...withdraw(spec, ITEM_IDS.prayer_potion_4, 1),
-    // One for the first wave, and one for Charge.
-    ...withdraw(spec, ITEM_IDS.wizards_mind_bomb, 2 - countItem(pack(spec), ITEM_IDS.wizards_mind_bomb)),
+    // One for the first wave, and two for Charge, because the level drops again by 1 on each 100th tick.
+    ...withdraw(spec, ITEM_IDS.wizards_mind_bomb, 3 - countItem(pack(spec), ITEM_IDS.wizards_mind_bomb)),
     // One slot stays free for the coins of alchemy.
-    ...withdraw(spec, ITEM_IDS.diamond_ring, free - 5),
+    ...withdraw(spec, ITEM_IDS.diamond_ring, free - 7),
    ], true);
    // Kolodion hits 10 on 10 Hitpoints, so the prayer and the drink come before the talk.
    await keepProtection(spec);
@@ -298,8 +301,15 @@ async function loadForFight(spec: Session, caster: Caster, deadline: number): Pr
    await waitTicks(spec, 1);
    return;
   }
-  await sendBankClicks(spec, withdraw(spec, ITEM_IDS.diamond_ring, Math.min(free - 1, missing())), true);
-  while (spec.tick() < deadline && missing() > 0 && countItem(pack(spec), ITEM_IDS.diamond_ring) > 0) {
+  // Ruby rings up to the level of the diamond enchant, then diamond rings.
+  const rubies = Math.min(free - 3, Math.max(0, Math.ceil((xpForLevel(DIAMOND_LEVEL) - skillXp(spec, 'Magic')) / 1475)));
+  await sendBankClicks(spec, [
+   ...withdraw(spec, ITEM_IDS.earthrune, 1e9),
+   ...withdraw(spec, ITEM_IDS.ruby_ring, rubies),
+   ...withdraw(spec, ITEM_IDS.diamond_ring, Math.min(free - 2 - rubies, missing() - Math.floor((rubies * 1475) / 1675))),
+  ], true);
+  const rings = () => countItem(pack(spec), ITEM_IDS.diamond_ring) + countItem(pack(spec), ITEM_IDS.ruby_ring);
+  while (spec.tick() < deadline && missing() > 0 && rings() > 0) {
    await Promise.all(caster.cast({ until: ARENA_BASE }));
    await waitTicks(spec, 1);
   }
@@ -336,7 +346,10 @@ async function keepProtection(spec: Session): Promise<void> {
 
 const FORM_IDS: readonly number[] = [907, 908, 909, 910, 911];
 
-/** The five forms of Kolodion: a wave on each 5th tick, one item spell between two waves, and more while no form stands. */
+/**
+ * The five forms of Kolodion: a wave on each 5th tick, one item spell between two waves, and more while no form stands.
+ * High alchemy holds for 5 ticks and delays the next wave, so the fight uses low alchemy.
+ */
 async function fightForms(spec: Session, caster: Caster, deadline: number): Promise<void> {
  let blood = countItem(pack(spec), ITEM_IDS.bloodrune);
  let lastWave = -99;
@@ -358,7 +371,7 @@ async function fightForms(spec: Session, caster: Caster, deadline: number): Prom
   if (boss && since >= 4) {
    const wave = bestWave(boosted(spec), inv);
    if (!wave) {
-    acts.push(...caster.cast({ dose: ARENA_DOSE_LEVEL, until: CHARGE_BASE }));
+    acts.push(...caster.cast({ until: CHARGE_BASE, maxHold: HOLD }));
     await Promise.all(acts);
     await waitTicks(spec, 1);
     continue;
@@ -366,7 +379,7 @@ async function fightForms(spec: Session, caster: Caster, deadline: number): Prom
    if (spec.sdk.getState()?.dialog?.isOpen) acts.push(spec.direct({ type: 'closeModal', reason: 'SDK' }));
    acts.push(spec.direct({ type: 'spellOnNpc', npcIndex: boss.index, spellComponent: componentId(wave), reason: 'SDK' }));
   } else if (!boss || since === 1 || since === 2) {
-   acts.push(...caster.cast({ dose: ARENA_DOSE_LEVEL, until: CHARGE_BASE }));
+   acts.push(...caster.cast({ until: CHARGE_BASE, maxHold: HOLD }));
   }
   await Promise.all(acts);
   await waitTicks(spec, 1);
