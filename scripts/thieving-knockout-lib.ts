@@ -61,9 +61,9 @@ const far = (a: Tile, b: Tile) => Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b
 /** A click reaches an npc from the four tiles around it, and not from its own tile. */
 const beside = (a: Tile, b: Tile) => Math.abs(a.x - b.x) + Math.abs(a.z - b.z) === 1;
 /** The free tile beside `npc` that is nearest to `me`. */
-function spotBeside(den: Den, npc: Tile, me: Tile, thugs: readonly Tile[]): Tile | undefined {
+function spotBeside(den: Den, npc: Tile, me: Tile, thugs: readonly Tile[], entry = false): Tile | undefined {
     return [at(npc.x, npc.z + 1), at(npc.x, npc.z - 1), at(npc.x + 1, npc.z), at(npc.x - 1, npc.z)]
-        .filter(q => inDen(den, q) && ![...den.furniture, ...thugs].some(f => far(f, q) === 0)).sort((x, y) => far(x, me) - far(y, me))[0];
+        .filter(q => inDen(den, q) && !(entry && q.x === den.curtain.x) && ![...den.furniture, ...thugs].some(f => far(f, q) === 0)).sort((x, y) => far(x, me) - far(y, me))[0];
 }
 
 /**
@@ -74,8 +74,13 @@ export class Sleepers {
     private readonly from = new Map<number, number>();
     private readonly ends = new Map<number, Set<number>>();
     private end(npc: number, tick: number): void { (this.ends.get(npc) ?? this.ends.set(npc, new Set()).get(npc)!).add(tick); }
-    blow(npc: number, tick: number): void {
-        if (this.from.get(npc) === tick) return;
+    /** Two sessions can report one blow a tick apart. The next blow comes five ticks later, so the first report counts, and `sure` corrects it. */
+    blow(npc: number, tick: number, sure = false): void {
+        const known = this.from.get(npc);
+        if (known !== undefined && Math.abs(known - tick) <= 1) {
+            if (!sure || known === tick) return;
+            this.ends.get(npc)!.delete(known + SLEEP_TICKS);
+        }
         this.from.set(npc, tick);
         const ends = this.ends.get(npc);
         if (ends) for (const e of ends) if (e < tick) ends.delete(e);
@@ -137,7 +142,7 @@ export class KnockoutCrew {
     private readonly offs: (() => void)[] = [];
     private readonly offset = new Map<Session, number>();
     private readonly votes = new Map<Session, Map<number, number>>();
-    private readonly starts = new Map<number, { tick: number; who: Session }>();
+    private readonly starts = new Map<number, { tick: number; seen: Map<Session, number> }>();
     private readonly shown = new Map<Session, Set<number>>();
 
     constructor(readonly den: Den, readonly helpers: readonly Session[]) {}
@@ -176,19 +181,17 @@ export class KnockoutCrew {
             if (animId === ANIM_ASLEEP) down.add(index);
             else if (animId === ANIM_UP && this.thugs.includes(index)) this.sleep.up(index, tick);
             if (animId !== ANIM_ASLEEP || !before || before.has(index)) continue;
-            const first = this.starts.get(index);
-            if (first && first.who !== s && Math.abs(first.tick - tick) <= 1) {
-                const one = s === this.helpers[0] ? first.who : first.who === this.helpers[0] ? s : undefined;
-                if (one) {
-                    const delta = (one === s ? 1 : -1) * (tick - first.tick);
-                    const v = this.votes.get(one) ?? this.votes.set(one, new Map()).get(one)!;
-                    const off = this.offset.get(one)! + delta;
-                    v.set(off, (v.get(off) ?? 0) + 1);
-                    this.offset.set(one, [...v].sort((x, y) => y[1] - x[1])[0]![0]);
-                }
-            } else if (!first || tick - first.tick > 1) this.starts.set(index, { tick, who: s });
-            else if (s === this.helpers[0]) this.starts.set(index, { tick, who: s });
-            this.sleep.blow(index, this.now(s));
+            const last = this.starts.get(index);
+            const start = last && !last.seen.has(s) && Math.abs(last.tick - tick) <= 2 ? last : { tick, seen: new Map<Session, number>() };
+            this.starts.set(index, start);
+            start.seen.set(s, s.tick());
+            const ref = this.helpers[0]!, at0 = start.seen.get(ref);
+            if (at0 !== undefined) for (const [one, seenAt] of s === ref ? start.seen : [[s, s.tick()] as const]) {
+                const v = this.votes.get(one) ?? this.votes.set(one, new Map()).get(one)!;
+                v.set(seenAt - at0, (v.get(seenAt - at0) ?? 0) + 1);
+                this.offset.set(one, [...v].sort((x, y) => y[1] - x[1])[0]![0]);
+            }
+            this.sleep.blow(index, this.now(s), s === ref);
         }
         this.shown.set(s, down);
     }
@@ -303,8 +306,8 @@ export class KnockoutCrew {
             const tileOf = (index: number | undefined) => { const n = index === undefined ? undefined : seen.find(x => x.index === index); return n && npcTile(n); };
             const inside = (index: number | undefined) => { const p = tileOf(index); return !!p && inDen(den, p); };
             const [a, b] = this.thugs;
-            if (TRACE && i < 3) {
-                const line = `at ${me().x},${me().z} thug ${this.thugs[i]} lead=${this.leading} go=${this.go} evict=${this.evict} door=${curtain()?.id}`;
+            if (TRACE) {
+                const line = `at ${me().x},${me().z} thug ${this.thugs[i as 0 | 1]} lead=${this.leading} go=${this.go} evict=${this.evict} door=${curtain()?.id}`;
                 if (line !== shown) say(line);
                 shown = line;
             }
@@ -322,7 +325,8 @@ export class KnockoutCrew {
                     return;
                 }
                 this.evicting = lured(n);
-                if (this.evicting) walk(den.away);
+                // He steps straight at his leader, so the leader waits in front of the curtain until the thug stands in the way out.
+                if (this.evicting) walk(npcTile(n).x === den.curtain.x || !inDen(den, npcTile(n)) ? den.away : den.approach[1]!);
                 return;
             }
             if (this.evict === undefined) {
@@ -354,8 +358,10 @@ export class KnockoutCrew {
             const n = target === undefined ? undefined : seen.find(x => x.index === target);
             if (n && click(n, /^knock-out$/i)) { struck = target; return; }
             const p = tileOf(own)!;
-            if (beside(p, me())) return;
-            const spot = spotBeside(den, p, me(), order.map(x => tileOf(x)!));
+            // The second thug comes straight in, so nobody stands in his way.
+            const entry = !inside(b) && this.leading[1];
+            if (beside(p, me()) && !(entry && i !== 2 && me().x === den.curtain.x)) return;
+            const spot = spotBeside(den, p, me(), order.map(x => tileOf(x)!), entry);
             if (spot) walk(spot);
         };
     }
