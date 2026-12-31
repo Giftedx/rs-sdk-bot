@@ -922,11 +922,12 @@ describe('the cuts of an account order', () => {
         expect(steps.map(t => t.split(' ')[0])).toEqual(['scripts/iron-thief.ts']);
         expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('thieving-board')).map(([name]) => name)).toEqual(['SneakOnly']);
     });
-    test('defence-board plays four quests that pay for their own kit, then the rock crabs to 99, for DefenceOnly alone', () => {
-        const rows = loadIronmanAccountOrder('DefenceOnly')!.slice(0, 4), cuts = loadIronmanAccountCuts('DefenceOnly'), steps = rows.flatMap(row => texts(row, cuts));
-        expect(rows).toEqual(['restless-ghost', 'waterfall', 'merlins-crystal', 'holy-grail']);
-        expect(steps.map(t => t.split(' ')[0]!.split('/').at(-1))).toEqual(['aio-skiller.ts', 'quest-priest.ts', 'sell-goods.ts', 'aio-quester.ts', 'sell-goods.ts', 'stall-cakes.ts', 'aio-quester.ts', 'aio-quester.ts', 'iron-crabs.ts']);
-        expect(steps.at(-1)).toContain('SKILL=defence');
+    test('defence-board buys the scimitar, plays two quests that pay for their own kit, then the rock crabs to 99, for DefenceOnly alone', () => {
+        const rows = loadIronmanAccountOrder('DefenceOnly')!.slice(0, 2), cuts = loadIronmanAccountCuts('DefenceOnly'), steps = rows.flatMap(row => texts(row, cuts));
+        expect(rows).toEqual(['restless-ghost', 'waterfall']);
+        expect(steps.map(t => t.split(' ')[0]!.split('/').at(-1))).toEqual(['iron-thief.ts', 'quest-priest.ts', 'sell-goods.ts', 'aio-quester.ts', 'stall-cakes.ts', 'iron-crabs.ts']);
+        // The scripts read their words, not the environment: without the -- the step loses its options (hosted run 52925523528).
+        expect([steps[0]!, steps.at(-1)!].map(t => parseStep(t).args)).toEqual([['BUY=scimitar', 'CAP=2500'], ['SKILL=defence', 'CAP=10000']]);
         expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('defence-board')).map(([name]) => name)).toEqual(['DefenceOnly']);
     });
     test('early-lundail buys the runes of the Smithing rows at Magic 1, and each setting reaches its script', () => {

@@ -2158,8 +2158,8 @@ const PAID_START: Readonly<Record<string, (spec: StepRow) => StepRow>> = {
         strictSweep('waterfall', 'Waterfall Quest'),
     ] }),
 };
-/** The cakes for the first hits of the rock crabs: at Defence 85 one crab in twenty hits, for one hitpoint. */
-const CRAB_CAKES = 8;
+/** The cakes for the first hits of the rock crabs: from Defence 60 on one crab in ten hits, for one hitpoint. */
+const CRAB_CAKES = 12;
 /** What each cut of an order (ironman-schedule.ts ORDER_CUTS) changes in the steps of a row, after the quest moves. */
 const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) => StepRow>>>> = {
     'camp-99': {
@@ -2202,18 +2202,20 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
         'knights-sword': spec => stepSetting(stepSetting(spec, ' sweep squire ', PASSING_STOPS[0]!), 'steel-nails.ts', `${NAIL_CASTS} BRONZE_WIRE=4 PACK_KEEP=2132:1,2134:1,2136:1,2138:1,1985:1,1059:1,329|333|1891|1893:4,995:100`),
         'dragon-slayer': spec => stepSetting(spec, 'steel-nails.ts', NAIL_CASTS),
     },
-    // A new account that plays for Defence 99 alone: four quests, then the rock crabs with Excalibur of Merlin's Crystal.
+    // A new account that plays for Defence 99 alone: the scimitar of Zeke from the coins of the warriors, two quests, then the rock
+    // crabs. Merlin's Crystal and Holy Grail give 382,500 XP in 5,216 ticks (hosted run 52925523528), and the crabs give that in 2,800.
     'defence-board': {
-        ...PAID_START,
-        'merlins-crystal': spec => ({ ...spec, steps: [
-            { text: 'scripts/route/sell-goods.ts aemad', quest: "Merlin's Crystal", skipIfOwnedIds: [995], skipIfOwnedMin: 1_000 },
-            { text: `scripts/route/stall-cakes.ts ${CRAB_CAKES} BANK_PACK=1 KEEP_BREAD=1`, quest: "Merlin's Crystal", skipIfOwnedIds: [1891], skipIfOwnedMin: CRAB_CAKES },
-            strictSweep('merlin', "Merlin's Crystal"),
+        'restless-ghost': spec => ({ ...spec, steps: [
+            { text: 'scripts/iron-thief.ts -- BUY=scimitar CAP=2500', quest: 'The Restless Ghost', skipIfOwnedIds: [1329] },
+            { text: 'scripts/generated/quest-priest.ts', quest: 'The Restless Ghost' },
         ] }),
-        'holy-grail': spec => ({ ...spec, steps: [
-            strictSweep('grail', 'Holy Grail'),
-            { text: 'scripts/iron-crabs.ts -- SKILL=defence CAP=9000', trains: { skill: 'Defence', level: 99 } },
-        ] }),
+        waterfall: spec => {
+            const paid = PAID_START.waterfall!(spec);
+            return { ...paid, steps: [...paid.steps,
+                { text: `scripts/route/stall-cakes.ts ${CRAB_CAKES} BANK_PACK=1`, skipAtLevel: { skill: 'Defence', level: 60 }, skipIfOwnedIds: [1891], skipIfOwnedMin: CRAB_CAKES },
+                { text: 'scripts/iron-crabs.ts -- SKILL=defence CAP=10000', trains: { skill: 'Defence', level: 99 } },
+            ] };
+        },
     },
     // A new account that plays for Prayer 99 alone: four quests, then the bone yard (extra:solo-prayer-yard). The men give
     // Thieving 5 for the cake stall, Betty the coins and the earth runes of Waterfall Quest, and Aemad the coins of Holy Grail.

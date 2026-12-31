@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { bestWeapon, CRAB_EDGE, eatLine, inField, pickCrab, wakeTile, type CrabNpc } from './iron-crabs-lib';
+import { Areas, bestWeapon, CRAB_EDGE, eatLine, inField, otherSide, pickCrab, wakeTile, type CrabNpc } from './iron-crabs-lib';
 
 const npc = (index: number, name: string, x: number, z: number, distance: number, hp: number | null = null): CrabNpc => ({
     index, name, x, z, distance, hp, targetIndex: -1, inCombat: false, optionsWithIndex: name === 'Rock Crab' ? [{ text: 'Attack', opIndex: 2 }] : [],
@@ -16,11 +16,27 @@ test('a sleeping rock wakes from the next tile on the side of the player', () =>
 });
 
 test('the meal comes before the crabs in reach can take the last hitpoint', () => {
-    for (let near = 0; near < 8; near++) expect(eatLine(near)).toBeGreaterThan(near);
+    for (let near = 0; near < 8; near++) expect(eatLine(near)).toBeGreaterThan(2 * near);
+    // Two thirds of the first ten hitpoints: a bite of a cake gives 4.
+    expect(eatLine(6, 10)).toBe(7);
 });
 
-test('Excalibur beats the starter sword, and the walk ends in the field', () => {
+test('the walk to the other half of the field always comes into a new area', () => {
+    const areas = new Areas();
+    let me = { x: 2675, z: 3720 }, tick = 0;
+    expect(areas.age(me, tick)).toBe(0);
+    for (let move = 0; move < 6; move++) {
+        tick += 900;
+        expect(areas.age(me, tick)).toBeGreaterThanOrEqual(900);
+        const to = otherSide(me);
+        while (me.x !== to.x) { me = { x: me.x + Math.sign(to.x - me.x), z: me.z }; areas.age(me, ++tick); }
+        expect(areas.age(me, tick)).toBeLessThan(30);
+    }
+});
+
+test('the mithril scimitar beats Excalibur and the starter sword, and the walk ends in the field', () => {
     expect(bestWeapon([1277, 35, 995])).toBe(35);
+    expect(bestWeapon([1277, 35, 1329])).toBe(1329);
     expect(bestWeapon([995])).toBeUndefined();
     expect(inField(CRAB_EDGE)).toBe(true);
 });

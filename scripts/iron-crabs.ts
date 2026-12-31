@@ -13,7 +13,10 @@ import { setCombatStyleSeen } from '../packages/core/src/open-board-style';
 import { waitTicks, waitUntil } from '../packages/core/src/ticks';
 import { equipBatchFastOrBot } from '../packages/workers/src/combat/tick-combat';
 import { giantStyle } from '../packages/workers/src/combat/melee-gather';
-import { attackOp, bestWeapon, CRAB_EDGE, CRAB_FIELD, eatLine, inField, pickCrab, wakeTile, type CrabNpc } from './iron-crabs-lib';
+import { Areas, attackOp, bestWeapon, CRAB_EDGE, CRAB_FIELD, eatLine, inField, otherSide, pickCrab, wakeTile, type CrabNpc } from './iron-crabs-lib';
+
+/** The walk to the other half of the field starts here at the first gap between two crabs, and here in any case (the rule: 1,000). */
+const AREA_TICKS = 880, AREA_LAST = 970;
 
 if (import.meta.main) {
     // The gate of the client that refuses each packet that ends Iron Man status (ironman-loss-gate.ts), on practice as well.
@@ -32,6 +35,7 @@ if (import.meta.main) {
     const start = s.tick(), elapsed = () => s.tick() - start;
     const st = () => s.sdk.getState();
     const hp = () => st()?.player?.hp ?? 0;
+    const maxHp = () => s.sdk.getSkill('Hitpoints')?.baseLevel ?? 10;
     const level = () => s.sdk.getSkill(skill)?.baseLevel ?? 1;
     const xp = () => s.sdk.getSkillXp(skill) ?? 0;
     const foods = new Set(mealIds());
@@ -60,25 +64,41 @@ if (import.meta.main) {
         phase('field');
         stageStart = elapsed(); stageXp = xp();
         let target = -1, clickedAt = -99, struckAt = s.tick(), lastXp = xp(), nextLog = 500;
+        const areas = new Areas();
+        let moves = 0;
         const done = () => level() >= goal || elapsed() - stageStart >= limit;
         while (!over() && !done()) {
             const now = s.tick(), npcs = crabs(), me = at();
             lowest = Math.min(lowest, hp());
             if (xp() > lastXp) { lastXp = xp(); struckAt = now; }
+            const age = areas.age(me, now);
             const current = npcs.find(n => n.index === target && attackOp(n) !== undefined && n.hp !== 0);
             if (target >= 0 && !current) { kills++; target = -1; }
             const near = npcs.filter(n => attackOp(n) !== undefined && n.hp !== 0 && n.distance <= 3).length;
-            const food = hp() <= eatLine(near) ? meals()[0] : undefined;
+            const food = hp() <= eatLine(near, maxHp()) ? meals()[0] : undefined;
             if (food) {
                 eaten++;
                 await s.direct({ type: 'useInventoryItem', slot: food.slot, optionIndex: food.optionsWithIndex?.find(o => /^eat/i.test(o.text))?.opIndex ?? 1, reason: 'SDK' });
                 clickedAt = -99;
-            } else if (hp() <= eatLine(near) && hp() < (s.sdk.getSkill('Hitpoints')?.baseLevel ?? 10)) {
+            } else if (hp() <= eatLine(near, maxHp()) && hp() < (s.sdk.getSkill('Hitpoints')?.baseLevel ?? 10)) {
                 // No meal left: out of the reach of the crabs until some hitpoints are back.
                 rests++; target = -1;
                 await goTo(s, await getWorld(), { x: CRAB_EDGE.x, z: CRAB_EDGE.z - 24, level: 0 }, accountOf(s));
-                await waitUntil(s, () => over() || hp() >= Math.min(s.sdk.getSkill('Hitpoints')?.baseLevel ?? 10, eatLine(3) + 6), { timeoutTicks: 1_500 });
+                await waitUntil(s, () => over() || hp() >= Math.min(s.sdk.getSkill('Hitpoints')?.baseLevel ?? 10, eatLine(3, maxHp()) + 6), { timeoutTicks: 1_500 });
                 await goTo(s, await getWorld(), { ...CRAB_EDGE, level: 0 }, accountOf(s));
+                continue;
+            }
+            // The rocks go back to sleep for a player who stays, so he crosses the field between two crabs, or at the latest in time.
+            if (age >= AREA_TICKS && (!current || age >= AREA_LAST)) {
+                const there = otherSide(me);
+                moves++; target = -1;
+                for (let i = 0; i < 40 && !over() && Math.abs(at().x - there.x) > 6; i++) {
+                    if (i % 4 === 0) await run(there.x, there.z);
+                    await waitTicks(s, 1);
+                    areas.age(at(), s.tick());
+                }
+                clickedAt = -99;
+                console.log(`CRAB_MOVE ${moves} at=${at().x},${at().z} age=${areas.age(at(), s.tick())} hp=${hp()}`);
                 continue;
             }
             const prey = current ?? pickCrab(npcs);

@@ -1804,12 +1804,12 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
     'thieving-board': { rows: {
         'thieve-knights': ({ minLevel: _levels, calibration: _calibration, strict: _strict, setupTicks: _setup, ...row }) => ({ ...row, requires: [], coins: { ...row.coins!, cost: 0 }, train: { ...row.train!, xpPerTick: { ...row.train!.xpPerTick, floor: 460, realistic: 420 } } }),
     } },
-    // An account for the Defence board alone: the quests of the Prayer board to the reward of Holy Grail (382,500 XP), then the rock
-    // crabs north of Rellekka to level 99 with Excalibur (scripts/iron-crabs.ts).
+    // An account for the Defence board alone: Attack and Strength from Waterfall Quest, then the rock crabs north of Rellekka to
+    // level 99 (scripts/iron-crabs.ts).
     'defence-board': { rows: {
-        waterfall: ({ coins: _, minLevel: _levels, ...row }) => row,
+        waterfall: ({ coins: _, minLevel: _levels, ...row }) => ({ ...row, xp: { ...row.xp, defence: 1_000_000 } }),
         'merlins-crystal': ({ coins: _, minLevel: _levels, ...row }) => row,
-        'holy-grail': ({ coins: _, minLevel: _levels, ...row }) => ({ ...row, xp: { ...row.xp, defence: 1_000_000 } }),
+        'holy-grail': ({ coins: _, minLevel: _levels, ...row }) => row,
         'pray-finish': row => ({ ...row, requires: ['holy-grail'] }),
     } },
     // An account for the Prayer board alone: The Restless Ghost, Waterfall Quest, Merlin's Crystal and Holy Grail pay for their

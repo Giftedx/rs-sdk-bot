@@ -271,12 +271,15 @@ export const IRON_CRAB_CASES: BenchCase[] = [
     TREUS_SWORD_CASE,
     crabCase('extra:iron-crabs-defence', { position: { x: 2673, z: 3712, level: 0 }, skills: { Attack: 83, Strength: 83, Defence: 85, Prayer: 60, Hitpoints: 10 },
         equipment: [{ id: 35, count: 1, slot: 3 }], inventory: CRAB_CAKE(8) }, ['SKILL=defence', 'TICKS=1000']),
+    crabCase('extra:iron-crabs-new', { position: { x: 2673, z: 3712, level: 0 }, skills: { Attack: 83, Strength: 83, Prayer: 47, Hitpoints: 10 },
+        inventory: [{ id: 1277, count: 1 }, { id: 1329, count: 1 }, ...CRAB_CAKE(12)] }, ['SKILL=defence', 'TICKS=3000']),
     crabCase('extra:iron-crabs-strength', { position: { x: 2673, z: 3712, level: 0 }, skills: { Attack: 83, Strength: 83, Hitpoints: 10 },
-        inventory: [{ id: 1277, count: 1 }, ...CRAB_CAKE(16)] }, ['SKILL=strength', 'TICKS=1000']),
+        inventory: [{ id: 1277, count: 1 }, { id: 1329, count: 1 }, ...CRAB_CAKE(20)] }, ['SKILL=strength', 'TICKS=1500']),
     crabCase('extra:iron-crabs-walk', { position: { x: 2757, z: 3477, level: 0 }, skills: { Attack: 83, Strength: 83, Defence: 85, Prayer: 60, Hitpoints: 10 },
         inventory: [{ id: 35, count: 1 }, ...CRAB_CAKE(8)] }, ['SKILL=defence', 'TICKS=100']),
 ];
 export const IRON_THIEF_CASES: BenchCase[] = [
+    ironThiefCase('extra:iron-thief-scimitar', {}, ['BUY=scimitar'], /\btotalTicks=(\d+)/),
     ironThiefCase('extra:iron-thief-thugs', { position: { x: 3351, z: 2960, level: 0 }, skills: { Thieving: 65, Hitpoints: 10 }, varps: IRON_THIEF_FEUD,
         equipment: [{ id: 4599, count: 1, slot: 3 }], inventory: IRON_THIEF_WINE }, ['FROM=thugs', 'TICKS=400'], /\bperTick=([\d.]+)/),
     ironThiefCase('extra:iron-thief-bandits', { position: { x: 3357, z: 2997, level: 0 }, skills: { Thieving: 45, Hitpoints: 10 }, varps: IRON_THIEF_FEUD,

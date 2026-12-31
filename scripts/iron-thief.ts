@@ -2,11 +2,12 @@
 // of Al Kharid to level 45 (their coins pay the camels), The Feud until the blackjack, the bandits of Pollnivneach to level 65 and
 // the Menaphite Thugs to level 99, one at a time in a closed house (scripts/iron-thief-lib.ts).
 // Usage: bun scripts/iron-thief.ts <account> [CAP=2700] [FROM=quest|bandits|thugs] [GOAL=99] [TICKS=<limit of a bench stage>] [CLOCK=<practice account>] [THIEF_TRACE=1]
+// BUY=scimitar: no quest. The coins of the warriors buy Zeke's mithril scimitar, and the thief stops there (the first step of DefenceOnly and StrengthOnly).
 // CLOCK: an idle account of the practice server. Its world stands still while nobody is logged in, and the thief stays out after a failed blow.
 import { existsSync } from 'node:fs';
 import type { Session } from '../packages/core/src/inprocess';
 import { finish, logoutSession, OBJ_COINS, openBot, skipTutorialFast } from './gathering-specialist-lib';
-import { BREAD, buyKebabs, buyTownKebabs, KEBAB, knockOutAlone, mealsLeft, passTollGate, pickAwake, SHRIMPS, Table, thiefStats, walkCorners, type ThiefOwner } from './iron-thief-lib';
+import { BREAD, buyKebabs, buyScimitar, buyTownKebabs, KEBAB, knockOutAlone, mealsLeft, passTollGate, pickAwake, SHRIMPS, Table, thiefStats, walkCorners, type ThiefOwner } from './iron-thief-lib';
 import { RELOG_GATE_WAIT, RELOG_REOPEN, relogSession } from '../packages/core/src/bot/relog';
 import { setLoginWait } from '../packages/core/src/relog-chain';
 import { holdSessionEater } from '../packages/core/src/sustain';
@@ -31,6 +32,8 @@ const FAIL_COVER_TICKS = 9;
 const TO_GATE = [[3222, 3219], [3235, 3225], [3254, 3226], [3267, 3227]] as const, TO_KARIM = [[3274, 3227], [3277, 3205], [3275, 3190], [3274, 3183]] as const, TO_PALACE = [[3276, 3181], [3291, 3180], [3293, 3174]] as const;
 /** About 20 picks of a warrior fail on the way to level 45, 2 hitpoints each, and a kebab gives 4 or 5. The desert takes some more. */
 const KEBABS = 16, DESERT_MEALS = 7, TOWN_MEALS = 11, THUG_MEALS = 20;
+/** Zeke takes 1,040, the gate 10 on the way back, and the rest buys the small things of Waterfall Quest. */
+const SCIMITAR_COINS = 1_100;
 const WARRIOR_DAMAGE = 2;
 /**
  * A production server refuses the 5th login of one device in a row with less than 15 seconds between them, unless its owner set another limit
@@ -38,19 +41,19 @@ const WARRIOR_DAMAGE = 2;
  */
 const LOGIN_CHAINS = [{ most: 12, gapMs: 15_500 }];
 
-export interface IronThiefArgs { account: string; cap: number; from: 'start' | 'quest' | 'bandits' | 'thugs'; goal: number; ticks: number; clock: string }
+export interface IronThiefArgs { account: string; cap: number; from: 'start' | 'quest' | 'bandits' | 'thugs'; goal: number; ticks: number; clock: string; buy: boolean }
 export function parseIronThiefArgs(argv: readonly string[]): IronThiefArgs {
     const opt = (key: string) => argv.find(a => a.startsWith(`${key}=`))?.slice(key.length + 1);
     const account = argv.find(a => !a.includes('=') && !a.startsWith('-')) ?? '';
     const from = (opt('FROM') ?? 'start') as IronThiefArgs['from'];
     if (!account || !['start', 'quest', 'bandits', 'thugs'].includes(from)) throw Error('usage: bun scripts/iron-thief.ts <account> [CAP=2700] [FROM=quest|bandits|thugs]');
-    return { account, cap: Number(opt('CAP') ?? 2700), from, goal: Number(opt('GOAL') ?? 99), ticks: Number(opt('TICKS') ?? Infinity), clock: opt('CLOCK') ?? '' };
+    return { account, cap: Number(opt('CAP') ?? 2700), from, goal: Number(opt('GOAL') ?? 99), ticks: Number(opt('TICKS') ?? Infinity), clock: opt('CLOCK') ?? '', buy: opt('BUY') === 'scimitar' };
 }
 
 if (import.meta.main) {
     // The gate of the client that refuses each packet that ends Iron Man status (ironman-loss-gate.ts), on practice as well.
     process.env.IRONMAN_ELIGIBLE ??= '1';
-    const { account, cap, from, goal, ticks, clock: clockName } = parseIronThiefArgs(process.argv.slice(2));
+    const { account, cap, from, goal, ticks, clock: clockName, buy } = parseIronThiefArgs(process.argv.slice(2));
     let stopFlag = false, over = false, relogging = false, relogs = 0, past = 0, sessStart = 0, lowest = 99, planned = false, leaving = false, paused = 0, failedAt = -Infinity, offlineTicks = 0, enough = Infinity;
     let main!: Session, clock: Session | undefined;
     const elapsed = () => past + Math.max(0, main.tick() - sessStart);
@@ -195,21 +198,26 @@ if (import.meta.main) {
             phase('palace');
             planned = true;
             const toKarim = () => walkCorners(main, [...[...TO_PALACE].reverse(), [3274, 3183]], 2, stopped);
-            while (!await pickAwake(owner, /^al-kharid warrior$/i, WARRIOR_DAMAGE, () => level() >= LEVEL_BANDITS && coins() >= FEUD_COINS, stats.warriors)) {
+            while (!await pickAwake(owner, /^al-kharid warrior$/i, WARRIOR_DAMAGE, () => buy ? coins() >= SCIMITAR_COINS : level() >= LEVEL_BANDITS && coins() >= FEUD_COINS, stats.warriors)) {
                 await toKarim();
                 await buyKebabs(main, Math.min(TOWN_MEALS, coins()), check);
                 if (!mealsLeft(main)) throw Error('no coins for a meal');
                 await walkCorners(main, TO_PALACE, 2, stopped);
             }
             planned = false;
-            if (mealsLeft(main) < DESERT_MEALS) {
+            if (!buy && mealsLeft(main) < DESERT_MEALS) {
                 await toKarim();
                 await buyKebabs(main, TOWN_MEALS, check);
             }
             phase('warriors');
+            if (buy) {
+                await walkCorners(main, [[3291, 3180], [3288, 3189]], 2, stopped);
+                if (!await buyScimitar(main, check)) console.log('WARN Zeke sold no scimitar, so the starter sword stays');
+                phase('scimitar');
+            }
         }
         check();
-        if (from === 'start' || from === 'quest') {
+        if (!buy && (from === 'start' || from === 'quest')) {
             if (level() < FEUD_THIEVING) throw Error(`The Feud needs Thieving ${FEUD_THIEVING}`);
             const handoff = globalThis as { QUEST_SESSION?: Session; QUEST_FLAGS?: string[] };
             handoff.QUEST_SESSION = main;
@@ -222,8 +230,8 @@ if (import.meta.main) {
         }
         const t0 = elapsed(), x0 = xp();
         const limit = () => elapsed() - t0 >= ticks;
-        await wear(FEUD_ITEM.oakBlackjack ?? BLACKJACK_OAK);
-        if (from !== 'thugs' && level() < LEVEL_THUGS) {
+        if (!buy) await wear(FEUD_ITEM.oakBlackjack ?? BLACKJACK_OAK);
+        if (!buy && from !== 'thugs' && level() < LEVEL_THUGS) {
             await walkDirectNoDetour(main, [[3357, 2997, 2]], stopped);
             phase('bandits');
             planned = true;
@@ -231,7 +239,7 @@ if (import.meta.main) {
             planned = false;
             phase('bandits done');
         }
-        if (from !== 'bandits') {
+        if (!buy && from !== 'bandits') {
             await walkDirectNoDetour(main, [[3351, 2960, 2]], stopped);
             // Ali sells kebabs between the two houses. The thugs take about 20 blows that fail, and a meal pays for one or two.
             if (from !== 'thugs') await buyTownKebabs(main, undefined, Math.min(THUG_MEALS - mealsLeft(main), Math.floor(coins() / 3)), check);
@@ -240,7 +248,7 @@ if (import.meta.main) {
             await knockOutAlone(owner, MENAPHITE_DEN, () => level() >= goal || limit(), stats.thugs);
         }
         stageTicks = elapsed() - t0; stageXp = xp() - x0;
-        ok = level() >= goal || limit();
+        ok = buy || level() >= goal || limit();
         phase('end');
     } catch (error) {
         detail = `${String((error as Error)?.stack ?? error).slice(0, 600)} `;
