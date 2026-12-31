@@ -1,0 +1,407 @@
+// AGI_ROUTE=camp: the fast setup and The Tourist Trap with helpers, for scripts/agility-specialist.ts.
+// Helpers: supplier A (Lumbridge, then Edgeville), supplier B (the anvil of Burthorpe), and the two of
+// scripts/agility-camp-helpers.ts at the desert mining camp.
+import { openBot, settle } from '../packages/core/src/bot';
+import type { Session } from '../packages/core/src/inprocess';
+import { waitTicks, waitUntil } from '../packages/core/src/ticks';
+import { CaptainHelper, MercenaryKiller } from './agility-camp-helpers';
+import { challengeCaptain, freeSlave } from './agility-camp-player';
+import type { AGILITY_TOOLS, SupplyEntry } from './agility-specialist';
+import type { PlanToken } from './generated/quest-lib';
+
+type Tools = typeof AGILITY_TOOLS;
+type Quest = Awaited<ReturnType<Tools['openQuest']>>;
+type Tile = { x: number; z: number };
+
+export interface CampHelperNames { supplierA: string; supplierB: string; captain: string; guards: string }
+
+const ID = {
+    glory: [1712, 1710, 1708, 1706], games: [3853, 3855, 3857, 3859, 3861, 3863, 3865, 3867],
+    bones: 536, heads: 53, tips: 39, arrow: 882, hammer: 2347, bar: 2349, feather: 314,
+    shirt: 1833, robe: 1835, boots: 1837, pass: 1854, disclaimer: 1848, vial: 229,
+    slave: [1844, 1845, 1846], bedKey: 1852, plans: 1850, dartTip: 1853, dart: 1849, pineapple: 1851, barrel: 1841, ana: 1842,
+} as const;
+
+const entry = (id: number, name: string, count: number): SupplyEntry => ({ id, name, count });
+export const CAMP_TRADE_1: readonly SupplyEntry[] = [
+    entry(ID.bones, 'Dragon bones', 11), entry(ID.heads, 'Headless arrow', 50), entry(ID.tips, 'Bronze arrowtips', 50),
+    entry(ID.shirt, 'Desert shirt', 1), entry(ID.robe, 'Desert robe', 1), entry(ID.boots, 'Desert boots', 1),
+    entry(1712, 'Amulet of glory(4)', 1), entry(3853, 'Games necklace(8)', 1), entry(3016, 'Super energy(4)', 3),
+    entry(2434, 'Prayer potion(4)', 1), entry(385, 'Shark', 1),
+];
+/** 10 bars for Smithing 20 and 9 for the dart tip: each try at the tip works 37.9% of the time (quest_desertrescue.rs2:627). */
+export const CAMP_TRADE_2: readonly SupplyEntry[] = [
+    entry(ID.hammer, 'Hammer', 1), entry(ID.bar, 'Bronze bar', 19), entry(ID.feather, 'Feather', 300),
+    entry(ID.pass, 'Shantay pass', 1), entry(1823, 'Waterskin(4)', 1),
+];
+export const CAMP_TRADE_3: readonly SupplyEntry[] = [
+    entry(3032, 'Agility potion(4)', 6), entry(1897, 'Chocolate cake', 3), entry(2434, 'Prayer potion(4)', 1), entry(3016, 'Super energy(4)', 2),
+];
+export const LUMBRIDGE_POST = { x: 3222, z: 3219 }, ANVIL_POST = { x: 2915, z: 3573 }, EDGEVILLE_POST = { x: 3087, z: 3495 };
+const EDGEVILLE = { x: 3087, z: 3496 }, AL_KHARID = { x: 3293, z: 3163 }, GAMES_ROOM = { x: 2207, z: 4940 };
+const ANVIL = { id: 2783, x: 2918, z: 3573 };
+
+const cheb = (a: Tile, b: Tile) => Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z));
+
+async function openHelper(name: string): Promise<Session> {
+    const s = await openBot(name, { log: line => { if (!/^START |^RELEASE |^LOGOUT /.test(line)) console.log(`${name} ${line}`); }, onStop: async () => {} });
+    await waitUntil(s, () => !!s.sdk.getState()?.player && Array.isArray(s.sdk.getState()?.inventory), { timeoutTicks: 8 });
+    return s;
+}
+
+export class CampCrew {
+    a!: Session;
+    b!: Session;
+    readonly captain: CaptainHelper;
+    readonly guards: MercenaryKiller;
+    /** Supplier A is at Edgeville with the third kit. */
+    aReady: Promise<void> = Promise.resolve();
+    private halfway = false;
+    private stopped = false;
+
+    constructor(private readonly names: CampHelperNames, private readonly tools: Tools) {
+        this.captain = new CaptainHelper(names.captain);
+        this.guards = new MercenaryKiller(names.guards);
+    }
+
+    /** Opens every helper and waits until both targets are wounded. The clock of the new account does not run yet. */
+    async start(timeoutTicks = 1200): Promise<void> {
+        [this.a, this.b] = await Promise.all([openHelper(this.names.supplierA), openHelper(this.names.supplierB), this.captain.start(), this.guards.start()]) as [Session, Session, void, void];
+        if (!await waitUntil(this.a, () => this.captain.holds() && this.guards.wounded(), { timeoutTicks })) {
+            throw Error(`camp helpers not ready: captain hp=${this.captain.hp} guards ${this.guards.state()} ${this.captain.lastError()?.message ?? ''} ${this.guards.lastError()?.message ?? ''}`);
+        }
+    }
+
+    sendToEdgeville(): void {
+        const { a, tools } = this;
+        this.aReady = (async () => {
+            await tools.rubGlory(a, /edgeville/i, EDGEVILLE, 25);
+            // The bank trip waits for the middle of the quest: 900 ticks without a new item stop a session.
+            const t0 = a.tick();
+            await waitUntil(a, () => this.stopped || this.halfway || a.tick() - t0 > 600, { timeoutTicks: 700 });
+            if (this.stopped) return;
+            await tools.restockAtBank(a, { x: 3094, z: 3491 }, CAMP_TRADE_3);
+            await tools.walkNear(a, EDGEVILLE_POST, 0, 30);
+        })();
+        this.aReady.catch(() => {});
+    }
+    atHalfway(): void { this.halfway = true; }
+
+    async close(): Promise<void> {
+        this.stopped = true;
+        await Promise.all([this.captain.close(), this.guards.close(), this.aReady.catch(() => {})]);
+        await Promise.all([this.a, this.b].filter(Boolean).map(s => settle([s], true, 'supplier complete', { log: line => { if (!/^START |^RELEASE |^LOGOUT |^RESULT /.test(line)) console.log(`${s.name} ${line}`); } })));
+    }
+}
+
+// Talk plans (scripts/generated/talk-plans.json quest-desertrescue): 'R' continues, a number clicks that choice.
+const PLAN = {
+    gate: ['R', 'R', 'R', 2461, 'R', 'R', 'R', 'R'],
+    irena: ['R', 'R', 2461, 'R', 'R', 2473, 'R', 'R', 'R', 2461, 'R', 'R'],
+    // The stage changes before the last choice, so the talk ends there.
+    caveGuard: ['R', 2462, 'R', 'R', 'R', 2462, 'R', 'R', 'R', 'R', 'R'],
+    shabimKey: ['R', 'R', 2471, 'R', 'R', 'R', 'R', 'R', 2461, 'R', 'R', 'R', 'R', 'R'],
+    siad: ['R', 2494, 'R', 'R', 2498, 'R', 'R', 2473, 'R', 'R', 'R', 2461, 'R', 'R', 'R', 'R', 'R'],
+    shabimPlans: ['R', 'R', 'R', 2461, 'R', 'R', 2461, 'R', 'R', 'R'],
+    squeeze: ['R', 'R', 2461],
+    lift: ['R', 'R', 2461, 'R', 'R', 'R', 'R', 'R', 'R', 'R', 'R', 'R', 2461, 'R', 'R', 'R', 'R', 'R', 'R'],
+    driver: ['R', 2472, 'R', 'R', 'R', 'R', 2472, 'R', 'R', 'R', 2461, 'R', 'R', 'R', 2473, 'R', 'R', 2473, 'R', 'R', 'R', 'R', 'R', 2473, 'R', 'R', 2461, 'R', 'R', 'R', 'R', 2462, 'R', 'R'],
+} as const satisfies Record<string, readonly PlanToken[]>;
+const MASH: readonly PlanToken[] = ['R', 'R', 'R', 'R', 'R'];
+
+interface Act {
+    /** The click. The server walks the player to the target. */
+    send: () => unknown;
+    ok: () => boolean;
+    plan?: readonly PlanToken[];
+    /** Choices for a talk that leaves its plan. */
+    pats?: RegExp[];
+    /** Every page of this talk is a continue page: click five in each tick until ok. */
+    mash?: boolean;
+    max?: number;
+    /** Ticks that the player stands still before the click goes out again. */
+    wait?: number;
+}
+
+export async function runCampRoute(s: Session, crew: CampCrew, tools: Tools, cap: number, stop: () => boolean): Promise<void> {
+    const st = (): any => s.sdk.getState();
+    const me = () => { const p = st()?.player; return { x: p?.worldX ?? 0, z: p?.worldZ ?? 0, level: p?.level ?? 0 }; };
+    const inv = (): any[] => st()?.inventory ?? [];
+    const worn = (id: number) => ((st()?.equipment ?? []) as any[]).some(e => e.id === id);
+    const find = (...ids: readonly number[]) => inv().find(i => ids.includes(i.id));
+    const lvl = (name: string) => s.sdk.getSkill(name)?.baseLevel ?? 1;
+    // Sends without a wait: an input that waits for its effect costs the ticks in which the next one could go out.
+    const send = (a: Parameters<Session['direct']>[0]) => { void Promise.resolve(s.direct(a)).catch(() => {}); };
+    const closePage = () => { if (st()?.dialog?.isOpen || st()?.modalOpen) send({ type: 'closeModal', reason: 'SDK' }); };
+    const drop = (ids: readonly number[], max: number) => inv().filter(i => ids.includes(i.id)).slice(0, max).forEach(i => send({ type: 'dropItem', slot: i.slot, reason: 'SDK' }));
+    const wear = (ids: readonly number[]) => ids.forEach(id => { const i = find(id); if (i && !worn(id)) send({ type: 'useInventoryItem', slot: i.slot, optionIndex: 2, reason: 'SDK' }); });
+    const takeOff = (ids: readonly number[]) => ((st()?.equipment ?? []) as any[]).filter(e => ids.includes(e.id)).forEach(e => send({ type: 'useEquipmentItem', slot: e.slot, optionIndex: 1, reason: 'SDK' }));
+    const opLoc = (l: { id: number; x: number; z: number }, op: number) => send({ type: 'interactLoc', x: l.x, z: l.z, locId: l.id, optionIndex: op, reason: 'SDK' });
+    const useOnLoc = (id: number, l: { id: number; x: number; z: number }) => { const i = find(id); if (i) send({ type: 'useItemOnLoc', itemSlot: i.slot, x: l.x, z: l.z, locId: l.id, reason: 'SDK' }); };
+    const page = () => { const d: any = s.sdk.getDialog(); return d?.isOpen ? JSON.stringify([d.text, d.allComponents?.map((c: any) => c.text), d.options?.map((o: any) => o.text)]) : ''; };
+    let mark = s.tick();
+    const step = (label: string) => { const p = me(); console.log(`CAMP_STEP ${label} +${s.tick() - mark} t=${s.tick()} at=${p.x},${p.z},${p.level} run=${st()?.player?.runEnergy} hp=${s.sdk.getSkill('Hitpoints')?.level} pray=${st()?.prayers?.prayerPoints}`); mark = s.tick(); };
+    const give = async (from: Session, want: readonly SupplyEntry[], ticks: number) => tools.agilityBurstTradeHost(s, from, {
+        giveIds: want.map(w => w.id), giveCounts: new Map(want.map(w => [w.id, w.count])), deadlineTick: s.tick() + ticks,
+    });
+
+    // Setup: Prayer 43 and Fletching 10 at Lumbridge, Smithing 20 at the anvil of Burthorpe.
+    await give(crew.a, CAMP_TRADE_1, 200);
+    step('trade 1');
+    crew.sendToEdgeville();
+    const q: Quest = await tools.openQuest({ session: s, burst: true, cap, eatAt: 4, food: [385, 1897, 1899, 1901], lumbridgeOk: true, stop });
+    const questMsg0 = q.msgCount(/quest complete/i);
+    let questDone = false;
+    const off = s.onTick(() => {
+        if (q.msgCount(/quest complete/i) > questMsg0 && lvl('Agility') >= 77) questDone = true;
+        void tools.ensureRunOn(s);
+    });
+    const act = async (label: string, o: Act): Promise<void> => {
+        const wait = o.wait ?? 3, max = o.max ?? 60;
+        let sent = -1, planned = false, before = '', shut = false, still = 0, last = '';
+        for (let t = 0; t < max; t++) {
+            await q.guard(label);
+            if (o.ok()) return step(label);
+            const p = me(), key = `${p.x},${p.z},${p.level}`, now = page();
+            still = key === last ? still + 1 : 0;
+            last = key;
+            if (!q.dialogOpen()) shut = true;
+            if (q.dialogOpen() && sent >= 0 && s.tick() > sent && (shut || now !== before)) {
+                still = 0;
+                if (o.mash) q.sendPlan(MASH);
+                else if (o.plan && !planned) {
+                    planned = true;
+                    await q.waitUntil(() => o.ok(), q.sendPlan(o.plan));
+                    continue;
+                } else { await q.converse(o.pats ?? [], () => o.ok() || !q.dialogOpen(), 30); continue; }
+            } else if (sent < 0 || still >= wait) {
+                before = now; shut = !now; sent = s.tick(); planned = false; still = 0;
+                o.send();
+            }
+            await waitTicks(s, 1);
+        }
+        await q.fail(`step ${label} at ${me().x},${me().z}`);
+    };
+    const run = async (x: number, z: number, tol: number, max = 120, seen?: () => boolean): Promise<void> => {
+        await q.guard('run');
+        try { await tools.walkNear(s, { x, z }, tol, max, { ignoreHunters: true, quick: true, stop: seen }); } catch (e) { if (!seen?.()) throw e; }
+    };
+    const talk = (re: RegExp) => () => { const n = q.npc(re); if (n) void q.talkTo(n); };
+
+    try {
+        for (let t = 0; t < 60 && (find(ID.bones) || lvl('Prayer') < 43); t++) {
+            await q.guard('bones');
+            if (t === 0) wear([ID.shirt, ID.robe, ID.boots, 1712]);
+            const heads = find(ID.heads), tips = find(ID.tips);
+            if (t >= 2 && lvl('Fletching') < 10 && heads && tips) for (let k = 0; k < 3; k++) send({ type: 'useItemOnItem', sourceSlot: tips.slot, targetSlot: heads.slot, reason: 'SDK' });
+            const bone = find(ID.bones);
+            if (!bone) break;
+            send({ type: 'useInventoryItem', slot: bone.slot, optionIndex: 1, reason: 'SDK' });
+            await waitTicks(s, 1);
+        }
+        if (lvl('Prayer') < 43 || lvl('Fletching') < 10) await q.fail(`setup levels prayer=${lvl('Prayer')} fletching=${lvl('Fletching')}`);
+        step('prayer and fletching');
+
+        const teleport = async (label: string, ids: readonly number[], choice: PlanToken, to: Tile) => act(label, {
+            send: () => { closePage(); const j = find(...ids); if (j) send({ type: 'useInventoryItem', slot: j.slot, optionIndex: 4, reason: 'SDK' }); else takeOff(ids); },
+            ok: () => cheb(me(), to) <= 8, plan: [choice], wait: 4, max: 40,
+        });
+        await teleport('games room', ID.games, 2461, GAMES_ROOM);
+        const junk = [...ID.games, ID.arrow, ID.heads, ID.tips];
+        let dropped = false;
+        await act('stairs up', { send: () => { if (!dropped) drop(junk, 4); dropped = true; opLoc({ id: 4622, x: 2207, z: 4935 }, 1); }, ok: () => me().level === 1 });
+        await act('stairs to burthorpe', { send: () => opLoc({ id: 4627, x: 2205, z: 4935 }, 1), ok: () => me().z < 4000 });
+        await run(2917, 3573, 0, 90);
+        step('run to the anvil');
+        drop(junk, 5);
+        await give(crew.b, CAMP_TRADE_2, 60);
+        step('trade 2');
+
+        // One bar on the anvil in each tick: the first one after the delay of the last item opens the window.
+        const ITEMS: readonly [component: number, slot: number, barsAfter: number][] = [[1119, 0, 1], [1119, 0, 2], [1119, 2, 4], [1120, 2, 7], [1120, 2, 10]];
+        const bars0 = q.cnt(ID.bar);
+        for (let t = 0; t < 90 && lvl('Smithing') < 20; t++) {
+            await q.guard('smithing');
+            const item = ITEMS.find(i => i[2] > bars0 - q.cnt(ID.bar));
+            if (!item) break;
+            if (st()?.interface?.isOpen) send({ type: 'clickComponentWithOption', componentId: item[0], optionIndex: 1, slot: item[1], reason: 'SDK' });
+            else { closePage(); if (t > 8) takeOff(ID.glory); useOnLoc(ID.bar, ANVIL); }
+            await waitTicks(s, 1);
+        }
+        if (lvl('Smithing') < 20) await q.fail(`smithing ${lvl('Smithing')}`);
+        step('smithing');
+        await teleport('al kharid', ID.glory, 2497, AL_KHARID);
+        const keep = new Set<number>([...ID.glory, ID.hammer, ID.bar, ID.feather, ID.pass, 1823, 1825, 1827, 1829, 3016, 3018, 3020, 3022, 2434, 139, 141, 143, 385]);
+        const rubbish = () => inv().map(i => i.id).filter(id => !keep.has(id));
+        drop(rubbish(), 5);
+
+        await run(3304, 3120, 3, 80);
+        await act('shantay gate', {
+            send: () => { drop(rubbish(), 3); const g = q.findLoc((l: any) => /shantay pass/i.test(l.name) && cheb(l, { x: 3302, z: 3116 }) <= 5); if (g) opLoc(g, 1); },
+            ok: () => me().z <= 3115, plan: PLAN.gate, pats: [/doesn't scare me/i], wait: 6,
+        });
+        await act('irena', {
+            send: talk(/^irena$/i), plan: PLAN.irena, pats: [/what's the matter/i, /is there a reward/i, /okay irena, calm down/i],
+            ok: () => q.sawText(/red silk scarf/i) && !q.dialogOpen(),
+        });
+        q.milestone(1);
+
+        // The camp: the key of the captain, then the clothes of a slave.
+        const CAPTAIN = /^mercenary captain$/i, GATE = { id: 2673, x: 3273, z: 3029 };
+        await run(3268, 3034, 2, 90, () => !!q.npc(CAPTAIN) && cheb(me(), { x: 3270, z: 3029 }) <= 9);
+        step('run to the captain');
+        crew.guards.startKills();
+        console.log(`CAPTAIN_TALKS ${await challengeCaptain(s, q, crew.captain)}`);
+        step('metal key');
+        q.milestone(4);
+        const gateIn = () => act('gate in', { send: () => opLoc(GATE, 1), ok: () => me().x >= 3274 });
+        const gateOut = async () => {
+            await act('gate out', { send: () => { takeOff(ID.slave); drop([ID.vial, ID.disclaimer], 1); opLoc(GATE, 1); }, ok: () => me().x <= 3273 });
+            wear(ID.slave);
+        };
+        const mineIn = async () => {
+            await act('mine doors', { send: () => { wear(ID.slave); opLoc({ id: 2675, x: 3301, z: 3036 }, 1); }, ok: () => me().z > 9000, max: 70 });
+            await act('mine entrance', { send: () => { closePage(); send({ type: 'walkTo', x: 3278, z: 9430, running: true, reason: 'SDK' }); }, ok: () => me().z >= 9427, max: 12 });
+            for (const x of [3278, 3279]) (s.sdk as any).blockDoorTemporarily?.(0, x, 9426, 3_600_000);
+            await run(3275, 9459, 2, 60);
+        };
+        const CAVE_GUARD = /^mercenary$/i;
+        const caveGuard = () => (st()?.nearbyNpcs ?? []).filter((n: any) => CAVE_GUARD.test(n.name) && cheb({ x: n.tileX ?? n.x, z: n.tileZ ?? n.z }, { x: 3279, z: 9415 }) <= 3)[0];
+        const toCaveGuard = () => run(3279, 9417, 2, 80, () => !!caveGuard() && me().z < 9425);
+        const mineOut = () => act('mine exit', { send: () => opLoc({ id: 2690, x: 3278, z: 9426 }, 1), ok: () => me().z < 4000, max: 90 });
+        await gateIn();
+        await freeSlave(s, q);
+        step('slave clothes');
+        q.milestone(8);
+
+        await mineIn();
+        await toCaveGuard();
+        step('run to the cave guard');
+        await act('cave guard', {
+            send: () => { const n = caveGuard(); if (n) void q.talkTo(n); }, plan: PLAN.caveGuard,
+            pats: [/mine in a different area/i, /you're quite right sir/i, /understand each other perfectly/i],
+            ok: () => /get some pineapples around here/i.test(page()) || q.sawText(/winks at you knowingly/i),
+        });
+        await mineOut();
+        await gateOut();
+
+        const SHABIM = /^al shabim$/i;
+        const toShabim = async () => { await run(3173, 3026, 2, 90, () => { const n = q.npc(SHABIM); return !!n && n.distance <= 12; }); step('run to shabim'); };
+        await toShabim();
+        await act('shabim key', { send: talk(SHABIM), plan: PLAN.shabimKey, pats: [/looking for a pineapple/i, /yes, i'm interested/i, /lost the key/i], ok: () => q.has(ID.bedKey) });
+        q.milestone(11);
+        crew.atHalfway();
+
+        const toGate = async () => { await run(3270, 3030, 4, 100, () => cheb(me(), { x: 3273, z: 3029 }) <= 10); step('run to the camp'); };
+        const CURTAIN = { id: 1528, x: 3291, z: 3031 };
+        const curtainShut = () => !!q.findLoc((l: any) => l.id === CURTAIN.id && l.x === CURTAIN.x && l.z === CURTAIN.z);
+        await toGate();
+        await gateIn();
+        await run(3291, 3030, 0, 30);
+        await act('curtain in', { send: () => opLoc(CURTAIN, 1), ok: () => !curtainShut(), wait: 2 });
+        await act('ladder up', { send: () => opLoc({ id: 1747, x: 3290, z: 3036 }, 1), ok: () => me().level === 1 });
+        await act('bookcase', { send: () => opLoc({ id: 2678, x: 3284, z: 3032 }, 2), ok: () => /subject of sailing/i.test(page()) });
+        for (let i = 0; i < 4 && !q.has(ID.plans); i++) {
+            await act('siad', {
+                send: talk(/^captain siad$/i), plan: PLAN.siad, wait: 5,
+                pats: [/wanted to have a chat/i, /you seem to have a lot of books/i, /interested in sailing/i, /cut of your jib/i], ok: () => /looks quite distracted/i.test(page()),
+            });
+            const spotted = q.msgCount(/spots you before you manage/i);
+            await act('chest', { send: () => opLoc({ id: 2677, x: 3292, z: 3033 }, 1), mash: true, ok: () => q.has(ID.plans) || q.msgCount(/spots you before you manage/i) > spotted });
+        }
+        if (!q.has(ID.plans)) await q.fail('no plans');
+        await act('ladder down', { send: () => opLoc({ id: 1746, x: 3290, z: 3036 }, 1), ok: () => me().level === 0 });
+        if (curtainShut()) await act('curtain out', { send: () => opLoc(CURTAIN, 1), ok: () => !curtainShut(), wait: 2 });
+        await gateOut();
+        await toShabim();
+        await act('shabim plans', {
+            send: talk(SHABIM), plan: PLAN.shabimPlans, pats: [/yes, i'm very interested/i, /kind of curious/i],
+            ok: () => q.sawText(/bring me the item when it is finished/i) && !q.dialogOpen(),
+        });
+        await act('tent', { send: () => opLoc({ id: 2700, x: 3169, z: 3046 }, 1), mash: true, ok: () => me().z >= 3046, wait: 4 });
+        for (let i = 0; i < 16 && !q.has(ID.dartTip) && q.has(ID.bar); i++) {
+            const bars = q.cnt(ID.bar), waste = q.msgCount(/waste the bronze bar/i);
+            // The bar goes at the start of a try and the message of a fail comes 6 ticks later; a good try takes 6 ticks more.
+            await act('dart tip', {
+                send: () => useOnLoc(ID.bar, { id: 2672, x: 3171, z: 3048 }), plan: ['R', 2461], pats: [/yes, i'd like to try/i], wait: 14, max: 45,
+                ok: () => q.has(ID.dartTip) || q.cnt(ID.bar) < bars && q.msgCount(/waste the bronze bar/i) > waste,
+            });
+        }
+        if (!q.has(ID.dartTip)) await q.fail('no dart tip');
+        for (let t = 0; t < 90 && !q.has(ID.dart); t++) {
+            await q.guard('feathers');
+            const tip = find(ID.dartTip), feather = find(ID.feather);
+            if (!feather) break;
+            // One try in each tick: the feathers open the first page, and the three clicks answer all of them.
+            if (tip) { send({ type: 'useItemOnItem', sourceSlot: feather.slot, targetSlot: tip.slot, reason: 'SDK' }); q.sendPlan(['R', 'R', 'R']); }
+            await waitTicks(s, 1);
+        }
+        if (!q.has(ID.dart)) await q.fail('no dart');
+        step('dart');
+        await act('tent out', { send: () => { drop([ID.hammer, ID.bar, ID.vial], 3); opLoc({ id: 2700, x: 3169, z: 3046 }, 1); }, ok: () => me().z <= 3045, wait: 4 });
+        await act('shabim dart', { send: () => { const n = q.npc(SHABIM); if (n) void q.useOnNpc(ID.dart, n); }, mash: true, ok: () => q.has(ID.pineapple), wait: 5 });
+        q.milestone(16);
+
+        // Ana: down to her in the mine cart, and up again on the lift and the cart of the driver.
+        await toGate();
+        await gateIn();
+        await mineIn();
+        await toCaveGuard();
+        step('run to the cave guard');
+        await act('pineapple', { send: () => { const n = caveGuard(); if (n) void q.talkTo(n); }, mash: true, ok: () => !q.has(ID.pineapple) });
+        await act('cave east', { send: () => opLoc({ id: 2699, x: 3281, z: 9415 }, 1), ok: () => me().x >= 3285, wait: 4 });
+        const LOW_CART = { id: 2684, x: 3303, z: 9417 }, ANA_CART = { id: 2684, x: 3318, z: 9430 };
+        const lowBarrel = () => q.findLoc((l: any) => l.id === 2681 && cheb(l, { x: 3303, z: 9417 }) <= 3);
+        const squeeze = async (label: string, cart: typeof LOW_CART, ok: () => boolean) => {
+            await act(`${label} first`, { send: () => opLoc(cart, 2), ok: () => ok() || q.dialogOpen() && cheb(me(), cart) <= 2, wait: 3 });
+            // The three clicks answer the pages of the last try, and the click behind them opens the next one.
+            for (let t = 0; t < 60 && !ok(); t++) {
+                await q.guard(label);
+                if (q.dialogOpen()) q.sendPlan(PLAN.squeeze);
+                opLoc(cart, 2);
+                await waitTicks(s, 1);
+            }
+            if (!ok()) await q.fail(`step ${label}`);
+            step(label);
+        };
+        await act('empty barrel', { send: () => { const b = lowBarrel(); if (b) opLoc(b, 2); else send({ type: 'walkTo', x: 3302, z: 9418, running: true, reason: 'SDK' }); }, plan: ['R', 2461, 'R'], pats: [/yeah, cool/i], ok: () => q.has(ID.barrel) });
+        await squeeze('low cart', LOW_CART, () => me().z >= 9428 && me().x >= 3310);
+        const ANA = /^ana$/i;
+        await run(3302, 9464, 2, 60, () => { const n = q.npc(ANA); return !!n && n.distance <= 8; });
+        step('run to ana');
+        await act('ana', { send: () => { const n = q.npc(ANA); if (n) void q.useOnNpc(ID.barrel, n); }, mash: true, ok: () => q.has(ID.ana), max: 200 });
+        await run(3318, 9432, 3, 60);
+        await act('ana in the cart', { send: () => useOnLoc(ID.ana, ANA_CART), ok: () => !q.has(ID.ana), wait: 6 });
+        await squeeze('cart back', ANA_CART, () => me().z <= 9420);
+        await act('ana barrel', { send: () => { const b = lowBarrel(); if (b) opLoc(b, 2); }, mash: true, ok: () => q.has(ID.ana) });
+        await act('lift', { send: () => useOnLoc(ID.ana, { id: 2668, x: 3292, z: 9423 }), plan: PLAN.lift, pats: [/yes please/i, /very gregarious/i], ok: () => !q.has(ID.ana) });
+        await act('cave west', { send: () => opLoc({ id: 2698, x: 3283, z: 9415 }, 1), ok: () => me().x <= 3279, wait: 4 });
+        await mineOut();
+        await act('winch', { send: () => opLoc({ id: 2667, x: 3279, z: 3017 }, 2), ok: () => /barrel coming to the surface|get me out of here/i.test(page()), wait: 6 });
+        await act('upper barrel', { send: () => opLoc({ id: 2680, x: 3278, z: 3017 }, 2), mash: true, ok: () => q.has(ID.ana) });
+        const CART = { id: 2682, x: 3287, z: 3023 };
+        await act('ana on the wagon', { send: () => useOnLoc(ID.ana, CART), ok: () => !q.has(ID.ana) });
+        await act('driver', {
+            send: talk(/^mine cart driver$/i), plan: PLAN.driver, ok: () => q.sawText(/jump in the cart then|get in the cart or i'll go without you/i),
+            pats: [/^nice cart/i, /one wagon wheel/i, /one good turn/i, /fired\.\.\. no, shot/i, /in for a penny/i, /it's like this/i, /prison riot/i, /you can't leave me here/i],
+        });
+        await act('ride out', { send: () => opLoc(CART, 2), plan: ['R', 2471, 'R'], pats: [/yes, i'll get on/i], ok: () => q.has(ID.ana) && me().x < 3270 });
+        await run(3303, 3110, 2, 90, () => { const n = q.npc(/^irena$/i); return !!n && n.distance <= 10; });
+        step('run to irena');
+        await q.talk('irena end', /^irena$/i, [/^agility/i], () => questDone, { x: 3303, z: 3113 }, 60);
+        await q.converse([/^agility/i], () => questDone, 20);
+        await q.waitUntil(() => questDone, 10);
+        if (!questDone) await q.fail('quest not complete');
+        step('quest complete');
+
+        await teleport('edgeville', ID.glory, 2494, EDGEVILLE);
+        const old = () => inv().map(i => i.id).filter(id => !ID.glory.includes(id as never) && ![3016, 3018, 3020, 3022].includes(id));
+        for (let t = 0; t < 8 && old().length; t++) { drop(old(), 5); await waitTicks(s, 1); }
+        await crew.aReady;
+        await give(crew.a, CAMP_TRADE_3, 200);
+        step('trade 3');
+    } finally {
+        off();
+        await q.dispose();
+    }
+}

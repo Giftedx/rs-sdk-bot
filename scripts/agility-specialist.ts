@@ -1,6 +1,7 @@
 // Continuous fresh-clock 1 -> 99 Agility specialist runner for the Polevaulter board.
 // Supports composable A/B route levers via env/args:
-//   AGI_ROUTE=monkeybars|gnome|tourist   (default: monkeybars)
+//   AGI_ROUTE=monkeybars|gnome|tourist|camp   (default: monkeybars)
+//     camp needs AGI_CREW=<supplierA>,<supplierB>,<captainHelper>,<guardHelper> (scripts/agility-camp-route.ts)
 //   AGI_POTION=1|0                       (default: 1, continuous +3 Agility potion boost and 49+ Wildy gate boost)
 //   AGI_PRAY=1|0                         (default: 1, Protect from Melee for Mercenary Captain / safety)
 //   AGI_PIPE_ALIGN=1|0                   (default: 1, align to (3004,3937) before Wildy pipe to skip server walk delay)
@@ -21,12 +22,13 @@ import { fireSpell } from '../packages/workers/src/quest/fire-spells';
 import { fastTradeExternalReceive } from './fast-skills-lib';
 import { openQuest } from './generated/quest-lib';
 import { leaveRuneStarter } from './rune-starter';
+import type { CampCrew } from './agility-camp-route';
 import { countById, exactNameRe } from '../packages/workers/src/logistics';
 import { resumeStep, weaveWhileRunning, type AgilityWeaveState } from '../packages/workers/src/agility';
 import { countById as countRowsById, countWhere } from '../packages/core/src/inventory-count';
 
 /** 'laps' starts south of the pipe with a kit and runs only the Wilderness course, for the bench. */
-export type AgilityRoute = 'tourist' | 'monkeybars' | 'gnome' | 'laps';
+export type AgilityRoute = 'camp' | 'tourist' | 'monkeybars' | 'gnome' | 'laps';
 
 export interface AgilityRouteConfig {
     route: AgilityRoute;
@@ -220,7 +222,7 @@ export function resolveAgilityRouteConfig(
     }
     const get = (key: string, fallback?: string) => kv.get(key) ?? env[key] ?? fallback;
     const rawRoute = (get('AGI_ROUTE', pos.find(p => /^(tourist|monkeybars|gnome)$/i.test(p)) ?? 'monkeybars') ?? 'monkeybars').toLowerCase();
-    const route: AgilityRoute = rawRoute === 'tourist' || rawRoute === 'gnome' || rawRoute === 'laps' ? rawRoute : 'monkeybars';
+    const route: AgilityRoute = rawRoute === 'tourist' || rawRoute === 'gnome' || rawRoute === 'laps' || rawRoute === 'camp' ? rawRoute : 'monkeybars';
     const supplierEnv = (env.PRACTICE_SUPPLIER ?? env.SUPPLIER ?? '').trim();
     const supplierArg = pos.find(p => !/^(tourist|monkeybars|gnome|\d+)$/i.test(p));
     const capArg = pos.find(p => /^\d+$/.test(p));
@@ -481,7 +483,7 @@ async function walkNear(
     target: { x: number; z: number; level?: number },
     tol = 2,
     maxTicks = 200,
-    opts?: { ignoreHunters?: boolean; preDrinkAgility?: boolean; stop?: () => boolean },
+    opts?: { ignoreHunters?: boolean; preDrinkAgility?: boolean; stop?: () => boolean; /** Closes an open page in the tick of the first step. */ quick?: boolean },
 ): Promise<void> {
     const t0 = s.tick();
     const at = () => {
@@ -489,7 +491,8 @@ async function walkNear(
         return !!p && (target.level === undefined || p.level === target.level) && cheb(p, target) <= tol;
     };
     if (at()) return;
-    await clearAllDialogs(s, 4);
+    if (opts?.quick) await clearDialogTick(s);
+    else await clearAllDialogs(s, 4);
     const p0 = posOf(s);
     if (p0 && cheb(p0, target) > 8) {
         let lastDrink = -10;
@@ -582,6 +585,45 @@ async function waitNearbyLoc(s: Session, re: RegExp, near?: { x: number; z: numb
     return found;
 }
 
+async function restockAtBank(s: Session, bankSpot: { x: number; z: number }, withdraw: readonly SupplyEntry[]): Promise<void> {
+    await walkNear(s, bankSpot, 2, 340);
+    const booth = await waitNearbyLoc(s, /^bank booth$|^banker$/i, bankSpot, 8, 20);
+    if (!booth) throw Error(`supplier bank booth missing near ${bankSpot.x},${bankSpot.z}`);
+    for (let t = 0; t < 25 && !s.sdk.getState()?.bank?.isOpen; t++) {
+        await clearDialogTick(s);
+        const op = booth.optionsWithIndex?.find((o: any) => /use-quickly|bank/i.test(o.text))?.opIndex ?? 2;
+        await s.direct({ type: 'interactLoc', x: booth.x, z: booth.z, locId: booth.id, optionIndex: op, reason: 'SDK' });
+        if (await waitUntil(s, () => !!s.sdk.getState()?.bank?.isOpen, { timeoutTicks: 2 })) break;
+    }
+    if (!s.sdk.getState()?.bank?.isOpen) throw Error('supplier failed to open bank');
+    const waitBank = (pred: () => boolean, timeoutTicks: number) => waitUntil(s, pred, { timeoutTicks });
+    const invIds = [...new Set(invOf(s).map(i => i.id))];
+    if (invIds.length) {
+        const dep = await depositBatchFast(s, invIds.map(id => ({ id, amount: -1 })), waitBank, { timeoutTicks: 10 });
+        if (!dep.ok) throw Error('supplier deposit batch failed');
+    }
+    const withdrawReqs: { id: number; amount: number }[] = [];
+    for (const w of withdraw) {
+        const b = ((s.sdk.getState() as any)?.bank?.items ?? []).find((i: any) => i.id === w.id);
+        if (!b || b.count < w.count) throw Error(`supplier bank short on ${w.id} (have ${b?.count ?? 0} need ${w.count})`);
+        if (b.count === w.count || (STACKABLE_IDS.has(w.id) && b.count <= w.count)) {
+            withdrawReqs.push({ id: w.id, amount: -1 });
+        } else if (w.count === 1 || w.count === 5 || w.count === 10) {
+            withdrawReqs.push({ id: w.id, amount: w.count });
+        } else {
+            withdrawReqs.push({ id: w.id, amount: w.count });
+        }
+    }
+    if (withdrawReqs.length) {
+        const wres = await withdrawBatchFast(s, withdrawReqs, waitBank, { timeoutTicks: 20 });
+        if (!wres.ok || !withdraw.every(w => cntId(s, w.id) >= w.count)) {
+            throw Error('supplier withdraw batch unobserved');
+        }
+    }
+    await s.direct({ type: 'closeModal', reason: 'SDK' });
+    await waitUntil(s, () => !s.sdk.getState()?.bank?.isOpen, { timeoutTicks: 10 });
+}
+
 class SupplierAgent {
     private session: Session | null = null;
     private readonly name: string;
@@ -644,43 +686,7 @@ class SupplierAgent {
     }
 
     async restockAtBank(bankSpot: { x: number; z: number }, withdraw: readonly SupplyEntry[]): Promise<void> {
-        const s = this.session!;
-        await walkNear(s, bankSpot, 2, 340);
-        const booth = await waitNearbyLoc(s, /^bank booth$|^banker$/i, bankSpot, 8, 20);
-        if (!booth) throw Error(`supplier bank booth missing near ${bankSpot.x},${bankSpot.z}`);
-        for (let t = 0; t < 25 && !s.sdk.getState()?.bank?.isOpen; t++) {
-            await clearDialogTick(s);
-            const op = booth.optionsWithIndex?.find((o: any) => /use-quickly|bank/i.test(o.text))?.opIndex ?? 2;
-            await s.direct({ type: 'interactLoc', x: booth.x, z: booth.z, locId: booth.id, optionIndex: op, reason: 'SDK' });
-            if (await waitUntil(s, () => !!s.sdk.getState()?.bank?.isOpen, { timeoutTicks: 2 })) break;
-        }
-        if (!s.sdk.getState()?.bank?.isOpen) throw Error('supplier failed to open bank');
-        const waitBank = (pred: () => boolean, timeoutTicks: number) => waitUntil(s, pred, { timeoutTicks });
-        const invIds = [...new Set(invOf(s).map(i => i.id))];
-        if (invIds.length) {
-            const dep = await depositBatchFast(s, invIds.map(id => ({ id, amount: -1 })), waitBank, { timeoutTicks: 10 });
-            if (!dep.ok) throw Error('supplier deposit batch failed');
-        }
-        const withdrawReqs: { id: number; amount: number }[] = [];
-        for (const w of withdraw) {
-            const b = ((s.sdk.getState() as any)?.bank?.items ?? []).find((i: any) => i.id === w.id);
-            if (!b || b.count < w.count) throw Error(`supplier bank short on ${w.id} (have ${b?.count ?? 0} need ${w.count})`);
-            if (b.count === w.count || (STACKABLE_IDS.has(w.id) && b.count <= w.count)) {
-                withdrawReqs.push({ id: w.id, amount: -1 });
-            } else if (w.count === 1 || w.count === 5 || w.count === 10) {
-                withdrawReqs.push({ id: w.id, amount: w.count });
-            } else {
-                withdrawReqs.push({ id: w.id, amount: w.count });
-            }
-        }
-        if (withdrawReqs.length) {
-            const wres = await withdrawBatchFast(s, withdrawReqs, waitBank, { timeoutTicks: 20 });
-            if (!wres.ok || !withdraw.every(w => cntId(s, w.id) >= w.count)) {
-                throw Error('supplier withdraw batch unobserved');
-            }
-        }
-        await s.direct({ type: 'closeModal', reason: 'SDK' });
-        await waitUntil(s, () => !s.sdk.getState()?.bank?.isOpen, { timeoutTicks: 10 });
+        await restockAtBank(this.session!, bankSpot, withdraw);
     }
 
     async runTouristFlow(_runnerName: string): Promise<void> {
@@ -2196,10 +2202,21 @@ async function agilityBurstTradeHost(
     throw Error(`agilityBurstTradeHost with ${helper.name} exceeded cap: ${lastOpenDiag}`);
 }
 
+/** The steps that scripts/agility-camp-route.ts takes from this file; it cannot import a script that still runs. */
+export const AGILITY_TOOLS = { agilityBurstTradeHost, ensureRunOn, openQuest, restockAtBank, rubGlory, walkNear } as const;
+
 export async function runAgilitySpecialist(bot: string, argv: readonly string[] = process.argv.slice(2)): Promise<never> {
     const cfg = resolveAgilityRouteConfig(bot, argv);
     let stopped = false;
     const stop = () => stopped || existsSync(join(ROOT, '.practice', `stop-${bot}`));
+    let crew: CampCrew | null = null;
+    if (cfg.route === 'camp') {
+        const names = (argv.find(a => a.startsWith('AGI_CREW='))?.slice(9) ?? process.env.AGI_CREW ?? '').split(',').map(v => v.trim()).filter(Boolean);
+        if (names.length !== 4) throw Error('AGI_ROUTE=camp needs AGI_CREW=<supplierA>,<supplierB>,<captainHelper>,<guardHelper>');
+        const { CampCrew } = await import('./agility-camp-route');
+        crew = new CampCrew({ supplierA: names[0]!, supplierB: names[1]!, captain: names[2]!, guards: names[3]! }, AGILITY_TOOLS);
+        try { await crew.start(); } catch (e) { await crew.close().catch(() => {}); throw e; }
+    }
     const spec = await openBot(bot, { onStop: async () => { stopped = true; } });
     let supplier: SupplierAgent | null = null;
     let supplierTask: Promise<void> | null = null;
@@ -2208,7 +2225,7 @@ export async function runAgilitySpecialist(bot: string, argv: readonly string[] 
         const useBuiltInSupplier = process.env.SUPPLIER_EXTERNAL !== '1'
             && !supplierEnv
             && existsSync(resolveBotEnvPath(cfg.supplier, ROOT))
-            && cfg.route !== 'laps';
+            && cfg.route !== 'laps' && cfg.route !== 'camp';
         const trade1 = trade1ForConfig(cfg);
         if (useBuiltInSupplier) {
             supplier = new SupplierAgent(cfg.supplier);
@@ -2263,14 +2280,19 @@ export async function runAgilitySpecialist(bot: string, argv: readonly string[] 
                 });
             }
         };
-        await receiveTradePhase(trade1, 1, 200, cfg.route !== 'tourist');
+        if (crew) {
+            const { runCampRoute } = await import('./agility-camp-route');
+            await runCampRoute(spec, crew, AGILITY_TOOLS, cfg.cap, stop);
+        } else await receiveTradePhase(trade1, 1, 200, cfg.route !== 'tourist');
         trace(spec, 'trade 1');
-        await spec.direct({ type: 'clickComponent', componentId: 153, reason: 'SDK' });
+        if (!crew) await spec.direct({ type: 'clickComponent', componentId: 153, reason: 'SDK' });
 
         let setupTicks = 0;
         let wildStats = { laps: 0, fails: 0, doses: 0, preClicks: 0, closes: 0, courseTicks: 0 };
 
-        if (cfg.route === 'tourist') {
+        if (crew) {
+            trace(spec, 'camp route');
+        } else if (cfg.route === 'tourist') {
             await wearItem(spec, ITEMS.fireStaff);
             await runFletchingTo10(spec);
             trace(spec, 'fletching');
@@ -2341,6 +2363,7 @@ export async function runAgilitySpecialist(bot: string, argv: readonly string[] 
         const totalTicks = spec.tick() - t0;
         const agiLvl = skillLvl(spec, 'Agility');
         const ok = !stop() && agiLvl >= 99;
+        await crew?.close().catch(() => {});
         return await finish(
             [spec],
             ok,
@@ -2353,6 +2376,7 @@ export async function runAgilitySpecialist(bot: string, argv: readonly string[] 
         supplier?.stop();
         if (supplierTask) await supplierTask.catch(() => {});
         await supplier?.close().catch(() => {});
+        await crew?.close().catch(() => {});
         return await finish([spec], false, `${e instanceof Error ? e.message : String(e)} ticks=${spec.tick()}`);
     }
 }

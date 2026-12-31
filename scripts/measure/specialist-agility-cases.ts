@@ -11,6 +11,7 @@ import {
     STACKABLE_IDS,
     type SupplyEntry,
 } from '../agility-specialist';
+import { ANVIL_POST, CAMP_TRADE_1, CAMP_TRADE_2, CAMP_TRADE_3, LUMBRIDGE_POST } from '../agility-camp-route';
 
 const ok = (s: string) => /^RESULT ok\b/m.test(s) && /\bagility=1->99\b/.test(s) && s.includes('LOGOUT logged-out');
 
@@ -137,6 +138,21 @@ export const SPECIALIST_AGILITY_CASES: BenchCase[] = [
         companions: [campHelper('c', 3268, 3034), campHelper('g', 3295, 3024)],
         pass: (out: string) => /^RESULT ok keyTicks=/m.test(out),
         timeoutMs: 600_000,
+    },
+    {
+        // The whole route with the helpers of scripts/agility-camp-route.ts. All helpers stand at their places.
+        key: 'extra:agility-specialist-crew',
+        script: 'scripts/agility-specialist.ts',
+        preset: 'fresh_lumbridge',
+        presetConfig: FRESH_TUTORIAL_START,
+        scriptArgs: ['AGI_ROUTE=camp', 'AGI_CREW={bot:a},{bot:b},{bot:c},{bot:g}', 'AGI_POTION=1', 'AGI_PRAY=1', 'AGI_PIPE_ALIGN=1'],
+        companions: [
+            { suffix: 'a', preset: 'fresh_lumbridge', presetConfig: { position: { ...LUMBRIDGE_POST, level: 0 }, inventory: [...expandInventory(CAMP_TRADE_1), { id: ITEMS.glory4, count: 1 }], bank: CAMP_TRADE_3.map(e => ({ id: e.id, count: e.count + 2 })) } },
+            { suffix: 'b', preset: 'fresh_lumbridge', presetConfig: { position: { ...ANVIL_POST, level: 0 }, inventory: expandInventory(CAMP_TRADE_2) } },
+            campHelper('c', 3268, 3034), campHelper('g', 3295, 3024),
+        ],
+        pass: ok,
+        timeoutMs: 1_500_000,
     },
     {
         key: 'extra:agility-specialist-monkeybars',
