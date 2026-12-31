@@ -5,7 +5,7 @@
 //   of k+5 starts the next sleep, so the thug does not get up. The pockets of ticks k+1 to k+4 are safe.
 // - Another awake thug within five tiles with a line of sight stops the blow. One that sleeps does not. The curtains and the
 //   walls of the house stop the sight, and they keep the two thugs beside each other.
-import type { Session } from '../packages/core/src/bot';
+import type { Session } from '../packages/core/src/inprocess';
 import { plannedWait } from '../packages/core/src/session-stand';
 import { waitTicks } from '../packages/core/src/ticks';
 
