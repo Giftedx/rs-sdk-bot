@@ -3,8 +3,10 @@ import { levelForXp, xpForLevel } from '../packages/core/src/xp-curve';
 import { RELOG_PENALTY_TICKS } from '../packages/core/src/relog-cost';
 import {
     AEMAD_IRON_AXE,
+    BOARD_PLANK_IDS,
     CATHERBY_NORMAL_TREES,
     DEFAULT_ROUTE_CONFIG,
+    DISEMBARK_PLANK_IDS,
     GERRANT_FEATHER,
     HICKTON_SHOP,
     HICKTON_TIERS,
@@ -32,7 +34,10 @@ import {
     legalIronmanBuyableStock,
     nearestBank,
     needsEat,
+    onEastMainland,
+    onKaramja,
     parseIronFletchingArgs,
+    pickExitGangplank,
     planArrowAttachBurst,
     planChopTick,
     planGerrantBuy,
@@ -46,6 +51,7 @@ import {
     shopSellPrice,
     shopSellRevenue,
     shouldRelogForStun,
+    slotsToFreeForSpace,
     type AccountSnapshot,
     type InvItem,
     type PlannedPacket,
@@ -750,172 +756,173 @@ describe('tick-ahead packet planners & TickAheadDispatcher', () => {
     });
 });
 
-describe('runIronFletchingSpecialist end-to-end with in-memory fake Session', () => {
-    function makeFakeHarness(init: {
-        fletchingXp: number;
-        coins: number;
-        headless: number;
-        heldAdamantArrows?: number;
-        stallForever?: boolean;
-        forceRelogOnce?: boolean;
-    }) {
-        let tick = 10;
-        let fletchingXp = init.fletchingXp;
-        let shopOpen = false;
-        let finishCalled: { ok: boolean; detail: string } | null = null;
-        let approvedBuys = 0;
-        let relogCount = 0;
-        let offlineWaitedTicks = 0;
-        const listeners = new Set<() => void>();
+function makeFakeHarness(init: {
+    fletchingXp: number;
+    coins: number;
+    headless: number;
+    heldAdamantArrows?: number;
+    stallForever?: boolean;
+    forceRelogOnce?: boolean;
+}) {
+    let tick = 10;
+    let fletchingXp = init.fletchingXp;
+    let shopOpen = false;
+    let finishCalled: { ok: boolean; detail: string } | null = null;
+    let approvedBuys = 0;
+    let relogCount = 0;
+    let offlineWaitedTicks = 0;
+    const listeners = new Set<() => void>();
 
-        const inv: InvItem[] = [
-            { id: OBJ.COINS, slot: 0, count: init.coins },
-            { id: OBJ.HEADLESS_ARROW, slot: 1, count: init.headless },
-            ...(init.heldAdamantArrows ? [{ id: OBJ.ADAMANT_ARROW, slot: 2, count: init.heldAdamantArrows }] : []),
-        ];
-        const shopItems = [
-            { id: OBJ.BRONZE_TIP, slot: 0, count: 1000 },
-            { id: OBJ.IRON_TIP, slot: 1, count: 800 },
-            { id: OBJ.STEEL_TIP, slot: 2, count: 600 },
-            { id: OBJ.MITHRIL_TIP, slot: 3, count: 400 },
-            { id: OBJ.ADAMANT_TIP, slot: 4, count: 200 },
-            { id: OBJ.RUNE_TIP, slot: 5, count: 100 },
-            { id: OBJ.ADAMANT_ARROW, slot: 6, count: 0 },
-        ];
+    const inv: InvItem[] = [
+        { id: OBJ.COINS, slot: 0, count: init.coins },
+        { id: OBJ.HEADLESS_ARROW, slot: 1, count: init.headless },
+        ...(init.heldAdamantArrows ? [{ id: OBJ.ADAMANT_ARROW, slot: 2, count: init.heldAdamantArrows }] : []),
+    ];
+    const shopItems = [
+        { id: OBJ.BRONZE_TIP, slot: 0, count: 1000 },
+        { id: OBJ.IRON_TIP, slot: 1, count: 800 },
+        { id: OBJ.STEEL_TIP, slot: 2, count: 600 },
+        { id: OBJ.MITHRIL_TIP, slot: 3, count: 400 },
+        { id: OBJ.ADAMANT_TIP, slot: 4, count: 200 },
+        { id: OBJ.RUNE_TIP, slot: 5, count: 100 },
+        { id: OBJ.ADAMANT_ARROW, slot: 6, count: 0 },
+    ];
 
-        const addInv = (id: number, delta: number) => {
-            const row = inv.find(i => i.id === id);
-            if (row) {
-                (row as { count: number }).count += delta;
-                if (row.count <= 0) inv.splice(inv.indexOf(row), 1);
-            } else if (delta > 0) {
-                const used = new Set(inv.map(i => i.slot));
-                let slot = 0;
-                while (used.has(slot)) slot++;
-                inv.push({ id, slot, count: delta });
-            }
-        };
+    const addInv = (id: number, delta: number) => {
+        const row = inv.find(i => i.id === id);
+        if (row) {
+            (row as { count: number }).count += delta;
+            if (row.count <= 0) inv.splice(inv.indexOf(row), 1);
+        } else if (delta > 0) {
+            const used = new Set(inv.map(i => i.slot));
+            let slot = 0;
+            while (used.has(slot)) slot++;
+            inv.push({ id, slot, count: delta });
+        }
+    };
 
-        const createSession = (): any => ({
-            name: 'fakeiron',
-            client: { var: { 281: 1000 } },
-            tick: () => tick,
-            onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); },
-            bankView: () => [],
-            sdk: {
-                getState: () => ({
-                    player: { worldX: SPOTS.HICKTON.x, worldZ: SPOTS.HICKTON.z, level: 0, hp: 10, maxHp: 10 },
-                    equipment: [],
-                    nearbyNpcs: [{ index: 7, name: 'Hickton', distance: 1, reachable: true, optionsWithIndex: [{ text: 'Trade', opIndex: 3 }] }],
-                    nearbyLocs: [],
-                    shop: { isOpen: shopOpen, shopItems },
-                    gameMessages: [],
-                }),
-                getInventory: () => inv.map(i => ({ ...i })),
-                getSkill: (name: string) => name === 'Fletching'
-                    ? { level: levelForXp(fletchingXp), baseLevel: levelForXp(fletchingXp) }
-                    : { level: 10, baseLevel: 10 },
-                getSkillXp: (name: string) => name === 'Fletching' ? fletchingXp : 0,
-                getDialog: () => ({ isOpen: false, isWaiting: false, options: [] }),
-                findNearbyLoc: () => undefined,
-                findGroundItem: () => undefined,
-            },
-            bot: {
-                openShop: async () => { if (!init.stallForever) shopOpen = true; return { success: !init.stallForever }; },
-                openBank: async () => ({ success: false }),
-                withdrawItem: async () => ({ success: false }),
-                pickupItem: async () => ({ success: false }),
-            },
-            direct: async (act: any) => {
-                if (init.stallForever) return { success: false };
-                if (act.type === 'closeModal') { shopOpen = false; return { success: true }; }
-                if (act.type === 'shopSell') {
-                    const row = inv.find(i => i.slot === act.slot);
-                    if (row) {
-                        const qty = Math.min(act.amount, row.count);
-                        const tier = HICKTON_TIERS.find(t => t.arrowId === row.id);
-                        if (tier) {
-                            const sRow = shopItems.find(x => x.id === tier.arrowId);
-                            const cur = sRow?.count ?? 0;
-                            const rev = shopSellRevenue(tier.arrowCost, tier.arrowBaseStock, cur, qty, HICKTON_SHOP.buyMult, HICKTON_SHOP.delta);
-                            addInv(row.id, -qty);
-                            addInv(OBJ.COINS, rev);
-                            if (sRow) sRow.count += qty;
-                        }
+    const createSession = (): any => ({
+        name: 'fakeiron',
+        client: { var: { 281: 1000 } },
+        tick: () => tick,
+        onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); },
+        bankView: () => [],
+        sdk: {
+            getState: () => ({
+                player: { worldX: SPOTS.HICKTON.x, worldZ: SPOTS.HICKTON.z, level: 0, hp: 10, maxHp: 10 },
+                equipment: [],
+                nearbyNpcs: [{ index: 7, name: 'Hickton', distance: 1, reachable: true, optionsWithIndex: [{ text: 'Trade', opIndex: 3 }] }],
+                nearbyLocs: [],
+                shop: { isOpen: shopOpen, shopItems },
+                gameMessages: [],
+            }),
+            getInventory: () => inv.map(i => ({ ...i })),
+            getSkill: (name: string) => name === 'Fletching'
+                ? { level: levelForXp(fletchingXp), baseLevel: levelForXp(fletchingXp) }
+                : { level: 10, baseLevel: 10 },
+            getSkillXp: (name: string) => name === 'Fletching' ? fletchingXp : 0,
+            getDialog: () => ({ isOpen: false, isWaiting: false, options: [] }),
+            findNearbyLoc: () => undefined,
+            findGroundItem: () => undefined,
+        },
+        bot: {
+            openShop: async () => { if (!init.stallForever) shopOpen = true; return { success: !init.stallForever }; },
+            openBank: async () => ({ success: false }),
+            withdrawItem: async () => ({ success: false }),
+            pickupItem: async () => ({ success: false }),
+        },
+        direct: async (act: any) => {
+            if (init.stallForever) return { success: false };
+            if (act.type === 'closeModal') { shopOpen = false; return { success: true }; }
+            if (act.type === 'shopSell') {
+                const row = inv.find(i => i.slot === act.slot);
+                if (row) {
+                    const qty = Math.min(act.amount, row.count);
+                    const tier = HICKTON_TIERS.find(t => t.arrowId === row.id);
+                    if (tier) {
+                        const sRow = shopItems.find(x => x.id === tier.arrowId);
+                        const cur = sRow?.count ?? 0;
+                        const rev = shopSellRevenue(tier.arrowCost, tier.arrowBaseStock, cur, qty, HICKTON_SHOP.buyMult, HICKTON_SHOP.delta);
+                        addInv(row.id, -qty);
+                        addInv(OBJ.COINS, rev);
+                        if (sRow) sRow.count += qty;
                     }
-                    return { success: true };
-                }
-                if (act.type === 'shopBuy') {
-                    const sRow = shopItems.find(x => x.slot === act.slot);
-                    if (sRow && sRow.count > 0) {
-                        const qty = Math.min(act.amount, sRow.count);
-                        const tier = HICKTON_TIERS.find(t => t.tipId === sRow.id);
-                        if (tier) {
-                            const cost = shopBuyCost(tier.tipCost, tier.baseStock, sRow.count, qty, HICKTON_SHOP.sellMult, HICKTON_SHOP.delta);
-                            addInv(OBJ.COINS, -cost);
-                            addInv(tier.tipId, qty);
-                            sRow.count -= qty;
-                        }
-                    }
-                    return { success: true };
-                }
-                if (act.type === 'useItemOnItem') {
-                    const src = inv.find(i => i.slot === act.sourceSlot);
-                    const dst = inv.find(i => i.slot === act.targetSlot);
-                    if (src && dst && dst.id === OBJ.HEADLESS_ARROW) {
-                        const tier = HICKTON_TIERS.find(t => t.tipId === src.id);
-                        if (tier) {
-                            const batch = Math.min(15, src.count, dst.count);
-                            addInv(src.id, -batch);
-                            addInv(dst.id, -batch);
-                            addInv(tier.arrowId, batch);
-                            fletchingXp += batch * tier.xpPerArrow;
-                        }
-                    }
-                    return { success: true };
                 }
                 return { success: true };
-            },
-        });
-
-        const deps: RuntimeDeps = {
-            openBot: async () => createSession(),
-            finish: (async (_sessions: any, ok: boolean, detail: string) => { finishCalled = { ok, detail }; return ok; }) as any,
-            relogSession: (async (_s: any, opts?: { beforeLogin?: () => Promise<void> }) => {
-                relogCount++;
-                shopOpen = false;
-                if (opts?.beforeLogin) await opts.beforeLogin();
-                // Refill Hickton shelves on relog:
-                for (const t of HICKTON_TIERS) {
-                    const row = shopItems.find(x => x.id === t.tipId);
-                    if (row) row.count = t.baseStock;
+            }
+            if (act.type === 'shopBuy') {
+                const sRow = shopItems.find(x => x.slot === act.slot);
+                if (sRow && sRow.count > 0) {
+                    const qty = Math.min(act.amount, sRow.count);
+                    const tier = HICKTON_TIERS.find(t => t.tipId === sRow.id);
+                    if (tier) {
+                        const cost = shopBuyCost(tier.tipCost, tier.baseStock, sRow.count, qty, HICKTON_SHOP.sellMult, HICKTON_SHOP.delta);
+                        addInv(OBJ.COINS, -cost);
+                        addInv(tier.tipId, qty);
+                        sRow.count -= qty;
+                    }
                 }
-                return createSession();
-            }) as any,
-            logoutSession: async () => 'logged-out',
-            waitTicks: async (_s: any, n: number) => {
-                for (let i = 0; i < n; i++) {
-                    tick++;
-                    for (const cb of [...listeners]) cb();
+                return { success: true };
+            }
+            if (act.type === 'useItemOnItem') {
+                const src = inv.find(i => i.slot === act.sourceSlot);
+                const dst = inv.find(i => i.slot === act.targetSlot);
+                if (src && dst && dst.id === OBJ.HEADLESS_ARROW) {
+                    const tier = HICKTON_TIERS.find(t => t.tipId === src.id);
+                    if (tier) {
+                        const batch = Math.min(15, src.count, dst.count);
+                        addInv(src.id, -batch);
+                        addInv(dst.id, -batch);
+                        addInv(tier.arrowId, batch);
+                        fletchingXp += batch * tier.xpPerArrow;
+                    }
                 }
-            },
-            waitUntil: async () => true,
-            offlineClock: () => ({
-                elapsed: () => offlineWaitedTicks,
-                wait: async (n: number) => { offlineWaitedTicks += n; },
-                dialTicks: 3,
-            }),
-            sessionWalker: async () => ({}) as any,
-            walkPath: async () => ({ ok: true }) as any,
-            goTo: async () => ({ ok: true }) as any,
-            getWorld: async () => ({}) as any,
-            componentId: () => 8889,
-            approveShopBuy: () => { approvedBuys++; return true; },
-            skipTutorialFast: async () => 1,
-        };
+                return { success: true };
+            }
+            return { success: true };
+        },
+    });
 
-        return { deps, getStats: () => ({ finishCalled, approvedBuys, relogCount, offlineWaitedTicks, fletchingXp }) };
-    }
+    const deps: RuntimeDeps = {
+        openBot: async () => createSession(),
+        finish: (async (_sessions: any, ok: boolean, detail: string) => { finishCalled = { ok, detail }; return ok; }) as any,
+        relogSession: (async (_s: any, opts?: { beforeLogin?: () => Promise<void> }) => {
+            relogCount++;
+            shopOpen = false;
+            if (opts?.beforeLogin) await opts.beforeLogin();
+            // Refill Hickton shelves on relog:
+            for (const t of HICKTON_TIERS) {
+                const row = shopItems.find(x => x.id === t.tipId);
+                if (row) row.count = t.baseStock;
+            }
+            return createSession();
+        }) as any,
+        logoutSession: async () => 'logged-out',
+        waitTicks: async (_s: any, n: number) => {
+            for (let i = 0; i < n; i++) {
+                tick++;
+                for (const cb of [...listeners]) cb();
+            }
+        },
+        waitUntil: async () => true,
+        offlineClock: () => ({
+            elapsed: () => offlineWaitedTicks,
+            wait: async (n: number) => { offlineWaitedTicks += n; },
+            dialTicks: 3,
+        }),
+        sessionWalker: async () => ({}) as any,
+        walkPath: async () => ({ ok: true }) as any,
+        goTo: async () => ({ ok: true }) as any,
+        getWorld: async () => ({}) as any,
+        componentId: () => 8889,
+        approveShopBuy: () => { approvedBuys++; return true; },
+        skipTutorialFast: async () => 1,
+    };
+
+    return { deps, getStats: () => ({ finishCalled, approvedBuys, relogCount, offlineWaitedTicks, fletchingXp }) };
+}
+
+describe('runIronFletchingSpecialist end-to-end with in-memory fake Session', () => {
 
     test('completes Hickton sell -> approveShopBuy -> tick-ahead attach -> level 99 -> logout', async () => {
         const h = makeFakeHarness({ fletchingXp: XP_99 - 6_000, coins: 3_000, headless: 100, heldAdamantArrows: 15 });
@@ -946,5 +953,743 @@ describe('runIronFletchingSpecialist end-to-end with in-memory fake Session', ()
         expect(res.ok).toBe(false);
         expect(res.detail).toContain('no progress for 200 ticks');
         expect(h.getStats().finishCalled?.ok).toBe(false);
+    });
+});
+
+describe('repaired fault regressions', () => {
+    test('Case 1 & Case 2 spots: open-air East Ardougne warriors and unboxed Catherby tree hub', () => {
+        // Case 1: ARDY_WARRIORS moved from sealed castle courtyard (2585,3292) to open-air East Ardougne (2631,3297):
+        expect(SPOTS.ARDY_WARRIORS).toEqual({ x: 2631, z: 3297, level: 0 });
+        expect(SPOTS.ARDY_MEN).toEqual({ x: 2621, z: 3293, level: 0 });
+
+        // Case 2: CATHERBY_TREE_HUB moved out of the 4-tree box at (2768..2769,3467) to open clearing (2773,3468):
+        const hub = SPOTS.CATHERBY_TREE_HUB;
+        expect(hub).toEqual({ x: 2773, z: 3468, level: 0 });
+        const blockingFootprints = [
+            { x0: 2766, x1: 2767, z0: 3467, z1: 3468 }, // normal tree 2766,3467 (2x2)
+            { x0: 2768, x1: 2769, z0: 3468, z1: 3469 }, // normal tree 2768,3468 (2x2)
+            { x0: 2770, x1: 2771, z0: 3467, z1: 3468 }, // normal tree 2770,3467 (2x2)
+            { x0: 2768, x1: 2770, z0: 3464, z1: 3466 }, // oak tree 2768,3464 (3x3)
+            { x0: 2768, x1: 2769, z0: 3467, z1: 3467 }, // enclosed 2-tile pocket
+        ];
+        for (const box of blockingFootprints) {
+            const inside = hub.x >= box.x0 && hub.x <= box.x1 && hub.z >= box.z0 && hub.z <= box.z1;
+            expect(inside).toBe(false);
+        }
+        // Still close to all 13 Catherby normal trees:
+        for (const tree of CATHERBY_NORMAL_TREES) {
+            expect(Math.max(Math.abs(hub.x - tree.x), Math.abs(hub.z - tree.z))).toBeLessThanOrEqual(11);
+        }
+    });
+
+    test('onKaramja disjoint from east mainland, Gerrant reserves 60 gp boat fare, exit gangplank filters _on', () => {
+        // Rimmington must not trigger both onEastMainland and onKaramja:
+        expect(onEastMainland(2957, 3215)).toBe(true);
+        expect(onKaramja(2957, 3215)).toBe(false);
+        expect(onKaramja(SPOTS.MUSA_CUSTOMS.x, SPOTS.MUSA_CUSTOMS.z)).toBe(true);
+        expect(onEastMainland(SPOTS.MUSA_CUSTOMS.x, SPOTS.MUSA_CUSTOMS.z)).toBe(false);
+        expect(onKaramja(SPOTS.BRIMHAVEN_CUSTOMS.x, SPOTS.BRIMHAVEN_CUSTOMS.z)).toBe(true);
+        expect(onKaramja(SPOTS.ARDY_BARNABY.x, SPOTS.ARDY_BARNABY.z)).toBe(false);
+
+        // Gerrant reserveCoins=60 keeps >=60 gp for return boat fare:
+        const lowCoins = planGerrantBuy({
+            curStock: 1000, coins: 100, needFeathers: 500, remainingWallMs: 300 * 60_000, reserveCoins: 60,
+        });
+        expect(lowCoins.expectedGp).toBeLessThanOrEqual(40);
+        expect(100 - lowCoins.expectedGp).toBeGreaterThanOrEqual(60);
+        const atReserve = planGerrantBuy({
+            curStock: 1000, coins: 60, needFeathers: 500, remainingWallMs: 300 * 60_000, reserveCoins: 60,
+        });
+        expect(atReserve.buyQty).toBe(0);
+        expect(atReserve.waitAfterTicks).toBe(0);
+        expect(atReserve.reason).toBe('insufficient-coins');
+
+        // Exit gangplank selects _off IDs and refuses _on boarding planks:
+        expect(DISEMBARK_PLANK_IDS.has(2082)).toBe(true);
+        expect(BOARD_PLANK_IDS.has(2081)).toBe(true);
+        const picked = pickExitGangplank([
+            { id: 2081, name: 'Gangplank', distance: 1, optionsWithIndex: [{ text: 'Cross', opIndex: 1 }] },
+            { id: 2082, name: 'Gangplank', distance: 2, optionsWithIndex: [{ text: 'Cross', opIndex: 1 }] },
+        ]);
+        expect(picked?.plank.id).toBe(2082);
+        expect(pickExitGangplank([
+            { id: 2085, name: 'Gangplank', distance: 1, optionsWithIndex: [{ text: 'Cross', opIndex: 1 }] },
+        ])).toBeUndefined();
+    });
+
+    test('slotsToFreeForSpace protects essentials and drops clutter, unsellable arrows, inferior axe, then food', () => {
+        const fullInv: InvItem[] = [
+            { id: OBJ.COINS, slot: 0, count: 50_000 },
+            { id: OBJ.KNIFE, slot: 1, count: 1 },
+            { id: OBJ.IRON_AXE, slot: 2, count: 1 },
+            { id: OBJ.BRONZE_AXE, slot: 3, count: 1 },
+            { id: OBJ.FEATHER, slot: 4, count: 8_000 },
+            { id: OBJ.ARROW_SHAFT, slot: 5, count: 500 },
+            { id: OBJ.HEADLESS_ARROW, slot: 6, count: 1_000 },
+            { id: OBJ.STEEL_TIP, slot: 7, count: 60 },
+            { id: OBJ.STEEL_ARROW, slot: 8, count: 60 },
+            { id: OBJ.BRONZE_ARROW, slot: 9, count: 30 },
+            { id: OBJ.IRON_ARROW, slot: 10, count: 30 },
+            { id: 590, slot: 11, count: 1 }, // tinderbox clutter
+            { id: OBJ.CAKE_SLICE, slot: 12, count: 1 },
+            { id: OBJ.LOGS, slot: 13, count: 1 },
+            ...Array.from({ length: 14 }, (_, i) => ({ id: OBJ.CAKE, slot: 14 + i, count: 1 })),
+        ];
+        const drop5 = slotsToFreeForSpace(fullInv, 5, { keepLogs: true });
+        expect(drop5).toEqual([9, 11, 10, 3, 12]); // starter junk (bronze arrow + tinderbox), iron arrow, bronze axe, cake slice
+        const dropAllSafe = slotsToFreeForSpace(fullInv, 25, { keepLogs: true });
+        for (const protectedSlot of [0, 1, 2, 4, 5, 6, 7, 8, 13]) {
+            expect(dropAllSafe).not.toContain(protectedSlot);
+        }
+    });
+
+    test('determinePhase & planChopTick & TickAheadDispatcher.clear edge cases', () => {
+        // Stays in lumbridge_prep until Thieving 5 even with knife + 60 gp:
+        expect(determinePhase(makeSnap({
+            thievingLevel: 1,
+            inv: [{ id: OBJ.KNIFE, slot: 0, count: 1 }, { id: OBJ.COINS, slot: 1, count: 60 }],
+        }))).toBe('lumbridge_prep');
+
+        // Mid-run Ardougne coin top-up stays in earn_coins after passing 800 gp (not near Catherby):
+        expect(determinePhase(makeSnap({
+            x: SPOTS.ARDY_KNIGHTS.x, z: SPOTS.ARDY_KNIGHTS.z,
+            fletchingXp: 500_000, fletchingLevel: levelForXp(500_000),
+            inv: [{ id: OBJ.COINS, slot: 0, count: 900 }, { id: OBJ.HEADLESS_ARROW, slot: 1, count: 4_000 }],
+        }))).toBe('earn_coins');
+
+        // Missing any axe routes to buy_axe even when shaftsShort <= 150:
+        expect(determinePhase(makeSnap({
+            x: SPOTS.HICKTON.x, z: SPOTS.HICKTON.z,
+            fletchingXp: XP_99 - 8_000, fletchingLevel: levelForXp(XP_99 - 8_000),
+            inv: [{ id: OBJ.KNIFE, slot: 0, count: 1 }, { id: OBJ.COINS, slot: 1, count: 2_000 }, { id: OBJ.FEATHER, slot: 2, count: 120 }],
+        }))).toBe('buy_axe');
+
+        // visit0Done skips hickton_visit_0 and moves directly to chop_shafts:
+        const v0Snap = makeSnap({
+            x: SPOTS.HICKTON.x, z: SPOTS.HICKTON.z,
+            inv: [
+                { id: OBJ.KNIFE, slot: 0, count: 1 }, { id: OBJ.IRON_AXE, slot: 1, count: 1 },
+                { id: OBJ.COINS, slot: 2, count: 55_000 }, { id: OBJ.FEATHER, slot: 3, count: 8_500 },
+            ],
+        });
+        expect(determinePhase(v0Snap)).toBe('hickton_visit_0');
+        expect(determinePhase(v0Snap, DEFAULT_ROUTE_CONFIG, { visit0Done: true })).toBe('chop_shafts');
+
+        // planChopTick only uses reset_chop when tree.dist <= 4:
+        const farBeat = planChopTick({
+            inv: [{ id: OBJ.KNIFE, slot: 0, count: 1 }, { id: OBJ.LOGS, slot: 1, count: 1 }],
+            tree: { x: 2766, z: 3467, locId: 1276, optionIndex: 1, dist: 7 },
+            logsStillNeeded: 50,
+            make1ComponentId: 8889,
+            make5ComponentId: 8888,
+        });
+        expect(farBeat.mode).toBe('plain_chop');
+
+        // TickAheadDispatcher.clear removes stale staged packets:
+        const d = new TickAheadDispatcher();
+        d.stage([{ type: 'useItemOnItem', sourceSlot: 0, targetSlot: 1 }]);
+        expect(d.pendingCount()).toBe(1);
+        d.clear();
+        expect(d.pendingCount()).toBe(0);
+    });
+
+    test('earn_coins: walks to blocked NPC door, ignores stale Lumbridge stun msg, falls back on stun relog error, handles low-HP bakery & combat retreat', async () => {
+        let tick = 100;
+        let x = SPOTS.ARDY_WARRIORS.x;
+        let z = SPOTS.ARDY_WARRIORS.z;
+        let hp = 4;
+        let thievingLevel = 15;
+        let coins = 15;
+        let warriorReachable = false;
+        let relogAttempts = 0;
+        const walkedTo: { x: number; z: number }[] = [];
+        const pickpockets: number[] = [];
+        const ateSlots: number[] = [];
+        let bakeryHpLowWithNoFood: boolean | undefined;
+        let bakeryHpLowWithFood: boolean | undefined;
+        let bakeryKeepAt24: boolean | undefined;
+        let bakeryCalls = 0;
+        const listeners = new Set<() => void>();
+        const inv: InvItem[] = [{ id: OBJ.COINS, slot: 0, count: coins }, { id: OBJ.KNIFE, slot: 1, count: 1 }];
+        const gameMessages: { observationId: number; tick: number; text: string }[] = [
+            // Stale Lumbridge stun message from before entering earn_coins:
+            { observationId: 12, tick: 12, text: "You fail to pick the man's pocket." },
+        ];
+
+        const advance = (n: number) => {
+            for (let i = 0; i < n; i++) {
+                tick++;
+                for (const cb of [...listeners]) cb();
+            }
+        };
+
+        const sess: any = {
+            name: 'testthief',
+            client: {},
+            tick: () => tick,
+            onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); },
+            bankView: () => [],
+            sdk: {
+                getState: () => ({
+                    player: { worldX: x, worldZ: z, level: 0, hp, maxHp: 10 },
+                    equipment: [],
+                    nearbyNpcs: [
+                        { index: 42, name: 'Warrior woman', x: 2630, z: 3296, distance: 2, reachable: warriorReachable, optionsWithIndex: [{ text: 'Pickpocket', opIndex: 3 }] },
+                    ],
+                    nearbyLocs: [],
+                    shop: { isOpen: false, shopItems: [] },
+                    gameMessages,
+                }),
+                getInventory: () => inv.map(i => ({ ...i })),
+                getSkill: (name: string) => name === 'Thieving'
+                    ? { level: thievingLevel, baseLevel: thievingLevel }
+                    : name === 'Hitpoints'
+                        ? { level: hp, baseLevel: 10 }
+                        : { level: 1, baseLevel: 1 },
+                getSkillXp: (name: string) => name === 'Thieving' ? xpForLevel(thievingLevel) : 0,
+                getDialog: () => ({ isOpen: false, isWaiting: false, options: [] }),
+                findNearbyLoc: () => undefined,
+                findGroundItem: () => undefined,
+            },
+            bot: { openShop: async () => ({ success: false }), openBank: async () => ({ success: false }), withdrawItem: async () => ({ success: false }), pickupItem: async () => ({ success: false }) },
+            direct: async (act: any) => {
+                if (act.type === 'useInventoryItem') { ateSlots.push(act.slot); hp = 10; }
+                if (act.type === 'interactNpc' && act.npcIndex === 42) {
+                    pickpockets.push(tick);
+                    if (pickpockets.length === 1) {
+                        // First pickpocket triggers a real stun whose relog throws -> must fall back without crashing:
+                        gameMessages.push({ observationId: tick, tick, text: "You've been stunned!" });
+                    } else {
+                        // Second pickpocket completes the run so the test terminates cleanly:
+                        coins = 90_000;
+                        inv[0] = { id: OBJ.COINS, slot: 0, count: coins };
+                    }
+                }
+                return { success: true };
+            },
+        };
+
+        const deps: RuntimeDeps = {
+            openBot: async () => sess,
+            finish: (async () => true) as any,
+            relogSession: (async () => { relogAttempts++; throw Error('combat-lock logout rejected'); }) as any,
+            logoutSession: async () => 'logged-out',
+            waitTicks: async (_s, n) => advance(n),
+            waitUntil: async () => true,
+            offlineClock: () => ({ elapsed: () => 0, wait: async () => {}, dialTicks: 3 }),
+            sessionWalker: async () => ({}) as any,
+            walkPath: (async (_w: any, pts: any[]) => {
+                const pt = pts[0];
+                walkedTo.push({ x: pt.x, z: pt.z });
+                x = pt.x;
+                z = pt.z;
+                if (pt.x === 2630 && pt.z === 3296) warriorReachable = true; // door opened!
+                advance(1);
+                return { ok: true };
+            }) as any,
+            goTo: async () => ({ ok: true }) as any,
+            getWorld: async () => ({}) as any,
+            componentId: () => 8889,
+            approveShopBuy: () => true,
+            skipTutorialFast: async () => 1,
+            stealAtBakerTuck: (async (_s: any, opts: any) => {
+                bakeryCalls++;
+                // Check 1: low HP with 0 food must NOT trigger hpLow deadlock:
+                bakeryHpLowWithNoFood = opts.hpLow();
+                // Check 2: once a cake slice is held at low HP, hpLow() is true and eat() eats it:
+                inv.push({ id: OBJ.CAKE_SLICE, slot: 2, count: 1 });
+                bakeryHpLowWithFood = opts.hpLow();
+                await opts.eat();
+                // Check 3: keep() must stop at 24 slots:
+                const saved = [...inv];
+                while (inv.length < 24) inv.push({ id: OBJ.CAKE, slot: inv.length, count: 1 });
+                bakeryKeepAt24 = opts.keep();
+                inv.length = 0;
+                inv.push(...saved, { id: OBJ.CAKE, slot: 3, count: 1 }, { id: OBJ.CAKE, slot: 4, count: 1 });
+                // Promote to level 25 (Warriors) and return 'combat' to verify retreat:
+                thievingLevel = 25;
+                advance(2);
+                return { why: 'combat' };
+            }) as any,
+        };
+
+        const res = await runIronFletchingSpecialist('testthief', { ...DEFAULT_ROUTE_CONFIG, capTicks: 180, targetLevel: 2, targetXp: xpForLevel(2), buyIronAxe: false }, deps);
+        expect(bakeryCalls).toBe(1);
+        expect(bakeryHpLowWithNoFood).toBe(false);
+        expect(bakeryHpLowWithFood).toBe(true);
+        expect(ateSlots).toEqual([2]);
+        expect(bakeryKeepAt24).toBe(false);
+        // Must retreat to (2653, 3284) after 'combat' return, then walk to blocked warrior door (2630, 3296):
+        expect(walkedTo).toContainEqual({ x: 2653, z: 3284 });
+        expect(walkedTo).toContainEqual({ x: 2630, z: 3296 });
+        // Stale Lumbridge message caused 0 relogs; only the real post-pickpocket stun triggered 1 relog attempt (caught gracefully!):
+        expect(relogAttempts).toBe(1);
+        expect(pickpockets.length).toBeGreaterThanOrEqual(2);
+        expect(res.detail).not.toContain('combat-lock');
+    });
+
+    test('chop_shafts: cut_logs waits for weakqueue(fletch_logs) without self-cancelling and dismisses level-up dialog', async () => {
+        let tick = 10;
+        let fletchingXp = 0;
+        let weakQueueDueTick: number | null = null;
+        let weakQueueLeft = 0;
+        let modalOpen = false;
+        let dialogOpen = false;
+        let cancelledByOpHeldU = 0;
+        let dialogClicks = 0;
+        const listeners = new Set<() => void>();
+        const inv: InvItem[] = [
+            { id: OBJ.COINS, slot: 0, count: 60_000 },
+            { id: OBJ.KNIFE, slot: 1, count: 1 },
+            { id: OBJ.IRON_AXE, slot: 2, count: 1 },
+            { id: OBJ.FEATHER, slot: 3, count: 2_000 },
+            { id: OBJ.BRONZE_TIP, slot: 4, count: 10 }, // post-Visit-0 tips held -> directly in chop_shafts
+            ...Array.from({ length: 22 }, (_, i) => ({ id: OBJ.LOGS, slot: 5 + i, count: 1 })), // 27 slots -> freeSlots === 1 -> triggers make5!
+        ];
+
+        const stepTick = () => {
+            tick++;
+            // Process server weakqueue(fletch_logs, 2):
+            if (weakQueueDueTick !== null && tick >= weakQueueDueTick && !dialogOpen) {
+                const logIdx = inv.findIndex(i => i.id === OBJ.LOGS);
+                if (logIdx >= 0) {
+                    inv.splice(logIdx, 1);
+                    const shaft = inv.find(i => i.id === OBJ.ARROW_SHAFT);
+                    if (shaft) (shaft as { count: number }).count += 15;
+                    else inv.push({ id: OBJ.ARROW_SHAFT, slot: 20, count: 15 });
+                    fletchingXp += 187.5;
+                    weakQueueLeft--;
+                    // Simulate Fletching level-up dialog after 2nd log cut (p_pausebutton pauses weakqueue!):
+                    if (fletchingXp === 375) {
+                        dialogOpen = true;
+                        weakQueueDueTick = null;
+                    } else if (weakQueueLeft > 0) {
+                        weakQueueDueTick = tick + 2;
+                    } else {
+                        weakQueueDueTick = null;
+                    }
+                }
+            }
+            for (const cb of [...listeners]) cb();
+        };
+
+        const sess: any = {
+            name: 'choptest',
+            client: {},
+            tick: () => tick,
+            onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); },
+            bankView: () => [],
+            sdk: {
+                getState: () => ({
+                    player: { worldX: SPOTS.CATHERBY_TREE_HUB.x, worldZ: SPOTS.CATHERBY_TREE_HUB.z, level: 0, hp: 10, maxHp: 10 },
+                    equipment: [],
+                    nearbyNpcs: [],
+                    nearbyLocs: [],
+                    shop: { isOpen: false, shopItems: [] },
+                    gameMessages: [],
+                }),
+                getInventory: () => inv.map(i => ({ ...i })),
+                getSkill: (name: string) => name === 'Fletching'
+                    ? { level: levelForXp(fletchingXp), baseLevel: levelForXp(fletchingXp) }
+                    : { level: 10, baseLevel: 10 },
+                getSkillXp: (name: string) => name === 'Fletching' ? fletchingXp : 0,
+                getDialog: () => ({ isOpen: dialogOpen, isWaiting: false, options: [] }),
+                findNearbyLoc: () => undefined,
+                findGroundItem: () => undefined,
+            },
+            bot: { openShop: async () => ({ success: false }), openBank: async () => ({ success: false }), withdrawItem: async () => ({ success: false }), pickupItem: async () => ({ success: false }) },
+            direct: async (act: any) => {
+                if (act.type === 'useItemOnItem') {
+                    // OpHeldUHandler calls clearPendingAction() -> clears weakQueue!
+                    if (weakQueueDueTick !== null) cancelledByOpHeldU++;
+                    weakQueueDueTick = null;
+                    weakQueueLeft = 0;
+                    modalOpen = true;
+                    dialogOpen = false;
+                } else if (act.type === 'clickComponent' && modalOpen) {
+                    modalOpen = false;
+                    weakQueueLeft = act.componentId === 8888 ? 5 : 1;
+                    weakQueueDueTick = tick + 2;
+                } else if (act.type === 'clickDialogOption') {
+                    dialogClicks++;
+                    dialogOpen = false;
+                }
+                return { success: true };
+            },
+        };
+
+        const deps: RuntimeDeps = {
+            openBot: async () => sess,
+            finish: (async () => true) as any,
+            relogSession: (async () => sess) as any,
+            logoutSession: async () => 'logged-out',
+            waitTicks: async (_s, n) => { for (let i = 0; i < n; i++) stepTick(); },
+            waitUntil: async (_s, pred, opts) => {
+                if (pred(sess.sdk.getState())) return true;
+                for (let i = 0; i < opts.timeoutTicks; i++) {
+                    stepTick();
+                    if (pred(sess.sdk.getState())) return true;
+                }
+                return false;
+            },
+            offlineClock: () => ({ elapsed: () => 0, wait: async () => {}, dialTicks: 3 }),
+            sessionWalker: async () => ({}) as any,
+            walkPath: async () => ({ ok: true }) as any,
+            goTo: async () => ({ ok: true }) as any,
+            getWorld: async () => ({}) as any,
+            componentId: (name: string) => name.includes('make5') ? 8888 : 8889,
+            approveShopBuy: () => true,
+            skipTutorialFast: async () => 1,
+        };
+
+        await runIronFletchingSpecialist('choptest', { ...DEFAULT_ROUTE_CONFIG, targetLevel: 40, targetXp: xpForLevel(40), capTicks: 30 }, deps);
+        expect(cancelledByOpHeldU).toBe(0);
+        expect(dialogClicks).toBeGreaterThanOrEqual(1);
+        // Must cut across both the level-up pause (after 2 logs) and the next make5 batch (>= 6 logs cut = >= 90 shafts):
+        expect(inv.find(i => i.id === OBJ.ARROW_SHAFT)?.count ?? 0).toBeGreaterThanOrEqual(90);
+        expect(inv.filter(i => i.id === OBJ.LOGS).length).toBeLessThanOrEqual(17);
+    });
+
+    test('hickton_visit_0 with overstocked shelves sets visit0Done and advances to chop_shafts instead of looping', async () => {
+        let tick = 10;
+        let shopOpen = false;
+        let shopOpens = 0;
+        let walkedToTrees = false;
+        const listeners = new Set<() => void>();
+        const inv: InvItem[] = [
+            { id: OBJ.COINS, slot: 0, count: 60_000 },
+            { id: OBJ.KNIFE, slot: 1, count: 1 },
+            { id: OBJ.IRON_AXE, slot: 2, count: 1 },
+            { id: OBJ.FEATHER, slot: 3, count: 8_500 },
+        ];
+        // Every arrowhead shelf is overstocked (curStock > baseStock) -> 0 legal buys on Visit 0:
+        const overstockedShop = HICKTON_TIERS.map((t, i) => ({ id: t.tipId, slot: i, count: t.baseStock + 5 }));
+        const step = (n: number) => {
+            for (let i = 0; i < n; i++) {
+                tick++;
+                for (const cb of [...listeners]) cb();
+            }
+        };
+        const sess: any = {
+            name: 'v0test',
+            client: {},
+            tick: () => tick,
+            onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); },
+            bankView: () => [],
+            sdk: {
+                getState: () => ({
+                    player: { worldX: SPOTS.HICKTON.x, worldZ: SPOTS.HICKTON.z, level: 0, hp: 10, maxHp: 10 },
+                    equipment: [],
+                    nearbyNpcs: [{ index: 7, name: 'Hickton', x: SPOTS.HICKTON.x, z: SPOTS.HICKTON.z, distance: 1, reachable: true, optionsWithIndex: [{ text: 'Trade', opIndex: 3 }] }],
+                    nearbyLocs: [],
+                    shop: { isOpen: shopOpen, shopItems: overstockedShop },
+                    gameMessages: [],
+                }),
+                getInventory: () => inv.map(i => ({ ...i })),
+                getSkill: () => ({ level: 1, baseLevel: 1 }),
+                getSkillXp: () => 0,
+                getDialog: () => ({ isOpen: false, isWaiting: false, options: [] }),
+                findNearbyLoc: () => undefined,
+                findGroundItem: () => undefined,
+            },
+            bot: {
+                openShop: async () => { shopOpens++; shopOpen = true; return { success: true }; },
+                openBank: async () => ({ success: false }),
+                withdrawItem: async () => ({ success: false }),
+                pickupItem: async () => ({ success: false }),
+            },
+            direct: async (act: any) => {
+                if (act.type === 'closeModal') shopOpen = false;
+                return { success: true };
+            },
+        };
+        const deps: RuntimeDeps = {
+            openBot: async () => sess,
+            finish: (async () => false) as any,
+            relogSession: (async () => sess) as any,
+            logoutSession: async () => 'logged-out',
+            waitTicks: async (_s, n) => step(n),
+            waitUntil: async () => true,
+            offlineClock: () => ({ elapsed: () => 0, wait: async () => {}, dialTicks: 3 }),
+            sessionWalker: async () => ({}) as any,
+            walkPath: (async (_w: any, pts: any[]) => {
+                if (pts[0]?.x === SPOTS.CATHERBY_TREE_HUB.x && pts[0]?.z === SPOTS.CATHERBY_TREE_HUB.z) {
+                    walkedToTrees = true;
+                }
+                step(5);
+                return { ok: true };
+            }) as any,
+            goTo: async () => ({ ok: true }) as any,
+            getWorld: async () => ({}) as any,
+            componentId: () => 8889,
+            approveShopBuy: () => true,
+            skipTutorialFast: async () => 1,
+        };
+        await runIronFletchingSpecialist('v0test', { ...DEFAULT_ROUTE_CONFIG, capTicks: 15 }, deps);
+        expect(shopOpens).toBe(1);       // Visited Hickton ONCE, did NOT loop hickton_visit_0!
+        expect(walkedToTrees).toBe(true); // Advanced straight to chop_shafts!
+    });
+
+    test('shop split-buy awaits async guard, Visit 0 empty shelf advances, Hickton skips relog at 0 headless, doRelog waits once on retry, cross-level bank uses goTo & closes bank', async () => {
+        let tick = 10;
+        let level = 1; // start on Musa ship deck to also prove deck disembark!
+        let x = SPOTS.MUSA_DECK.x;
+        let z = SPOTS.MUSA_DECK.z;
+        let fletchingXp = XP_99 - 20_000;
+        let shopOpen = false;
+        let bankOpen = false;
+        let bankClosedExplicitly = false;
+        let goToLevel2Called = false;
+        let disembarkedPlankId = 0;
+        let splitResolvedBeforeClose = false;
+        let splitDone = false;
+        let offlineWaits = 0;
+        let relogs = 0;
+        const listeners = new Set<() => void>();
+        const bankItems: { id: number; count: number }[] = [{ id: OBJ.COINS, count: 15_000 }];
+        const inv: InvItem[] = [
+            { id: OBJ.KNIFE, slot: 0, count: 1 },
+            { id: OBJ.IRON_AXE, slot: 1, count: 1 },
+            { id: OBJ.HEADLESS_ARROW, slot: 2, count: 15 },
+        ];
+        const shopItems = [
+            { id: OBJ.BRONZE_TIP, slot: 0, count: 1000 },
+            { id: OBJ.IRON_TIP, slot: 1, count: 800 },
+            { id: OBJ.STEEL_TIP, slot: 2, count: 600 },
+            { id: OBJ.MITHRIL_TIP, slot: 3, count: 400 },
+            { id: OBJ.ADAMANT_TIP, slot: 4, count: 200 },
+            { id: OBJ.RUNE_TIP, slot: 5, count: 100 },
+        ];
+        const step = (n = 1) => {
+            for (let i = 0; i < n; i++) {
+                tick++;
+                for (const cb of [...listeners]) cb();
+            }
+        };
+
+        const sess: any = {
+            name: 'edgetest',
+            client: {},
+            tick: () => tick,
+            onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); },
+            bankView: () => bankItems,
+            sdk: {
+                getState: () => ({
+                    player: { worldX: x, worldZ: z, level, hp: 10, maxHp: 10 },
+                    equipment: [],
+                    nearbyPlayers: [{ name: 'rival' }], // triggers non-packed closeModal so split-buy completes first
+                    nearbyNpcs: [{ index: 9, name: 'Hickton', x: SPOTS.HICKTON.x, z: SPOTS.HICKTON.z, distance: 1, reachable: true, optionsWithIndex: [{ text: 'Trade', opIndex: 3 }] }],
+                    nearbyLocs: level === 1
+                        ? [
+                            { id: 2081, name: 'Gangplank', x: 2956, z: 3144, distance: 1, optionsWithIndex: [{ text: 'Cross', opIndex: 1 }] },
+                            { id: 2082, name: 'Gangplank', x: 2956, z: 3145, distance: 2, optionsWithIndex: [{ text: 'Cross', opIndex: 1 }] },
+                        ]
+                        : [],
+                    shop: { isOpen: shopOpen, shopItems },
+                    bank: { isOpen: bankOpen, items: bankItems },
+                    gameMessages: [],
+                }),
+                getInventory: () => inv.map(i => ({ ...i })),
+                getSkill: (name: string) => name === 'Fletching'
+                    ? { level: levelForXp(fletchingXp), baseLevel: levelForXp(fletchingXp) }
+                    : { level: 10, baseLevel: 10 },
+                getSkillXp: (name: string) => name === 'Fletching' ? fletchingXp : 0,
+                getDialog: () => ({ isOpen: false, isWaiting: false, options: [] }),
+                findNearbyLoc: () => undefined,
+                findGroundItem: () => undefined,
+            },
+            bot: {
+                openShop: async () => { shopOpen = true; return { success: true }; },
+                openBank: async () => { bankOpen = true; return { success: true }; },
+                closeBank: async () => { bankOpen = false; bankClosedExplicitly = true; return { success: true }; },
+                withdrawItem: async (id: number, count: number) => {
+                    const i = bankItems.findIndex(b => b.id === id);
+                    if (i >= 0) bankItems.splice(i, 1);
+                    inv.push({ id, slot: 3, count });
+                    // Teleport to Hickton after bank withdrawal so the same harness verifies Hickton shop + 0-headless relog skip:
+                    x = SPOTS.HICKTON.x;
+                    z = SPOTS.HICKTON.z;
+                    level = 0;
+                    return { success: true };
+                },
+                pickupItem: async () => ({ success: false }),
+            },
+            direct: async (act: any) => {
+                if (act.type === 'interactLoc' && DISEMBARK_PLANK_IDS.has(act.locId)) {
+                    disembarkedPlankId = act.locId;
+                    level = 0;
+                    // Move to Lumbridge ground floor so nearestBank is Lumbridge level 2:
+                    x = SPOTS.LUMBRIDGE_SPAWN.x;
+                    z = SPOTS.LUMBRIDGE_SPAWN.z;
+                } else if (act.type === 'shopBuy') {
+                    // Simulate async multi-tick Iron Man shop guard split:
+                    await Promise.resolve();
+                    splitDone = true;
+                    const sRow = shopItems.find(r => r.slot === act.slot);
+                    if (sRow) {
+                        const existing = inv.find(i => i.id === sRow.id);
+                        if (existing) (existing as { count: number }).count += act.amount;
+                        else inv.push({ id: sRow.id, slot: 10 + act.slot, count: act.amount });
+                        sRow.count -= act.amount;
+                    }
+                } else if (act.type === 'closeModal') {
+                    if (shopOpen) splitResolvedBeforeClose = splitDone;
+                    shopOpen = false;
+                    bankOpen = false;
+                } else if (act.type === 'useItemOnItem') {
+                    // Consume all 15 headless arrows (leaving headless === 0, XP still < targetXp):
+                    const hlIdx = inv.findIndex(i => i.id === OBJ.HEADLESS_ARROW);
+                    if (hlIdx >= 0) inv.splice(hlIdx, 1);
+                    fletchingXp += 15 * 312.5;
+                }
+                return { success: true };
+            },
+        };
+
+        const deps: RuntimeDeps = {
+            openBot: async () => sess,
+            finish: (async () => true) as any,
+            relogSession: (async (_s: any, opts?: { beforeLogin?: () => Promise<void> }) => {
+                relogs++;
+                // Simulate relogSession invoking beforeLogin twice on login retry -> offlineClock.wait must run only once:
+                if (opts?.beforeLogin) {
+                    await opts.beforeLogin();
+                    await opts.beforeLogin();
+                }
+                return sess;
+            }) as any,
+            logoutSession: async () => 'logged-out',
+            waitTicks: async (_s, n) => step(n),
+            waitUntil: async () => true,
+            offlineClock: () => ({ elapsed: () => offlineWaits, wait: async (n: number) => { offlineWaits += n; }, dialTicks: 3 }),
+            sessionWalker: async () => ({}) as any,
+            walkPath: async () => ({ ok: true }) as any,
+            goTo: (async (_s: any, _w: any, dest: any) => {
+                if (dest.level === 2) {
+                    goToLevel2Called = true;
+                    x = dest.x;
+                    z = dest.z;
+                    level = 2;
+                }
+                return { ok: true };
+            }) as any,
+            getWorld: async () => ({}) as any,
+            componentId: () => 8889,
+            approveShopBuy: () => true,
+            skipTutorialFast: async () => 1,
+        };
+
+        // Run with short cap so after disembark -> Lumbridge L2 bank -> Hickton buy+attach (0 headless left),
+        // it attempts to go buy feathers without doing a wasted Hickton relog:
+        await runIronFletchingSpecialist('edgetest', { ...DEFAULT_ROUTE_CONFIG, capTicks: 30, maxWallMs: 120 * 60_000 }, deps);
+        expect(disembarkedPlankId).toBe(2082);
+        expect(goToLevel2Called).toBe(true);
+        expect(bankClosedExplicitly).toBe(true);
+        expect(splitResolvedBeforeClose).toBe(true);
+        expect(relogs).toBe(0); // Skipped wasted relog at Hickton because headless reached 0!
+
+        // Also explicitly test doRelog single-wait guard on login retry:
+        let retryWaitCalls = 0;
+        let retryWaitTicks = 0;
+        const h2 = makeFakeHarness({ fletchingXp: XP_99 - 140_000, coins: 25_000, headless: 1_500 });
+        const retryDeps: RuntimeDeps = {
+            ...h2.deps,
+            relogSession: (async (s0: any, opts?: { beforeLogin?: () => Promise<void> }) => {
+                if (opts?.beforeLogin) {
+                    await opts.beforeLogin();
+                    await opts.beforeLogin(); // simulated login retry
+                }
+                return h2.deps.relogSession(s0, {});
+            }) as any,
+            offlineClock: () => ({
+                elapsed: () => retryWaitTicks,
+                wait: async (n: number) => { retryWaitCalls++; retryWaitTicks += n; },
+                dialTicks: 3,
+            }),
+        };
+        const res2 = await runIronFletchingSpecialist('fakeiron', { ...DEFAULT_ROUTE_CONFIG, maxWallMs: 180 * 60_000 }, retryDeps);
+        expect(res2.ok).toBe(true);
+        expect(retryWaitCalls).toBe(res2.relogs); // waited once per relog despite 2x beforeLogin!
+    });
+
+    test('lumbridge_prep: preserves sellable runes when shop open fails and waits at low HP without food', async () => {
+        let tick = 10;
+        let hp = 3;
+        let shopFailCount = 0;
+        let pickpocketCalls = 0;
+        const droppedSlots: number[] = [];
+        const listeners = new Set<() => void>();
+        const inv: InvItem[] = [
+            { id: 556, slot: 0, count: 10 }, // air runes (sellable AND in STARTER_DROP_IDS)
+            { id: OBJ.KNIFE, slot: 1, count: 1 },
+        ];
+        const step = (n: number) => {
+            for (let i = 0; i < n; i++) {
+                tick++;
+                for (const cb of [...listeners]) cb();
+            }
+        };
+        const sess: any = {
+            name: 'lumbtest',
+            client: {},
+            tick: () => tick,
+            onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); },
+            bankView: () => [],
+            sdk: {
+                getState: () => ({
+                    player: { worldX: SPOTS.LUMBRIDGE_GEN_STORE.x, worldZ: SPOTS.LUMBRIDGE_GEN_STORE.z, level: 0, hp, maxHp: 10 },
+                    equipment: [],
+                    nearbyNpcs: [
+                        { index: 1, name: 'Shop keeper', x: SPOTS.LUMBRIDGE_GEN_STORE.x, z: SPOTS.LUMBRIDGE_GEN_STORE.z, distance: 1, reachable: true, optionsWithIndex: [{ text: 'Trade', opIndex: 3 }] },
+                        { index: 2, name: 'Man', x: SPOTS.LUMBRIDGE_SPAWN.x, z: SPOTS.LUMBRIDGE_SPAWN.z, distance: 1, reachable: true, optionsWithIndex: [{ text: 'Pickpocket', opIndex: 3 }] },
+                    ],
+                    nearbyLocs: [],
+                    shop: { isOpen: false, shopItems: [] },
+                    gameMessages: [],
+                }),
+                getInventory: () => inv.map(i => ({ ...i })),
+                getSkill: (name: string) => name === 'Hitpoints' ? { level: hp, baseLevel: 10 } : { level: 1, baseLevel: 1 },
+                getSkillXp: () => 0,
+                getDialog: () => ({ isOpen: false, isWaiting: false, options: [] }),
+                findNearbyLoc: () => undefined,
+                findGroundItem: () => undefined,
+            },
+            bot: {
+                openShop: async () => {
+                    shopFailCount++;
+                    // After 2 failed shop opens, remove air runes so loop advances to low-HP Man pickpocket guard:
+                    if (shopFailCount >= 2) inv.splice(0, 1);
+                    return { success: false };
+                },
+                openBank: async () => ({ success: false }),
+                withdrawItem: async () => ({ success: false }),
+                pickupItem: async () => ({ success: false }),
+            },
+            direct: async (act: any) => {
+                if (act.type === 'dropItem') droppedSlots.push(act.slot);
+                if (act.type === 'interactNpc' && act.npcIndex === 2) pickpocketCalls++;
+                return { success: true };
+            },
+        };
+        const deps: RuntimeDeps = {
+            openBot: async () => sess,
+            finish: (async () => false) as any,
+            relogSession: (async () => sess) as any,
+            logoutSession: async () => 'logged-out',
+            waitTicks: async (_s, n) => step(n),
+            waitUntil: async () => false,
+            offlineClock: () => ({ elapsed: () => 0, wait: async () => {}, dialTicks: 3 }),
+            sessionWalker: async () => ({}) as any,
+            walkPath: async () => ({ ok: true }) as any,
+            goTo: async () => ({ ok: true }) as any,
+            getWorld: async () => ({}) as any,
+            componentId: () => 8889,
+            approveShopBuy: () => true,
+            skipTutorialFast: async () => 1,
+        };
+        await runIronFletchingSpecialist('lumbtest', { ...DEFAULT_ROUTE_CONFIG, capTicks: 25 }, deps);
+        expect(shopFailCount).toBeGreaterThanOrEqual(2);
+        expect(droppedSlots).toEqual([]); // Must NOT drop sellable runes when openShop failed!
+        expect(pickpocketCalls).toBe(0);  // Must NOT pickpocket Man at 3 HP with 0 food!
     });
 });

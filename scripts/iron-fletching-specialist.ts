@@ -147,15 +147,35 @@ export const SPOTS = {
     ARDY_DECK: { x: 2683, z: 3268, level: 1 },
     ARDY_BARNABY: { x: 2679, z: 3275, level: 0 },
     ARDY_MARKET: { x: 2654, z: 3304, level: 0 },
+    ARDY_MEN: { x: 2621, z: 3293, level: 0 },
     ARDY_BAKER_TUCK: { x: 2669, z: 3310, level: 0 },
-    ARDY_WARRIORS: { x: 2585, z: 3292, level: 0 },
+    ARDY_WARRIORS: { x: 2631, z: 3297, level: 0 },
     ARDY_GUARDS: { x: 2660, z: 3309, level: 0 },
     ARDY_KNIGHTS: { x: 2661, z: 3306, level: 0 },
     ARDY_WEST_KNIGHT: { x: 2582, z: 3297, level: 0 },
     AEMAD_SHOP: { x: 2613, z: 3294, level: 0 },
     HICKTON: { x: 2822, z: 3442, level: 0 },
-    CATHERBY_TREE_HUB: { x: 2768, z: 3467, level: 0 },
+    CATHERBY_TREE_HUB: { x: 2773, z: 3468, level: 0 },
+    SEERS_KNIFE: { x: 2704, z: 3475, level: 0 },
 } as const;
+
+/** Ship disembark (`_off`) vs boarding (`_on`) gangplank loc IDs (server/content/scripts/_unpack/225/all.loc). */
+export const DISEMBARK_PLANK_IDS: ReadonlySet<number> = new Set([2082, 2084, 2086, 2088, 2413, 2415]);
+export const BOARD_PLANK_IDS: ReadonlySet<number> = new Set([2081, 2083, 2085, 2087, 2412, 2414]);
+
+export function pickExitGangplank<T extends { readonly id: number; readonly name?: string; readonly distance?: number; readonly optionsWithIndex?: readonly { text: string; opIndex: number }[] }>(
+    nearbyLocs: readonly T[],
+): { plank: T; opIndex: number } | undefined {
+    const byDist = (a: T, b: T) => (a.distance ?? 99) - (b.distance ?? 99);
+    const exact = nearbyLocs.filter(l => DISEMBARK_PLANK_IDS.has(l.id)).sort(byDist)[0];
+    const fallback = nearbyLocs
+        .filter(l => /^gangplank$/i.test(l.name ?? '') && !BOARD_PLANK_IDS.has(l.id))
+        .sort(byDist)[0];
+    const plank = exact ?? fallback;
+    if (!plank) return undefined;
+    const opIndex = plank.optionsWithIndex?.find(o => /cross/i.test(o.text))?.opIndex ?? 1;
+    return { plank, opIndex };
+}
 
 /** Safe normal trees west of Catherby (server/content/maps/m43_54.jm2, zero aggressive NPCs). */
 export const CATHERBY_NORMAL_TREES: readonly Tile[] = [
@@ -284,6 +304,54 @@ export function bestFoodSlot(inv: readonly { id: number; slot: number }[]): numb
         if (hit) return hit.slot;
     }
     return undefined;
+}
+
+/**
+ * Picks safe inventory slots to drop when the pack lacks free slots for shops, logs, fletching, or coins.
+ * Never drops coins, knife, best axe, shafts, feathers, headless arrows, arrowheads, sellable arrows, or protected logs.
+ */
+export function slotsToFreeForSpace(
+    inv: readonly InvItem[],
+    minFreeSlots: number,
+    opts: { readonly keepLogs?: boolean; readonly keepFood?: boolean } = {},
+): number[] {
+    const needed = Math.max(0, minFreeSlots - (28 - inv.length));
+    if (needed === 0) return [];
+
+    const bestAxeId = AXE_IDS_BEST_FIRST.find(id => inv.some(i => i.id === id));
+    const protectedIds = new Set<number>([
+        OBJ.COINS,
+        OBJ.KNIFE,
+        OBJ.ARROW_SHAFT,
+        OBJ.FEATHER,
+        OBJ.HEADLESS_ARROW,
+        ...HICKTON_TIERS.map(t => t.tipId),
+        ...HICKTON_TIERS.filter(t => t.sellAtHickton).map(t => t.arrowId),
+    ]);
+    if (bestAxeId !== undefined) protectedIds.add(bestAxeId);
+    if (opts.keepLogs) protectedIds.add(OBJ.LOGS);
+
+    const out: number[] = [];
+    const seen = new Set<number>();
+    const take = (pred: (it: InvItem) => boolean) => {
+        for (const it of inv) {
+            if (out.length >= needed) return;
+            if (seen.has(it.slot) || protectedIds.has(it.id)) continue;
+            if (pred(it)) {
+                seen.add(it.slot);
+                out.push(it.slot);
+            }
+        }
+    };
+
+    take(it => STARTER_DROP_IDS.has(it.id));
+    take(it => it.id === OBJ.BRONZE_ARROW || it.id === OBJ.IRON_ARROW);
+    take(it => AXE_IDS_BEST_FIRST.includes(it.id) && it.id !== bestAxeId);
+    if (!opts.keepFood) {
+        for (const foodId of FOOD_EAT_ORDER) take(it => it.id === foodId);
+    }
+    if (!opts.keepLogs) take(it => it.id === OBJ.LOGS);
+    return out;
 }
 
 export interface ProgressSnapshot {
@@ -493,7 +561,7 @@ export function onEastMainland(x: number, z: number): boolean {
 }
 
 export function onKaramja(x: number, z: number): boolean {
-    return x >= 2700 && x <= 2980 && z >= 3060 && z <= 3250;
+    return x >= 2740 && x <= 2990 && z >= 2880 && (z <= 3195 || (x <= 2830 && z <= 3240));
 }
 
 export function cheb(a: { x: number; z: number }, b: { x: number; z: number }): number {
@@ -603,7 +671,11 @@ export function estimateRemainingNeeds(snap: AccountSnapshot, cfg: RouteConfig =
  * Pure state-derived phase selector: depends ONLY on real live account state (never a saved step number),
  * so a relog or crash resumes seamlessly at the exact right phase.
  */
-export function determinePhase(snap: AccountSnapshot, cfg: RouteConfig = DEFAULT_ROUTE_CONFIG): WorkerPhase {
+export function determinePhase(
+    snap: AccountSnapshot,
+    cfg: RouteConfig = DEFAULT_ROUTE_CONFIG,
+    opts?: { readonly visit0Done?: boolean },
+): WorkerPhase {
     if (snap.fletchingXp >= cfg.targetXp || snap.fletchingLevel >= cfg.targetLevel) return 'done';
     if (snap.onTutorial) return 'tutorial';
     if (bankItemsToWithdraw(snap).length > 0) return 'withdraw_bank';
@@ -620,8 +692,12 @@ export function determinePhase(snap: AccountSnapshot, cfg: RouteConfig = DEFAULT
     );
     const needs = estimateRemainingNeeds(snap, cfg);
 
-    // Early Lumbridge setup while still on the east mainland with low coins or no knife:
-    if (onEastMainland(snap.x, snap.z) && (!hasKnife || (coins < 60 && snap.thievingLevel < 55 && needs.coinsShort > 0))) {
+    // Early Lumbridge setup while still on the east mainland with low coins, Thieving < 5, or no knife:
+    if (onEastMainland(snap.x, snap.z) && (
+        !hasKnife
+        || (snap.thievingLevel < 5 && needs.coinsShort > 0)
+        || (coins < 60 && snap.thievingLevel < 55 && needs.coinsShort > 0)
+    )) {
         return 'lumbridge_prep';
     }
 
@@ -633,16 +709,22 @@ export function determinePhase(snap: AccountSnapshot, cfg: RouteConfig = DEFAULT
 
     // Decide if we need to farm coins in Ardougne:
     // Avoid bouncing back to Ardougne mid-Hickton unless coins + floor-arrow-value cannot even afford a minimal visit.
-    const alreadyInCatherbyLoop = (headless + shafts >= 500 || (feathers >= 500 && needs.feathersShort === 0)) && snap.x < 2920;
+    // Once back in Ardougne for a coin top-up, stay until full coinsShort is earned rather than bouncing at 800 gp.
+    const nearCatherby = cheb(snap, SPOTS.HICKTON) <= 80 || snap.z >= 3380;
+    const alreadyInCatherbyLoop = nearCatherby && (headless + shafts >= 500 || (feathers >= 500 && needs.feathersShort === 0)) && snap.x < 2920;
     const minContinueCoins = 800;
     if (!alreadyInCatherbyLoop && needs.coinsShort > 0) return 'earn_coins';
     if (alreadyInCatherbyLoop && coins + needs.sellableArrowsFloorGp < minContinueCoins && needs.xpNeededFromFutureTips > 0) {
         return 'earn_coins';
     }
 
-    // Buy Iron axe in Ardougne before leaving for feathers/chopping (~750t faster than bronze axe):
+    // Buy Iron axe in Ardougne before leaving for feathers/chopping (~750t faster than bronze axe), or if lacking any axe:
+    const hasAnyAxe = AXE_IDS_BEST_FIRST.some(id => ownedCount(snap, id) > 0);
     const hasUpgradedAxe = ownedCount(snap, OBJ.IRON_AXE) > 0 || ownedCount(snap, OBJ.STEEL_AXE) > 0;
-    if (headless === 0 && cfg.buyIronAxe && !hasUpgradedAxe && coins >= 100 && snap.x < 2900 && needs.shaftsShort > 150) {
+    if (headless === 0 && coins >= 100 && snap.x < 2900 && (
+        (!hasAnyAxe && needs.shaftsShort > 0)
+        || (cfg.buyIronAxe && !hasUpgradedAxe && needs.shaftsShort > 150)
+    )) {
         return 'buy_axe';
     }
 
@@ -652,7 +734,7 @@ export function determinePhase(snap: AccountSnapshot, cfg: RouteConfig = DEFAULT
     }
 
     // Visit 0 at Hickton BEFORE chopping Catherby normal logs: starts Hickton's free restock timer!
-    if (needs.shaftsShort > 0 && heldTips === 0 && headless === 0 && shafts === 0 && feathers >= 500 && coins >= 2_000) {
+    if (!opts?.visit0Done && needs.shaftsShort > 0 && heldTips === 0 && headless === 0 && shafts === 0 && feathers >= 500 && coins >= 2_000) {
         return 'hickton_visit_0';
     }
 
@@ -760,8 +842,10 @@ export function planGerrantBuy(input: {
     readonly needFeathers: number;
     readonly remainingWallMs: number;
     readonly targetBatch?: number;
+    readonly reserveCoins?: number;
 }): GerrantBuyPlan {
     const { curStock, coins, needFeathers, remainingWallMs } = input;
+    const spendableCoins = Math.max(0, coins - (input.reserveCoins ?? 0));
     if (needFeathers <= 0) return { buyQty: 0, expectedGp: 0, waitAfterTicks: 0, overstocked: false, reason: 'done' };
     if (curStock > GERRANT_FEATHER.baseStock) {
         return { buyQty: 0, expectedGp: 0, waitAfterTicks: 60, overstocked: true, reason: 'overstocked-wait' };
@@ -777,10 +861,14 @@ export function planGerrantBuy(input: {
     // Compute exact affordable legal units at <= maxPricePerFeather from REAL live `curStock`:
     let buyQty = 0;
     let spent = 0;
+    let blockedByCoins = false;
     while (buyQty < desiredBatch && buyQty < curStock) {
         const unitPrice = shopBuyPrice(GERRANT_FEATHER.cost, GERRANT_FEATHER.baseStock, curStock - buyQty, GERRANT_FEATHER.sellMult, GERRANT_FEATHER.delta);
         if (unitPrice > maxPricePerFeather) break;
-        if (spent + unitPrice > coins) break;
+        if (spent + unitPrice > spendableCoins) {
+            blockedByCoins = true;
+            break;
+        }
         spent += unitPrice;
         buyQty++;
     }
@@ -788,6 +876,9 @@ export function planGerrantBuy(input: {
     const stillNeedAfter = needFeathers - buyQty;
     if (stillNeedAfter <= 0) {
         return { buyQty, expectedGp: spent, waitAfterTicks: 0, overstocked: false, reason: 'final-feather-buy' };
+    }
+    if (buyQty === 0 && blockedByCoins) {
+        return { buyQty: 0, expectedGp: 0, waitAfterTicks: 0, overstocked: false, reason: 'insufficient-coins' };
     }
 
     const stockAfter = curStock - buyQty;
@@ -1300,7 +1391,8 @@ export function planChopTick(input: {
     // The op on the tree itself walks there: a walk to the tile of the tree has no route and leaves the account still.
     assertNotWilderness(input.tree.x, input.tree.z, 'chop tree');
 
-    if (knife && log && logCount >= 1) {
+    // Only apply 3-tick knife-reset when close enough to reach the tree before %action_delay (map_clock + 2) expires:
+    if (knife && log && logCount >= 1 && input.tree.dist <= 4) {
         return {
             mode: 'reset_chop',
             packets: [
@@ -1338,6 +1430,10 @@ export class TickAheadDispatcher {
 
     pendingCount(): number {
         return this.queued.length;
+    }
+
+    clear(): void {
+        this.queued = [];
     }
 
     totalDispatchedTicks(): number {
@@ -1461,40 +1557,30 @@ function readSnapshot(s: Session): AccountSnapshot {
     };
 }
 
-function sendPacket(s: Session, pkt: PlannedPacket, approveShopBuy: RuntimeDeps['approveShopBuy']): void {
+function sendPacket(s: Session, pkt: PlannedPacket, approveShopBuy: RuntimeDeps['approveShopBuy']): Promise<unknown> | void {
     switch (pkt.type) {
         case 'useItemOnItem':
-            void s.direct({ type: 'useItemOnItem', sourceSlot: pkt.sourceSlot, targetSlot: pkt.targetSlot, reason: 'SDK' }).catch(() => {});
-            return;
+            return s.direct({ type: 'useItemOnItem', sourceSlot: pkt.sourceSlot, targetSlot: pkt.targetSlot, reason: 'SDK' }).catch(() => {});
         case 'shopBuy':
             approveShopBuy(s.client, { slot: pkt.slot, id: pkt.itemId, amount: pkt.amount });
-            void s.direct({ type: 'shopBuy', slot: pkt.slot, amount: pkt.amount, reason: 'SDK' } as never).catch(() => {});
-            return;
+            return s.direct({ type: 'shopBuy', slot: pkt.slot, amount: pkt.amount, reason: 'SDK' } as never).catch(() => {});
         case 'shopSell':
-            void s.direct({ type: 'shopSell', slot: pkt.slot, amount: pkt.amount, reason: 'SDK' } as never).catch(() => {});
-            return;
+            return s.direct({ type: 'shopSell', slot: pkt.slot, amount: pkt.amount, reason: 'SDK' } as never).catch(() => {});
         case 'closeModal':
-            void s.direct({ type: 'closeModal', reason: 'SDK' }).catch(() => {});
-            return;
+            return s.direct({ type: 'closeModal', reason: 'SDK' }).catch(() => {});
         case 'clickComponent':
-            void s.direct({ type: 'clickComponent', componentId: pkt.componentId, reason: 'SDK' }).catch(() => {});
-            return;
+            return s.direct({ type: 'clickComponent', componentId: pkt.componentId, reason: 'SDK' }).catch(() => {});
         case 'interactLoc':
-            void s.direct({ type: 'interactLoc', x: pkt.x, z: pkt.z, locId: pkt.locId, optionIndex: pkt.optionIndex, reason: 'SDK' }).catch(() => {});
-            return;
+            return s.direct({ type: 'interactLoc', x: pkt.x, z: pkt.z, locId: pkt.locId, optionIndex: pkt.optionIndex, reason: 'SDK' }).catch(() => {});
         case 'interactNpc':
-            void s.direct({ type: 'interactNpc', npcIndex: pkt.npcIndex, optionIndex: pkt.optionIndex, reason: 'SDK' }).catch(() => {});
-            return;
+            return s.direct({ type: 'interactNpc', npcIndex: pkt.npcIndex, optionIndex: pkt.optionIndex, reason: 'SDK' }).catch(() => {});
         case 'useInventoryItem':
-            void s.direct({ type: 'useInventoryItem', slot: pkt.slot, optionIndex: pkt.optionIndex, reason: 'SDK' }).catch(() => {});
-            return;
+            return s.direct({ type: 'useInventoryItem', slot: pkt.slot, optionIndex: pkt.optionIndex, reason: 'SDK' }).catch(() => {});
         case 'dropItem':
-            void s.direct({ type: 'dropItem', slot: pkt.slot, reason: 'SDK' }).catch(() => {});
-            return;
+            return s.direct({ type: 'dropItem', slot: pkt.slot, reason: 'SDK' }).catch(() => {});
         case 'walkTo':
             assertNotWilderness(pkt.x, pkt.z, 'direct walkTo');
-            void s.direct({ type: 'walkTo', x: pkt.x, z: pkt.z, running: pkt.running, reason: 'SDK' }).catch(() => {});
-            return;
+            return s.direct({ type: 'walkTo', x: pkt.x, z: pkt.z, running: pkt.running, reason: 'SDK' }).catch(() => {});
     }
 }
 
@@ -1526,9 +1612,19 @@ export async function runIronFletchingSpecialist(
     let relogs = 0;
     let offlineWaitTicksTotal = 0;
     let marketKnightMissingTicks = 0;
+    let westKnightMissingTicks = 0;
     let atWestKnight = false;
     let ironAxeUnavailable = false;
+    let visit0Done = false;
+    let armedStunCheck = false;
     let lastMsgMark = -1;
+    let pendingShopOps: Promise<unknown>[] = [];
+
+    const syncMsgMark = () => {
+        const msgs = (s.sdk.getState()?.gameMessages ?? []) as { observationId?: number; tick: number; text: string }[];
+        for (const m of msgs) lastMsgMark = Math.max(lastMsgMark, m.observationId ?? m.tick);
+    };
+    syncMsgMark();
 
     const dispatcher = new TickAheadDispatcher();
     const tracker: ProgressTrackerState = { lastKey: '', lastProgressTick: 0 };
@@ -1546,20 +1642,27 @@ export async function runIronFletchingSpecialist(
         || existsSync('.practice/stop-all')
         || boardTicksNow() >= cfg.capTicks;
 
-    let offTick = s.onTick(() => {
-        dispatcher.flushOnTick(pkt => sendPacket(s, pkt, rt.approveShopBuy));
-    });
+    const flushHandler = () => {
+        dispatcher.flushOnTick(pkt => {
+            const p = sendPacket(s, pkt, rt.approveShopBuy);
+            if (p && (pkt.type === 'shopBuy' || pkt.type === 'shopSell')) pendingShopOps.push(p);
+        });
+    };
+
+    let offTick = s.onTick(flushHandler);
 
     const rebindSession = (next: Session) => {
         offTick();
         detachShopGuard?.();
+        dispatcher.clear();
+        pendingShopOps = [];
         s = next;
         sessStartTick = s.tick();
         detachShopGuard = rt.attachIronmanShopGuard?.(s);
         lastMsgMark = -1;
-        offTick = s.onTick(() => {
-            dispatcher.flushOnTick(pkt => sendPacket(s, pkt, rt.approveShopBuy));
-        });
+        armedStunCheck = false;
+        syncMsgMark();
+        offTick = s.onTick(flushHandler);
     };
 
     const doRelog = async (waitWorldTicks: number): Promise<void> => {
@@ -1567,19 +1670,34 @@ export async function runIronFletchingSpecialist(
             Math.max(0, Math.round(waitWorldTicks)),
             Math.max(0, Math.floor((remainingWallMs() - 60_000) / TICK_MS)),
         );
+        dispatcher.clear();
         onlineBeforeRelog = onlineTicksNow();
         const clock = rt.offlineClock({ live: process.env.SIM_LOCKSTEP !== '1', tick: () => s.tick() });
+        let waited = false;
         const next = await rt.relogSession(s, {
             beforeLogin: async () => {
-                if (clampedWait > 0) {
-                    offlineWaitTicksTotal += clampedWait;
-                    if (clock) await clock.wait(clampedWait);
-                    else await Bun.sleep(clampedWait * TICK_MS);
-                }
+                if (waited || clampedWait <= 0) return;
+                waited = true;
+                offlineWaitTicksTotal += clampedWait;
+                if (clock) await clock.wait(clampedWait);
+                else await Bun.sleep(clampedWait * TICK_MS);
             },
         });
         relogs++;
         rebindSession(next);
+    };
+
+    const ensureFreeSpace = async (
+        minFreeSlots: number,
+        opts: { readonly keepLogs?: boolean; readonly keepFood?: boolean } = {},
+    ): Promise<void> => {
+        const slots = slotsToFreeForSpace(readSnapshot(s).inv, minFreeSlots, opts);
+        if (slots.length === 0) return;
+        for (let i = 0; i < slots.length && !isStopped(); i += USER_EVENT_CAP) {
+            dispatcher.stage(slots.slice(i, i + USER_EVENT_CAP).map(slot => ({ type: 'dropItem' as const, slot })));
+            await rt.waitTicks(s, 1);
+        }
+        await rt.waitTicks(s, 1);
     };
 
     const assertProgressOrThrow = (phase: WorkerPhase, snap: AccountSnapshot) => {
@@ -1609,26 +1727,71 @@ export async function runIronFletchingSpecialist(
         assertNotWilderness(to.x, to.z, label);
         const snap0 = readSnapshot(s);
         if (cheb(snap0, to) <= tol && (to.level === undefined || snap0.level === to.level)) return;
+        const accountArg = rt.accountOf ? rt.accountOf(s) : ({} as any);
+        // walkPath is single-plane; route directly through goTo when changing levels (e.g. Lumbridge Bank level 2):
+        if (to.level !== undefined && snap0.level !== to.level) {
+            await rt.goTo(s, await rt.getWorld(), { x: to.x, z: to.z, level: to.level }, accountArg, { legTimeoutTicks: 260 });
+            return;
+        }
         const offWeave = weaveArrows
             ? s.onTick(() => {
                   if (dispatcher.pendingCount() > 0) return;
+                  const st = s.sdk.getState();
+                  if (st?.shop?.isOpen || st?.bank?.isOpen || s.sdk.getDialog()?.isOpen) return;
                   const sn = readSnapshot(s);
-                  const { packets } = planArrowAttachBurst(sn.inv, sn.fletchingXp, cfg.targetXp, 4);
+                  if (sn.inv.length >= 28) return;
+                  // OpHeldU calls clearPendingAction(), which cancels walkPath door opens: skip weaving near shut doors.
+                  const nearShutDoor = (st?.nearbyLocs ?? []).some(
+                      (l: any) => (l.distance ?? cheb(sn, l)) <= 6
+                          && (l.optionsWithIndex ?? []).some((o: any) => /^open$/i.test(o.text)),
+                  );
+                  if (nearShutDoor) return;
+                  const { packets } = planArrowAttachBurst(sn.inv, sn.fletchingXp, cfg.targetXp, 3);
                   if (packets.length > 0) dispatcher.stage(packets);
               })
             : undefined;
         try {
             const walker = await rt.sessionWalker(s);
             const res = await rt.walkPath(walker, [{ x: to.x, z: to.z, tol }], {
-                maxTicks: Math.min(240, Math.max(20, cfg.capTicks - boardTicksNow())),
+                maxTicks: Math.min(400, Math.max(20, cfg.capTicks - boardTicksNow())),
                 stop: isStopped,
             });
-            if (!res.ok && cheb(readSnapshot(s), to) > tol + 2 && !isStopped()) {
-                await rt.goTo(s, await rt.getWorld(), { x: to.x, z: to.z, level: to.level ?? 0 }, rt.accountOf!(s), { legTimeoutTicks: 220 });
+            const after = readSnapshot(s);
+            if (!res.ok && (cheb(after, to) > tol + 2 || (to.level !== undefined && after.level !== to.level)) && !isStopped()) {
+                await rt.goTo(s, await rt.getWorld(), { x: to.x, z: to.z, level: to.level ?? 0 }, accountArg, { legTimeoutTicks: 260 });
             }
         } finally {
-            offWeave?.();
+            if (offWeave) {
+                offWeave();
+                dispatcher.clear();
+            }
         }
+    };
+
+    const SHIP_DECKS: readonly Tile[] = [SPOTS.MUSA_DECK, SPOTS.BRIMHAVEN_DECK, SPOTS.PORT_SARIM_DECK, SPOTS.ARDY_DECK];
+    const isOnShipDeck = (sn: Pick<AccountSnapshot, 'x' | 'z' | 'level'>) =>
+        sn.level === 1 && SHIP_DECKS.some(d => cheb(sn, d) <= 12);
+
+    const disembarkShipDeck = async (): Promise<boolean> => {
+        for (let t = 0; t < 15 && readSnapshot(s).level !== 0 && !isStopped(); t++) {
+            const dlg = s.sdk.getDialog();
+            if (dlg?.isOpen && !dlg.isWaiting) {
+                await s.direct({ type: 'clickDialogOption', optionIndex: 0, reason: 'SDK' }).catch(() => {});
+            } else {
+                const hit = pickExitGangplank(s.sdk.getState()?.nearbyLocs ?? []);
+                if (hit) {
+                    dispatcher.stage([{ type: 'interactLoc', x: hit.plank.x, z: hit.plank.z, locId: hit.plank.id, optionIndex: hit.opIndex }]);
+                } else {
+                    const plank = s.sdk.findNearbyLoc(/^gangplank$/i);
+                    if (plank && !BOARD_PLANK_IDS.has(plank.id)) {
+                        const op = plank.optionsWithIndex.find(o => /cross/i.test(o.text))?.opIndex ?? 1;
+                        dispatcher.stage([{ type: 'interactLoc', x: plank.x, z: plank.z, locId: plank.id, optionIndex: op }]);
+                    }
+                }
+            }
+            await rt.waitTicks(s, 1);
+        }
+        return readSnapshot(s).level === 0;
     };
 
     const sailBoat = async (
@@ -1637,41 +1800,52 @@ export async function runIronFletchingSpecialist(
         dialogPatterns: readonly RegExp[],
         deckSpot: Tile,
     ): Promise<void> => {
+        if (isOnShipDeck(readSnapshot(s))) {
+            await disembarkShipDeck();
+        }
+        const coinsBefore = countById(readSnapshot(s).inv, OBJ.COINS);
+        if (coinsBefore < 30) {
+            throw Error(`insufficient boat fare (${coinsBefore} < 30 gp) toward ${deckSpot.x},${deckSpot.z}`);
+        }
         await walkSafe(dockSpot, 'boat dock', 3);
         const landed = () => {
             const sn = readSnapshot(s);
             return sn.level === 1 && cheb(sn, deckSpot) <= 8;
         };
         for (let attempt = 0; attempt < 4 && !landed() && !isStopped(); attempt++) {
-            const npc = s.sdk.getState()?.nearbyNpcs.find(n => npcPattern.test(n.name));
-            if (npc) {
-                const op = npc.optionsWithIndex.find(o => /^talk-to$/i.test(o.text))?.opIndex ?? 1;
-                dispatcher.stage([{ type: 'interactNpc', npcIndex: npc.index, optionIndex: op }]);
+            const npc = (s.sdk.getState()?.nearbyNpcs ?? [])
+                .filter(n => npcPattern.test(n.name))
+                .sort((a, b) => Number(a.reachable === false) - Number(b.reachable === false) || a.distance - b.distance)[0];
+            if (!npc) {
+                await rt.waitTicks(s, 2);
+                continue;
             }
+            const op = npc.optionsWithIndex.find(o => /^talk-to$/i.test(o.text))?.opIndex ?? 1;
+            dispatcher.stage([{ type: 'interactNpc', npcIndex: npc.index, optionIndex: op }]);
+            let sawDialog = false;
+            let noDialogTicks = 0;
             for (let t = 0; t < 50 && !landed() && !isStopped(); t++) {
                 const dlg = s.sdk.getDialog();
                 if (dlg?.isOpen && !dlg.isWaiting) {
+                    sawDialog = true;
+                    noDialogTicks = 0;
                     const opt = dlg.options.find(o => dialogPatterns.some(re => re.test(o.text)));
-                    await s.direct({ type: 'clickDialogOption', optionIndex: opt ? opt.index : 0, reason: 'SDK' });
+                    await s.direct({ type: 'clickDialogOption', optionIndex: opt ? opt.index : 0, reason: 'SDK' }).catch(() => {});
+                } else {
+                    noDialogTicks++;
+                    if (noDialogTicks >= (sawDialog ? 12 : 10)) break;
                 }
                 await rt.waitTicks(s, 1);
             }
         }
         if (!landed()) throw Error(`boat crossing failed toward ${deckSpot.x},${deckSpot.z}`);
-        for (let t = 0; t < 15 && readSnapshot(s).level !== 0 && !isStopped(); t++) {
-            const dlg = s.sdk.getDialog();
-            if (dlg?.isOpen && !dlg.isWaiting) {
-                await s.direct({ type: 'clickDialogOption', optionIndex: 0, reason: 'SDK' });
-            } else {
-                const plank = s.sdk.findNearbyLoc(/^gangplank$/i);
-                const op = plank?.optionsWithIndex.find(o => /cross/i.test(o.text))?.opIndex ?? 1;
-                if (plank) dispatcher.stage([{ type: 'interactLoc', x: plank.x, z: plank.z, locId: plank.id, optionIndex: op }]);
-            }
-            await rt.waitTicks(s, 1);
+        if (!(await disembarkShipDeck()) && !isStopped()) {
+            throw Error(`boat disembark failed at ${deckSpot.x},${deckSpot.z}`);
         }
     };
 
     const sailEastToArdougne = async (): Promise<void> => {
+        if (isOnShipDeck(readSnapshot(s))) await disembarkShipDeck();
         const sn = readSnapshot(s);
         if (onEastMainland(sn.x, sn.z)) {
             await sailBoat(SPOTS.PORT_SARIM_SAILORS, /^(seaman|captain tobias)/i, [/^yes please/i], SPOTS.MUSA_DECK);
@@ -1682,6 +1856,7 @@ export async function runIronFletchingSpecialist(
     };
 
     const sailArdougneToPortSarim = async (): Promise<void> => {
+        if (isOnShipDeck(readSnapshot(s))) await disembarkShipDeck();
         const sn = readSnapshot(s);
         if (!onEastMainland(sn.x, sn.z) && !onKaramja(sn.x, sn.z)) {
             await sailBoat(SPOTS.ARDY_BARNABY, /^captain barnaby$/i, [/^yes please/i], SPOTS.BRIMHAVEN_DECK);
@@ -1694,24 +1869,47 @@ export async function runIronFletchingSpecialist(
     const openKeeperShop = async (spot: Tile, npcRe: RegExp, label: string): Promise<boolean> => {
         if (s.sdk.getState()?.shop?.isOpen) return true;
         await walkSafe(spot, label, 3, true);
-        const npc = s.sdk.getState()?.nearbyNpcs.find(n => npcRe.test(n.name));
+        const findKeeper = () => (s.sdk.getState()?.nearbyNpcs ?? [])
+            .filter(n => npcRe.test(n.name))
+            .sort((a, b) => Number(a.reachable === false) - Number(b.reachable === false) || a.distance - b.distance)[0];
+        let npc = findKeeper();
         if (!npc) return false;
+        if (npc.reachable === false) {
+            // tol=0 so walkPath still runs and opens a closed door even when cheb(player, npc) === 1:
+            await walkSafe({ x: npc.x, z: npc.z }, `${label} door`, 0, false);
+            npc = findKeeper();
+            if (!npc) return false;
+        }
         const r = await s.bot.openShop(npc);
-        if (r.success) return true;
-        return rt.waitUntil(s, () => Boolean(s.sdk.getState()?.shop?.isOpen) || isStopped(), { timeoutTicks: 6 });
+        if (r.success && s.sdk.getState()?.shop?.isOpen) return true;
+        await rt.waitUntil(s, () => Boolean(s.sdk.getState()?.shop?.isOpen) || isStopped(), { timeoutTicks: 6 });
+        return Boolean(s.sdk.getState()?.shop?.isOpen);
     };
 
     const executeShopQueue = async (queue: ShopBurstItem[], closeAfter: boolean): Promise<void> => {
+        // When another player is in view, attachIronmanShopGuard may split buys across ticks; never close early mid-split.
+        const otherPlayers = ((s.sdk.getState() as { nearbyPlayers?: unknown[] } | undefined)?.nearbyPlayers?.length ?? 0) > 0;
+        const packClose = closeAfter && !otherPlayers;
         let idx = 0;
         while (idx < queue.length && !isStopped()) {
-            const { packets, consumed } = planShopTickBurst(queue.slice(idx), closeAfter, USER_EVENT_CAP);
+            const { packets, consumed } = planShopTickBurst(queue.slice(idx), packClose, USER_EVENT_CAP);
             idx += consumed;
             dispatcher.stage(packets);
             await rt.waitTicks(s, 1);
+            if (otherPlayers && pendingShopOps.length > 0) {
+                await Promise.allSettled(pendingShopOps.splice(0));
+            }
         }
-        if (closeAfter && s.sdk.getState()?.shop?.isOpen) {
-            dispatcher.stage([{ type: 'closeModal' }]);
+        if (pendingShopOps.length > 0) {
+            await Promise.allSettled(pendingShopOps.splice(0));
+        }
+        if (queue.length > 0 && !isStopped()) {
+            // Let the server process the final flushed tick's buys/sells/closeModal before reading inv or relogging:
             await rt.waitTicks(s, 1);
+        }
+        if (closeAfter && s.sdk.getState()?.shop?.isOpen && !isStopped()) {
+            dispatcher.stage([{ type: 'closeModal' }]);
+            await rt.waitTicks(s, 2);
         }
     };
 
@@ -1732,9 +1930,19 @@ export async function runIronFletchingSpecialist(
             if (sameTickPasses >= 3) await rt.waitTicks(s, 1);
             const activeCfg = ironAxeUnavailable ? { ...cfg, buyIronAxe: false } : cfg;
             const snap = readSnapshot(s);
-            const phase = determinePhase(snap, activeCfg);
+            if (isOnShipDeck(snap)) {
+                await disembarkShipDeck();
+                continue;
+            }
+            const phase = determinePhase(snap, activeCfg, { visit0Done });
             if (phase !== tracedPhase) {
                 tracedPhase = phase;
+                if (phase === 'earn_coins') {
+                    syncMsgMark();
+                    armedStunCheck = false;
+                } else {
+                    armedStunCheck = false;
+                }
                 trace(`phase=${phase} at=${snap.x},${snap.z},${snap.level} tick=${onlineTicksNow()} relogs=${relogs} wait=${offlineWaitTicksTotal} fl=${snap.fletchingLevel} th=${snap.thievingLevel} coins=${countById(snap.inv, OBJ.COINS)}`);
             }
             assertProgressOrThrow(phase, snap);
@@ -1751,6 +1959,7 @@ export async function runIronFletchingSpecialist(
 
             if (phase === 'withdraw_bank') {
                 const items = bankItemsToWithdraw(snap);
+                await ensureFreeSpace(Math.min(4, items.length));
                 const bankSpot = nearestBank(snap);
                 await walkSafe(bankSpot, `${bankSpot.name} bank`, 3);
                 if (!s.sdk.getState()?.bank?.isOpen) {
@@ -1761,7 +1970,12 @@ export async function runIronFletchingSpecialist(
                         if (isStopped()) break;
                         await s.bot.withdrawItem(it.id, it.count).catch(() => {});
                     }
-                    await executeShopQueue([], true);
+                    const closeBank = (s.bot as { closeBank?: () => Promise<unknown> }).closeBank;
+                    if (closeBank) await closeBank.call(s.bot).catch(() => {});
+                    if (s.sdk.getState()?.bank?.isOpen) {
+                        dispatcher.stage([{ type: 'closeModal' }]);
+                        await rt.waitTicks(s, 2);
+                    }
                 } else {
                     await rt.waitTicks(s, 2);
                 }
@@ -1771,6 +1985,7 @@ export async function runIronFletchingSpecialist(
             if (phase === 'lumbridge_prep') {
                 const coins = countById(snap.inv, OBJ.COINS);
                 if (coins < 60 && STARTER_SELL_ITEMS.some(it => countById(snap.inv, it.id) > 0)) {
+                    let soldAtShop = false;
                     if (await openKeeperShop(SPOTS.LUMBRIDGE_GEN_STORE, /^shop (keeper|assistant)$/i, 'Lumbridge Gen Store')) {
                         const invNow = readSnapshot(s).inv;
                         const q: ShopBurstItem[] = [];
@@ -1782,12 +1997,18 @@ export async function runIronFletchingSpecialist(
                             }
                         }
                         await executeShopQueue(q, true);
+                        soldAtShop = q.length > 0;
+                    } else {
+                        await rt.waitTicks(s, 2);
                     }
-                    // Drop remaining useless starter clutter so pack stays light:
-                    const clutter = readSnapshot(s).inv.filter(i => STARTER_DROP_IDS.has(i.id));
-                    for (let i = 0; i < clutter.length; i += USER_EVENT_CAP) {
-                        dispatcher.stage(clutter.slice(i, i + USER_EVENT_CAP).map(it => ({ type: 'dropItem' as const, slot: it.slot })));
-                        await rt.waitTicks(s, 1);
+                    // Drop remaining useless starter clutter only after selling (never destroy sellable runes on open fail):
+                    if (soldAtShop || countById(readSnapshot(s).inv, OBJ.COINS) >= 60) {
+                        const clutter = readSnapshot(s).inv.filter(i => STARTER_DROP_IDS.has(i.id));
+                        for (let i = 0; i < clutter.length; i += USER_EVENT_CAP) {
+                            dispatcher.stage(clutter.slice(i, i + USER_EVENT_CAP).map(it => ({ type: 'dropItem' as const, slot: it.slot })));
+                            await rt.waitTicks(s, 1);
+                        }
+                        if (clutter.length > 0) await rt.waitTicks(s, 1);
                     }
                     continue;
                 }
@@ -1800,20 +2021,29 @@ export async function runIronFletchingSpecialist(
                             await rt.waitTicks(s, 1);
                             continue;
                         }
+                        // No food at low HP: wait for natural HP regeneration instead of dying to a pickpocket stun.
+                        await rt.waitTicks(s, 4);
+                        continue;
                     }
                     await walkSafe(SPOTS.LUMBRIDGE_SPAWN, 'Lumbridge Men', 6);
-                    const man = s.sdk.getState()?.nearbyNpcs
-                        .filter(n => /^(man|woman)$/i.test(n.name) && n.reachable !== false && n.optionsWithIndex.some(o => /^pickpocket$/i.test(o.text)))
-                        .sort((a, b) => a.distance - b.distance)[0];
+                    const men = (s.sdk.getState()?.nearbyNpcs ?? [])
+                        .filter(n => /^(man|woman)$/i.test(n.name) && n.optionsWithIndex.some(o => /^pickpocket$/i.test(o.text)))
+                        .sort((a, b) => a.distance - b.distance);
+                    const man = men.find(n => n.reachable !== false);
                     if (man) {
                         const op = man.optionsWithIndex.find(o => /^pickpocket$/i.test(o.text))!.opIndex;
                         dispatcher.stage([{ type: 'interactNpc', npcIndex: man.index, optionIndex: op }]);
+                        await rt.waitTicks(s, 2);
+                    } else if (men[0]) {
+                        await walkSafe({ x: men[0].x, z: men[0].z }, 'Lumbridge Man door', 0, false);
+                    } else {
+                        await rt.waitTicks(s, 2);
                     }
-                    await rt.waitTicks(s, 2);
                     continue;
                 }
 
                 if (ownedCount(snap, OBJ.KNIFE) === 0) {
+                    await ensureFreeSpace(1);
                     await walkSafe(SPOTS.LUMBRIDGE_KNIFE, 'Lumbridge Knife', 2);
                     const knifeGround = s.sdk.findGroundItem(/^knife$/i);
                     if (knifeGround && knifeGround.distance <= 5) {
@@ -1828,6 +2058,8 @@ export async function runIronFletchingSpecialist(
             if (phase === 'earn_coins') {
                 if (onEastMainland(snap.x, snap.z) || onKaramja(snap.x, snap.z)) {
                     await sailEastToArdougne();
+                    syncMsgMark();
+                    armedStunCheck = false;
                     continue;
                 }
                 const needs = estimateRemainingNeeds(snap, activeCfg);
@@ -1837,9 +2069,15 @@ export async function runIronFletchingSpecialist(
                 const newMsgs = msgs.filter(m => (m.observationId ?? m.tick) > lastMsgMark);
                 for (const m of msgs) lastMsgMark = Math.max(lastMsgMark, m.observationId ?? m.tick);
 
-                // Relog immediately on stun fail message to skip 8t stun & abort before ~damage_self:
-                if (newMsgs.some(m => /you fail to pick|you've been stunned/i.test(m.text)) && shouldRelogForStun(cfg.knightStunRelog, snap.inCombat)) {
-                    await doRelog(0);
+                // Relog immediately on stun fail message after an Ardougne pickpocket to skip 8t stun & abort ~damage_self:
+                if (armedStunCheck && newMsgs.some(m => /you fail to pick|you've been stunned/i.test(m.text)) && shouldRelogForStun(cfg.knightStunRelog, snap.inCombat)) {
+                    armedStunCheck = false;
+                    try {
+                        await doRelog(0);
+                    } catch {
+                        syncMsgMark();
+                        await rt.waitTicks(s, 8);
+                    }
                     continue;
                 }
 
@@ -1857,31 +2095,62 @@ export async function runIronFletchingSpecialist(
 
                 if (act.kind === 'done') continue;
                 if (act.kind === 'eat') {
+                    armedStunCheck = false;
                     dispatcher.stage([{ type: 'useInventoryItem', slot: act.slot, optionIndex: 1 }]);
                     await rt.waitTicks(s, 1);
                     continue;
                 }
                 if (act.kind === 'retreat') {
+                    armedStunCheck = false;
                     await walkSafe({ x: 2653, z: 3284 }, 'combat retreat', 2);
                     await rt.waitTicks(s, 6);
+                    syncMsgMark();
                     continue;
                 }
                 if (act.kind === 'move_west_knight') {
+                    armedStunCheck = false;
                     atWestKnight = true;
+                    westKnightMissingTicks = 0;
                     await walkSafe(SPOTS.ARDY_WEST_KNIGHT, 'West Knight refuge', 2);
                     continue;
                 }
                 if (act.kind === 'steal_bakery') {
+                    armedStunCheck = false;
+                    if (28 - snap.inv.length < 2) await ensureFreeSpace(2);
                     if (rt.stealAtBakerTuck) {
                         // Below 25 the visit is for the level, so food does not end it. From 25 it is for the food.
                         const forLevel = readSnapshot(s).thievingLevel < 25;
-                        await rt.stealAtBakerTuck(s, {
-                            done: () => isStopped() || (forLevel ? readSnapshot(s).thievingLevel >= 25 : countFoodBites(readSnapshot(s).inv) >= act.targetBites),
-                            keep: () => countFoodBites(readSnapshot(s).inv) < act.targetBites,
-                            deadline: s.tick() + 120,
-                            hpLow: () => needsEat(readSnapshot(s).hp, readSnapshot(s).maxHp, 3),
-                            walkTo: (t: Tile) => walkSafe(t, "baker's stall tuck", 0),
-                        });
+                        try {
+                            const r = await rt.stealAtBakerTuck(s, {
+                                done: () => isStopped() || (forLevel ? readSnapshot(s).thievingLevel >= 25 : countFoodBites(readSnapshot(s).inv) >= act.targetBites),
+                                keep: () => {
+                                    const curInv = readSnapshot(s).inv;
+                                    return curInv.length < 24 && countFoodBites(curInv) < act.targetBites;
+                                },
+                                deadline: s.tick() + 120,
+                                hpLow: () => {
+                                    const cur = readSnapshot(s);
+                                    return bestFoodSlot(cur.inv) !== undefined && needsEat(cur.hp, cur.maxHp, 3);
+                                },
+                                eat: async () => {
+                                    const slot = bestFoodSlot(readSnapshot(s).inv);
+                                    if (slot === undefined) return;
+                                    dispatcher.stage([{ type: 'useInventoryItem', slot, optionIndex: 1 }]);
+                                    await rt.waitTicks(s, 2);
+                                },
+                                walkTo: (t: Tile) => walkSafe(t, "baker's stall tuck", 0),
+                            });
+                            syncMsgMark();
+                            if (r?.why === 'combat') {
+                                await walkSafe({ x: 2653, z: 3284 }, 'baker guard retreat', 2);
+                                await rt.waitTicks(s, 6);
+                                syncMsgMark();
+                            }
+                        } catch {
+                            syncMsgMark();
+                            await walkSafe({ x: 2653, z: 3284 }, 'baker tuck recovery', 2);
+                            await rt.waitTicks(s, 4);
+                        }
                     } else {
                         await walkSafe(SPOTS.ARDY_BAKER_TUCK, "baker's stall tuck", 0);
                         const stall = s.sdk.getState()?.nearbyLocs.find(l => /baker'?s stall/i.test(l.name) && l.distance <= 3);
@@ -1894,39 +2163,81 @@ export async function runIronFletchingSpecialist(
                     continue;
                 }
 
-                const anchor = act.tier.name === 'knight' && atWestKnight ? SPOTS.ARDY_WEST_KNIGHT : act.tier.anchor;
-                const npc = (st?.nearbyNpcs ?? [])
-                    .filter(n => act.tier.pattern.test(n.name) && n.reachable !== false && n.optionsWithIndex.some(o => /^pickpocket$/i.test(o.text)))
-                    .sort((a, b) => a.distance - b.distance)[0];
+                if (countById(snap.inv, OBJ.COINS) === 0 && snap.inv.length >= 28) {
+                    await ensureFreeSpace(1);
+                }
+
+                const anchor = act.tier.name === 'knight' && atWestKnight
+                    ? SPOTS.ARDY_WEST_KNIGHT
+                    : act.tier.name === 'man' && !onEastMainland(snap.x, snap.z)
+                        ? SPOTS.ARDY_MEN
+                        : act.tier.anchor;
+                const matchingNpcs = (st?.nearbyNpcs ?? [])
+                    .filter(n => act.tier.pattern.test(n.name) && n.optionsWithIndex.some(o => /^pickpocket$/i.test(o.text)))
+                    .sort((a, b) => a.distance - b.distance);
+                const npc = matchingNpcs.find(n => n.reachable !== false);
                 if (!npc) {
-                    if (act.tier.name === 'knight' && !atWestKnight) marketKnightMissingTicks++;
+                    const blocked = matchingNpcs[0];
+                    if (blocked && cheb(snap, blocked) <= 20) {
+                        // tol=0 so walkPath opens a closed door even when standing 1 tile away from the blocked NPC:
+                        await walkSafe({ x: blocked.x, z: blocked.z }, `thieve ${act.tier.name} door`, 0, false);
+                        continue;
+                    }
+                    if (act.tier.name === 'knight') {
+                        if (!atWestKnight) {
+                            marketKnightMissingTicks++;
+                        } else {
+                            westKnightMissingTicks++;
+                            if (westKnightMissingTicks >= 20) {
+                                atWestKnight = false;
+                                westKnightMissingTicks = 0;
+                                marketKnightMissingTicks = 0;
+                                await walkSafe(SPOTS.ARDY_KNIGHTS, 'return to market knights', 3);
+                                continue;
+                            }
+                        }
+                    }
                     if (cheb(snap, anchor) > 5) await walkSafe(anchor, `thieve ${act.tier.name}`, 3);
                     else await rt.waitTicks(s, 1);
                     continue;
                 }
-                if (act.tier.name === 'knight') marketKnightMissingTicks = 0;
+                if (act.tier.name === 'knight') {
+                    marketKnightMissingTicks = 0;
+                    westKnightMissingTicks = 0;
+                }
                 const op = npc.optionsWithIndex.find(o => /^pickpocket$/i.test(o.text))!.opIndex;
+                armedStunCheck = true;
                 dispatcher.stage([{ type: 'interactNpc', npcIndex: npc.index, optionIndex: op }]);
                 await rt.waitTicks(s, 2);
                 continue;
             }
 
             if (phase === 'buy_axe') {
+                await ensureFreeSpace(1);
                 if (await openKeeperShop(SPOTS.AEMAD_SHOP, /^(aemad|kortan)$/i, "Aemad's Adventuring Supplies")) {
                     const row = s.sdk.getState()?.shop?.shopItems.find(i => i.id === OBJ.IRON_AXE);
                     if (row && isLegalIronmanShopBuy(row.count, AEMAD_IRON_AXE.baseStock)) {
                         await executeShopQueue([{ kind: 'buy', slot: row.slot, itemId: OBJ.IRON_AXE, amount: 1 }], true);
                         // Drop bronze axe if we bought iron axe:
-                        const bronzeSlot = readSnapshot(s).inv.find(i => i.id === OBJ.BRONZE_AXE)?.slot;
-                        if (bronzeSlot !== undefined && countById(readSnapshot(s).inv, OBJ.IRON_AXE) > 0) {
+                        const afterSnap = readSnapshot(s);
+                        const bronzeSlot = afterSnap.inv.find(i => i.id === OBJ.BRONZE_AXE)?.slot;
+                        if (bronzeSlot !== undefined && countById(afterSnap.inv, OBJ.IRON_AXE) > 0) {
                             dispatcher.stage([{ type: 'dropItem', slot: bronzeSlot }]);
-                            await rt.waitTicks(s, 1);
+                            await rt.waitTicks(s, 2);
                         }
                     } else {
                         await executeShopQueue([], true);
-                        // Shelf empty: keep bronze axe and move on without stalling:
-                        ironAxeUnavailable = true;
+                        const hasFallbackAxe = AXE_IDS_BEST_FIRST.some(id => ownedCount(readSnapshot(s), id) > 0);
+                        if (hasFallbackAxe) {
+                            // Shelf empty: keep bronze axe and move on without stalling:
+                            ironAxeUnavailable = true;
+                        } else if (!isStopped()) {
+                            // No axe at all: wait logged out for Aemad's Iron axe to restock:
+                            await doRelog(AEMAD_IRON_AXE.restockTicks);
+                        }
                     }
+                } else {
+                    await rt.waitTicks(s, 2);
                 }
                 continue;
             }
@@ -1936,6 +2247,7 @@ export async function runIronFletchingSpecialist(
                     await sailArdougneToPortSarim();
                     continue;
                 }
+                if (countById(snap.inv, OBJ.FEATHER) === 0) await ensureFreeSpace(1);
                 if (await openKeeperShop(SPOTS.GERRANT, /^gerrant$/i, "Gerrant's Fishy Business")) {
                     const shopItems = s.sdk.getState()?.shop?.shopItems ?? [];
                     const row = shopItems.find(i => i.id === OBJ.FEATHER);
@@ -1948,6 +2260,7 @@ export async function runIronFletchingSpecialist(
                         needFeathers: needsNow.feathersShort,
                         remainingWallMs: remainingWallMs(),
                         targetBatch: cfg.gerrantBatch,
+                        reserveCoins: 60, // preserve Port Sarim -> Musa -> Brimhaven -> Ardougne return boat fare
                     });
                     const q: ShopBurstItem[] = row && plan.buyQty > 0
                         ? shopClickSteps(plan.buyQty).map(amount => ({ kind: 'buy', slot: row.slot, itemId: OBJ.FEATHER, amount }))
@@ -1955,6 +2268,8 @@ export async function runIronFletchingSpecialist(
                     await executeShopQueue(q, true);
                     if (plan.waitAfterTicks > 0 && !isStopped()) {
                         await doRelog(plan.waitAfterTicks);
+                    } else if (plan.buyQty === 0 && !isStopped()) {
+                        await rt.waitTicks(s, 5);
                     }
                 } else {
                     await rt.waitTicks(s, 2);
@@ -1967,6 +2282,7 @@ export async function runIronFletchingSpecialist(
                     await sailEastToArdougne();
                     continue;
                 }
+                await ensureFreeSpace(2);
                 if (await openKeeperShop(SPOTS.HICKTON, /^hickton$/i, "Hickton's Archery Emporium")) {
                     const shopItems = s.sdk.getState()?.shop?.shopItems ?? [];
                     const stockById: Record<number, number> = {};
@@ -1986,9 +2302,11 @@ export async function runIronFletchingSpecialist(
                     const q = buildHicktonShopQueue(plan, snNow.inv, shopItems);
                     await executeShopQueue(q, true);
 
-                    // Attach bought arrowheads right away (5 clicks/tick = 75 arrows/tick!) if not Visit 0 before chop:
-                    if (phase === 'hickton_loop') {
-                        for (let pass = 0; pass < 40 && !isStopped(); pass++) {
+                    if (phase === 'hickton_visit_0') {
+                        visit0Done = true;
+                    } else {
+                        // Attach bought arrowheads right away (5 clicks/tick = 75 arrows/tick!):
+                        for (let pass = 0; pass < 120 && !isStopped(); pass++) {
                             const cur = readSnapshot(s);
                             if (cur.fletchingXp >= cfg.targetXp) break;
                             const { packets } = planArrowAttachBurst(cur.inv, cur.fletchingXp, cfg.targetXp, USER_EVENT_CAP);
@@ -1996,12 +2314,16 @@ export async function runIronFletchingSpecialist(
                             dispatcher.stage(packets);
                             await rt.waitTicks(s, 1);
                         }
-                        if (readSnapshot(s).fletchingXp >= cfg.targetXp) {
+                        const afterAttach = readSnapshot(s);
+                        if (afterAttach.fletchingXp >= cfg.targetXp) {
                             ok = true;
                             break;
                         }
-                        if (plan.waitAfterTicks > 0 && !plan.needMoreCoins && !plan.needMoreHeadless && !isStopped()) {
+                        const headlessLeft = countById(afterAttach.inv, OBJ.HEADLESS_ARROW);
+                        if (plan.waitAfterTicks > 0 && headlessLeft > 0 && !plan.needMoreCoins && !plan.needMoreHeadless && !isStopped()) {
                             await doRelog(plan.waitAfterTicks);
+                        } else if (plan.buys.length === 0 && plan.sells.length === 0 && !plan.needMoreCoins && !plan.needMoreHeadless && !isStopped()) {
+                            await rt.waitTicks(s, 5);
                         }
                     }
                 } else {
@@ -2015,8 +2337,28 @@ export async function runIronFletchingSpecialist(
                     await sailEastToArdougne();
                     continue;
                 }
+                if (ownedCount(snap, OBJ.KNIFE) === 0) {
+                    await ensureFreeSpace(1, { keepLogs: true });
+                    await walkSafe(SPOTS.SEERS_KNIFE, 'Seers Knife', 2, false);
+                    const knifeGround = s.sdk.findGroundItem(/^knife$/i);
+                    if (knifeGround && knifeGround.distance <= 5) {
+                        await s.bot.pickupItem(knifeGround).catch(() => {});
+                    }
+                    await rt.waitTicks(s, 1);
+                    continue;
+                }
+                if (28 - snap.inv.length < 2 && !snap.inv.some(i => i.id === OBJ.LOGS)) {
+                    await ensureFreeSpace(2, { keepLogs: true });
+                    continue;
+                }
                 if (cheb(snap, SPOTS.CATHERBY_TREE_HUB) > 20) {
                     await walkSafe(SPOTS.CATHERBY_TREE_HUB, 'Catherby normal trees', 4, true);
+                    continue;
+                }
+                const dlg = s.sdk.getDialog();
+                if (dlg?.isOpen && !dlg.isWaiting) {
+                    await s.direct({ type: 'clickDialogOption', optionIndex: 0, reason: 'SDK' }).catch(() => {});
+                    await rt.waitTicks(s, 1);
                     continue;
                 }
                 const make1 = rt.componentId('skill_multi3:make1_a');
@@ -2035,12 +2377,57 @@ export async function runIronFletchingSpecialist(
                     await walkSafe(SPOTS.CATHERBY_TREE_HUB, 'Catherby normal trees', 4, true);
                     continue;
                 }
+                if (beat.mode === 'cut_logs') {
+                    // cut_logs.rs2:86 runs weakqueue*(fletch_logs, 2): wait for all logs in batch (or level-up dialog) so
+                    // we do not re-send OpHeldU on tick+1 and clearPendingAction() our own weakqueue.
+                    const startLogs = snap.inv.filter(i => i.id === OBJ.LOGS).length;
+                    const batchCount = beat.packets.some(p => p.type === 'clickComponent' && p.componentId === make5)
+                        ? Math.min(5, startLogs)
+                        : 1;
+                    const sentTick = s.tick();
+                    dispatcher.stage(beat.packets);
+                    await rt.waitUntil(
+                        s,
+                        () => isStopped()
+                            || readSnapshot(s).inv.filter(i => i.id === OBJ.LOGS).length <= startLogs - batchCount
+                            || (s.tick() >= sentTick + 3 && Boolean(s.sdk.getDialog()?.isOpen)),
+                        { timeoutTicks: batchCount * 2 + 5 },
+                    );
+                    const lvlDlg = s.sdk.getDialog();
+                    if (lvlDlg?.isOpen && !lvlDlg.isWaiting) {
+                        await s.direct({ type: 'clickDialogOption', optionIndex: 0, reason: 'SDK' }).catch(() => {});
+                        await rt.waitTicks(s, 1);
+                    }
+                    continue;
+                }
+                if (beat.mode === 'plain_chop' && picked) {
+                    const startLogs = snap.inv.filter(i => i.id === OBJ.LOGS).length;
+                    dispatcher.stage(beat.packets);
+                    await rt.waitUntil(
+                        s,
+                        () => {
+                            if (isStopped()) return true;
+                            const cur = readSnapshot(s);
+                            const curLogs = cur.inv.filter(i => i.id === OBJ.LOGS).length;
+                            if (curLogs > startLogs) return true;
+                            if (curLogs > 0 && cheb(cur, picked.tree) <= 4) return true;
+                            const locs = s.sdk.getState()?.nearbyLocs ?? [];
+                            return !locs.some(l => l.x === picked.tree.x && l.z === picked.tree.z && l.id === picked.tree.id);
+                        },
+                        { timeoutTicks: Math.min(16, Math.max(8, picked.dist + 8)) },
+                    );
+                    continue;
+                }
                 if (beat.packets.length > 0) dispatcher.stage(beat.packets);
                 await rt.waitTicks(s, beat.mode === 'reset_chop' ? 3 : 1);
                 continue;
             }
 
             if (phase === 'fletch_held') {
+                if (snap.inv.length >= 28) {
+                    await ensureFreeSpace(1);
+                    continue;
+                }
                 const needs = estimateRemainingNeeds(snap, activeCfg);
                 if (needs.shaftsShort === 0 && !onEastMainland(snap.x, snap.z) && !onKaramja(snap.x, snap.z) && cheb(snap, SPOTS.HICKTON) > 10) {
                     await walkSafe(SPOTS.HICKTON, 'walk to Hickton while weaving', 3, true);
