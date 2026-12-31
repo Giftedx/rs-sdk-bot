@@ -21,7 +21,7 @@ import { accountServer } from '../packages/core/src/quest-complete';
 import { followWorldRoster } from '../packages/core/src/roster-feed';
 import { censusExclude } from '../packages/core/src/site-census';
 import { ownedAccounts } from '../packages/core/src/tradeguard';
-import { isLiveWorld, LIVE_SERVER } from '../packages/core/src/websocket-proxy';
+import { isLiveWorld } from '../packages/core/src/websocket-proxy';
 import { rechargePrayerNearest } from '../packages/core/src/altar';
 import { PRAYER_ALTARS } from '../packages/core/src/altar-catalog';
 import { getWorld } from '../packages/core/src/bot';
@@ -230,8 +230,10 @@ function writeDone(account: string, done: readonly string[]): void {
 let feedWatch: WildWatch | undefined, fledAt = 90;
 /** A player of another owner who can attack us in the Wilderness, now or after the next steps to the north, or who comes to the course or to the way there. */
 function lineWatch(account: string): (s: Session) => Danger | null {
-    const server = accountServer(account), ours = new Set([...fleetNames(), ...ownedAccounts(server ?? LIVE_SERVER)].map(n => n.toLowerCase()));
-    if (isLiveWorld(server)) feedWatch = new WildWatch(censusExclude({ site: 'wild-laps', account, owned: [...ours] }), followWorldRoster);
+    const server = accountServer(account), live = isLiveWorld(server);
+    // On a practice world each bot of the world is an owned account, the hunter of a case too.
+    const ours = new Set([...fleetNames(), ...(live ? ownedAccounts(server!) : [])].map(n => n.toLowerCase()));
+    if (live) feedWatch = new WildWatch(censusExclude({ site: 'wild-laps', account, owned: [...ours] }), followWorldRoster);
     let last = 0;
     return s => {
         const state = s.sdk.getState(), at = state?.player;
