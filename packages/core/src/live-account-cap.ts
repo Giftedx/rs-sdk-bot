@@ -8,10 +8,14 @@
 //
 // A session renews its slot file while it lives, and a lost connection leaves the file. The place then stays with the
 // account for SLOT_MS, every other login counts it, and the account logs in again without a wait for the feed: its
-// character stands alone in the game and is hit. A confirmed logout gives the place back at once.
+// character stands alone in the game and is hit. A logout of a planned relog (relogSession) leaves the file in the same way,
+// so no login takes the place of an account that comes back. Any other confirmed logout gives the place back at once.
 //
 // The text of a slot names the login that wrote it. When a second login takes an account over, the first session can
 // neither renew nor free the slot of the second one.
+//
+// A run on the Iron Man boards does not end at a full fleet: logged-out time costs it nothing. Its login waits and keeps its
+// slot, so every new login counts it and the next free place is its own. Of two that wait, the first one ignores the second.
 //
 // The slot files are local to one machine. Two machines that log in within the same few seconds do not see each other's
 // slots, so give a second side with accounts of its own a fixed share of the cap before it runs.
@@ -20,6 +24,7 @@ import { join } from 'node:path';
 import { playerNameForms } from '../../../vendor/rs-sdk/sdk/action-quantity';
 import { PROTECTED_IRONMAN_ACCOUNTS } from './ironman-accounts';
 import { liveRoot } from './practice-paths';
+import { isAccountRelogPending } from './relog-chain';
 import { readWorldRoster } from './roster-feed';
 import { tradePartners } from './tradeguard';
 import { gameDialAddress, LIVE_SERVER } from './websocket-proxy';
@@ -32,7 +37,10 @@ const FEED_MS = 6_000;
 const RENEW_MS = 30_000;
 // A reconnect trusts its slot for a little less than another login keeps it, so no prune can cross the renewal.
 const KEPT_MS = SLOT_MS - 10_000;
+/** How long the login of an Iron Man run waits for a free place, and how often it counts again. */
+const WAIT_MS = 15 * 60_000, WAIT_STEP_MS = 5_000;
 const ONLINE = 'online';
+const WAITING = 'wait';
 /** The start of the text while a reconnect that kept its place is on its way. */
 const RETURNING = `${ONLINE} again`;
 let logins = 0;
@@ -85,6 +93,14 @@ function slotText(slot: string): string | null {
     }
 }
 
+/** The slots that a login which waits since `since` need not count: those of the logins that began to wait after it. */
+function waitsAfter(dir: string, pending: readonly string[], name: string, since: number): Set<string> {
+    return new Set(pending.filter(file => {
+        const [word, at] = (slotText(join(dir, file)) ?? '').split(' ');
+        return word === WAITING && file !== key(name) && (Number(at) > since || (Number(at) === since && file > key(name)));
+    }));
+}
+
 /** What the login of a taken place became: its session, or nothing when it failed. */
 export type SettlePlace = (session?: { ended: Promise<{ reason: string }> }) => void;
 
@@ -93,17 +109,18 @@ export type SettlePlace = (session?: { ended: Promise<{ reason: string }> }) => 
  * session, or with nothing when the login failed. An account that lost its connection keeps its place: its login goes
  * on at once, and the count beside it is only a log line. When that login fails, the slot gets its former age back, so
  * failed logins do not make the place last longer. A feed that does not answer lets the login go on, with a log line:
- * `maxBots` still holds the swarm.
+ * `maxBots` still holds the swarm. An Iron Man run waits up to `waitMs` for a place before it throws.
  */
 export async function takeLiveAccountPlace(name: string, deps: {
     owned?: ReadonlySet<string>; dir?: string; cap?: number; now?: () => number; online?: () => Promise<string[]>; log?: (line: string) => void; renewMs?: number;
+    waitMs?: number; sleep?: (ms: number) => Promise<unknown>;
 } = {}): Promise<SettlePlace> {
     const dir = deps.dir ?? join(liveRoot(), 'login-slots'), slot = join(dir, key(name)), log = deps.log ?? console.log;
     const now = deps.now ?? Date.now, cap = deps.cap ?? LIVE_ACCOUNT_CAP;
     const readOnline = deps.online ?? (async () => (await readWorldRoster(FEED_MS)).map(row => row[1]));
     const noCount = (error: unknown) => log(`LIVE_ACCOUNT_CAP no count for ${name}: ${error instanceof Error ? error.message : error}`);
-    const id = `${process.pid}-${++logins}`, entering = `login ${id}`, playing = `${ONLINE} ${id}`, returning = `${RETURNING} ${id}`;
-    const mine = (text: string | null) => text === entering || text === playing || text === returning;
+    const id = `${process.pid}-${++logins}`, entering = `login ${id}`, since = now(), waiting = `${WAITING} ${since} ${id}`, playing = `${ONLINE} ${id}`, returning = `${RETURNING} ${id}`;
+    const mine = (text: string | null) => text === entering || text === waiting || text === playing || text === returning;
     const free = () => { if (mine(slotText(slot))) rmSync(slot, { force: true }); };
     // A slot file that Windows locks for a moment must not end a live session or stop a reconnect.
     const quiet = (work: () => void) => { try { work(); } catch (error) { log(`LIVE_ACCOUNT_CAP slot of ${name}: ${error instanceof Error ? error.message : error}`); } };
@@ -127,7 +144,7 @@ export async function takeLiveAccountPlace(name: string, deps: {
         renew();
         const timer = setInterval(renew, deps.renewMs ?? RENEW_MS);
         timer.unref();
-        void session.ended.then(({ reason }) => { clearInterval(timer); if (reason === 'logged-out') quiet(free); else renew(); });
+        void session.ended.then(({ reason }) => { clearInterval(timer); if (reason === 'logged-out' && !isAccountRelogPending(name)) quiet(free); else renew(); });
     };
     if (kept) {
         quiet(() => writeFileSync(slot, returning));
@@ -139,10 +156,26 @@ export async function takeLiveAccountPlace(name: string, deps: {
     }
     mkdirSync(dir, { recursive: true });
     writeFileSync(slot, entering);
-    let online: string[];
-    try { online = await readOnline(); } catch (error) { noCount(error); return settle; }
-    const refusal = liveAccountCapRefusal(name, online, pendingLogins(dir, now()), deps.owned ?? fleetAccounts(), cap);
-    if (!refusal) return settle;
+    const waitMs = deps.waitMs ?? (PROTECTED_IRONMAN_ACCOUNTS.has(key(name)) ? WAIT_MS : 0), sleep = deps.sleep ?? ((ms: number) => Bun.sleep(ms));
+    const owned = deps.owned ?? fleetAccounts();
+    let refusal: string | null = null;
+    for (let looks = 0; ; looks++) {
+        let online: string[];
+        try { online = await readOnline(); } catch (error) { noCount(error); return settle; }
+        const pending = pendingLogins(dir, now()), after = looks ? waitsAfter(dir, pending, name, since) : new Set<string>();
+        refusal = liveAccountCapRefusal(name, online, pending.filter(file => !after.has(file)), owned, cap);
+        if (!refusal) {
+            if (looks) { writeFileSync(slot, entering); log(`LIVE_ACCOUNT_CAP ${name} has a place after ${now() - since} ms`); }
+            return settle;
+        }
+        if (now() - since >= waitMs) break;
+        // A second session of this account holds the slot now, so this login ends.
+        const text = slotText(slot);
+        if (text !== null && !mine(text)) break;
+        writeFileSync(slot, waiting);
+        if (looks % 12 === 0) log(`LIVE_ACCOUNT_CAP ${name} waits logged out for a place: ${refusal}`);
+        await sleep(WAIT_STEP_MS);
+    }
     free();
     throw Error(`LIVE_ACCOUNT_CAP: ${refusal}`);
 }
