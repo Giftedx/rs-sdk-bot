@@ -1318,14 +1318,15 @@ try {
     };
     // Bench: extra:waterfall-spiders (12 seeds or more: the altar trip comes in about 1 play of 10).
     // The rat is away for more than 50 ticks in 11 of 100 plays and for more than 150 in 3 (its walk on the hall map), and half of the
-    // plays with no rat pay for the altar trip of 310 ticks.
-    const QUIET_RAT_WAIT = 150;
+    // plays with no rat paid for the altar trip of 310 ticks. The skeleton now covers the way back, so a play without the rat has the
+    // points for one spider, and a longer wait costs more than it saves.
+    const QUIET_RAT_WAIT = 75;
     // Any attack is a shield. A blocked hit of a rat that walks behind the player often names no attacker.
     const hitSince = (from: number) => (): number => Math.max(-1, ...((st()?.combatEvents ?? []) as any[])
         .filter(e => e.type === 'damage_taken' && e.sourceType === 'npc' && e.tick >= from).map(e => e.tick));
     const attackRat = (rat: any): Promise<unknown> => s.direct({ type: 'interactNpc', npcIndex: rat.index, optionIndex: rat.optionsWithIndex?.find((o: any) => /^attack$/i.test(o.text))?.opIndex ?? 2, reason: 'SDK' });
     /** Goes a tile at a time while the rat is beside the player, up to the tile where the run starts, or until its last hit wears off. */
-    const leadRat = async (label: string, target: number, to: { x: number; z: number }, next: (x: number, z: number) => { x: number; z: number }, lastHit: () => number, done?: () => boolean): Promise<void> => {
+    const leadRat = async (label: string, target: number, to: { x: number; z: number }, next: (x: number, z: number) => { x: number; z: number }, lastHit: () => number, done?: () => boolean, slack = 1): Promise<void> => {
         const from = s.tick();
         let still = 0, was = '', behind = 0, held = 0;
         for (let i = 0; i < 40 && !died; i++) {
@@ -1337,7 +1338,7 @@ try {
             if (done?.() || (!done && drainTick > from) || age >= (there ? 5 : 7) || (there && age <= 1) || prayerPoints() < WATERFALL_CROSS_PRAYER) break;
             const rat: any = (st()?.nearbyNpcs ?? []).find((n: any) => n.index === target);
             const gap = rat ? Math.max(Math.abs((rat.tileX ?? rat.x) - me.worldX), Math.abs((rat.tileZ ?? rat.z) - me.worldZ)) : 0;
-            behind = gap > 1 ? behind + 1 : 0;
+            behind = gap > slack ? behind + 1 : 0;
             if (behind) held++;
             // A spider on its tile can hold it for good: 40 ticks of steps to and fro took 5 points and brought it no nearer.
             if (held > 12) break;
@@ -1347,9 +1348,9 @@ try {
                 await waitTicks(s, 1);
                 continue;
             }
-            still = was === `${me.worldX},${me.worldZ}` && gap <= 1 ? still + 1 : 0;
+            still = was === `${me.worldX},${me.worldZ}` && gap <= slack ? still + 1 : 0;
             was = `${me.worldX},${me.worldZ}`;
-            if (gap <= 1 && !there) {
+            if (gap <= slack && !there) {
                 const goal = next(me.worldX, me.worldZ), dx = Math.sign(goal.x - me.worldX), dz = Math.sign(goal.z - me.worldZ);
                 // A corner can shut the slanted step.
                 const [sx, sz] = still < 2 || !dx || !dz ? [dx, dz] : still % 2 ? [dx, 0] : [0, dz];
@@ -1545,10 +1546,19 @@ try {
     // does. It follows for 11 tiles from its place. So the account walks to the hall with it, and runs to the door on a fresh hit.
     if (!inRoom && QUIET && !MIGHTY && canPfm() && near(2589, 9887, 3)) {
         const from = s.tick(), hit = hitSince(from - 6), points = prayerPoints();
-        const beside = (): any => (st()?.nearbyNpcs ?? []).filter((n: any) => /^skeleton$/i.test(n.name) && near(n.tileX ?? n.x, n.tileZ ?? n.z, 1))[0];
-        while (s.tick() - from < 5 && !died && (hit() < 0 || !beside())) { await guard('skeleton shield'); await waitTicks(s, 1); }
-        const skeleton = beside();
-        if (skeleton && hit() >= 0) await leadRat('hall from the east', skeleton.index, { x: 2579, z: 9876 }, crateWayStep, hit);
+        const skeletons = (): any[] => (st()?.nearbyNpcs ?? []).filter((n: any) => /^skeleton$/i.test(n.name) && (n.tileZ ?? n.z) >= 9879 && (n.tileX ?? n.x) >= 2584)
+            .map((n: any) => ({ index: n.index, x: n.tileX ?? n.x, z: n.tileZ ?? n.z })).sort((a: any, b: any) => gapTo(a) - gapTo(b));
+        const gapTo = (n: { x: number; z: number }): number => Math.max(Math.abs(n.x - pos()!.worldX), Math.abs(n.z - pos()!.worldZ));
+        // It attacks a player one tile away, so the account goes to the nearest one when none has come.
+        let skeleton = skeletons()[0];
+        while (s.tick() - from < 10 && !died && skeleton && (hit() < 0 || gapTo(skeleton) > 1)) {
+            await guard('skeleton shield');
+            if (gapTo(skeleton) > 1) await s.direct({ type: 'walkTo', x: skeleton.x, z: skeleton.z, running: true, reason: 'SDK' });
+            await waitTicks(s, 1);
+            skeleton = skeletons()[0];
+        }
+        // It walks a tile a tick, and each hit costs it one: two tiles behind it still comes up for the next hit in time.
+        if (skeleton && hit() >= 0) await leadRat('hall from the east', skeleton.index, { x: 2579, z: 9876 }, crateWayStep, hit, undefined, 2);
         console.log(`WATERFALL_SKELETON_LEAD ${skeleton ? 'led' : 'none'} ticks=${s.tick() - from} hit=${hit() - from} points=${points}->${prayerPoints()} at=${pos()?.worldX},${pos()?.worldZ} hp=${hp()}`);
     }
     if (!inRoom && QUIET) await quietRun('double door', ...approachDoor, () => reserveLow() || drainedFar());

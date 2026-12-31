@@ -403,7 +403,7 @@ test('without WATERFALL_QUIET=1 the falls are played as before, and with it by t
     expect(shield).toContain('s.tick() - from < RAT_WAIT');
     expect(shield).not.toContain('QUIET');
     expect(src.slice(src.indexOf('const quietShield = async'))).toContain('s.tick() - start < QUIET_RAT_WAIT');
-    expect(src).toContain('const QUIET_RAT_WAIT = 150;');
+    expect(src).toContain('const QUIET_RAT_WAIT = 75;');
     // The level pages: the old player opens the raised door with one step.
     expect(off.js).not.toContain('LOC.raisedDoor),');
     expect(src).toContain('QUIET && i < 24 && inBox(...WATERFALL_RAISED_ROOM)');
