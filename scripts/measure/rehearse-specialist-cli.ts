@@ -729,7 +729,7 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = withSecondNa
         suppliers: slayerSuppliers,
         defaultSeed: 9,
         planTicks: SLAYER_PLAN_TICKS,
-        planSource: 'mean of 11 hosted runs, 5 of fighter:specialist-slayer and 6 of rehearse-specialist-cli: 55401-65875t (<=78645t vs #1 80250t)',
+        planSource: 'mean of 6 hosted rehearsals, seeds 7 to 12 of runs 52952185376 and 52952185314: 58217, 63141, 63612, 56965, 66503, 66841t (<=78645t vs #1 80250t)',
         targetCap: 78_645,
     },
     {

@@ -102,8 +102,8 @@ export const DUEL_DEFENCE_ENV = { ...DUEL_ENV, WEAPON_ID: '4151', CAP: '7500' } 
 export const SLAYER_MELEE_ENV = { ...DUEL_DEFENCE_ENV, SWING_TARGET: '60', MELEE_KIT: 'slayer' } as const;
 /** The settings of the whole Slayer run. The melee leg gets its own CAP back (scripts/slayer-specialist.ts childOf). */
 export const SLAYER_RUN_ENV = { ...SLAYER_MELEE_ENV, CAP: '150000', SLAYER_PLAN_AHEAD: '1' } as const;
-/** The mean of the 11 hosted runs with Prayer potions, 55,401 to 65,875 ticks. The tasks that the masters give make the difference. */
-export const SLAYER_PLAN_TICKS = 60_705;
+/** The mean of the six hosted rehearsals of seeds 7 to 12, 56,965 to 66,841 ticks. The tasks that the masters give make the difference. */
+export const SLAYER_PLAN_TICKS = 62_547;
 /** The kit slayer-run of packages/workers/src/logistics/specialist-supply.ts. */
 const SLAYER_SPECIALIST_SUPPLIES: readonly SpecialistSupplyItem[] = ([
     [385, 'Shark', 123], [536, 'Dragon bones', 301], [554, 'Fire rune', 250], [555, 'Water rune', 280], [556, 'Air rune', 1_400], [557, 'Earth rune', 350],
