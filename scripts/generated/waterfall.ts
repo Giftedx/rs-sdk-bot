@@ -1465,7 +1465,7 @@ try {
     if (!inRoom && drainedFar() && !reserveLow()) {
         const from = s.tick(), hit = hitSince(from), me = { x: pos()!.worldX, z: pos()!.worldZ };
         const spider: any = (st()?.nearbyNpcs ?? []).filter((n: any) => /^shadow spider$/i.test(n.name)).sort((a: any, b: any) => a.distance - b.distance)[0];
-        if (spider) await leadRat('double door', spider.index, { x: 2570, z: 9875 }, (x, z) => x > 2583 && z > 9877 ? { x: 2584, z: z - 1 } : { x: x - 1, z: x > 2577 ? 9876 : 9875 }, () => Math.max(hit(), from), () => hit() > from + 1);
+        if (spider) await leadRat('double door', spider.index, { x: 2570, z: 9875 }, (x, z) => x > 2583 && z > 9877 ? { x: 2584, z: z - 1 } : { x: x - 1, z: x <= 2577 ? 9875 : z <= 9874 ? 9874 : 9876 }, () => Math.max(hit(), from), () => hit() > from + 1);
         console.log(`WATERFALL_SPIDER_LEAD ticks=${s.tick() - from} hit=${hit() - from} from=${me.x},${me.z} at=${pos()?.worldX},${pos()?.worldZ} points=${prayerPoints()} hp=${hp()}`);
         await quietRun('double door', ...approachDoor, reserveLow);
     }
