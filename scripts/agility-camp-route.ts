@@ -282,10 +282,15 @@ export async function runCampRoute(s: Session, crew: CampCrew, tools: Tools, cap
         await mineIn();
         await toCaveGuard();
         step('run to the cave guard');
+        let lastPage: number | null = null;
         await act('cave guard', { talk: true,
             send: () => { const n = caveGuard(); if (n) void q.talkTo(n); }, plan: PLAN.caveGuard,
             pats: [/mine in a different area/i, /you're quite right sir/i, /understand each other perfectly/i],
-            ok: () => /get some pineapples around here/i.test(page()) || q.sawText(/winks at you knowingly/i),
+            ok: () => {
+                // The continue on the last page sets the stage and opens a choice. A hit in that tick closes it unseen.
+                if (/i'm sure you get my meaning/i.test(page())) lastPage ??= s.tick();
+                return lastPage !== null && s.tick() > lastPage;
+            },
         });
         await mineOut();
         await gateOut();
@@ -344,6 +349,7 @@ export async function runCampRoute(s: Session, crew: CampCrew, tools: Tools, cap
         if (!q.has(ID.dart)) await q.fail('no dart');
         step('dart');
         await act('tent out', { send: () => { drop([ID.hammer, ID.bar, ID.vial], 3); opLoc({ id: 2700, x: 3169, z: 3046 }, 1); }, ok: () => me().z <= 3045, wait: 4 });
+        await toShabim();
         await act('shabim dart', { send: () => { const n = q.npc(SHABIM); if (n) void q.useOnNpc(ID.dart, n); }, mash: true, ok: () => q.has(ID.pineapple), wait: 5 });
         q.milestone(16);
 
