@@ -3,7 +3,7 @@
 // 2. Port Sarim: the tutorial runes pay for the fly rod, the flour and two ships. The tar and the flour, warmed on the last
 //    fire, are the swamp paste that Sea Slug takes.
 // 3. A knife lies on the way through Karamja. Sea Slug gives 179,375 Fishing XP: level 74, which opens the Fishing Guild.
-// 4. A harpoon lies in the guild. Its tuna and swordfish pay for the feathers in the guild shop.
+// 4. The harpoon of Port Sarim, or the one that lies in the guild, catches tuna and swordfish, which pay for the feathers in the guild shop.
 // 5. Fly fishing with the knife reset at the river beside the guild, one roll each 3 ticks, to 99.
 // Usage: bun scripts/iron-fishing-specialist.ts <account>   Env: CAP (default 4600 ticks)
 import { existsSync } from 'node:fs';
@@ -31,7 +31,8 @@ const ID = {
     rod: 309, feather: 314, harpoon: 311, bread: 2309, net: 303, rawTuna: 359, rawSwordfish: 371, pot: 1931,
 } as const;
 const RUNES = [556, 558, 555, 557, 559] as const;
-const TAR = { x: 3164, z: 3187 };
+/** The tar piles nearest to the way from the trees to the road; the next one serves when another player took one. */
+const TARS = [{ x: 3164, z: 3187 }, { x: 3171, z: 3191 }, { x: 3171, z: 3177 }, { x: 3164, z: 3169 }, { x: 3179, z: 3190 }];
 const ROAD_LOGS = { x: 3089, z: 3266 };
 /** From the swamp to the road logs, clear of the jail guards and the dark wizards of Draynor, who attack a new account. */
 const NORTH_ROAD = [{ x: 3150, z: 3240, tol: 3 }, { x: 3140, z: 3263, tol: 2 }, { x: 3128, z: 3264, tol: 3 }, { x: 3104, z: 3262, tol: 2 }, { x: ROAD_LOGS.x, z: ROAD_LOGS.z, tol: 1 }];
@@ -83,9 +84,9 @@ export async function runIronFishing(s: Session, stop: () => boolean, cap: numbe
         if (!r.ok) throw Error(`${what}: ${r.detail ?? r.reason}`);
     };
     const via = (points: readonly { x: number; z: number; tol: number }[]) => walkWaypointsSafe(s, points.map(p => [p.x, p.z, p.tol] as [number, number, number]), stop);
-    const take = async (id: number, at: { x: number; z: number }, need = true) => {
+    const take = async (id: number, at: { x: number; z: number }, need = true, waitFor = 12) => {
         const before = held(id);
-        for (let i = 0; i < 12 && held(id) <= before; i++) {
+        for (let i = 0; i < waitFor && held(id) <= before; i++) {
             live();
             const g = (s.sdk.getState()?.groundItems ?? []).find((o: { id: number; x: number; z: number }) => o.id === id && Math.abs(o.x - at.x) <= 2 && Math.abs(o.z - at.z) <= 2);
             if (!g) { if (!need && i > 1) return false; await waitTicks(s, 1); continue; }
@@ -156,8 +157,12 @@ export async function runIronFishing(s: Session, stop: () => boolean, cap: numbe
     for (let n = 1; n < BURN_LOGS; n++) if (!await light()) throw Error(`log ${n} did not burn`);
     mark('burned');
     // The last log to burn lights the fire of the paste in Port Sarim.
-    await go(TAR, 'swamp tar');
-    await take(ID.tar, TAR);
+    for (const at of [...TARS, ...TARS]) {
+        if (held(ID.tar)) break;
+        await go(at, 'swamp tar');
+        await take(ID.tar, at, false);
+    }
+    if (!held(ID.tar)) throw Error('no swamp tar');
     mark('tar');
 
     // 2. Port Sarim.
@@ -176,6 +181,8 @@ export async function runIronFishing(s: Session, stop: () => boolean, cap: numbe
     await openShopNpc(s, /^gerrant$/i, 'Gerrant');
     await sell([ID.net]);
     await buy(ID.rod, 1, 'fly rod');
+    // A harpoon of 5 coins saves the walk to the one that lies in the guild. The two ships and the flour take the rest.
+    if (held(ID.coins) >= 2 * DRAYNOR_ENTRY.fare + 15 && (shelf(ID.harpoon)?.count ?? 0) > 0) await buy(ID.harpoon, 1, 'harpoon');
     await s.direct({ type: 'closeShop', reason: 'SDK' });
     await go(WYDIN, 'Wydin');
     await openShopNpc(s, /^wydin$/i, 'Wydin');
@@ -212,7 +219,8 @@ export async function runIronFishing(s: Session, stop: () => boolean, cap: numbe
     await via([DRAYNOR_ENTRY.dock]);
     await ship(/^(seaman|captain tobias)/i, [/^yes please/i], DRAYNOR_ENTRY.musaDeck, 'Karamja');
     await go(KNIFE_SPAWN, 'knife');
-    await take(ID.knife, KNIFE_SPAWN);
+    // Another player can hold the knife: it comes back, and no other knife is nearer.
+    await take(ID.knife, KNIFE_SPAWN, true, 200);
     mark('knife');
     if (held(ID.coins) < DRAYNOR_ENTRY.fare) {
         for (const at of BRIMHAVEN_COINS) {
@@ -232,9 +240,11 @@ export async function runIronFishing(s: Session, stop: () => boolean, cap: numbe
     // 4. Feathers from the harpoon catch.
     const keep = new Set<number>([ID.coins, ID.knife, ID.logs, ID.rod, ID.feather, ID.harpoon]);
     await dropAll(keep);
-    await go(HARPOON_SPAWN, 'guild harpoon');
-    await take(ID.harpoon, HARPOON_SPAWN);
-    mark('harpoon');
+    if (!held(ID.harpoon)) {
+        await go(HARPOON_SPAWN, 'guild harpoon');
+        await take(ID.harpoon, HARPOON_SPAWN, true, 200);
+        mark('harpoon');
+    }
     const driver = createFishingDriver(s, stop);
     const fish = [ID.rawSwordfish, ID.rawTuna];
     const left = () => cap - (s.tick() - t0);
