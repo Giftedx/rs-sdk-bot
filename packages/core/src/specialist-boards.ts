@@ -35,9 +35,9 @@ export const SPECIALIST_BOARDS: Readonly<Record<string, {name:string; category:n
     // The same board again, with casts while it walks.
     haggismage: {name:'Magic', category:7},
     haggismining: {name:'Mining', category:15},
+    // The board of morningwood again, at the oaks with a helper that throws knives.
     haggiswood: {name:'Woodcutting', category:9},
     haggisherb: {name:'Herblore', category:16},
-    // The board of morningwood again, at the oaks with a helper that throws knives.
     haggissmith: {name:'Smithing', category:14},
 };
 
