@@ -190,9 +190,10 @@ export const COMPANION_STALL_TICKS = '3000';
 /** The Slayer run opens with the Defence leg of the duels, so it takes the same tanks. */
 const swingBoardOf = (board: string): string => (board.toLowerCase() === 'slayer' ? 'defence' : board.toLowerCase());
 
-/** The two tanks of the Ranged leg of the Maxed run come after the altars, about tick 2,600. */
+/** In the Maxed run the holder and the two tanks wait for the end of the altars. With the breaks of the runners that is
+ *  7,300 to 7,800 ticks in practice, and the login of the specialist can come up to 1,500 ticks after theirs. */
 export const isMaxed = (board: string): boolean => board.toLowerCase() === 'overall';
-const MAXED_STALL_TICKS = '6000';
+const MAXED_STALL_TICKS = '12000';
 export const stallTicksOf = (board: string): string => (isMaxed(board) ? MAXED_STALL_TICKS : COMPANION_STALL_TICKS);
 
 /** The place of the normal swings of a rehearsed environment, or null for a route with no such swings. */
