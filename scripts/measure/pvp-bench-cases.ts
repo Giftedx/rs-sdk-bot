@@ -5,6 +5,7 @@ import type { SaveConfig } from '../../packages/practice/src/presets';
 import { CLONE_NAMES, cloneProfileName, cloneSpec, pooledProfile, type CloneMode, type CloneName } from '../../packages/workers/src/pvp/pk-gang-clone';
 import { KITS } from '../../packages/planner/src/pk-kits';
 import { itemId } from '../../packages/core/src/pk-kits/model';
+import { DUEL_BUILDS, DUEL_PRAY } from '../../packages/workers/src/pvp/duel-book';
 import { ARMY_TARGET_KIT, armyPlanKits } from '../../packages/core/src/pk-kits/kits';
 import type { BenchCase } from './bench-case-types';
 import { kitItems, kitSkills, kitVarps, ok } from './bench-case-helpers';
@@ -103,9 +104,10 @@ const DUEL_OPTIONS: Readonly<Record<string, object>> = {
 const MELEE = { rotation: ['melee'] }, MAGIC = { rotation: ['magic'] }, BOW = { rotation: ['ranged'] };
 const longbow = (below: number) => ({ specReserve: 0, spec: { kit: [itemId('magic_longbow')], bar: 'combat_bow:specbar', cost: 350, below, style: 'ranged' } });
 const whipSpec = { spec: { kit: [itemId('abyssal_whip')], bar: 'combat_whip:specbar', cost: 500, below: 0.65, style: 'melee' } };
-const PRAY = { mainStyle: 10, mainShare: 0.6 };
+const PRAY = DUEL_PRAY;
 /** name -> [kit, fight options] of a whole duel build. */
-const DUEL_BUILDS: Readonly<Record<string, readonly [string, object]>> = {
+const BOOK = Object.fromEntries(DUEL_BUILDS.map(b => [b.name, b]));
+const SPAR_BUILDS: Readonly<Record<string, readonly [string, object]>> = {
   same: ['duel-verac-food', {}], 'verac-melee': ['duel-verac-food', MELEE], 'verac-nospec': ['duel-verac-food-nospec', MELEE], 'verac-recoil': ['duel-verac-recoil', MELEE],
   'verac-longbow': ['duel-verac-longbow', { ...MELEE, ...longbow(0.65) }], 'verac-longbow-any': ['duel-verac-longbow', { ...MELEE, ...longbow(1) }],
   'verac-maul-60': ['duel-verac-maul', { ...MELEE, maulFollow: 0.6, spec: undefined }], 'verac-maul-75': ['duel-verac-maul', { ...MELEE, maulFollow: 0.75, spec: undefined }],
@@ -440,6 +442,15 @@ export function buildPvpCases(sparEngine: Record<string, string>): BenchCase[] {
       jobFiles: { '.practice/sim/aio-bench/jobs/{bot}-pvp-plan.json': { cap: 60, hpFloor: 10, steps: [{ kind: 'tank' }] } } },
     sparCase('pvp:spar', sparFixture(3094), sparFixture(3096)),
     duelCase('pvp:duel', 'duel-plate', 3),
+    // The book: the account has the gear of every build in its bank and must bring the one that beats what the partner wears.
+    ...([['robes', 'ice', 'bow'], ['hide', 'bow', 'verac'], ['set', 'verac', 'ice'], ['plate', 'whip', 'verac']] as const).map(([armour, partner, answer]): BenchCase => {
+      const c = duelCase(`extra:duel-book-${armour}`, 'duel-plate-food', 4, [], BOOK[partner]!.kit), all = new Map<number, number>();
+      for (const [name, b] of Object.entries(BOOK)) for (const i of [...kitItems(b.kit).equipment, ...kitItems(b.kit).inventory]) if (name && i.id !== 391) all.set(i.id, Math.max(all.get(i.id) ?? 0, i.count));
+      for (const i of c.presetConfig!.bank!) all.set(i.id, Math.max(all.get(i.id) ?? 0, i.count));
+      return { ...c, presetConfig: { ...c.presetConfig!, varps: { ...c.presetConfig!.varps, 439: 1 }, bank: [...all].map(([id, count]) => ({ id, count })) },
+        scriptArgs: c.scriptArgs!.map(a => a.startsWith('DUEL_KIT=') ? 'DUEL_KIT=book' : a.startsWith('DUEL_PARTNER_KIT=') ? `DUEL_PARTNER_KIT=${partner}` : a),
+        pass: s => ok(s) && new RegExp(`builds=\\w+(,${answer}){3} `).test(s) };
+    }),
     duelCase('extra:duel-10', 'duel-plate', 10, ['DUEL_CUT=1']),
     // Kit against kit in the arena, with the boosts from the bank, and the same with the sides changed.
     ...['duel-plate', 'duel-plate-pots', 'duel-plate-vamb', 'duel-plate-nostaff'].flatMap(kit => [
@@ -1009,7 +1020,7 @@ export function buildPvpCases(sparEngine: Record<string, string>): BenchCase[] {
       Array.from({ length: 8 }, (_, i) => ((i >> 1) % 2 ? [theirKit, 'duel-verac-food'] : ['duel-verac-food', theirKit]) as [string, string]),
       ['SPAR_A=champion', 'SPAR_B=champion', 'SPAR_SWAP=1', `SPAR_A_OPTS=${JSON.stringify(o)}`, `SPAR_B_OPTS=${JSON.stringify(theirs)}`]))),
     // Whole builds, the kit with its own turns, against the strongest rivals. Every side prays by the rival's main weapon (mainStyle).
-    ...Object.entries(DUEL_RIVALS).flatMap(([rival, [theirKit, theirs]]) => Object.entries(DUEL_BUILDS).map(([name, [kit, o]]) => sparMatrix(`extra:spar-duelopt-build-${name}-vs-${rival}-x8`,
+    ...Object.entries(DUEL_RIVALS).flatMap(([rival, [theirKit, theirs]]) => Object.entries(SPAR_BUILDS).map(([name, [kit, o]]) => sparMatrix(`extra:spar-duelopt-build-${name}-vs-${rival}-x8`,
       Array.from({ length: 8 }, (_, i) => ((i >> 1) % 2 ? [theirKit, kit] : [kit, theirKit]) as [string, string]),
       ['SPAR_A=champion', 'SPAR_B=champion', 'SPAR_SWAP=1', `SPAR_A_OPTS=${JSON.stringify({ ...PRAY, ...o })}`, `SPAR_B_OPTS=${JSON.stringify({ ...PRAY, ...theirs })}`]))),
     // One fight option changed for the duel kit, on both kits the same, and against the plate. The sides change (SPAR_SWAP).

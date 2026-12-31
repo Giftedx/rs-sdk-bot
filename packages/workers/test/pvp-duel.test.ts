@@ -3,6 +3,8 @@ import { itemId } from '../../core/src/pk-kits/model';
 import { objPackIds } from '../../core/src/obj-pack';
 import { CHAMPION_PROFILE, duelGearLost, duelNeeds, duelPlan, readDuelProfile, readDuelScreen } from '../src/pvp/duel';
 import { arenaOptions, DUEL_OPTIONS_VARP, DUEL_UI, duelEnd, duelRefusal, duelScore, inReturnArea, NOTHING_STAKED, pitMiddle } from '../src/pvp/duel-rules';
+import { kitItems } from '../../core/src/pk-kits/kits';
+import { armourOf, chooseBuild, DUEL_BUILDS } from '../src/pvp/duel-book';
 import { mainStyleOf } from '../src/pvp/pk-read';
 import { bestFood, fightPlayer, heldKit, meleeWeaponDelay, type FightOptions } from '../src/pvp/fight';
 
@@ -159,4 +161,23 @@ test('a fake switch of one tick does not hide the main weapon of a rival', () =>
     expect(mainStyleOf(fake, 10)).toBe('melee');
     expect(mainStyleOf(fake.slice(1), 10)).toBeNull();
     expect(mainStyleOf(['melee', 'melee', 'ranged', 'ranged', 'melee', 'melee', 'ranged', 'ranged', 'melee', 'ranged'], 10)).toBeNull();
+});
+
+const wornBy = (kit: string) => kitItems(kit).equipment.map(e => e.id);
+test('the armour of a rival names what it is weak to', () => {
+    expect(armourOf(wornBy('duel-ahrim-ice'))).toBe('robes');
+    expect(armourOf(wornBy('duel-hide-bow'))).toBe('hide');
+    expect(armourOf(wornBy('duel-verac-food'))).toBe('set');
+    expect(armourOf(wornBy('duel-plate-food'))).toBe('plate');
+    expect(armourOf([])).toBeNull();
+});
+
+test('the book brings the best build that the account owns, and ancient spells only with the ancient book', () => {
+    const all = new Set(DUEL_BUILDS.flatMap(b => [...kitItems(b.kit).equipment, ...kitItems(b.kit).inventory]).map(i => i.id));
+    expect((['robes', 'hide', 'set', 'plate'] as const).map(a => chooseBuild(a, all, true)?.name)).toEqual(['bow', 'verac', 'ice', 'verac']);
+    expect(chooseBuild('set', all, false)?.name).toBe('sara');
+    const noFlail = new Set([...all].filter(id => id !== itemId('barrows_verac_weapon')));
+    expect(chooseBuild('hide', noFlail, true)?.name).toBe('whip');
+    expect(chooseBuild('hide', new Set([...noFlail, objPackIds().get('barrows_verac_weapon_25')!]), true)?.name).toBe('verac');
+    expect(chooseBuild('robes', new Set(), true)).toBeNull();
 });

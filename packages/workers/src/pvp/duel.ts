@@ -1,11 +1,12 @@
 // Duel Arena: one account fights one named player again and again, with no stake.
 // Each round: refit at the bank chest, drink the boost potions there (a duel keeps a boost), read the fight options,
 // challenge, check both duel screens, fight, write one record. A stake or a duel rule on a screen ends the run.
-// The fight options are a JSON file that is read before each duel, so a change needs no restart and no release:
-//   .practice/duel/<account>.json    {"label":"v2","options":{"eatAt":55}}   (added to scripts/pk-champion.json)
+// The fight options come from the build and from a JSON file that is read before each duel, so a change needs no restart and no release:
+//   .practice/duel/<account>.json    {"label":"v2","options":{"eatAt":55}}   (added to the options of the build)
 // The records go to .practice/duel/<account>.ndjson, one line for each duel.
 // Usage: bun scripts/aio-pvp.ts <account> duel <rival> [duels, default 10] [KEY=value ...]
-//   DUEL_KIT=<kit>        the kit (packages/core/src/pk-kits/kits.ts), default duel-verac-food
+//   DUEL_KIT=<name>       a build of duel-book.ts, a kit (packages/core/src/pk-kits/kits.ts), or `book` (the default): before
+//                         each duel, the build that beats the armour that the rival wears
 //   DUEL_WAIT=<ticks>     how long the account waits for the rival's challenge or answer, default 1500
 //   DUEL_PARTNER=1        practice: the rival is an own account of this process, and it runs the same loop
 //   DUEL_PARTNER_KIT=<kit>  practice: the kit of the partner, default DUEL_KIT
@@ -20,18 +21,21 @@ import { leaveBank, openBankOrChest, type ChestBankSession } from '../../../core
 import { isGameText } from '../../../core/src/game-messages';
 import { kitItems, kitOf, kitOptions, kitSwitches } from '../../../core/src/pk-kits/kits';
 import { itemId } from '../../../core/src/pk-kits/model';
-import { wearForms } from '../../../core/src/obj-pack';
+import { objPack, wearForms } from '../../../core/src/obj-pack';
 import { PLANNED_WAIT_MAX_TICKS } from '../../../core/src/planned-wait';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { declarePlannedWait } from '../../../core/src/status';
 import { isStopFilePresent } from '../stop';
 import { CHALLENGE_OP, DUEL_OPTIONS_VARP, DUEL_POST, DUEL_UI, duelEnd, duelRefusal, duelScore, inReturnArea, pitMiddle, type DuelScreen, type DuelVerdict } from './duel-rules';
-import { fightPlayer, ITEMS, nextTick, type FightResult } from './fight';
+import { armourOf, canBring, chooseBuild, DUEL_BUILDS, type DuelArmour, type DuelBuild } from './duel-book';
+import { fightPlayer, ITEMS, nextTick, observePlayer, type FightResult } from './fight';
 import { countRoll, sparOptions, type Rolls } from './pk-spar';
 import { REPO_ROOT } from './types';
 
 const FOODS = ['mantaray', 'seaturtle', 'shark'] as const;
 const VIAL = 229;
+/** The varp of the open spellbook: 1 is the ancient one. */
+const ANCIENT_BOOK = 439;
 /** Doses of a potion, fullest first (fight.ts ITEMS has them in that order). */
 const BOOSTS: readonly { name: string; skill?: string; ids: readonly number[] }[] = [
     { name: 'super strength', skill: 'Strength', ids: ITEMS.superStrength },
@@ -96,6 +100,11 @@ export function duelGearLost(plan: DuelPlan, had: ReadonlySet<number>, pack: rea
     return [...new Set(gear)].filter(id => { const forms = wearForms(id); return forms.some(f => had.has(f)) && !countAny(pack, forms) && !countAny(worn, forms); });
 }
 
+/** The build that a DUEL_KIT value names; null is the book. */
+export function buildOf(name: string): DuelBuild | null {
+    return name === 'book' ? null : DUEL_BUILDS.find(b => b.name === name) ?? (duelPlan(name), { name, kit: name, options: {} });
+}
+
 export type DuelProfile = { label: string; json: string };
 export const CHAMPION_PROFILE: DuelProfile = { label: 'champion', json: '{}' };
 /** The fight options for the next duel. A missing file is the champion; a broken file keeps the last good profile. */
@@ -111,7 +120,10 @@ export function readDuelProfile(text: string | null, last: DuelProfile, check: (
 }
 
 export type DuelRecord = {
-    at: string; account: string; rival: string; kit: string; profile: string; verdict: DuelVerdict; score: number;
+    at: string; account: string; rival: string; build: string; kit: string;
+    /** What the rival wore when the fight began. */
+    rivalArmour: DuelArmour | null; rivalWorn: string[];
+    profile: string; verdict: DuelVerdict; score: number;
     ticks: number; dealt: number; taken: number; eaten: number; specs: number; freezes: number; attacks: FightResult['attacks'];
     /** Attacks of the rival that this client saw, and how many met the right protect prayer. */
     rolls: Rolls;
@@ -123,7 +135,10 @@ export type DuelRecord = {
 };
 export type DuelRun = { records: DuelRecord[]; stop: string | null };
 export type DuelConfig = {
-    rival: string; duels: number; kit: string; waitTicks: number; dir: string;
+    rival: string; duels: number;
+    /** The one build to use, or null for the book. */
+    build: DuelBuild | null;
+    waitTicks: number; dir: string;
     log: (line: string) => void; halt: () => boolean;
     /** Called at the first tick of each fight. */
     onFight?: (duel: number) => void;
@@ -180,15 +195,42 @@ async function openChest(s: Session): Promise<string | null> {
     return opened.success ? null : `bank not open: ${opened.message ?? 'no reason'}`;
 }
 
-/** Drinks the boosts from the bank and fills the pack. Returns why the account cannot fight, or null. */
-async function refit(s: Session, plan: DuelPlan, log: (line: string) => void): Promise<string | null> {
+const rivalWorn = (s: Session, rival: string): number[] => {
+    const p = s.sdk.getState()?.nearbyPlayers.find(x => nameKey(x.name) === nameKey(rival));
+    return (p ? observePlayer(s.client, p.index)?.worn ?? [] : []).filter((id): id is number => id !== undefined && id >= 0);
+};
+/** Changes the worn gear to the kit's, with the bank open at the start and at the end. */
+async function changeGear(s: Session, plan: DuelPlan): Promise<string | null> {
+    const bankS = s as unknown as BankFastSession, state = () => s.sdk.getState()!;
+    const missing = plan.worn.filter(w => !countAny(state().equipment, wearForms(w.id)));
+    const spare = state().equipment.filter(e => e.slot !== 13 && !plan.worn.some(w => w.slot === e.slot));
+    if (!missing.length && !spare.length) return null;
+    const stay = new Set(missing.flatMap(w => wearForms(w.id)));
+    const away = [...new Set(state().inventory.map(i => i.id))].filter(id => !stay.has(id));
+    if (away.length) await depositAllFast(bankS, away.map(id => ({ id })) as never);
+    const need = duelNeeds({ worn: missing, carried: [], food: 0, foods: [] }, state().inventory, [], state().bank?.items ?? []);
+    if (need.length) await withdrawManyFast(bankS, need);
+    await leaveBank(s as never);
+    await wearKit(s, plan);
+    for (const e of (s.sdk.getState()?.equipment ?? []).filter(e => e.slot !== 13 && !plan.worn.some(w => w.slot === e.slot))) void s.sdk.sendUseEquipmentItem(e.slot, 1);
+    await waitTicks(s, 1);
+    return openChest(s);
+}
+
+/** Drinks the boosts from the bank, wears the chosen kit and fills the pack. Returns the build, or why the account cannot fight. */
+async function refit(s: Session, last: DuelPlan | null, choose: (held: ReadonlySet<number>, ancient: boolean) => DuelBuild | null, log: (line: string) => void): Promise<DuelBuild | string> {
     const bankS = s as unknown as BankFastSession;
     if (modalOf(s) !== -1) { void s.sdk.sendCloseModal(); await waitTicks(s, 1); }
-    await wearKit(s, plan);
+    if (last) await wearKit(s, last);
     let shut = await openChest(s);
     if (shut) return shut;
     const state = () => s.sdk.getState()!;
     const bank = () => state().bank?.items ?? [];
+    const build = choose(new Set([...bank(), ...state().inventory, ...state().equipment].map(i => i.id)), viewOf(s).var?.[ANCIENT_BOOK] === 1);
+    if (!build) return 'no build of the book is complete in the bank';
+    const plan = duelPlan(build.kit);
+    shut = await changeGear(s, plan);
+    if (shut) return shut;
     const low = (b: (typeof BOOSTS)[number]) => { const k = state().skills.find(x => x.name === b.skill); return !b.skill || !k || k.level < k.baseLevel + 3; };
     // The emptiest potion first, so the bank keeps no pile of single doses.
     const drinks = BOOSTS.filter(low).flatMap(b => { const id = [...b.ids].reverse().find(i => countOf(bank(), i) > 0); return id === undefined ? [] : [{ ...b, id }]; });
@@ -218,7 +260,7 @@ async function refit(s: Session, plan: DuelPlan, log: (line: string) => void): P
     if (food < Math.ceil(plan.food / 2)) return `only ${food} food for a duel`;
     const bare = plan.worn.filter(w => w.slot !== 12 && !countAny(state().equipment, wearForms(w.id)));
     if (bare.length) log(`DUEL not worn: ${bare.map(b => b.id).join(',')}`);
-    return null;
+    return build;
 }
 
 /** Challenges the rival and accepts both screens. Returns null when the server took the duel, else the reason to stop. */
@@ -256,8 +298,11 @@ async function agree(s: Session, cfg: DuelConfig): Promise<string | null> {
     }
 }
 
+/** The options of one fight: the champion, then the build, then the profile file. */
+const duelOptions = (build: DuelBuild, json: string) => sparOptions('champion', JSON.stringify({ ...build.options, ...JSON.parse(json) as object }), kitSwitches(build.kit), FIGHT_CAP, kitOptions(build.kit));
+
 /** Waits for "FIGHT!", fights to the end of the duel and returns to the challenge area. */
-async function fightDuel(s: Session, cfg: DuelConfig, profile: DuelProfile, duel: number): Promise<(Omit<DuelRecord, 'gap' | 'refit'> & { from: number; to: number }) | string> {
+async function fightDuel(s: Session, cfg: DuelConfig, build: DuelBuild, profile: DuelProfile, duel: number): Promise<(Omit<DuelRecord, 'gap' | 'refit'> & { from: number; to: number }) | string> {
     const agreed = s.tick();
     let walkAt = 0;
     /** Walks to the middle of the pit while the rival is out of view. Returns true when the rival is in view. */
@@ -269,7 +314,7 @@ async function fightDuel(s: Session, cfg: DuelConfig, profile: DuelProfile, duel
     };
     // The countdown is 8 ticks after the jump into the arena (duel_arena_start.rs2). A missed text starts the fight late, not never.
     if (!await waitUntil(s, () => { meet(); return /^fight!$/i.test(viewOf(s).localPlayer?.chatMessage ?? ''); }, { timeoutTicks: 14 })) cfg.log(`DUEL no "FIGHT!" seen by tick ${s.tick() - agreed}`);
-    const from = s.tick(), rolls: Rolls = { n: 0, met: 0 };
+    const from = s.tick(), rolls: Rolls = { n: 0, met: 0 }, theirs = rivalWorn(s, cfg.rival);
     let verdict: DuelVerdict | undefined, seen = 0, taken = 0, hp = s.sdk.getState()?.player?.hp ?? 0;
     cfg.onFight?.(duel);
     const off = s.onTick(() => {
@@ -294,7 +339,7 @@ async function fightDuel(s: Session, cfg: DuelConfig, profile: DuelProfile, duel
     try {
         while (!verdict && s.tick() - from < FIGHT_CAP + 50) {
             if (!meet()) { if (!await nextTick(s)) return 'session ended'; continue; }
-            const options = sparOptions('champion', profile.json, kitSwitches(cfg.kit), FIGHT_CAP, kitOptions(cfg.kit));
+            const options = duelOptions(build, profile.json);
             const r = await fightPlayer(s, cfg.rival, { ...options, arena: true, stop: () => verdict !== undefined, log: cfg.log });
             sum.dealt += r.dealt; sum.eaten += r.eaten; sum.specs += r.specs; sum.freezes += r.freezes;
             for (const style of ['magic', 'ranged', 'melee'] as const) sum.attacks[style] += r.attacks[style];
@@ -308,30 +353,36 @@ async function fightDuel(s: Session, cfg: DuelConfig, profile: DuelProfile, duel
     const to = s.tick();
     if (!verdict) return 'the duel did not end';
     if (!await waitUntil(s, st => inReturnArea({ x: st.player.worldX, z: st.player.worldZ }) && st.player.hp > 0, { timeoutTicks: 20 })) return `not back in the challenge area after a ${verdict}`;
-    return { at: new Date().toISOString(), account: s.name, rival: cfg.rival, kit: cfg.kit, profile: profile.label, verdict, score: duelScore(verdict, sum.dealt, taken), ticks: to - from, taken, rolls, foodLeft, ...sum, from, to };
+    return { at: new Date().toISOString(), account: s.name, rival: cfg.rival, build: build.name, kit: build.kit, rivalArmour: armourOf(theirs), rivalWorn: theirs.map(id => objPack().get(id) ?? String(id)), profile: profile.label, verdict, score: duelScore(verdict, sum.dealt, taken), ticks: to - from, taken, rolls, foodLeft, ...sum, from, to };
 }
 
 /** Fights up to `cfg.duels` duels. The reason for an early end is in `stop`. */
 export async function runDuels(s: Session, cfg: DuelConfig): Promise<DuelRun> {
-    const plan = duelPlan(cfg.kit), records: DuelRecord[] = [], file = join(cfg.dir, `${s.name.toLowerCase()}.json`);
-    let profile = CHAMPION_PROFILE, lastEnd: number | null = null;
+    const records: DuelRecord[] = [], file = join(cfg.dir, `${s.name.toLowerCase()}.json`);
+    let profile = CHAMPION_PROFILE, lastEnd: number | null = null, plan: DuelPlan | null = null, seen: DuelArmour | null = null;
     const done = (stop: string | null): DuelRun => ({ records, stop });
     while (records.length < cfg.duels) {
         if (cfg.halt()) return done('stop requested');
-        const refitFrom = s.tick(), short = await refit(s, plan, cfg.log), refitTicks = s.tick() - refitFrom;
-        if (short) return done(short);
+        // What the rival wears now; out of view, what it wore in the last duel.
+        const look = () => { seen = armourOf(rivalWorn(s, cfg.rival)) ?? seen; return seen; };
+        const refitFrom = s.tick();
+        const build = await refit(s, plan, (held, ancient) => cfg.build ? (canBring(cfg.build, held, ancient) || !cfg.build.options.rotation ? cfg.build : null) : chooseBuild(look(), held, ancient), cfg.log);
+        const refitTicks = s.tick() - refitFrom;
+        if (typeof build === 'string') return done(build);
+        plan = duelPlan(build.kit);
+        cfg.log(`DUEL build ${build.name} against ${seen ?? 'unknown armour'}`);
         let text: string | null = null;
         try { text = readFileSync(file, 'utf8'); } catch { /* no file: the champion */ }
-        const read = readDuelProfile(text, profile, json => sparOptions('champion', json, kitSwitches(cfg.kit), FIGHT_CAP, kitOptions(cfg.kit)));
+        const read = readDuelProfile(text, profile, json => duelOptions(build, json));
         if (read.error) cfg.log(`DUEL profile ${file} not used (${read.error}): the last good one stays`);
         profile = read.profile;
         const st = s.sdk.getState()!, had = new Set([...st.inventory, ...st.equipment].map(i => i.id));
         const refused = await agree(s, cfg);
         if (refused) return done(refused);
-        const fought = await fightDuel(s, cfg, profile, records.length + 1);
+        const fought = await fightDuel(s, cfg, build, profile, records.length + 1);
         if (typeof fought === 'string') return done(fought);
         const { from, to, ...row } = fought, record: DuelRecord = { ...row, gap: lastEnd === null ? null : from - lastEnd, refit: refitTicks };
-        lastEnd = to;
+        lastEnd = to; seen = record.rivalArmour ?? seen;
         records.push(record);
         cfg.log(`DUEL ${JSON.stringify(record)}`);
         mkdirSync(cfg.dir, { recursive: true });
@@ -346,10 +397,10 @@ export async function runDuels(s: Session, cfg: DuelConfig): Promise<DuelRun> {
 export async function runDuelCli(argv: readonly string[], env: Record<string, string | undefined> = process.env): Promise<number> {
     const [account, rival, count] = argv;
     if (!account || !rival) { console.log('RESULT fail usage: bun scripts/aio-pvp.ts <account> duel <rival> [duels] [DUEL_KIT=kit]'); return 2; }
-    const duels = Number(count ?? 10), kit = env.DUEL_KIT ?? 'duel-verac-food', waitFor = Number(env.DUEL_WAIT ?? 1500);
+    const duels = Number(count ?? 10), kit = env.DUEL_KIT ?? 'book', waitFor = Number(env.DUEL_WAIT ?? 1500);
     if (!Number.isSafeInteger(duels) || duels < 1 || !Number.isSafeInteger(waitFor) || waitFor < 1) { console.log('RESULT fail duel: the duels and DUEL_WAIT must be whole numbers from 1'); return 2; }
     const partnerKit = env.DUEL_PARTNER_KIT ?? kit;
-    duelPlan(kit); duelPlan(partnerKit);
+    const build = buildOf(kit), partnerBuild = buildOf(partnerKit);
     const { openBot, finish } = await import('../../../core/src/bot');
     let halted: string | undefined;
     // A lost duel is part of the plan: the account plays on, and it writes no death alert.
@@ -362,18 +413,18 @@ export async function runDuelCli(argv: readonly string[], env: Record<string, st
     });
     const s = await open(account), partner = env.DUEL_PARTNER === '1' ? await open(rival, cut) : null;
     const config = (me: Session, against: string): DuelConfig => ({
-        rival: against, duels, kit, waitTicks: waitFor, dir: env.DUEL_DIR ?? join(REPO_ROOT, '.practice', 'duel'),
+        rival: against, duels, build, waitTicks: waitFor, dir: env.DUEL_DIR ?? join(REPO_ROOT, '.practice', 'duel'),
         log: line => console.log(partner ? `[${me.name}] ${line}` : line), halt: () => halted !== undefined || isStopFilePresent(me.name),
     });
     const [run, other] = await Promise.all([
         runDuels(s, config(s, rival)),
-        partner ? runDuels(partner, { ...config(partner, account), kit: partnerKit, ...(cut ? { onFight: duel => { if (duel === duels) cutSession(partner); } } : {}) }) : null,
+        partner ? runDuels(partner, { ...config(partner, account), build: partnerBuild, ...(cut ? { onFight: duel => { if (duel === duels) cutSession(partner); } } : {}) }) : null,
     ]);
     const { records, stop } = run, wins = records.filter(r => r.verdict === 'win').length, losses = records.filter(r => r.verdict === 'loss').length;
     const gaps = records.flatMap(r => r.gap ?? []).sort((a, b) => a - b);
     const otherOk = !other || other.stop === null || cut && other.records.length >= duels - 1;
     const ok = stop === null && records.length === duels && otherOk;
-    await finish(partner && !cut ? [s, partner] : [s], ok, `duels=${records.length} of=${duels} wins=${wins} losses=${losses} draws=${records.length - wins - losses} kit=${kit} `
+    await finish(partner && !cut ? [s, partner] : [s], ok, `duels=${records.length} of=${duels} wins=${wins} losses=${losses} draws=${records.length - wins - losses} kit=${kit} builds=${records.map(r => r.build).join(',')} `
         + `gapMedian=${gaps[gaps.length >> 1] ?? 'none'} gapMax=${gaps.at(-1) ?? 'none'} score=${records.length ? Math.round(records.reduce((n, r) => n + r.score, 0) / records.length) : 'none'} `
         + `nets=${records.map(r => ((r.dealt - r.taken) * 100 / Math.max(1, r.ticks)).toFixed(1)).join(',')}`
         + `${stop ? ` stop=${JSON.stringify(stop)}` : ''}${other?.stop ? ` partnerStop=${JSON.stringify(other.stop)}` : ''}`);
