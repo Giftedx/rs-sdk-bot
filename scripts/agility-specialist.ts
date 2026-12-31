@@ -268,7 +268,7 @@ export function nextWildernessProgress(progress: number, stepName: string): numb
 export function startedWildernessObstacle(name: string, p: { worldX: number; worldZ: number }): boolean {
     switch (name) {
         case 'pipe': return p.worldX === 3004 && p.worldZ >= 3940 && p.worldZ <= 3950;
-        case 'ropeswing': return p.worldX === 3005 && p.worldZ >= 3954 && p.worldZ <= 3958;
+        case 'ropeswing': return p.worldX === 3005 && p.worldZ >= 3953 && p.worldZ <= 3958;
         case 'stones': return p.worldZ === 3960 && p.worldX >= 2996 && p.worldX <= 3001;
         case 'log': return p.worldZ === 3945 && p.worldX >= 2994 && p.worldX <= 3000;
         case 'rocks': return p.worldX >= 2993 && p.worldX <= 2995 && p.worldZ >= 3933 && p.worldZ <= 3936;
@@ -1819,7 +1819,7 @@ async function runWildernessCourseTo99(s: Session, cfg: AgilityRouteConfig, stop
     const PIT = { id: 1755, x: 3005, z: 10363 };
     const LOG_IDX = 3;
     let i = 0, prog = 0, laps = 0, fails = 0, preClicks = 0, closes = 0, energyMin = 100;
-    let stepXp = skillXp(s, 'Agility'), lastPos = '', still = 0, inPit = false, pitClicked = false, preBlock = -1, sentTick = -1;
+    let stepXp = skillXp(s, 'Agility'), lastPos = '', still = 0, inPit = false, pitClicked = false, preBlock = -1, sentTick = -1, ropeBack = false;
     let lastPotTick = -10;
     const allowWeave = process.env.AGI_WEAVE !== '0';
     const alchIds = process.env.AGI_ALCH_IDS ? process.env.AGI_ALCH_IDS.split(',').map(Number).filter(n => Number.isSafeInteger(n) && n > 0) : undefined;
@@ -1864,7 +1864,7 @@ async function runWildernessCourseTo99(s: Session, cfg: AgilityRouteConfig, stop
         const me = posOf(s);
         // The swing starts at once only from its start tile, and the pipe only from the tile south of it.
         const start = step.name === 'ropeswing' ? { x: 3005, z: 3953 } : { x: 3004, z: 3937 };
-        if (me && me.worldZ < 9000 && (step.name === 'ropeswing' ? me.worldZ <= 3953 && cheb(me, start) > 0
+        if (me && me.worldZ < 9000 && (step.name === 'ropeswing' ? (me.worldZ <= 3953 || ropeBack) && cheb(me, start) > 0
             : step.name === 'pipe' && cfg.alignPipe && !(me.worldZ <= 3937 && me.worldX <= 3004 && cheb(me, start) <= 2))) {
             sentTick = s.tick();
             if (s.sdk.getState()?.dialog?.isOpen) { send({ type: 'closeModal', reason: 'SDK' }); closes++; }
@@ -1903,10 +1903,9 @@ async function runWildernessCourseTo99(s: Session, cfg: AgilityRouteConfig, stop
             }
         };
 
-        // A drink holds the player for 3 ticks, but a walk that started before it goes on. So the walk to the pipe comes first.
+        // A drink stops the player for 3 ticks, but not a walk that already runs. So the loop drinks on the way to the pipe.
         const startLap = async () => {
             await clickStep(WILDERNESS_STEPS[0]!);
-            await sipAgilityPot();
             await maintainEnergy(s, 78);
             await syncPrayer(0);
             await maybeEat();
@@ -1935,6 +1934,7 @@ async function runWildernessCourseTo99(s: Session, cfg: AgilityRouteConfig, stop
                 failSeen = 0;
                 fails++;
                 trace(s, `fail ${WILDERNESS_STEPS[i]!.name}`);
+                ropeBack = i === 1;
                 preBlock = s.tick();
             }
 
@@ -1945,6 +1945,7 @@ async function runWildernessCourseTo99(s: Session, cfg: AgilityRouteConfig, stop
                 if (skillLvl(s, 'Agility') >= 99) break;
                 if (gained >= 4989 * 2.2) laps++;
                 prog = nextWildernessProgress(prog, WILDERNESS_STEPS[i]!.name);
+                ropeBack = false;
                 i = (i + 1) % WILDERNESS_STEPS.length;
                 weave.needsReclick = false;
                 if (i === 0) {
@@ -1988,12 +1989,15 @@ async function runWildernessCourseTo99(s: Session, cfg: AgilityRouteConfig, stop
                 continue;
             }
             if (preBlock >= 0 && moved && s.tick() > preBlock + 1) preBlock = -1;
-            if ((still >= 1 || (inPit && moved)) && (inPit || (i === 1 && p.worldZ >= 3955))) {
+            if ((still >= 1 || (inPit && moved)) && (inPit || (i === 1 && p.worldZ >= 3955 && !ropeBack))) {
                 const wasInPit = inPit;
                 inPit = false;
                 pitClicked = false;
                 let nextI = resumeStep('wilderness', p as any);
                 if (wasInPit && WILDERNESS_STEPS[nextI]?.name === 'stones') nextI = LOG_IDX;
+                // The ladder ends north of the swing, and a path of 11 tiles goes round the pit to its start tile. Without the
+                // swing the lap gives no bonus.
+                if (wasInPit && ropeBack) nextI = 1;
                 i = nextI;
                 stepXp = skillXp(s, 'Agility');
                 await syncPrayer(i);
@@ -2005,7 +2009,7 @@ async function runWildernessCourseTo99(s: Session, cfg: AgilityRouteConfig, stop
 
             // V2 wilderness pre-click: stay silent mid-obstacle so current crosses uninterrupted and PrayerGuard avoids
             // false interactLoc holds, then pre-click next obstacle once on finishing tiles once reachable.
-            if (preBlock < 0 && startedWildernessObstacle(step.name, p)) {
+            if (preBlock < 0 && startedWildernessObstacle(step.name, p) && !(i === 1 && p.worldZ === 3953)) {
                 const nextIdx = (i + 1) % WILDERNESS_STEPS.length;
                 // The server drops an input while the obstacle holds the player, so send it on each of its last ticks.
                 if (canPreClickNextObstacle(step.name, p) && sentTick !== s.tick()) {
@@ -2019,7 +2023,8 @@ async function runWildernessCourseTo99(s: Session, cfg: AgilityRouteConfig, stop
                 continue;
             }
 
-            if ((i === 0 && cfg.alignPipe && p.worldZ <= 3937) || (i === 1 && p.worldZ <= 3953)) {
+            if (i === 0 && moved && p.worldZ <= 3936 && p.worldX <= 3001) await sipAgilityPot();
+            if ((i === 0 && cfg.alignPipe && p.worldZ <= 3937) || (i === 1 && (p.worldZ <= 3953 || ropeBack))) {
                 const near = i === 0 ? cheb(p, { x: 3004, z: 3937 }) <= 2 : cheb(p, { x: 3005, z: 3953 }) === 0;
                 if (near || still >= 1) await clickStep(step);
                 continue;
