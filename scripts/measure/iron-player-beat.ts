@@ -1,5 +1,5 @@
 // Iron ore at the hobgoblin mine in the Wilderness (level 31) with a helper player that sets the roll of each second rock beside a tile.
-// Usage: bun scripts/measure/iron-player-beat.ts <runner> <helper>   Env: ORES, CAP (ticks), HITS=0 (knife only), BEAT_TRACE=<ticks>.
+// Usage: bun scripts/measure/iron-player-beat.ts <runner> <helper>   [ORES=n] [CAP=ticks] [HITS=0] [BEAT_TRACE=ticks]. HITS=0: knife only.
 // The rule and the planner are in packages/workers/src/gather/iron-beat.ts.
 import { finish } from '../../packages/core/src/bot';
 import type { Session } from '../../packages/core/src/inprocess';
@@ -14,8 +14,8 @@ const ROCKS: readonly Spot[] = [[3099, 3765], [3099, 3766], [3099, 3767], [3099,
 
 const [runnerName, helperName] = process.argv.slice(2);
 if (!runnerName || !helperName) throw Error('usage: bun scripts/measure/iron-player-beat.ts <runner> <helper>');
-const ORES = Number(process.env.ORES ?? 200), CAP = Number(process.env.CAP ?? 1200), TRACE = Number(process.env.BEAT_TRACE ?? 0);
-const HITS = process.env.HITS !== '0';
+const args = Object.fromEntries(process.argv.slice(4).filter(a => a.includes('=')).map(a => a.split('=') as [string, string]));
+const ORES = Number(args.ORES ?? 200), CAP = Number(args.CAP ?? 1200), TRACE = Number(args.BEAT_TRACE ?? 0), HITS = args.HITS !== '0';
 
 const { main, helper, stopped } = await openHelperAndMain(runnerName, helperName);
 if (!helper) throw Error('iron-player-beat needs the helper in this process');
@@ -42,7 +42,7 @@ try {
     if (main.sdk.getState()?.autoRetaliateEnabled === false) await main.direct({ type: 'clickComponent', componentId: AUTO_RETALIATE_ON_COMP, reason: 'SDK' });
     await waitTicks(main, 1);
 
-    let respawn = Number(process.env.RESPAWN ?? 13);
+    let respawn = Number(args.RESPAWN ?? 13);
     let plan = new IronBeatPlan(ROCKS, respawn);
     const back = ROCKS.map(() => -Infinity), wasUp = ROCKS.map(() => true), downAt = ROCKS.map(() => -Infinity);
     const seen = new Set<string>(), dropAt = new Map<number, number>(), gaps: Record<number, number> = {}, lags: Record<number, number> = {}, backs: Record<number, number> = {};
