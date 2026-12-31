@@ -85,7 +85,7 @@ afterEach(() => {
 describe('Campaigns, Missions & DemandEngine', () => {
     test('loads Haggis and all active (never-logged-in) Specialist campaigns cleanly', () => {
         const manifests = loadCampaignManifests({ root: tempRoot, now: NOW });
-        expect(Object.keys(SPECIALIST_BOARDS)).toHaveLength(27);
+        expect(Object.keys(SPECIALIST_BOARDS)).toHaveLength(28);
         const active = Object.keys(SPECIALIST_BOARDS).filter(isActiveSpecialist);
         expect(active).toHaveLength(27 - RECYCLED_SPECIALISTS.length);
         expect(manifests).toHaveLength(1 + active.length);
