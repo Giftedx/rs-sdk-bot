@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { createRequire } from 'node:module';
 import { join, relative, resolve } from 'node:path';
 import { SPECIALIST_BOARDS } from '../../packages/core/src/specialist-boards';
-import { ATTACK_QUESTS_ENV, DUEL_DEFENCE_ENV, SLAYER_RUN_ENV, SLAYER_PLAN_TICKS, DUEL_MELEE_ENV, DUEL_MELEE_WHIP_ENV, DUEL_RANGED_ENV, MAGIC_ARENA_ENV, MAGIC_BANK_ENV, MINING_BEAT_ENV } from '../../packages/planner/src/specialists';
+import { ATTACK_QUESTS_ENV, DUEL_DEFENCE_ENV, MAXED_PLAN_TICKS, MAXED_RUN_ENV, SLAYER_RUN_ENV, SLAYER_PLAN_TICKS, DUEL_MELEE_ENV, DUEL_MELEE_WHIP_ENV, DUEL_RANGED_ENV, MAGIC_ARENA_ENV, MAGIC_BANK_ENV, MINING_BEAT_ENV } from '../../packages/planner/src/specialists';
 import { checkSpecialistSegment, type RehearsalReport, type Segment, type SupplierSpec } from '../../packages/practice/src/rehearse';
 import type { SaveConfig } from '../../packages/practice/src/presets';
 import { playerSavePath } from '../../packages/practice/src/save-library';
@@ -775,9 +775,9 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
         account: 'HaggisMaxed',
         id: 'haggismaxed-overall',
         script: 'scripts/maxed-specialist.ts',
-        env: { QUEST_SWEEP_STRICT_SOURCES: '1' },
+        env: MAXED_RUN_ENV,
         suppliers: maxedSuppliers,
-        planTicks: 88_000,
+        planTicks: MAXED_PLAN_TICKS,
         planSource: 'estimate: hosted haggis-stage-seq --isolated-overall 90543t without Prayer potions (<=90892t vs #1 92747t)',
         targetCap: 90_892,
     },

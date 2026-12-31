@@ -24,6 +24,7 @@ import {
     MELEE_PVP_SCIM_WHIP_KIT,
     MELEE_PVP_WHIP_KIT,
     SLAYER_MELEE_KIT,
+    MAXED_KIT,
     MAGIC_ARENA_SPECIALIST_KIT,
     MAGIC_BANK_SPECIALIST_KIT,
     SMITHING_SPECIALIST_KIT,
@@ -86,6 +87,7 @@ test('all ready specialists construct valid --specialist segments matching board
         'HaggisHerb',
         'HaggisSlayer',
         'HaggisSmith',
+        'HaggisMaxed',
     ]);
 
     const expectedBills: Record<string, readonly { id: number; count: number }[]> = {
@@ -119,6 +121,7 @@ test('all ready specialists construct valid --specialist segments matching board
         HaggisHerb: HERBLORE_SUPPLY_BILL.map(b => ({ id: b.itemId, count: b.count })),
         HaggisSlayer: SLAYER_MELEE_KIT.map(k => ({ id: k.id, count: k.count })),
         HaggisSmith: SMITHING_SPECIALIST_KIT.map(k => ({ id: k.id, count: k.count })),
+        HaggisMaxed: MAXED_KIT.map(k => ({ id: k.id, count: k.count })),
     };
 
     const expectedTargets: Record<string, number> = {
@@ -152,6 +155,7 @@ test('all ready specialists construct valid --specialist segments matching board
         HaggisHerb: 372,
         HaggisSlayer: 78_645,
         HaggisSmith: 1056,
+        HaggisMaxed: 90_892,
     };
 
     const pvpCombatAccounts = new Set(['Shaftshooter', 'HiltsDeep', 'RockSolid', 'BigSwinger', 'FullBlooded', 'HaggisMelee', 'HaggisStr', 'HaggisDef', 'HaggisRange']);
@@ -186,6 +190,8 @@ test('all ready specialists construct valid --specialist segments matching board
                 expect(sup.args).toEqual(['--companion', '{ACTOR}', 'tank', 'slayer-melee', sup === sups[1] ? '1' : '0']);
                 expect(sup.env?.FLEE_GUARD).toBe('0');
                 expect(sup.env?.DEATH_RECOVERY).toBe('0');
+            } else if (account === 'HaggisMaxed' && sup.args?.includes('--companion')) {
+                expect(sup.args).toContain('ranged-duel');
             } else if (account === 'HaggisMining' && sup === sups[1]) {
                 expect([sup.script, sup.args]).toEqual(['scripts/companion-caster.ts', ['{ACTOR}', '0', '6000']]);
             } else {
