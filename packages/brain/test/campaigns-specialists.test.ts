@@ -73,9 +73,9 @@ describe('Declarative specialist Campaign specs & manifest loading', () => {
         const boardKeys = Object.keys(SPECIALIST_BOARDS).sort();
         const specKeys = SPECIALIST_CAMPAIGN_SPECS.map((s) => s.account).sort();
         expect(specKeys).toEqual(boardKeys);
-        expect(SPECIALIST_CAMPAIGN_SPECS).toHaveLength(26);
+        expect(SPECIALIST_CAMPAIGN_SPECS).toHaveLength(27);
         expect(RETIRED_SPECIALIST_CAMPAIGN_SPECS).toHaveLength(4);
-        expect(ALL_SPECIALIST_CAMPAIGN_SPECS).toHaveLength(30);
+        expect(ALL_SPECIALIST_CAMPAIGN_SPECS).toHaveLength(31);
 
         for (const name of RESERVED_ACCOUNTS) {
             expect(isReservedSpecialistAccount(name)).toBe(true);
@@ -137,9 +137,11 @@ describe('Declarative specialist Campaign specs & manifest loading', () => {
         expect(fullblooded.requiredSupplies.find((s) => s.itemId === 556)?.count).toBe(6);
         expect(fullblooded.requiredSupplies.find((s) => s.itemId === 1319)?.count).toBe(1);
 
-        const grindmyherb = SPECIALIST_CAMPAIGN_BY_ACCOUNT.get('grindmyherb')!;
-        expect(grindmyherb.planTicks).toBe(383);
-        expect(grindmyherb.requiredSupplies.find((s) => s.itemId === 111)?.count).toBe(170);
+        for (const account of ['grindmyherb', 'haggisherb']) {
+            const herb = SPECIALIST_CAMPAIGN_BY_ACCOUNT.get(account)!;
+            expect(herb.planTicks).toBe(367);
+            expect(herb.requiredSupplies.find((s) => s.itemId === 109)?.count).toBe(210);
+        }
 
         const tipmyshaft = SPECIALIST_CAMPAIGN_BY_ACCOUNT.get('tipmyshaft')!;
         expect(tipmyshaft.planTicks).toBe(54);

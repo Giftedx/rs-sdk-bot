@@ -24,7 +24,7 @@ export const NAMES = {
     firemaking: ['Firecrotch', 'Lightmylog', 'Tinderballs'],
     fletching: ['Shaftmaker', 'Nockitoff', 'JustTheTip', 'NockAndLoad', 'TipMyShaft'],
     smithing: ['Hammeredhard', 'Ironrod', 'Steelrod'],
-    herblore: ['Stirmypot', 'Grindmyherb', 'Vialvirile'],
+    herblore: ['Stirmypot', 'Grindmyherb', 'Vialvirile', 'HaggisHerb'],
     bank: ['Moneyshot', 'SporranBulge', 'Fatstack', 'Deeppockets', 'Coinpurse'],
     runite: ['Runeboner', 'Hotrocks', 'Moltenrod'],
     helper: ['Bigpackage', 'Ballbag', 'Packhorse', 'Heavyload', 'DropMyLoad', 'FullLoad', 'WellHung', 'InTheSack', 'PackageDeal', 'BackdoorMan', 'RearEntry', 'TackleBox', 'UnloadMe', 'Balls', 'WeeQuickie', 'IrnBru', 'RearGuard', 'SidePiece', 'ThirdLeg'],
