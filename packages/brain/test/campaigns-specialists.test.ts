@@ -200,10 +200,10 @@ describe('Declarative specialist Campaign specs & manifest loading', () => {
         expect(pouchstuffed.defaultEnv).toEqual({ CAP: '2300' });
         expect(pouchstuffed.requiredSupplies.find((s) => s.itemId === 1436)?.count).toBe(5355);
 
-        const lightmylog = SPECIALIST_CAMPAIGN_BY_ACCOUNT.get('lightmylog')!;
-        expect(lightmylog.planTicks).toBe(596);
-        expect(lightmylog.defaultEnv).toEqual({ CAP: '900' });
-        const fmCounts = new Map(lightmylog.requiredSupplies.map((r) => [r.itemId, r.count]));
+        const haggisflame = SPECIALIST_CAMPAIGN_BY_ACCOUNT.get('haggisflame')!;
+        expect(haggisflame.planTicks).toBe(596);
+        expect(haggisflame.defaultEnv).toEqual({ CAP: '900' });
+        const fmCounts = new Map(haggisflame.requiredSupplies.map((r) => [r.itemId, r.count]));
         expect(fmCounts.get(1511)).toBe(2);
         expect(fmCounts.get(1521)).toBe(4);
         expect(fmCounts.get(1519)).toBe(9);

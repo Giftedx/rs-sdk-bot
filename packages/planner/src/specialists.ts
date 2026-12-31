@@ -369,9 +369,9 @@ export const SPECIALIST_SPECS: readonly SpecialistSpec[] = [
         ],
     },
     {
-        account: 'lightmylog',
-        board: SPECIALIST_BOARDS.lightmylog!.name,
-        category: SPECIALIST_BOARDS.lightmylog!.category,
+        account: 'haggisflame',
+        board: SPECIALIST_BOARDS.haggisflame!.name,
+        category: SPECIALIST_BOARDS.haggisflame!.category,
         skill: 'firemaking',
         protectedClock: true,
         status: 'reserved',

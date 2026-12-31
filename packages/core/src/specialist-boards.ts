@@ -14,7 +14,7 @@ export const SPECIALIST_BOARDS: Readonly<Record<string, {name:string; category:n
     morningwood: {name:'Woodcutting', category:9},
     tipmyshaft: {name:'Fletching', category:10},
     lochnessrod: {name:'Fishing', category:11},
-    lightmylog: {name:'Firemaking', category:12},
+    haggisflame: {name:'Firemaking', category:12},
     cutmyjewels: {name:'Crafting', category:13},
     haggiscraft: {name:'Crafting', category:13},
     haggisfire: {name:'Firemaking', category:12},

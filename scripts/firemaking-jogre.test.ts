@@ -53,7 +53,7 @@ describe('Jogre bone route of Firemaking', () => {
     });
 
     test('the planner bill is the bill of the route', () => {
-        const bill = Object.fromEntries(SPECIALIST_SPECS_BY_ACCOUNT.get('lightmylog')!.requiredSupplies.map(r => [r.itemId, r.count]));
+        const bill = Object.fromEntries(SPECIALIST_SPECS_BY_ACCOUNT.get('haggisflame')!.requiredSupplies.map(r => [r.itemId, r.count]));
         expect(bill).toEqual(route.counts);
     });
 });

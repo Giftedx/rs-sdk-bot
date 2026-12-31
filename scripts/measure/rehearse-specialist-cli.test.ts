@@ -58,7 +58,7 @@ test('all ready specialists construct valid --specialist segments matching board
         'StickyFinger',
         'TipMyShaft',
         'Saltysausage',
-        'Lightmylog',
+        'HaggisFlame',
         'Morningwood',
         'Lochnessrod',
         'Shaftshooter',
@@ -92,7 +92,7 @@ test('all ready specialists construct valid --specialist segments matching board
         StickyFinger: THIEVING_SPECIALIST_LIVE_KIT.map(k => ({ id: k.id, count: k.count })),
         TipMyShaft: FLETCHING_SPECIALIST_LIVE_KIT.map(k => ({ id: k.id, count: k.count })),
         Saltysausage: COOKING_SPECIALIST_LIVE_KIT.map(k => ({ id: k.id, count: k.count })),
-        Lightmylog: Object.entries(buildJogreRoute().counts).map(([id, count]) => ({ id: Number(id), count })),
+        HaggisFlame: Object.entries(buildJogreRoute().counts).map(([id, count]) => ({ id: Number(id), count })),
         Morningwood: WOODCUTTING_SPECIALIST_LIVE_KIT.map(k => ({ id: k.id, count: k.count })),
         Lochnessrod: FISHING_SPECIALIST_KIT.map(k => ({ id: k.id, count: k.count })),
         Shaftshooter: RANGED_PVP_GLORY_KIT.map(k => ({ id: k.id, count: k.count })),
@@ -126,7 +126,7 @@ test('all ready specialists construct valid --specialist segments matching board
         StickyFinger: 2221,
         TipMyShaft: 54,
         Saltysausage: 20,
-        Lightmylog: 618,
+        HaggisFlame: 618,
         Morningwood: 2818,
         Lochnessrod: 2924,
         Shaftshooter: 1663,
@@ -184,7 +184,7 @@ test('all ready specialists construct valid --specialist segments matching board
                 expect(sup.args).toContain('{ACTOR}');
                 expect(sup.env?.FLEE_GUARD).toBe('0');
                 expect(sup.env?.DEATH_RECOVERY).toBe('0');
-            } else if (account === 'Lightmylog' || account === 'HaggisFire') {
+            } else if (account === 'HaggisFlame' || account === 'HaggisFire') {
                 expect(sup.script).toBe('scripts/firemaking-jogre.ts');
                 expect(sup.args).toEqual(['{ACTOR}', '--supplier', `--load=${sups.indexOf(sup)}`]);
             } else if (account === 'HaggisMining' && sup === sups[1]) {
