@@ -128,7 +128,7 @@ export const SPECIALIST_AGILITY_CASES: BenchCase[] = [
         timeoutMs: 900_000,
     },
     {
-        // The metal key with a helper at the captain, then the slave's clothes while a second helper kills the three mercenaries.
+        // The metal key with a helper at the captain, then the slave's clothes while a second helper kills the mercenaries near him.
         key: 'extra:agility-specialist-camp',
         script: 'scripts/measure/agility-camp-case.ts',
         preset: 'fresh_lumbridge',

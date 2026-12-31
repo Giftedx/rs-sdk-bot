@@ -3,7 +3,7 @@
 //     spell flies when the player ends the challenge, so the captain dies while he fights the player and the player gets
 //     the metal key (mercenary_captain.rs2 ai_queue3).
 //   MercenaryKiller: an account with the quest complete (the camp guards leave it alone) and a metal key, inside the camp.
-//     It kills the three mercenaries who jail a player that fails at the slave's lock (mining_slave.rs2:116).
+//     It kills two of the mercenaries who jail a player that fails at the slave's lock (mining_slave.rs2:116).
 import { openBot, settle } from '../packages/core/src/bot';
 import type { Session } from '../packages/core/src/inprocess';
 import { componentId } from '../packages/core/src/logout';
@@ -26,15 +26,25 @@ async function retaliateOff(s: Session): Promise<void> {
 }
 
 type Spell = 'magic:fire_wave' | 'magic:fire_strike' | 'magic:wind_strike';
-/** The spell that brings a target near 2 hitpoints without a kill: the largest hits are 20, 8 and 2. Null at 2 or fewer. */
-export const woundSpell = (hp: number | null): Spell | null =>
-    hp === null || hp > 22 ? 'magic:fire_wave' : hp > 10 ? 'magic:fire_strike' : hp > 2 ? 'magic:wind_strike' : null;
+const SPELL_MAX: Readonly<Record<Spell, number>> = { 'magic:fire_wave': 20, 'magic:fire_strike': 8, 'magic:wind_strike': 2 };
+/** A spell lands and its hit shows within this many ticks. Until then the hitpoints that the helper sees are too high. */
+const SETTLE_TICKS = 8;
+/**
+ * The strongest spell that cannot kill a target with `hp` hitpoints (null: not hit yet), when a hit of up to `pending`
+ * does not show yet. Null when no spell is safe: the target has 2 or fewer, or the pending hit must show first.
+ */
+export function woundSpell(hp: number | null, pending = 0): Spell | null {
+    if (hp === null) return pending ? null : 'magic:fire_wave';
+    return (Object.keys(SPELL_MAX) as Spell[]).find(spell => hp - pending - SPELL_MAX[spell] >= 1) ?? null;
+}
 
 abstract class CampHelper {
     protected session: Session | null = null;
     protected stopFlag = false;
     protected task: Promise<void> | null = null;
     private lastCast = -99;
+    private lastTarget = -1;
+    private lastMax = 0;
     private lastEat = -99;
     private error: Error | null = null;
 
@@ -81,8 +91,15 @@ abstract class CampHelper {
 
     protected castReady(s: Session): boolean { return s.tick() - this.lastCast >= 5; }
 
+    /** The largest hit on this target that may not show yet. */
+    protected pending(s: Session, npcIndex: number): number {
+        return npcIndex === this.lastTarget && s.tick() - this.lastCast < SETTLE_TICKS ? this.lastMax : 0;
+    }
+
     protected async cast(s: Session, npcIndex: number, spell: Spell): Promise<void> {
         this.lastCast = s.tick();
+        this.lastTarget = npcIndex;
+        this.lastMax = SPELL_MAX[spell];
         const n = s.sdk.getNearbyNpcs().find(m => m.index === npcIndex), p = posOf(s);
         if (process.env.AGI_TRACE) console.log(`CAST ${this.name} t=${s.tick()} ${spell} hp=${n?.hp} at=${n?.tileX},${n?.tileZ} me=${p?.worldX},${p?.worldZ} blood=${count(s, BLOOD_RUNE)} last=${s.sdk.getState()?.gameMessages?.at(-1)?.text ?? ''}`);
         await s.direct({ type: 'spellOnNpc', npcIndex, spellComponent: componentId(spell), reason: 'SDK' });
@@ -137,7 +154,7 @@ export class CaptainHelper extends CampHelper {
             else if (n.hp !== null && this.hits > 0) this.hp = n.hp;
             // After the last spell the captain fights the player for up to 8 ticks (player_combat.rs2:122).
             if (await this.ready(s) && n && this.castReady(s) && !(this.fireAt !== null && s.tick() - this.fireAt < 9)) {
-                const spell = woundSpell(this.hp);
+                const spell = woundSpell(this.hp, this.pending(s, n.index));
                 if (spell) { this.hits++; await this.cast(s, n.index, spell); }
             }
             await waitTicks(s, 1);
@@ -145,12 +162,14 @@ export class CaptainHelper extends CampHelper {
     }
 }
 
-/** The mercenaries that can come within 10 tiles of the slave at (3302,3016) (m51_47.jm2); each wanders 3 tiles.
+/** The two mercenaries that come within 10 tiles of the slave at (3302,3016) (m51_47.jm2); each wanders 3 tiles.
  *  In the order of the kills: the first one is the nearest to the slave most of the time. */
-const SLAVE_GUARDS = [{ x: 3301, z: 3022 }, { x: 3296, z: 3018 }, { x: 3288, z: 3018 }];
+const SLAVE_GUARDS = [{ x: 3301, z: 3022 }, { x: 3296, z: 3018 }];
+/** This one cannot reach the helper and is out of its sight there: a hit sends it to the far corner of its square. */
+const FAR_GUARD = { x: 3288, z: 3018 };
 
 /**
- * From this tile the helper sees every tile of the three squares within 10 tiles, and no mercenary can come next to it. A
+ * From this tile the helper sees every tile of the two squares within 10 tiles, and no mercenary can come next to it. A
  * helper that a mercenary fights cannot attack another one ("I'm already under attack!").
  */
 export const GUARDS_POST = { x: 3295, z: 3024 };
@@ -190,9 +209,12 @@ export class MercenaryKiller extends CampHelper {
                 }
             });
             if (await this.ready(s) && this.castReady(s)) {
-                const i = SLAVE_GUARDS.findIndex((_, k) => all.some(m => m.index === this.index[k])
-                    && this.hp[k] !== 0 && (this.kill || woundSpell(this.hp[k]!) !== null));
-                if (i >= 0) await this.cast(s, this.index[i]!, this.kill ? 'magic:fire_wave' : woundSpell(this.hp[i]!)!);
+                const spellFor = (k: number): Spell | null => !all.some(m => m.index === this.index[k]) || this.hp[k] === 0 ? null
+                    : this.kill ? 'magic:fire_wave' : woundSpell(this.hp[k]!, this.pending(s, this.index[k]!));
+                const i = SLAVE_GUARDS.findIndex((_, k) => spellFor(k) !== null);
+                const far = this.kill && i < 0 ? all.find(m => !this.index.includes(m.index) && cheb({ x: m.tileX ?? m.x, z: m.tileZ ?? m.z }, FAR_GUARD) <= 3) : undefined;
+                if (i >= 0) await this.cast(s, this.index[i]!, spellFor(i)!);
+                else if (far) await this.cast(s, far.index, 'magic:wind_strike');
             }
             await waitTicks(s, 1);
         }
