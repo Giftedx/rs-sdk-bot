@@ -298,7 +298,10 @@ export async function giveJogreLoad(s: Session, mainName: string, trade: JogreTr
         gone = 0;
         const p = (s.sdk.getState()?.nearbyPlayers ?? []).find(q => q.name.toLowerCase() === main);
         const k = trade.spots.findIndex(o => !p || p.worldZ !== o.trade.z || p.worldX! >= o.trade.x), o = trade.spots[k];
-        if (!o) return false;
+        if (!o) {
+            console.log(`WARN trade messages: ${(s.sdk.getState()?.gameMessages ?? []).slice(-6).map(m => `${m.tick} ${m.text}`).join(' | ')} at=${JSON.stringify(s.sdk.getState()?.player?.worldX)}`);
+            return false;
+        }
         if (p && p.worldX === o.trade.x && p.worldZ === o.trade.z) {
             if (spotAt !== k) { spotAt = k; seenAt = s.tick(); }
             if (o.stays || s.tick() - seenAt < 2) send({ type: 'interactPlayer', playerIndex: p.index, optionIndex: 4, reason: 'SDK' });
@@ -410,7 +413,8 @@ if (import.meta.main) {
         if (!name || !target || !Number.isInteger(load)) throw Error('usage: firemaking-jogre.ts <helper> --supplier <account> --load=<n>');
         mkdirSync('.practice', { recursive: true });
         rmSync(readyFile(target, load), { force: true });
-        const s = await openBot(name);
+        // All 9 accounts log in close together, so the shared list of owned accounts can miss one. Each side names its own partners.
+        const s = await openBot(name, { allowTradePartners: [target] });
         let end = s.tick() + STAND_TICKS, stoodAt = 0, renewAt = 0, gone = false;
         const stop = () => existsSync(`.practice/stop-${name}`) || existsSync('.practice/stop-all') || s.tick() >= end;
         const go = () => {
@@ -442,7 +446,7 @@ if (import.meta.main) {
     let stopFlag = false;
     let tail: Promise<unknown> = Promise.resolve();
     if (!externalSupplierName()) {
-        for (const h of names.flatMap(t => t.split(',')).filter(Boolean)) helpers.push(await openBot(h, { onStop: async () => { console.log(`WARN helper ${h} stopped`); } }));
+        for (const h of names.flatMap(t => t.split(',')).filter(Boolean)) helpers.push(await openBot(h, { allowTradePartners: [account], onStop: async () => { console.log(`WARN helper ${h} stopped`); } }));
         if (helpers.length < JOGRE_FM_HELPERS) await finish(helpers, false, `needs ${JOGRE_FM_HELPERS} helpers`);
         let left = helpers.length, go!: () => void;
         const ready = new Promise<void>(res => { go = res; }), standing = new Set<number>();
@@ -463,7 +467,7 @@ if (import.meta.main) {
         writeFileSync(goFile(account), '');
         await all(each(readyFile), readyMs);
     }
-    const main = await openBot(account, { onStop: async () => { stopFlag = true; } });
+    const main = await openBot(account, { allowTradePartners: givers, onStop: async () => { stopFlag = true; } });
     const t0 = main.tick();
     const xp = () => main.sdk.getSkillXp('Firemaking') ?? 0, level = () => main.sdk.getSkill('Firemaking')?.baseLevel ?? 1;
     let lit = 0, slow = false;

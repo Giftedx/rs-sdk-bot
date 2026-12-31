@@ -180,7 +180,7 @@ export async function runFmOps(s: Session, ops: readonly FmOp[], opt: { stop?: (
                     if (t.isOpen) { if (t.theirOffer.length || t.screen === 'confirm') { if (t.screen !== 'confirm') press(TRADE_ACCEPT); press(TRADE_CONFIRM); } }
                     else if ((end - s.tick()) % 3 === 0 && beside(p)) { makeRoom(o.size, 0); request(p); }
                 }
-                trace(`TRADE ${o.load} t=${s.tick()} held=${pack().length} waited`);
+                trace(`TRADE ${o.load} t=${s.tick()} held=${pack().length} waited ${received() ? '' : (s.sdk.getState()?.gameMessages ?? []).slice(-6).map(m => `${m.tick} ${m.text}`).join(' | ')}`);
                 continue;
             }
             const from = pack().length;

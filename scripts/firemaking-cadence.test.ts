@@ -14,7 +14,7 @@ const MAGIC = 1513, XP_90 = 420_000;
 
 describe('Jogre line in a copy of the server rules', () => {
     test('with good rolls and no late click, each log comes 4 ticks after the one before and each bone burns', async () => {
-        const r = await playLine(route.ops, drops, { random: () => 0, trades: route.trades });
+        const r = await playLine(route.ops, drops, { random: () => 0, trades: route.trades, order: seeded(1) });
         expect(r.level).toBe(99);
         expect(r.trades).toBe(route.trades.length);
         expect(new Set(logGaps(r.result.fires))).toEqual(new Set([4]));
@@ -34,7 +34,7 @@ describe('Jogre line in a copy of the server rules', () => {
 
     test('a trade that fails once comes back one fire later, and a run without helpers still lights its ground logs', async () => {
         const first = route.trades.map((t, i) => (i === 0 ? { ...t, spots: t.spots.slice(1) } : t));
-        const r = await playLine(route.ops, drops, { random: () => 0, trades: first });
+        const r = await playLine(route.ops, drops, { random: () => 0, trades: first, order: seeded(1) });
         expect({ trades: r.trades, level: r.level, gaps: [...new Set(logGaps(r.result.fires))] }).toEqual({ trades: route.trades.length, level: 99, gaps: [4] });
         const alone = await playLine(route.ops, drops, { random: () => 0 });
         expect(alone.trades).toBe(0);
