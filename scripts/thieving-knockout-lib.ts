@@ -9,7 +9,7 @@ import type { Session } from '../packages/core/src/bot';
 import { plannedWait } from '../packages/core/src/session-stand';
 import { waitTicks, waitUntil } from '../packages/core/src/ticks';
 import { initPathfinding } from '../vendor/rs-sdk/sdk/pathfinding';
-import { leadStep, stepMap, stepsFrom } from './npc-lead';
+import { leadStep, stepMap, stepsFrom, type CanStep } from './npc-lead';
 
 export const SLEEP_TICKS = 5;
 /** A failed blow costs two delays of one tick, and then ~npc_retaliate(8) wakes a sleeper. */
@@ -51,6 +51,18 @@ export interface Den {
     reach: number;
     /** The Thieving level that the pocket of an npc of this combat level needs. With more than one kind, the house gets one of each. */
     pocketLevel: Readonly<Record<number, number>>;
+    /**
+     * Extra steps for a thug who sleeps badly in this house, by his place in the npc list of the town (TOWN). An npc walks towards a
+     * tile near his spawn while he is awake, so those of the north and the west stay in the corner by the curtain, and the thief needs no walk.
+     */
+    far?: Readonly<Record<number, number>>;
+}
+/** The place of the people with their own name in the npc list of the town (m52_46.jm2). The server gives the indexes in the order of this list. */
+const TOWN: readonly [RegExp, number][] = [[/^ali the camel man$/i, 19], [/^ali the kebab seller$/i, 24], [/^drunken ali$/i, 39], [/^ali the barman$/i, 42], [/^ali the mayor$/i, 40], [/^ali the hag$/i, 16], [/^menaphite leader$/i, 6], [/^bandit leader$/i, 25]];
+/** The index of the first npc of the town, or undefined when the known ones do not agree. */
+export function townBase(npcs: readonly { name: string; index: number }[]): number | undefined {
+    const bases = new Set(npcs.flatMap(n => TOWN.filter(([name]) => name.test(n.name)).map(([, place]) => n.index - place)));
+    return bases.size === 1 ? [...bases][0] : undefined;
 }
 const at = (x: number, z: number): Tile => ({ x, z });
 export const MENAPHITE_DEN: Den = {
@@ -64,6 +76,7 @@ export const MENAPHITE_DEN: Den = {
     furniture: [at(3348, 2953), at(3348, 2954), at(3349, 2953), at(3351, 2954), at(3351, 2955)],
     reach: 16,
     pocketLevel: { 55: 65 },
+    far: { 13: 5, 15: 5, 14: 9, 4: 9, 7: 9, 8: 9, 22: 14 },
 };
 /** The house of the bandits. Its curtain hangs open, and it opens again 200 ticks after somebody shuts it. */
 export const BANDIT_DEN: Den = {
@@ -170,6 +183,7 @@ export class KnockoutCrew {
     guest = false;
     private evicting = false;
     private leaving = false;
+    private base: number | undefined;
     /** Helpers who stand in the street while their place is in the house. The curtain stays open for them. */
     private readonly outsiders = new Set<number>();
     /** The steps of a thug to the curtain. */
@@ -191,7 +205,7 @@ export class KnockoutCrew {
 
     start(): void {
         initPathfinding();
-        this.toCurtain = stepsFrom(this.den.approach[0]!, stepMap(undefined), 30);
+        this.toCurtain = stepsFrom(this.den.approach[0]!, this.street(), 30);
         this.helpers.forEach((s, i) => {
             const step = this.helper(s, i);
             let failed = false;
@@ -200,6 +214,12 @@ export class KnockoutCrew {
                 try { step(); } catch (e) { if (!failed) console.log(`WARN knock-out helper ${i}: ${String((e as Error)?.stack ?? e)}`); failed = true; }
             }));
         });
+    }
+    /** The walls outside the house. The map knows no curtain, so the tiles of the house count as walls. */
+    private street(occupied: readonly Tile[] = []): CanStep {
+        const { den } = this, can = stepMap(undefined, occupied);
+        const within = (t: Tile) => inDen(den, t) || (!!den.back && inBox(t, den.back.min, den.back.max));
+        return (from, dx, dz) => within(from) === within({ x: from.x + dx, z: from.z + dz }) && can(from, dx, dz);
     }
     stop(): void { this.closed = true; for (const off of this.offs) off(); }
 
@@ -304,8 +324,10 @@ export class KnockoutCrew {
             const seen = thugsSeen(), other = this.thugs[1 - slot];
             let mine = seen.find(n => n.index === this.thugs[slot] && !inBack(npcTile(n)));
             if (!mine) {
+                this.base ??= townBase(st().nearbyNpcs);
+                const cost = (n: Npc) => far(npcTile(n), me()) + (this.base === undefined ? 0 : den.far?.[n.index - this.base] ?? 0);
                 mine = seen.filter(n => n.index !== other && n.index !== this.evict && this.now(s) >= (this.caught.get(n.index) ?? 0) && n.reachable !== false && !inBack(npcTile(n)) && this.pairs(n, seen.find(x => x.index === other)) && far(npcTile(n), den.curtain) <= den.reach)
-                    .sort((a, b) => far(npcTile(a), me()) - far(npcTile(b), me()))[0];
+                    .sort((a, b) => cost(a) - cost(b))[0];
                 this.leading[slot] = false;
                 if (!mine) { walk(den.approach[0]!); return; }
                 this.thugs[slot] = mine.index;
@@ -325,7 +347,7 @@ export class KnockoutCrew {
                 // He catches on a fence of the street: the leader comes back and finds the tiles that bring him nearer step by step.
                 if (stuck > 0 && this.toCurtain(from) > 2) {
                     const others = (st().nearbyNpcs as Npc[]).filter(n => n.index !== mine!.index).map(npcTile), left = this.toCurtain(from);
-                    const to = leadStep(from, me(), n => this.toCurtain(n) <= Math.max(1, left - 2), stepMap(undefined, others), stepMap(undefined), 5)?.to ?? from;
+                    const to = leadStep(from, me(), n => this.toCurtain(n) <= Math.max(1, left - 2), this.street(others), this.street(), 5)?.to ?? from;
                     if (--stuck === 0) { this.caught.set(mine.index, this.now(s) + 100); this.thugs[slot] = undefined; following = undefined; say(`${mine.index} stays caught`); }
                     if (far(me(), to) > 0) { moved = s.tick(); void s.direct({ type: 'walkTo', x: to.x, z: to.z, running: true, reason: 'SDK' }); }
                     return;

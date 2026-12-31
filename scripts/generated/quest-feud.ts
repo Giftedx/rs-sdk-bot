@@ -14,7 +14,7 @@ import { fightNeeds, mealTakes } from '../../packages/workers/src/quest/favour';
 import type { Session } from '../../packages/core/src/inprocess';
 import { openQuest } from './quest-lib';
 import { OWN_NPCS } from '../../packages/workers/src/quest/helpers';
-import { BEERS, FEUD_BLACKJACK, FEUD_COMPLETE, FEUD_ITEM as I, FEUD_MULTI_VARP, FEUD_THIEVING, FEUD_VARP, ALI_COINS, LEATHER_GLOVES, feudArmed, feudNeeds, feudState, feudStep, feudWeak, openBandit, quietVillagers, urchinToHire, villagerLook, wantsDung as townDung, wantsSnake as townSnake, type FeudStep } from '../../packages/workers/src/quest/feud';
+import { BEERS, FEUD_BLACKJACK, FEUD_COMPLETE, FEUD_ITEM as I, FEUD_MULTI_VARP, FEUD_THIEVING, FEUD_VARP, ALI_COINS, LEATHER_GLOVES, feudArmed, feudNeeds, feudState, feudStep, feudWeak, openBandit, openThug, quietVillagers, urchinToHire, villagerLook, wantsDung as townDung, wantsSnake as townSnake, type FeudStep } from '../../packages/workers/src/quest/feud';
 import { errandKit, TELEPORT_RUNES, type Spot } from '../route/errand-kit';
 import { inKharidDesert } from '../../packages/workers/src/quest/sweep-plan';
 import { buyFromNpcShop, coinsMissing } from '../../packages/workers/src/quest/prep-utils';
@@ -75,8 +75,10 @@ try {
     const shopOpen = () => !!q.st()?.shop?.isOpen;
     const gloved = () => k.worn().some(i => i.slot === HANDS && /glove|gauntlet/i.test((i as { name?: string }).name ?? ''));
     const npcs = (re: RegExp): any[] => (q.st()?.nearbyNpcs ?? []).filter((n: any) => re.test(n.name ?? '')).sort((a: any, b: any) => a.distance - b.distance);
+    // The helpers of a thief shut the curtain of this house (thieving-knockout-lib.ts MENAPHITE_DEN), and he must not be in there then.
+    const inThugHouse = (n: { x: number; z: number }) => UNTIL_POCKETS && n.x >= 3348 && n.x <= 3351 && n.z >= 2947 && n.z <= 2957;
     // Some villagers stand behind a closed door, and a click on such a one sends nothing.
-    const villagers = (look = 0) => npcs(NPC.villager).filter(n => n.reachable !== false).filter(n => !look || villagerLook(n.id) === look);
+    const villagers = (look = 0) => npcs(NPC.villager).filter(n => n.reachable !== false && !inThugHouse(n)).filter(n => !look || villagerLook(n.id) === look);
 
     const meals = q.food.map(id => ({ id, heal: foodTotalHeal(id) ?? 0 })).filter(f => f.heal > 0);
     const maxHp = () => q.s.sdk.getSkill('Hitpoints')?.baseLevel ?? 10;
@@ -105,12 +107,14 @@ try {
         if (UNTIL_POCKETS && !q.near(SHANTAY.x, SHANTAY.z, 60) && GLORIES.some(id => held(id))) {
             await rubTeleport(q.s, GLORIES, /al kharid/i, p => p.level === 0 && p.worldX >= 3280 && p.worldX <= 3305 && p.worldZ >= 3150 && p.worldZ <= 3175, () => false);
         }
+        q.milestone('al kharid');
         await go('Shantay pass', { x: 3303, z: 3119, tol: 1 });
         for (let i = 0; i < 4 && !inDesert(); i++) {
             await shut();
             await q.opLoc(q.findLoc((l: any) => l.id === PASS_GATE.id) ?? PASS_GATE);
             await q.converse([/^Yeah, that poster/i], inDesert, 40);
         }
+        q.milestone('gate');
         if (!inDesert()) await q.fail('the gate of Shantay stays shut');
         // The way round the wolves and the scorpions of the desert led to and fro for 2,000 ticks: this walk goes straight on, corner by corner.
         const deps = { ...await sessionWalker(q.s), hunters: () => [], danger: undefined, dangerAsync: undefined, prepare: undefined, planAsync: undefined, plan: (_level: number, _from: { x: number; z: number }, to: { x: number; z: number }) => [to] };
@@ -211,7 +215,7 @@ try {
     };
     const pocket = async (label: string, look: number, ok: () => boolean) => {
         await findVillager(look);
-        await k.npcOp(label, n => NPC.villager.test(n.name ?? '') && (!look || villagerLook(n.id) === look), /^pickpocket$/i, ok, 24, 6);
+        await k.npcOp(label, n => NPC.villager.test(n.name ?? '') && !inThugHouse(n) && (!look || villagerLook(n.id) === look), /^pickpocket$/i, ok, 24, 6);
     };
 
     let blade: number | undefined;
@@ -350,7 +354,7 @@ try {
             }
             await charmKit();
         },
-        'ask menaphite': () => talk('ask a Menaphite', NPC.thug, THUG, [], () => (state().asked & 2) > 0 || stage() > 2),
+        'ask menaphite': () => talk('ask a Menaphite', NPC.thug, openThug(npcs(NPC.thug), THUG), [], () => (state().asked & 2) > 0 || stage() > 2),
         'ask bandit': () => talk('ask a bandit', NPC.bandit, openBandit(npcs(NPC.bandit)), [], () => stage() > 2),
         camels: () => talk('camel man', NPC.camel, CAMEL_MAN, [/^Are those camels around the side/i, /^What price do you want/i, /^Would 500 gold/i], () => stage() > 3),
         // Its own label: the recorded clicks of 'camel man' (talk-plans.json) buy the camels, and here they answer "I decided to get rid of the camels".

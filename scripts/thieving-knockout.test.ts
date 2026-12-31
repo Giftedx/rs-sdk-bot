@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { followStep, leadStep, stepMap, stepsFrom, type CanStep } from './npc-lead';
-import { BANDIT_DEN, inDen, MENAPHITE_DEN, SLEEP_TICKS, Sleepers } from './thieving-knockout-lib';
+import { BANDIT_DEN, inDen, MENAPHITE_DEN, SLEEP_TICKS, Sleepers, townBase } from './thieving-knockout-lib';
 import { KNOCKOUT_THIEF_KIT, parseKnockoutArgs } from './thieving-knockout-specialist';
 import { nextStop, stepsTo, type Stop } from './thieving-market-lib';
 import { initPathfinding } from '../vendor/rs-sdk/sdk/pathfinding';
@@ -73,6 +73,12 @@ test('A leader brings a thug on who is caught on a fence of the street', () => {
         }
         expect(left(npc)).toBeLessThanOrEqual(2);
     }
+});
+
+test('The people with a name give the place of each thug in the list of the town', () => {
+    expect(townBase([{ name: 'Menaphite Thug', index: 4358 }, { name: 'Ali the Camel Man', index: 4360 }, { name: 'Drunken Ali', index: 4380 }])).toBe(4341);
+    expect(townBase([{ name: 'Ali the Camel Man', index: 4360 }, { name: 'Drunken Ali', index: 4381 }])).toBeUndefined();
+    expect(townBase([{ name: 'Menaphite Thug', index: 4358 }])).toBeUndefined();
 });
 
 test('The next stall is the one of the best round, and a bare stall waits', () => {

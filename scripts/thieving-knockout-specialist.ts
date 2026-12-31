@@ -23,6 +23,8 @@ export const KNOCKOUT_THIEF_KIT: Readonly<Record<number, number>> = {
     [OBJ_DUELING_8]: 1, [OBJ_COINS]: 1000, [SHANTAY_PASS]: 1, [BEER]: 3, [WATERSKIN_4]: 3, [OBJ_SHARK]: 3, [SUPER_ENERGY_4]: 6, [GLORY_4]: 1,
 };
 const DEPOT_TO_MARKET: [number, number, number][] = [[2648, 3274, 2], [2656, 3274, 2], [2660, 3278, 2], [2660, 3288, 2], [2663, 3293, 2], [2662, 3306, 2], [2666, 3310, 1]];
+/** KNOCKOUT_TRACE=1 prints the tile of the thief in each tick. */
+const TRACE = process.env.KNOCKOUT_TRACE === '1' || process.argv.includes('KNOCKOUT_TRACE=1');
 const LEVEL_TOTEM = 21, LEVEL_THUGS = 65;
 /** The variable of The Feud: its stage is in the lowest five bits, and from this one on the thief talks with no thug any more. */
 const FEUD_VARP = 435, FEUD_JOINED = 6;
@@ -102,6 +104,7 @@ if (import.meta.main) {
         return s.onTick(() => {
             const p = s.sdk.getState()?.player, t = s.tick(), client = s.client as unknown as { mainModalId?: number; var?: number[] };
             if (!p) return;
+            if (TRACE) console.log(`THIEF ${elapsed()} ${p.worldX},${p.worldZ},${p.level} run=${client.var?.[RUN_VARP]}/${p.runEnergy} hp=${p.hp}${s.sdk.getDialog()?.isOpen ? ' dialog' : ''}`);
             if (client.var?.[RUN_VARP] !== 1 && p.runEnergy >= 5 && t - clicked >= 3) { clicked = t; void s.direct({ type: 'clickComponent', componentId: RUN_ON, reason: 'SDK' }); }
             if (t - drank < 4 || s.sdk.getDialog()?.isOpen || (client.mainModalId ?? -1) !== -1) return;
             const vial = s.sdk.getInventory().find(i => i.id === EMPTY_VIAL);
