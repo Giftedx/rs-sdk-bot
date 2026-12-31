@@ -11,6 +11,7 @@ import { hasIronmanLossGate } from '../packages/core/src/ironman-loss-gate';
 import type { Session } from '../packages/core/src/inprocess';
 import { waitUntil } from '../packages/core/src/ticks';
 import { attachIronmanShopGuard } from '../packages/workers/src/market/ironman-shop-guard';
+import { restockAtBank } from '../packages/workers/src/shared/specialist-common';
 import { burstShopBuy } from '../packages/workers/src/gather/foraging';
 import {
     chebDist, closeWithin, finish, foodBitesCount, itemQty, logoutSession, openBot,
@@ -24,8 +25,9 @@ export const XP_99 = 998_458;
 export const BREAD = 2309, SHRIMPS = 315;
 /** Two fares of 30 coins, there or back (sailors.rs2, customs_officer.rs2). */
 export const BOAT_COINS = 60;
-/** The coins that end the pockets of Lumbridge: the fares and the first bread. */
-const START_COINS = 100;
+/** The bank of a new account holds 25 coins (tutorial.rs2 tutorial_complete): they buy the first bread in Ardougne. */
+const START_COINS = BOAT_COINS + 2, BANK_COINS = 25, FOOD_COINS = 25;
+const DRAYNOR_BANK = { x: 3092, z: 3245, level: 0 };
 const SHOP = { x: 3014, z: 3223 };
 /** Tiles inside the shop with no table, shelf, barrel or wall decoration (m47_50.jm2): a fire can stand on each. */
 const FIRE_TILES = [[3015, 3223], [3016, 3223], [3015, 3224], [3016, 3224], [3015, 3225], [3014, 3224], [3014, 3223]] as const;
@@ -96,6 +98,8 @@ async function chopLogs(s: Session, want: number, stop: () => boolean): Promise<
 export async function cookSardines(s: Session, o: CookOptions): Promise<Record<string, number>> {
     const gap = o.gap ?? 3, round = o.round ?? 8;
     const use = { chop: 0, light: 0, shop: 0, cook: 0, walk: 0, trips: 0, fires: 0, burnt: 0 };
+    const bad = new Set<string>(), gaps: Record<number, number> = {};
+    let lightLogs = 0, lastXp = cookXp(s), lastXpTick = -99;
     let lastCook = -99, lastSlot = -1, lastTrade = -99, lastLight = -99, burntSeen = 0;
     const off = hasIronmanLossGate(s.client) ? attachIronmanShopGuard(s, { account: s.name }) : undefined;
     const fire = () => (s.sdk.getState()?.nearbyLocs ?? [])
@@ -108,6 +112,12 @@ export async function cookSardines(s: Session, o: CookOptions): Promise<Record<s
     try {
         while (!o.stop() && cookXp(s) < XP_99) {
             const t = s.tick(), st = s.sdk.getState(), inv = s.sdk.getInventory();
+            if (cookXp(s) > lastXp) {
+                const d = Math.min(20, t - lastXpTick);
+                gaps[d] = (gaps[d] ?? 0) + 1;
+                lastXp = cookXp(s);
+                lastXpTick = t;
+            }
             const burnt = inv.filter(i => i.id === BURNT_FISH).length;
             if (burnt > burntSeen) use.burnt += burnt - burntSeen;
             burntSeen = burnt;
@@ -154,7 +164,8 @@ export async function cookSardines(s: Session, o: CookOptions): Promise<Record<s
             if (!f) {
                 const p = pos(s)!;
                 const fires = (st?.nearbyLocs ?? []).filter(l => /^fire$/i.test(l.name));
-                const clear = FIRE_TILES.filter(([x, z]) => !fires.some(l => l.x === x && l.z === z));
+                const clear = FIRE_TILES.filter(([x, z]) => !bad.has(`${x},${z}`) && !fires.some(l => l.x === x && l.z === z));
+                if (!clear.length) throw Error(`no tile for a fire, refused: ${[...bad].join(' ')}`);
                 if (lastLight < 0 && !clear.some(([x, z]) => x === p.worldX && z === p.worldZ)) {
                     const [x, z] = clear.sort((a, b) => chebDist({ x: a[0], z: a[1] }, { x: p.worldX, z: p.worldZ }) - chebDist({ x: b[0], z: b[1] }, { x: p.worldX, z: p.worldZ }))[0]!;
                     await walkWaypointsSafe(s, [[x, z, 0]], o.stop);
@@ -163,7 +174,15 @@ export async function cookSardines(s: Session, o: CookOptions): Promise<Record<s
                     if (pos(s)?.worldX !== x || pos(s)?.worldZ !== z) await s.bot.walkTo(x, z, 0);
                     continue;
                 }
+                if (lastLight > 0 && t - lastLight === 4 && logs === lightLogs) {
+                    // The server took no log: this tile holds something that refuses a fire (area_allow_loc_add).
+                    bad.add(`${p.worldX},${p.worldZ}`);
+                    console.log(`WARN fire refused at ${p.worldX},${p.worldZ}: ${(st?.gameMessages ?? []).slice(-2).map((m: { text: string }) => m.text).join(' / ')}`);
+                    lastLight = -99;
+                    continue;
+                }
                 if (t - lastLight >= 14) {
+                    lightLogs = logs;
                     const box = slotOf(s, TINDERBOX), log = slotOf(s, LOGS);
                     if (box === undefined || log === undefined) throw Error('no tinderbox or log for the fire');
                     lastLight = t;
@@ -185,6 +204,7 @@ export async function cookSardines(s: Session, o: CookOptions): Promise<Record<s
             use.cook++;
         }
     } finally {
+        console.log(`COOK_GAPS ${JSON.stringify(gaps)}`);
         off?.();
     }
     return use;
@@ -199,7 +219,7 @@ async function boat(s: Session, npc: RegExp, choices: RegExp[], deck: { x: numbe
 
 /** Buys the Baker's bread, slices and cakes. It returns false when the coins do not reach for a useful amount. */
 async function buyBakerFood(s: Session, stop: () => boolean): Promise<boolean> {
-    if (itemQty(s, COINS) < 40) return false;
+    if (itemQty(s, COINS) < FOOD_COINS) return false;
     const t0 = s.tick(), before = foodBitesCount(s);
     await walkWaypointsSafe(s, [[2667, 3307, 2]], stop);
     for (let i = 0; i < 12 && !stop() && !s.sdk.getState()?.shop?.isOpen; i++) {
@@ -269,7 +289,10 @@ if (import.meta.main) {
             phase('tutorial');
             await thieve(s => itemQty(s, COINS) >= START_COINS, false);
             phase('fares');
-            await walkWaypointsSafe(main, [[3225, 3240, 3], [3180, 3258, 3], [3100, 3285, 3], [3060, 3265, 3], [3047, 3237, 3], [3029, 3217, 3]], stop);
+            await walkWaypointsSafe(main, [[3225, 3240, 3], [3180, 3258, 3], [3108, 3288, 3], [3104, 3252, 3], [3093, 3245, 1]], stop);
+            await restockAtBank(main, DRAYNOR_BANK, COINS, itemQty(main, COINS) + BANK_COINS, KEEP, stop, main.tick() + 30);
+            phase('draynor');
+            await walkWaypointsSafe(main, [[3092, 3250, 1], [3060, 3265, 3], [3047, 3237, 3], [3029, 3217, 3]], stop);
             await boat(main, /^(seaman|captain tobias)/i, SAILOR, { x: 2956, z: 3143 }, stop);
             await walkWaypointsSafe(main, [[2920, 3160, 5], [2850, 3175, 5], [2800, 3200, 5], [2774, 3228, 3]], stop);
             await boat(main, /^customs officer$/i, CUSTOMS, { x: 2683, z: 3268 }, stop);

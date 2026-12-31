@@ -333,8 +333,8 @@ export async function runArdougneStunRelogThieving(opts: {
             continue;
         }
 
-        const tier = lvl < 25 && st.player.worldX >= 3150
-            ? { ...selectPickpocketTier(lvl), anchor: { x: 3222, z: 3222 } }
+        const tier = st.player.worldX >= 3150
+            ? { ...selectPickpocketTier(1), anchor: { x: 3222, z: 3222 } }
             : selectPickpocketTier(lvl);
 
         // Detect new stun/guard-alert messages or unexpected HP loss during Market stalls via monotonic watermark.
