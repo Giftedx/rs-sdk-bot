@@ -2193,7 +2193,7 @@ export const ARENA_LAST_XP = xpForLevel(99) - 304_375;
 
 /**
  * The rows of an order that trains one melee skill on the rock crabs. `crabs`: the words of scripts/iron-crabs.ts. `quick`: a full pack of
- * kebabs, no stop at the Draynor bank, and whole talks in one input for Ned and the two boats.
+ * kebabs, no stop at the Draynor bank, whole talks in one input for Ned and the two boats, and the quiet way through the falls hall.
  */
 const crabBoard = (crabs: string, skill: 'Defence' | 'Strength', quick = false): Readonly<Record<string, (spec: StepRow) => StepRow>> => ({
     'restless-ghost': spec => ({ ...spec, steps: [
@@ -2205,7 +2205,7 @@ const crabBoard = (crabs: string, skill: 'Defence' | 'Strength', quick = false):
     waterfall: spec => {
         const paid = PAID_START.waterfall!(spec);
         return { ...paid, steps: [...paid.steps!.map(step => step.text.endsWith(' betty') ? { ...step, text: `${step.text} rope${quick ? ' quick' : ''}` }
-            : quick && step.text.includes(' sweep waterfall') ? { ...step, text: `${step.text} WALK_TALK_PLANS=1` } : step),
+            : quick && step.text.includes(' sweep waterfall') ? { ...step, text: `${step.text} WALK_TALK_PLANS=1 WATERFALL_QUIET=1` } : step),
             // No meals from the stall: with Defence as the trained skill the account never fell below 10 hitpoints in the east half
             // (hosted runs 52928558764 and 52929857929). The bank trip cost 250 to 520 ticks and left the scimitar in the bank.
             { text: `scripts/iron-crabs.ts -- ${crabs}`, trains: { skill, level: 99 } },

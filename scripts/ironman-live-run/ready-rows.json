@@ -1055,7 +1055,7 @@
    ]
   },
   "StrengthOnly": {
-   "practice": "hosted route chain 52951257757 (seeds 7 to 12), commit 99339484dd, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, --to waterfall: 6/6 green, Strength 99 at 7613/7620/7885/7886/7418/7818 board t, no relog, no death; the account ends after that row",
+   "practice": "hosted route chains 52957630211 (seeds 7 to 12) and 52957638423 (seeds 13 to 18), commit 5d7c58db4e, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, --to waterfall: 12/12 green, Strength 99 at 7834/7787/7530/7554/7413/7725 and 7715/7784/7643/7526/7747/7840 board t; with SIM_LATE_CLICKS=1, 52957634075 and 52957642483: 12/12 green, 7583/7985/7637/7544/7841/7572 and 8077/7568/7866/7384/7745/7654; no relog, no death; the account ends after that row",
    "cuts": [
     "camp-99",
     "bone-yard",

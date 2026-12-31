@@ -1024,6 +1024,15 @@ describe('the cuts of an account order', () => {
         expect([parseStep(steps[2]!).args.at(-1), parseStep(steps[3]!).env.WALK_TALK_PLANS]).toEqual(food.length ? ['quick', '1'] : ['rope', undefined]);
         expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes(cut)).map(([name]) => name)).toEqual([order]);
     });
+    test('of all orders only StrengthOnly asks for the quiet way through the Waterfall hall, in the step that the live row plays', async () => {
+        const asking = new Map<string, string[]>();
+        for (const [name, cuts] of Object.entries(seeds.cuts) as [string, string[]][])
+            for (const row of loadIronmanAccountOrder(name) ?? []) for (const text of texts(row, cuts)) if (/WATERFALL_QUIET/.test(text)) asking.set(name, [...asking.get(name) ?? [], text]);
+        expect([...asking.keys()]).toEqual(['StrengthOnly']);
+        expect(Object.values(PLAN_ROWS).some(spec => JSON.stringify(spec).includes('WATERFALL_QUIET'))).toBe(false);
+        const { resolveInProcessStep } = await import('./plan-row-live');
+        expect((await resolveInProcessStep(asking.get('StrengthOnly')![0]!)).env.WATERFALL_QUIET).toBe('1');
+    });
     test('mining-board plays one script to Mining 99 in the start stage and in its row, for MineOnly alone', () => {
         const row = loadIronmanAccountOrder('HaggisFeMine')![0]!, cuts = loadIronmanAccountCuts('HaggisFeMine');
         expect(row).toBe('mine-zoo-iron');

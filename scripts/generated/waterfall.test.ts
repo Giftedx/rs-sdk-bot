@@ -353,8 +353,7 @@ test('a stage 5 resume needs the ledge kit in the pack or worn', () => {
 test('the crossing restores prayer at the altar at both door checks, and a stage 5 resume enters by the ledge', () => {
     const src = readFileSync(join(import.meta.dir, 'waterfall.ts'), 'utf8');
     expect(src).not.toContain('insufficient prayer before the giant room');
-    const loop = src.slice(src.indexOf("await quietRun('double door'"), src.indexOf('crossing = !inRoom;', src.indexOf("await quietRun('double door'")));
-    expect(loop).not.toBe('');
+    const loop = src.slice(src.indexOf("await dash('double door'"), src.indexOf('crossing = !inRoom;', src.indexOf("await dash('double door'")));
     expect(loop.match(/restoreAndReturn\(\)/g)?.length).toBe(2);
     expect(loop.indexOf("'open double door'")).toBeLessThan(loop.lastIndexOf('restoreAndReturn()'));
     const entry = src.slice(src.indexOf('if (fromLedge) {'), src.indexOf('if (!resume) {'));
@@ -378,6 +377,36 @@ test('the way from the crate to the double door turns back where the points fall
     // Without a way round the spiders the plain run takes over, with the same check.
     expect(quiet).toContain('return dash(label, [[x, z]], stop);');
     expect(src).toContain("await quietRun('double door', ...approachDoor, () => reserveLow() || drainedFar());");
+    expect(src).toContain("await dash('double door', near(2589,9887,3) ? [[2584,9876], approachDoor] : [approachDoor], reserveLow);");
+});
+
+test('without WATERFALL_QUIET=1 the falls are played as before, and with it by the quiet way', () => {
+    // The transpiler drops the branch that cannot run, so each text holds the steps of one player.
+    const src = readFileSync(join(import.meta.dir, 'waterfall.ts'), 'utf8'), line = "const QUIET = process.env.WATERFALL_QUIET === '1';";
+    expect(src.split(line)).toHaveLength(2);
+    const played = (quiet: boolean) => {
+        const js = new Bun.Transpiler({ loader: 'ts', target: 'bun', deadCodeElimination: true, minify: { syntax: true, whitespace: false, identifiers: false }, define: { QUIET: String(quiet) } }).transformSync(src.replace(line, ''));
+        // From the raft to the end of the quest, without the helpers that a player may leave unused.
+        const calls = [...js.matchAll(/await (dash|quietRun|ratShield|quietShield|openHallDoor|leadRat)\(("[^"]*")?/g)].map(m => m[1] + (m[2] ?? ''));
+        return { js, calls: calls.filter(c => !['dash', 'quietRun'].includes(c)) };
+    };
+    const off = played(false), on = played(true);
+    const old = ['ratShield', 'dash"hall edge"', 'dash"falls crate"', 'dash"return to ledge exit"', 'dash"return with key"', 'dash"double door"'];
+    const quiet = ['quietShield', 'quietRun"hall door"', 'openHallDoor', 'quietRun"falls crate"', 'quietRun"return to ledge exit"', 'quietRun"return with key"', 'quietRun"double door"'];
+    for (const step of old) expect(off.calls).toContain(step);
+    for (const step of quiet) expect(off.calls).not.toContain(step);
+    for (const step of quiet) expect(on.calls).toContain(step);
+    for (const step of old.filter(s => s !== 'dash"hall edge"')) expect(on.calls).not.toContain(step);
+    // The old player waits 30 ticks for the rat, the quiet one 150, each in its own shield.
+    expect(off.js).toMatch(/RAT_WAIT = 30\b/);
+    const shield = src.slice(src.indexOf('const ratShield = async'), src.indexOf('// Bench: extra:waterfall-spiders'));
+    expect(shield).toContain('s.tick() - from < RAT_WAIT');
+    expect(shield).not.toContain('QUIET');
+    expect(src.slice(src.indexOf('const quietShield = async'))).toContain('s.tick() - start < QUIET_RAT_WAIT');
+    expect(src).toContain('const QUIET_RAT_WAIT = 150;');
+    // The level pages: the old player opens the raised door with one step.
+    expect(off.js).not.toContain('LOC.raisedDoor),');
+    expect(src).toContain('QUIET && i < 24 && inBox(...WATERFALL_RAISED_ROOM)');
 });
 
 test('talkToAlmera retries transient dialog misses and reapproaches when Almera is unreachable', async () => {
