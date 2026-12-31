@@ -148,7 +148,7 @@ describe('Declarative specialist Campaign specs & manifest loading', () => {
         expect(tipmyshaft.requiredSupplies.find((s) => s.itemId === 53)?.count).toBe(3600);
 
         const polevaulter = SPECIALIST_CAMPAIGN_BY_ACCOUNT.get('polevaulter')!;
-        expect(polevaulter.planTicks).toBe(5913);
+        expect(polevaulter.planTicks).toBe(5010);
         expect(polevaulter.requiredSupplies.find((s) => s.itemId === 3032)?.count).toBe(6);
 
         const lochnessrod = SPECIALIST_CAMPAIGN_BY_ACCOUNT.get('lochnessrod')!;

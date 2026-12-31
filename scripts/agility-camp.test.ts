@@ -3,6 +3,7 @@ import type { RosterRow } from '../packages/core/src/site-census';
 import { TargetHp, woundSpell } from './agility-camp-helpers';
 import { lockClicks } from './agility-camp-player';
 import { CAMP_TRADE_1, CAMP_TRADE_2, CAMP_TRADE_3 } from './agility-camp-route';
+import { crewNames } from './agility-specialist';
 import { WildWatch } from './agility-wild-watch';
 
 describe('camp helpers', () => {
@@ -29,6 +30,12 @@ describe('camp helpers', () => {
         expect(lockClicks('You see some nearby bits of wood', 1)).toEqual(['R', 'R', 2461]);
         expect(lockClicks('You see some nearby bits of wood', 9)).toEqual(['R', 'R', 2461, 'R', 'R']);
         expect(lockClicks("You didn't manage to pick the lock", 0)).toEqual(['R', 2461]);
+    });
+    test('the names of the helpers come from the bench, a rehearsal or a launch', () => {
+        expect(crewNames(['AGI_CREW=a,b,c,g'], { PRACTICE_SUPPLIER: 'x' })).toEqual(['a', 'b', 'c', 'g']);
+        expect(crewNames([], { PRACTICE_SUPPLIER: 'a,b,c,g', PRACTICE_TANKS: 'a,b,c,g' })).toEqual(['a', 'b', 'c', 'g']);
+        expect(crewNames([], { SUPPLIER: 'a', TANKS: 'b,c,g' })).toEqual(['a', 'b', 'c', 'g']);
+        expect(crewNames([], {})).toEqual([]);
     });
     test('each trade fits the pack', () => {
         const slots = (kit: typeof CAMP_TRADE_1) => kit.reduce((n, e) => n + (e.count > 20 ? 1 : e.count), 0);

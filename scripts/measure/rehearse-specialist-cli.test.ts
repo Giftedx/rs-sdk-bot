@@ -13,7 +13,6 @@ import { RANGED_PVP_GLORY_KIT } from '../ranged-specialist';
 import { MELEE_PVP_CORE_KIT } from '../combat-quest-specialists';
 import { BODY_RUNNER_COUNT, RUNECRAFT_SUPPLY_BILL } from '../runecraft-specialist';
 import {
-    AGILITY_SPECIALIST_KIT,
     ATTACK_QUESTS_KIT,
     MINING_BEAT_KIT,
     COOKING_SPECIALIST_LIVE_KIT,
@@ -43,6 +42,7 @@ import {
     resolveSpecialistTargetCap,
     runHostedRehearsal,
 } from './rehearse-specialist-cli';
+import { CAMP_TRADE_1, CAMP_TRADE_2, CAMP_TRADE_3, SPARE_BARS } from '../agility-camp-route';
 
 function countSupplyMap(items: readonly { id: number; count: number }[]): Record<number, number> {
     const out: Record<number, number> = {};
@@ -101,7 +101,7 @@ test('all ready specialists construct valid --specialist segments matching board
         BigBoner: PRAYER_SUPPLY_BILL.map(b => ({ id: b.itemId, count: b.count })),
         SteelRod: SMITHING_SPECIALIST_KIT.map(k => ({ id: k.id, count: k.count })),
         Mineshafted: MINING_SPECIALIST_LIVE_KIT.map(k => ({ id: k.id, count: k.count })),
-        Polevaulter: AGILITY_SPECIALIST_KIT.map(k => ({ id: k.id, count: k.count })),
+        Polevaulter: [...CAMP_TRADE_1, ...CAMP_TRADE_2, ...CAMP_TRADE_3, ...SPARE_BARS].map(k => ({ id: k.id, count: k.count })),
         HiltsDeep: MELEE_PVP_CORE_KIT.map(k => ({ id: k.id, count: k.count })),
         RockSolid: MELEE_PVP_CORE_KIT.map(k => ({ id: k.id, count: k.count })),
         BigSwinger: MELEE_PVP_CORE_KIT.map(k => ({ id: k.id, count: k.count })),
@@ -133,7 +133,7 @@ test('all ready specialists construct valid --specialist segments matching board
         BigBoner: 1143,
         SteelRod: 1056,
         Mineshafted: 3557,
-        Polevaulter: 6031,
+        Polevaulter: 5321,
         HiltsDeep: 2554,
         RockSolid: 3937,
         BigSwinger: 3222,
@@ -178,6 +178,8 @@ test('all ready specialists construct valid --specialist segments matching board
                 expect(sup.args).toContain('{ACTOR}');
                 expect(sup.env?.FLEE_GUARD).toBe('0');
                 expect(sup.env?.DEATH_RECOVERY).toBe('0');
+            } else if (account === 'Polevaulter') {
+                expect(sup).toEqual({ script: 'scripts/agility-camp-route.ts', args: [], openedBy: 'worker', save: sup.save });
             } else if (account === 'HaggisMining' && sup === sups[1]) {
                 expect([sup.script, sup.args]).toEqual(['scripts/companion-caster.ts', ['{ACTOR}', '0', '6000']]);
             } else {

@@ -21,6 +21,8 @@ export interface SupplierSpec {
     script: string;
     args?: string[];
     env?: Record<string, string>;
+    /** The worker opens this account itself, from `script`, so the rehearsal makes the account and starts no process. */
+    openedBy?: 'worker';
 }
 
 export interface Segment {

@@ -471,7 +471,7 @@ export async function runCampRoute(s: Session, crew: CampCrew, tools: Tools, cap
         await mineOut();
         // A Rowdy Guard attacks who comes next to it, and a hit each 4 ticks closes the long talk with the driver. This way
         // stays 2 tiles from the ground on which the three guards walk (m51_47.jm2 npc 842, wanderrange 3).
-        const pastGuards = async (x: number, z: number) => { await run(3301, 3024, 2, 30); await run(3297, 3020, 2, 12); await run(x, z, 2, 20); };
+        const pastGuards = async (x: number, z: number) => { await run(3301, 3024, 2, 60); await run(3297, 3020, 2, 12); await run(x, z, 2, 20); };
         await pastGuards(3284, 3020);
         await act('winch', { send: () => opLoc({ id: 2667, x: 3279, z: 3017 }, 2), ok: () => /barrel coming to the surface|get me out of here/i.test(page()) || q.msgCount(/pull on the winch and a heavy barrel/i) > 0, wait: 6 });
         await act('upper barrel', { send: () => opLoc({ id: 2680, x: 3278, z: 3017 }, 2), mash: MASH, ok: () => q.has(ID.ana) });

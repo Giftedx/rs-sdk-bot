@@ -82,6 +82,14 @@ const campHelper = (suffix: string, x: number, z: number, spare: readonly Supply
     },
 });
 
+/** The helpers of the camp route in the order of AGI_CREW: supplier A, supplier B, the captain helper and the guard helper. */
+export const CREW_SAVES: readonly [SaveConfig, SaveConfig, SaveConfig, SaveConfig] = [
+    { position: { ...LUMBRIDGE_POST, level: 0 }, inventory: [...expandInventory(CAMP_TRADE_1), { id: ITEMS.glory4, count: 1 }], bank: CAMP_TRADE_3.map(e => ({ id: e.id, count: e.count + 2 })) },
+    { position: { ...ANVIL_POST, level: 0 }, inventory: expandInventory(CAMP_TRADE_2) },
+    campHelper('c', 3268, 3034, SPARE_BARS).presetConfig,
+    campHelper('g', 3295, 3024).presetConfig,
+];
+
 const LAPS_START: SaveConfig = {
     position: { x: 2998, z: 3933, level: 0 },
     skills: { Agility: 77, Hitpoints: 21, Prayer: 46, Magic: 44 },
@@ -128,9 +136,8 @@ export const SPECIALIST_AGILITY_CASES: BenchCase[] = [
         presetConfig: FRESH_TUTORIAL_START,
         scriptArgs: ['AGI_ROUTE=camp', 'AGI_CREW={bot:a},{bot:b},{bot:c},{bot:g}', 'AGI_POTION=1', 'AGI_PRAY=1', 'AGI_PIPE_ALIGN=1'],
         companions: [
-            { suffix: 'a', preset: 'fresh_lumbridge', presetConfig: { position: { ...LUMBRIDGE_POST, level: 0 }, inventory: [...expandInventory(CAMP_TRADE_1), { id: ITEMS.glory4, count: 1 }], bank: CAMP_TRADE_3.map(e => ({ id: e.id, count: e.count + 2 })) } },
-            { suffix: 'b', preset: 'fresh_lumbridge', presetConfig: { position: { ...ANVIL_POST, level: 0 }, inventory: expandInventory(CAMP_TRADE_2) } },
-            campHelper('c', 3268, 3034, SPARE_BARS), campHelper('g', 3295, 3024),
+            { suffix: 'a', preset: 'fresh_lumbridge', presetConfig: CREW_SAVES[0] }, { suffix: 'b', preset: 'fresh_lumbridge', presetConfig: CREW_SAVES[1] },
+            { suffix: 'c', preset: 'fresh_lumbridge', presetConfig: CREW_SAVES[2] }, { suffix: 'g', preset: 'fresh_lumbridge', presetConfig: CREW_SAVES[3] },
         ],
         pass: ok,
         timeoutMs: 1_500_000,

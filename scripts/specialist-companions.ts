@@ -270,6 +270,8 @@ export function companionJobs(o: {
     if (o.holder && tanks.some((t) => t.toLowerCase() === o.holder!.toLowerCase())) {
         throw Error(`holder ${o.holder} cannot also be a tank: one account runs one job`);
     }
+    // The worker of the camp route opens its four helpers itself and fails before its first login when one is busy.
+    if (o.board === 'Agility' && o.swingEnv?.AGI_ROUTE === 'camp') return jobs;
     if (o.holder && o.requirements.length > 0) {
         const kit = supplierKitFor(o.board, o.requirements);
         jobs.push({

@@ -125,10 +125,12 @@ export function aggregateKitBank(items: readonly { id: number; count: number }[]
 }
 
 interface SpecialistSupplierDef {
-    readonly script: 'scripts/aio-logistics.ts' | 'scripts/companion-caster.ts' | 'scripts/measure/specialist-combat-quests-cases.ts';
+    readonly script: 'scripts/agility-camp-route.ts' | 'scripts/aio-logistics.ts' | 'scripts/companion-caster.ts' | 'scripts/measure/specialist-combat-quests-cases.ts';
     readonly args: readonly string[];
     readonly env?: Readonly<Record<string, string>>;
     readonly save: () => SaveConfig;
+    /** The worker opens the account itself (packages/practice/src/rehearse/types.ts). */
+    readonly openedBy?: 'worker';
 }
 
 const PVP_COMPANION_GUARD_ENV: Readonly<Record<string, string>> = {
@@ -491,18 +493,13 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
         account: 'Polevaulter',
         id: 'polevaulter-agility',
         script: 'scripts/agility-specialist.ts',
-        env: { CAP: '6500', AGI_ROUTE: 'monkeybars', AGI_POTION: '1', AGI_PRAY: '1', AGI_PIPE_ALIGN: '0' },
-        supplier: {
-            script: 'scripts/aio-logistics.ts',
-            args: ['specialist-supplier', '{ACTOR}', '--kit=agility', '6500'],
-            save: () => ({
-                position: { x: 3223, z: 3222, level: 0 },
-                inventory: expandKitToSave(getLogisticsKits().AGILITY_SPECIALIST_KIT),
-            }),
-        },
-        planTicks: 5913,
-        planSource: '400ms rehearsal Polevaulter 5884t (hosted extra:specialist-agility 5795/5971/5931t; <=6031t vs #1 6155t)',
-        targetCap: 6031,
+        env: { CAP: '6500', AGI_ROUTE: 'camp', AGI_POTION: '1', AGI_PRAY: '1', AGI_PIPE_ALIGN: '1' },
+        suppliers: () => loadMod<typeof import('./specialist-agility-cases')>('./specialist-agility-cases').CREW_SAVES.map((save): SpecialistSupplierDef => ({
+            script: 'scripts/agility-camp-route.ts', args: [], openedBy: 'worker', save: () => save,
+        })),
+        planTicks: 5010,
+        planSource: 'hosted-bench extra:agility-specialist-crew mean 5010t, 4856-5129t on seeds 7 to 30 (<=5321t vs #1 5430t)',
+        targetCap: 5321,
     },
     {
         account: 'HiltsDeep',
@@ -750,7 +747,7 @@ export function resolveSpecialistSegment(
         save: s.save(),
         script: s.script,
         args: [...s.args],
-        env: s.env ? { ...SUPPLIER_GUARD_ENV, ...s.env } : { ...SUPPLIER_GUARD_ENV },
+        ...(s.openedBy ? { openedBy: s.openedBy } : { env: s.env ? { ...SUPPLIER_GUARD_ENV, ...s.env } : { ...SUPPLIER_GUARD_ENV } }),
     });
     const supplierDefs = scim
         ? combatPvpSuppliers(scim.mode)

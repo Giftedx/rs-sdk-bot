@@ -2221,6 +2221,12 @@ async function agilityBurstTradeHost(
 /** The steps that scripts/agility-camp-route.ts takes from this file; it cannot import a script that still runs. */
 export const AGILITY_TOOLS: CampTools = { agilityBurstTradeHost, ensureRunOn, openQuest, restockAtBank, rubGlory, walkNear };
 
+/** The helpers of the camp route: from AGI_CREW, from a rehearsal, or from a launch with a holder and three more accounts. */
+export function crewNames(argv: readonly string[], env: Readonly<Record<string, string | undefined>> = process.env): string[] {
+    const list = argv.find(a => a.startsWith('AGI_CREW='))?.slice(9) || env.AGI_CREW || env.PRACTICE_SUPPLIER || `${env.SUPPLIER ?? ''},${env.TANKS ?? ''}`;
+    return list.split(',').map(v => v.trim()).filter(Boolean);
+}
+
 /** The hiscores count this many ticks for a logout and a login. */
 const RELOG_TICKS = 6;
 
@@ -2230,8 +2236,8 @@ export async function runAgilitySpecialist(bot: string, argv: readonly string[] 
     const stop = () => stopped || existsSync(join(ROOT, '.practice', `stop-${bot}`));
     let crew: CampCrew | null = null;
     if (cfg.route === 'camp') {
-        const names = (argv.find(a => a.startsWith('AGI_CREW='))?.slice(9) ?? process.env.AGI_CREW ?? '').split(',').map(v => v.trim()).filter(Boolean);
-        if (names.length !== 4) throw Error('AGI_ROUTE=camp needs AGI_CREW=<supplierA>,<supplierB>,<captainHelper>,<guardHelper>');
+        const names = crewNames(argv);
+        if (names.length !== 4) throw Error('AGI_ROUTE=camp needs four helpers: AGI_CREW=<supplierA>,<supplierB>,<captainHelper>,<guardHelper>');
         const { CampCrew } = await import('./agility-camp-route');
         crew = new CampCrew({ supplierA: names[0]!, supplierB: names[1]!, captain: names[2]!, guards: names[3]! }, AGILITY_TOOLS);
         try { await crew.start(); } catch (e) { await crew.close().catch(() => {}); throw e; }
