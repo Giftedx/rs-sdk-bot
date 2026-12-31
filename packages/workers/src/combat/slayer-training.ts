@@ -26,13 +26,14 @@ import { splatReader } from '../../../core/src/own-hitsplats';
 import { npcAttackStyles } from '../../../knowledge/src/npc-attack-styles';
 import { npcThreat } from '../../../knowledge/src/npc-threat';
 import { questFlags } from '../../../core/src/quest-status';
-import { inShiloVillage, isMorytaniaSurfaceTile } from '../../../core/src/trip';
+import { bankStock, inShiloVillage, isMorytaniaSurfaceTile } from '../../../core/src/trip';
 import { isInputDelayed, observeSpecialAttackInputDelay } from '../../../core/src/sustain';
 import { inferWeaponSpeedTicks } from '../../../core/src/weapon-speed';
 import { isLevelUpDialog } from '../../../core/src/tick-burst';
 import { locWhenShown, waitTicks, waitUntil } from '../../../core/src/ticks';
 import { clearWaits, growingWait, nextWait, offlineClock, waitOfflineText, waitRestockText } from '../../../core/src/wait-offline';
 import { isLiveWorld } from '../../../core/src/websocket-proxy';
+import { canBankStop, walkerServer } from '../../../core/src/walk/goto';
 import { eatBeforeWalk, expandPath, goTo, sessionWalker, walkPath, type PathDeps } from '../../../core/src/walk';
 import { xpForLevel } from '../../../core/src/xp-curve';
 import type { CombatEvent, NearbyNpc } from '../../../../vendor/rs-sdk/sdk/types';
@@ -1910,7 +1911,12 @@ async function talkToMaster(s: Session, masterKey: MasterKey, walk: Walk, stop: 
     const beside = () => { const p = s.sdk.getState()?.player; return p && p.level === 0 && Math.max(Math.abs(p.worldX - TURAEL.x), Math.abs(p.worldZ - TURAEL.z)) <= 8 ? { x: p.worldX, z: p.worldZ, level: 0 } : TURAEL; };
     void planAhead({
         at: beside, to: TURAEL_WALKS, done: () => done || stop(), tick: () => waitTicks(s, 1),
-        plan: async (from, to, ms) => (await planTripOffThreadOutcome({ ...from, level: 0 }, { ...to, level: 0 }, accountForSdk(s.sdk), undefined, ms, 0, { priority: 'low' })).status,
+        plan: async (from, to, ms) => {
+            // The walk itself also plans a stop at a bank, so the bank belongs to the plan. A plan that used its whole budget is not complete.
+            const stock = canBankStop(s) && s.name ? bankStock(s.name, { server: walkerServer(s) }) : undefined;
+            const out = await planTripOffThreadOutcome({ ...from, level: 0 }, { ...to, level: 0 }, accountForSdk(s.sdk), stock, ms, 0, { priority: 'low' });
+            return (out.timing?.searchMs ?? 0) >= ms ? 'budget' : out.status;
+        },
     }).then(parts => console.log(`SLAYER_PLAN_AHEAD parts=${parts}`), e => console.log('SLAYER_PLAN_AHEAD ' + String(e).slice(0, 120)));
     try { return await askMaster(s, masterKey, walk, stop, skip); } finally { done = true; }
 }
