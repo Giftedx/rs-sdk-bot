@@ -241,7 +241,7 @@ function slayerSuppliers(): readonly SpecialistSupplierDef[] {
     const kits = getLogisticsKits();
     return [{
         script: 'scripts/aio-logistics.ts',
-        args: ['specialist-supplier', '{ACTOR}', '--kit=slayer-run', '8000'],
+        args: ['specialist-supplier', '{ACTOR}', '--kit=slayer-run', '40000'],
         save: () => ({
             position: { x: 3223, z: 3222, level: 0 },
             inventory: expandKitToSave(kits.SLAYER_MELEE_KIT),
