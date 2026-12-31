@@ -892,7 +892,7 @@ describe('the cuts of an account order', () => {
         expect(talisman.map(s => s.tries)).toEqual([...Array(9).fill(1), undefined]);
         // The entry check counts fish alone as cover, so the river comes first and each fight takes 12.
         expect(steps.findIndex(s => s.text.includes('river-trout.ts'))).toBeLessThan(steps.indexOf(fights[0]!));
-        expect(fights.every(s => s.text.includes('COMBAT_FOOD=12'))).toBe(true);
+        expect(fights.every(s => s.text.includes('COMBAT_FOOD=12 COMBAT_STYLE=defence'))).toBe(true);
         // Then short fights to Hitpoints 60, before Shilo Village.
         const train = fights.filter(s => !talisman.includes(s));
         expect(train.length).toBeGreaterThan(0);
@@ -902,7 +902,7 @@ describe('the cuts of an account order', () => {
         expect(order.indexOf('body-talisman')).toBeLessThan(order.indexOf('shilo-village'));
         expect(texts('shilo-village', cuts).some(t => t.includes('agility order gnome 60'))).toBe(true);
         const shilo = texts('shilo-village', cuts);
-        expect(shilo.findIndex(t => t.includes('river-trout.ts'))).toBeLessThan(shilo.findIndex(t => t.includes('sweep zombiequeen')));
+        expect(shilo.findIndex(t => t.includes('stall-cakes.ts'))).toBeLessThan(shilo.findIndex(t => t.includes('sweep zombiequeen')));
         const loop = texts('rc-fire-yanille', cuts);
         expect(loop.filter(t => t.includes('rc-body-loop.ts')).every(t => t.includes('BODY_BATCH=1'))).toBe(true);
         expect(loop.some(t => /sweep (death|troll)/.test(t))).toBe(false);

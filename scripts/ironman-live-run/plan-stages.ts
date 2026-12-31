@@ -2052,7 +2052,9 @@ const BODY_TALISMAN = 1446;
 const RUNE_BOARD_COINS = 38_000;
 /** The fish for the guards and for Shilo Village, of which few must be trout, because a fire burns trout below Cooking 49. */
 const RUNE_RIVER_STEP: RowStep = { text: 'scripts/route/river-trout.ts 4 20', skipIfOwnedIds: [333, 329], skipIfOwnedMin: 12 };
-const RUNE_GUARDS = 'scripts/aio-fighter.ts ardougne_guard BANK_PACK=1 COMBAT_FOOD=12';
+/** The Defence style: with Strength the account stayed at Defence 26, ate all its fish on the guards (seed 8 of hosted run 52927593011)
+ *  and lost to a wolf in the lamp quest (seed 12 of run 52927596465). */
+const RUNE_GUARDS = 'scripts/aio-fighter.ts ardougne_guard BANK_PACK=1 COMBAT_FOOD=12 COMBAT_STYLE=defence';
 /** Ten tries for the talisman: 3 kills of 128 drop it, and a try ends when the food does. Cakes heal the account between two tries. */
 const RUNE_TALISMAN_STEPS: readonly RowStep[] = Array.from({ length: 10 }).flatMap((_, i, all): RowStep[] => [
     ...(i ? [{ text: 'scripts/route/stall-cakes.ts 6 BANK_PACK=1' }] : []), { text: 'scripts/eat-to-full.ts AT=45' },
@@ -2434,7 +2436,8 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
         'family-crest': spec => ({ ...spec, steps: [...spec.steps, ...LATE_FREE_QUESTS] }),
         'shilo-village': spec => ({ ...spec, steps: [
             // Two of three accounts without fish died in the Shilo Village fight.
-            { ...RUNE_RIVER_STEP, quest: 'Shilo Village' },
+            // The baker's stall stands beside the guards, and its cakes need no fire: the river trip had used both logs.
+            { text: 'scripts/route/stall-cakes.ts 12 BANK_PACK=1', skipIfOwnedIds: [333, 329, 1891], skipIfOwnedMin: 12, quest: 'Shilo Village' },
             { text: 'scripts/aio-logistics.ts walk-to 2461 3382 0', skipAtLevel: AGILITY_60_STEP.trains }, AGILITY_60_STEP,
             // Shilo Village fills the prayer points in Ardougne first: two boats.
             ...stepSetting(spec, ' sweep junglepotion ', 'QUEST_SPARE_COINS=60').steps] }),
