@@ -15,7 +15,7 @@ const CURTAIN_SHUT = 1528, CURTAIN_OPEN = 1529;
 const LURE_PAGES = 3;
 /** This long without a blow: a new login ends whatever holds the thief. */
 const STUCK_TICKS = 90;
-const BLOW_DAMAGE = 4, TOWN_KEBABS = 6;
+const BLOW_DAMAGE = 4, TOWN_KEBABS = 10;
 /** The npc attacks 10 ticks after a failed blow, and the logout takes 3 of them. */
 const ANGER_TICKS = 9;
 const TRACE = process.argv.includes('THIEF_TRACE=1');
@@ -130,19 +130,29 @@ export async function buyKebabs(s: Session, count: number, check: () => void): P
     }
 }
 
-/** The reserve in Pollnivneach: kebabs of Ali, three coins each, for a thief whose meals are gone. About 10 ticks a kebab. */
-export async function buyTownKebabs(s: Session, den: Den, count: number, check: () => void): Promise<void> {
-    const have = () => s.sdk.getInventory().filter(i => i.id === KEBAB).length;
-    const seller = { x: 3352, z: 2973 };
-    console.log(`THIEF_MEALS ${JSON.stringify({ want: count, tick: s.tick() })}`);
-    for (let i = 0; i < 40 + 14 * count && have() < count; i++) {
+/** The talk of a kebab goes round these pages: the words of each page, and its answer (R goes on, a number is the component of the choice). */
+const KEBAB_RING: readonly { page: RegExp; answer: 'R' | number }[] = [
+    { page: /could i have an extra-hot kebab/i, answer: 2494 }, { page: /^i want a kebab, please/i, answer: 'R' }, { page: /three gold coins/i, answer: 'R' },
+    { page: /here you go/i, answer: 'R' }, { page: /^thanks/i, answer: 'R' }, { page: /anything else i can do/i, answer: 'R' },
+    { page: /no thanks, i'm good/i, answer: 2461 }, { page: /^yes, thanks/i, answer: 'R' },
+];
+/** Kebabs of Ali in Pollnivneach, three coins each. The five inputs of a tick answer five pages, and a kebab takes eight. */
+export async function buyTownKebabs(s: Session, den: Den | undefined, count: number, check: () => void): Promise<void> {
+    const have = () => s.sdk.getInventory().filter(i => i.id === KEBAB).length, room = () => 28 - s.sdk.getInventory().length;
+    const seller = { x: 3352, z: 2973 }, want = have() + Math.min(count, room()), from = s.tick();
+    for (let i = 0; i < 60 + 10 * count && have() < want; i++) {
         check();
         const p = s.sdk.getState()!.player!, here = { x: p.worldX, z: p.worldZ };
-        const dialog = s.sdk.getDialog() as { isOpen: boolean; isWaiting?: boolean; options?: { index: number; text: string }[] } | undefined;
+        const dialog = s.sdk.getDialog() as { isOpen: boolean; isWaiting?: boolean; text?: string[]; options?: { index: number; text: string }[] } | undefined;
         if (dialog?.isOpen) {
-            const option = dialog.options?.find(o => /^(yes, thanks|i want a kebab)/i.test(o.text));
-            if (!dialog.isWaiting) void s.direct({ type: 'clickDialogOption', optionIndex: option?.index ?? 0, reason: 'SDK' });
-        } else if (inDen(den, here)) {
+            const words = [...(dialog.options ?? []).map(o => o.text), (dialog.text ?? []).join(' ')];
+            const at = KEBAB_RING.findIndex(r => words.some(w => r.page.test(w.trim())));
+            if (!dialog.isWaiting) {
+                if (at < 0) void s.direct({ type: 'clickDialogOption', optionIndex: 0, reason: 'SDK' });
+                else answer(s, [0, 1, 2, 3, 4].map(k => KEBAB_RING[(at + k) % KEBAB_RING.length]!.answer));
+                if (TRACE) console.log(`KEBAB t=${s.tick()} page=${at} kebabs=${have()} ${JSON.stringify(words).slice(0, 120)}`);
+            }
+        } else if (den && inDen(den, here)) {
             const c = s.sdk.getState()!.nearbyLocs.find(l => l.x === den.curtain.x && l.z === den.curtain.z && l.id === CURTAIN_SHUT);
             const op = c?.optionsWithIndex.find(o => /open/i.test(o.text));
             if (c && op) { if (i % 3 === 0) void s.direct({ type: 'interactLoc', x: c.x, z: c.z, locId: c.id, optionIndex: op.opIndex, reason: 'SDK' }); }
@@ -155,10 +165,12 @@ export async function buyTownKebabs(s: Session, den: Den, count: number, check: 
         await waitTicks(s, 1);
     }
     if (s.sdk.getDialog()?.isOpen) await s.direct({ type: 'closeModal', reason: 'SDK' });
+    console.log(`THIEF_MEALS ${JSON.stringify({ kebabs: have(), want, ticks: s.tick() - from })}`);
 }
 
+
 /** The ticks from "You've been stunned!" to the first click that the server takes. */
-const STUN_TICKS = 7;
+const STUN_TICKS = 6;
 /**
  * Picks the pockets of people who are awake until `done`. A failed pick costs `damage` hitpoints and 8 ticks. A relog costs as much, so
  * the thief stays and eats. False: he is out of meals, and the next failure could take the last hitpoint.
@@ -171,7 +183,7 @@ export async function pickAwake(owner: ThiefOwner, name: RegExp, damage: number,
         const t = s.tick(), msgs = log.take();
         if (msgs.some(m => /you fail to pick/i.test(m))) { stats.fails++; stunned = t + 2; }
         if (msgs.some(m => /been stunned/i.test(m))) stunned = t;
-        const still = t - stunned < STUN_TICKS;
+        const still = t - stunned < STUN_TICKS, ending = t - stunned >= STUN_TICKS && t - stunned <= STUN_TICKS + 2;
         // A kebab hurts only a thief with more than 4 hitpoints, and it heals 3 to 7: nothing is wasted at 4.
         if (!table.keep(still ? Math.max(damage, KEBAB_LINE) : damage) && !table.safe(damage)) return false;
         const picked = msgs.some(m => /^you pick the/i.test(m));
@@ -181,7 +193,7 @@ export async function pickAwake(owner: ThiefOwner, name: RegExp, damage: number,
         const near = people(s, name).filter(n => n.reachable !== false);
         const npc = near.find(n => n.index === target && n.distance <= 1) ?? near[0];
         if (!npc || still || !table.safe(damage)) stats.busy++;
-        else if (picked || t - sent >= wait || npc.index !== target) {
+        else if (picked || ending || t - sent >= wait || npc.index !== target) {
             if (click(s, npc, /^pickpocket$/i)) { sent = t; target = npc.index; wait = npc.distance <= 1 ? 2 : Math.max(3, Math.ceil(npc.distance / 2) + 1); }
         }
         await waitTicks(s, 1);
@@ -263,6 +275,7 @@ export async function knockOutAlone(owner: ThiefOwner, den: Den, done: () => boo
         if (relog) { note('relog'); s = await owner.relog(away); reset(); continue; }
         if (!table.keep(BLOW_DAMAGE)) {
             await buyTownKebabs(s, den, TOWN_KEBABS, () => owner.check());
+            following = undefined; gainAt = s.tick();
             if (!table.keep(BLOW_DAMAGE)) throw Error('no meal left for the next failed blow');
         }
         const inside = gang.filter(n => inDen(den, npcTile(n)));

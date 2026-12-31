@@ -6,7 +6,7 @@
 import { existsSync } from 'node:fs';
 import type { Session } from '../packages/core/src/inprocess';
 import { closeWithin, finish, logoutSession, OBJ_COINS, openBot, skipTutorialFast } from './gathering-specialist-lib';
-import { BREAD, buyKebabs, KEBAB, knockOutAlone, mealsLeft, passTollGate, pickAwake, SHRIMPS, Table, thiefStats, walkCorners, type ThiefOwner } from './iron-thief-lib';
+import { BREAD, buyKebabs, buyTownKebabs, KEBAB, knockOutAlone, mealsLeft, passTollGate, pickAwake, SHRIMPS, Table, thiefStats, walkCorners, type ThiefOwner } from './iron-thief-lib';
 import { hpFloorOf } from '../packages/core/src/hp-floor';
 import { LIVE_TICK_MS } from '../packages/core/src/websocket-proxy';
 import { waitUntil } from '../packages/core/src/ticks';
@@ -22,7 +22,7 @@ const LEVEL_WARRIORS = 25, LEVEL_BANDITS = 45, LEVEL_THUGS = 65;
 const RELOG_TICKS = 6;
 const TO_GATE = [[3222, 3219], [3235, 3225], [3254, 3226], [3267, 3227]] as const, TO_KARIM = [[3274, 3227], [3277, 3205], [3275, 3190], [3274, 3183]] as const, TO_PALACE = [[3276, 3181], [3291, 3180], [3293, 3174]] as const;
 /** About 20 picks of a warrior fail on the way to level 45, 2 hitpoints each, and a kebab gives 4 or 5. The desert takes some more. */
-const KEBABS = 24, DESERT_MEALS = 7, TOWN_MEALS = 11;
+const KEBABS = 16, DESERT_MEALS = 7, TOWN_MEALS = 11, THUG_MEALS = 20;
 const WARRIOR_DAMAGE = 2;
 /**
  * A production server refuses the 5th login of one device in a row with less than 15 seconds between them, and the 30th of one address with
@@ -197,6 +197,8 @@ if (import.meta.main) {
         }
         if (from !== 'bandits') {
             await walkDirectNoDetour(main, [[3351, 2960, 2]], stopped);
+            // Ali sells kebabs between the two houses. The thugs take about 20 blows that fail, and a meal pays for one or two.
+            if (from !== 'thugs') await buyTownKebabs(main, undefined, Math.min(THUG_MEALS - mealsLeft(main), Math.floor(coins() / 3)), check);
             phase('thugs');
             planned = true;
             await knockOutAlone(owner, MENAPHITE_DEN, () => level() >= goal || limit(), stats.thugs);
