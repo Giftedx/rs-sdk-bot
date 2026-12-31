@@ -43,6 +43,8 @@ import {
 
 const NATURE_RUNE = 561;
 const SAPPHIRE_NOTE = 1638;
+/** Staff of fire, Amulet of glory(4), a wizard hat and a robe top: Kolodion refuses armour, and these are not armour (can_enter_mage_arena). */
+const ARENA_WEAR: readonly number[] = [ITEM_IDS.staff_of_fire, 1712, 579, 577];
 const DUELING_RING_IDS: readonly number[] = [2552, 2554];
 const PRAYER_POTION_IDS: readonly number[] = [2434, 139, 141, 143];
 /** The ticks from a spell to the next packet that the server takes: enchant.rs2 and low alchemy delay by 1, high alchemy by 3 (alchemy.rs2). */
@@ -200,6 +202,7 @@ async function castWalk(spec: Session, caster: Caster, points: readonly PathTile
  */
 async function confuseToLevel7(spec: Session, deadline: number): Promise<void> {
  const confuse = componentId('magic:confuse');
+ const strike = componentId('magic:wind_strike');
  const used = new Set<number>();
  let xp = 0;
  let target = -1;
@@ -215,12 +218,13 @@ async function confuseToLevel7(spec: Session, deadline: number): Promise<void> {
    await spec.direct({ type: 'useInventoryItem', slot: drink.item.slot, optionIndex: 1, reason: 'SDK' });
   } else {
    const near = spec.sdk.getNearbyNpcs()
-    .filter(n => n.distance <= 9 && n.reachable !== false && n.optionsWithIndex.some(o => /^attack$/i.test(o.text)) && /^(chicken|rat|giant rat|spider|giant spider|goblin|imp|man|woman)$/i.test(n.name));
-   const npc = near.find(n => n.index === target) ?? near.filter(n => !used.has(n.index)).sort((a, b) => b.distance - a.distance)[0];
-   if (npc) {
-    if (npc.index !== target) { target = npc.index; since = spec.tick(); }
-    await spec.direct({ type: 'spellOnNpc', npcIndex: npc.index, spellComponent: confuse, reason: 'SDK' });
-   }
+    .filter(n => n.distance <= 9 && n.reachable !== false && n.optionsWithIndex.some(o => /^attack$/i.test(o.text)) && /^(chicken|rat|giant rat|spider|giant spider|goblin|imp|man|woman)$/i.test(n.name))
+    .sort((a, b) => b.distance - a.distance);
+   const fresh = boosted(spec) >= 3 ? near.find(n => n.index === target) ?? near.find(n => !used.has(n.index)) : undefined;
+   if (fresh && fresh.index !== target) { target = fresh.index; since = spec.tick(); }
+   // With no fresh creature, Wind Strike works on each one.
+   const npc = fresh ?? near[0];
+   if (npc) await spec.direct({ type: 'spellOnNpc', npcIndex: npc.index, spellComponent: fresh ? confuse : strike, reason: 'SDK' });
   }
   await waitTicks(spec, 1);
  }
@@ -437,8 +441,7 @@ export async function runMageExternal(
   deadlineTick: deadline,
  });
  logPhase(spec, start, 'mage_trade');
- const gear = [ITEM_IDS.staff_of_fire, ITEM_IDS.amulet_of_magic];
- await Promise.all(pack(spec).filter(i => gear.includes(i.id)).map(i => spec.direct({ type: 'useInventoryItem', slot: i.slot, optionIndex: 2, reason: 'SDK' })));
+ await Promise.all(pack(spec).filter(i => ARENA_WEAR.includes(i.id)).map(i => spec.direct({ type: 'useInventoryItem', slot: i.slot, optionIndex: 2, reason: 'SDK' })));
  await waitTicks(spec, 1);
  await confuseToLevel7(spec, deadline);
  logPhase(spec, start, `mage_bones lvl=${skillLevel(spec, 'Magic')} pray=${skillLevel(spec, 'Prayer')} worn=${spec.sdk.getState()?.equipment?.length}`);

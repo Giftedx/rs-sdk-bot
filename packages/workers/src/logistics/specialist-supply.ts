@@ -748,11 +748,15 @@ export const MAGIC_BANK_SPECIALIST_KIT: readonly KitSpecItem[] = [...MAGIC_BANK_
  */
 export const MAGIC_ARENA_GIVE: readonly { id: number; count: number }[] = [
     { id: SPECIALIST_ITEM_IDS.staff_of_fire, count: 1 },
-    { id: SPECIALIST_ITEM_IDS.amulet_of_magic, count: 1 },
+    // Amulet of glory(4), Wizards hat and Wizards robe: +15 magic attack, and Kolodion lets them in.
+    { id: 1712, count: 1 },
+    { id: 579, count: 1 },
+    { id: 577, count: 1 },
     { id: SPECIALIST_ITEM_IDS.wizards_mind_bomb, count: 1 },
     { id: SPECIALIST_ITEM_IDS.ring_of_dueling_8, count: 1 },
     { id: SPECIALIST_ITEM_IDS.knife, count: 1 },
     { id: SPECIALIST_ITEM_IDS.bodyrune, count: 4 },
+    { id: SPECIALIST_ITEM_IDS.mindrune, count: 8 },
     { id: SPECIALIST_ITEM_IDS.cosmicrune, count: 120 },
     { id: SPECIALIST_ITEM_IDS.waterrune, count: 40 },
     { id: SPECIALIST_ITEM_IDS.airrune, count: 1200 },
