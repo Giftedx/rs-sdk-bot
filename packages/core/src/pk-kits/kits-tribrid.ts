@@ -49,11 +49,12 @@ const duel = (worn: Partial<KitSpec['worn']> = {}, staff = true, pots: string[] 
 };
 
 // A whole Barrows set with its own two-handed weapon, so no shield: the set effect needs all four pieces (barrows_gear_sets.rs2).
-const duelSet = (brother: 'verac' | 'guthan' | 'dharok', carried: string[] = [], more: KitSpec['options'] = {}): KitSpec => {
+const duelSet = (brother: 'verac' | 'guthan' | 'dharok', carried: string[] = [], more: KitSpec['options'] = {}, { freeze = true, potions = 2, spec = true, worn: other = {} }: { freeze?: boolean; potions?: number; spec?: boolean; worn?: Partial<KitSpec['worn']> } = {}): KitSpec => {
     const { shield: _shield, ...worn } = DUEL, weapon = `barrows_${brother}_weapon`;
-    return { worn: { ...worn, hat: `barrows_${brother}_head`, torso: `barrows_${brother}_body`, legs: `barrows_${brother}_legs`, weapon },
-        carried: ['magic_shortbow', 'dragon_dagger_p', ...FREEZE, ...PRAYER_POTS, ...carried], food: 20 - carried.length, foodItem: 'mantaray',
-        switches: { ranged: ['magic_shortbow'], melee: [weapon] }, options: { rotation: ['ranged', 'melee'], spec: { ...WHIP_SPEC, kit: [itemId('dragon_dagger_p')] }, ...more } };
+    const pack = ['magic_shortbow', ...(spec ? ['dragon_dagger_p'] : []), ...(freeze ? FREEZE : []), ...PRAYER_POTS.slice(0, potions), ...carried];
+    return { worn: { ...worn, ...other, hat: `barrows_${brother}_head`, torso: `barrows_${brother}_body`, legs: `barrows_${brother}_legs`, weapon },
+        carried: pack, food: 27 - pack.length, foodItem: 'mantaray',
+        switches: { ranged: ['magic_shortbow'], melee: [weapon] }, options: { rotation: ['ranged', 'melee'], ...(spec ? { spec: { ...WHIP_SPEC, kit: [itemId('dragon_dagger_p')] } } : {}), ...more } };
 };
 // The robe build of the late game: Ancient Magicks with the staff, the bow and the whip.
 const duelRobes = (damageSpell: number, worn: Partial<KitSpec['worn']> = {}): KitSpec => ({
@@ -68,10 +69,20 @@ export const TRIBRID_KITS: Readonly<Record<string, KitSpec>> = {
     'duel-plate-nostaff': duel({}, false),
     // The boosts in the pack too, to drink again when the first dose has worn off.
     'duel-plate-pots': duel({}, false, ['4dose2strength', '4dose2attack', '4doserangerspotion']),
+    'duel-plate-food': { ...duel({}, false), carried: ['magic_shortbow', 'dragon_dagger_p', ...PRAYER_POTS], food: 23 },
     'duel-plate-vamb': duel({ hands: 'black_dragon_vambraces' }, false),
     'duel-karil': duel({ torso: 'barrows_karil_body', hands: 'black_dragon_vambraces' }),
     'duel-dhide': duel({ torso: 'black_dragonhide_body', legs: 'black_dragonhide_chaps', hands: 'black_dragon_vambraces' }),
     'duel-verac': duelSet('verac'),
+    // Nobody can run out of the pit, so the hold runes give way to food, and the prayer bonus of the set to one potion less.
+    'duel-verac-food': duelSet('verac', [], {}, { freeze: false }),
+    'duel-verac-food-1pot': duelSet('verac', [], {}, { freeze: false, potions: 1 }),
+    'duel-verac-food-staff': duelSet('verac', ['mystic_fire_staff'], {}, { freeze: false }),
+    'duel-verac-food-boosts': duelSet('verac', ['4dose2strength', '4dose2attack', '4doserangerspotion'], {}, { freeze: false }),
+    'duel-verac-food-whip': duelSet('verac', ['abyssal_whip'], {}, { freeze: false }),
+    'duel-verac-food-vamb': duelSet('verac', [], {}, { freeze: false, worn: { hands: 'black_dragon_vambraces' } }),
+    'duel-verac-food-karam': duelSet('verac', ['tbwt_cooked_karambwan', 'tbwt_cooked_karambwan', 'tbwt_cooked_karambwan'], { comboFood: true }, { freeze: false }),
+    'duel-verac-food-nospec': duelSet('verac', [], {}, { freeze: false, spec: false }),
     'duel-guthan': duelSet('guthan'),
     'duel-dharok': duelSet('dharok'),
     'duel-robes-ice': duelRobes(SPELLS.iceBarrage),

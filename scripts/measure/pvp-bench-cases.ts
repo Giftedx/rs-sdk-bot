@@ -964,9 +964,9 @@ export function buildPvpCases(sparEngine: Record<string, string>): BenchCase[] {
     ...['late-whip-ice-blitz', 'late-whip-ice-barrage'].map(kit => sparMatrix(`extra:spar-gear-${kit}-x8`, Array.from({ length: 8 }, (_, i) => ((i >> 1) % 2 ? ['late-whip-dagger', kit] : [kit, 'late-whip-dagger']) as [string, string]))),
     // The ranger boots on the whip kit: no boots, rune boots, and the full kit against itself as the control.
     ...['late-whip-dagger-no-boots', 'late-whip-dagger-rune-boots', 'late-whip-dagger'].map(kit => sparMatrix(`extra:spar-boots-${kit}-x8`, Array.from({ length: 8 }, (_, i) => ((i >> 1) % 2 ? ['late-whip-dagger', kit] : [kit, 'late-whip-dagger']) as [string, string]))),
-    // The Duel Arena kits, each against three builds that a rival can bring: the plate, the robes with Ice Barrage and the
+    // The Duel Arena kits, each against four builds that a rival can bring: Verac's set, the plate, the robes with Ice Barrage and the
     // army's whip kit. The same kit on both sides is the control: the start side counts (pk-spar.ts).
-    ...['duel-plate-nostaff', 'duel-robes-ice', ARMY_TARGET_KIT].flatMap(rival => ['duel-plate', 'duel-plate-nostaff', 'duel-plate-vamb', 'duel-karil', 'duel-verac', 'duel-guthan', 'duel-dharok', 'duel-robes-ice', 'duel-robes-blood', 'duel-hide-ice']
+    ...['duel-verac', 'duel-plate-nostaff', 'duel-robes-ice', ARMY_TARGET_KIT].flatMap(rival => Object.keys(KITS).filter(k => k.startsWith('duel-') && !k.endsWith('-open'))
       .map(kit => sparMatrix(`extra:spar-duelkit-${kit}-vs-${rival}-x8`, Array.from({ length: 8 }, (_, i) => ((i >> 1) % 2 ? [rival, kit] : [kit, rival]) as [string, string]), ['SPAR_A=champion', 'SPAR_B=champion']))),
     // Ice Barrage as an attack: side A casts it at each chance, and not once before the target runs.
     sparMatrix('extra:spar-ice-barrage-often-x8', Array.from({ length: 8 }, () => ['late-whip-ice-barrage', 'late-whip-dagger'] as [string, string]),
