@@ -847,7 +847,7 @@ describe('the cuts of an account order', () => {
         // 16 casts before Monkey Madness, 3 in its pack, and 2 for each of two entries after a death.
         expect(TUTAB_CUT_LAW_FLOOR).toBe(16 + 3 + 2 + 2);
     });
-    test('gnome-mine moves the nails and the axe to the mine under the Grand Tree, for NextSafe only', () => {
+    test('gnome-mine moves the nails and the axe to the mine under the Grand Tree, for NextSafe and its copy SmithOnly', () => {
         const cuts = ['early-lundail', 'gnome-mine'], sweep = texts('grand-tree', cuts).find(t => t.includes(' sweep grandtree '))!;
         expect(texts('knights-sword', cuts).some(t => t.includes('steel-nails.ts'))).toBe(false);
         // The bank stop keeps the kit of Druidic Ritual and Witch's House.
@@ -859,7 +859,7 @@ describe('the cuts of an account order', () => {
         expect(texts('wc-3t-draynor', cuts)[0]).toContain('gnome-mine.ts smith');
         expect(texts('wc-3t-draynor', cuts).slice(1)).toEqual(texts('wc-3t-draynor', ['early-lundail']));
         expect(() => texts('knights-sword', ['gnome-mine'])).toThrow('needs the kit of early-lundail');
-        expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('gnome-mine')).map(([name]) => name)).toEqual(['NextSafe']);
+        expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('gnome-mine')).map(([name]) => name)).toEqual(['NextSafe', 'SmithOnly']);
     });
     test('early-lundail buys the runes of the Smithing rows at Magic 1, and each setting reaches its script', () => {
         const cuts = ['early-lundail'], step = (row: string, script: string, own: string[] = cuts) => parseStep(texts(row, own).find(t => t.includes(script))!);
