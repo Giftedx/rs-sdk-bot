@@ -1,8 +1,12 @@
 import { describe, expect, test } from 'bun:test';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { ownedAccounts, recordOwnedAccount, tradeRefusal } from '../packages/core/src/tradeguard';
 import { levelForXp } from '../packages/planner/src/curve';
 import { SPECIALIST_SPECS_BY_ACCOUNT } from '../packages/planner/src/specialists';
 import { JOGRE_XP, OBJ_JOGRE_BONES } from './firemaking-cadence';
-import { buildJogreHelperSaves, buildJogreRoute, jogreClock, JOGRE_FM_HELPERS, JOGRE_FM_PATH, JOGRE_PLAN, jogreLoads, missingItems, parseStartLimit } from './firemaking-jogre';
+import { buildJogreHelperSaves, buildJogreRoute, jogreClock, JOGRE_FM_HELPERS, JOGRE_FM_PATH, JOGRE_PLAN, jogreLoads, keepOwned, missingItems, parseStartLimit, unownedPartners } from './firemaking-jogre';
 import { FIREMAKING_TIERS } from './firemaking-specialist';
 
 const route = buildJogreRoute();
@@ -83,6 +87,29 @@ describe('Jogre bone route of Firemaking', () => {
         // 30 ticks are the expected failed rolls.
         expect(jogreClock(route, later)).toBe(Math.round(later.tick + 30));
         expect(jogreClock(route, { x: 3222, z: 3218 })).toBeUndefined();
+    });
+
+    test('two logins that overwrite each other both end in the list of owned accounts, and a partner outside it is refused', () => {
+        const base = mkdtempSync(join(tmpdir(), 'jogre-owned-')), server = 'localhost:8888';
+        const opts = { dir: join(base, 'bots'), simDir: join(base, 'sim'), statusDirs: [], verifiedFile: join(base, 'owned.json') };
+        const ask = (name: string, owned: Set<string>) => tradeRefusal({ type: 'interactPlayer', optionIndex: 4, playerIndex: 7 }, { nearbyPlayers: [{ index: 7, name }] }, owned, false);
+        try {
+            for (const n of ['GiverA', 'GiverB', 'Stranger']) {
+                mkdirSync(join(opts.simDir, n), { recursive: true });
+                writeFileSync(join(opts.simDir, n, 'bot.env'), `PASSWORD=x\nSERVER=${server}\n`);
+            }
+            recordOwnedAccount('GiverB', server, opts.verifiedFile);
+            const old = readFileSync(opts.verifiedFile, 'utf8');
+            recordOwnedAccount('GiverA', server, opts.verifiedFile);
+            writeFileSync(opts.verifiedFile, old); // GiverB's process read the list before GiverA wrote, and writes last.
+            expect(unownedPartners(['GiverA', 'GiverB'], ownedAccounts(server, opts))).toEqual(['GiverA']);
+            expect(keepOwned('GiverA', server, opts)).toBe(true);
+            expect(keepOwned('GiverA', server, opts)).toBe(false);
+            const owned = ownedAccounts(server, opts);
+            expect(unownedPartners(['GiverA', 'GiverB', 'Stranger'], owned)).toEqual(['Stranger']);
+            expect(ask('GiverA', owned)).toBeNull();
+            expect(ask('Stranger', owned)).toContain('not a known owned account');
+        } finally { rmSync(base, { recursive: true, force: true }); }
     });
 
     test('the planner bill is the bill of the route', () => {

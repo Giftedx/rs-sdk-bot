@@ -6,10 +6,12 @@
 // START_LIMIT=<fires>:<tick> ends a run that has fewer fires at that tick. Such a run reports a failure. Off by default.
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { walkFromBank } from '../packages/core/src/bank-trip';
-import { finish, openBot } from '../packages/core/src/bot';
+import { finish, openBot, serverFromEnv } from '../packages/core/src/bot';
 import { countById } from '../packages/core/src/inventory-count';
 import type { Session } from '../packages/core/src/inprocess';
+import { resolveBotEnvPath } from '../packages/core/src/practice-paths';
 import { waitTicks } from '../packages/core/src/ticks';
+import { type OwnedAccountsOptions, ownedAccounts, recordOwnedAccount, tradePartners } from '../packages/core/src/tradeguard';
 import { levelForXp, xpForLevel } from '../packages/planner/src/curve';
 import { type FmOp, JOGRE_XP, OBJ_JOGRE_BONES, runFmOps, TINDERBOX, TRADE_ACCEPT, TRADE_CONFIRM, TRADE_OFFER_ALL } from './firemaking-cadence';
 import { FIREMAKING_TIERS } from './firemaking-specialist';
@@ -25,6 +27,8 @@ const SPARE_LOGS = 33;
 const LOWER_LOGS: Readonly<Record<number, number>> = { 45: 3, 60: 6, 75: 9 };
 /** The helpers that lay a load. The helpers after them hand over one load each. */
 const LAYERS = 4;
+/** The ticks between two looks at the list of owned accounts, and the longest wait for the helpers in it. */
+const OWNED_CHECK_TICKS = 2, OWNED_WAIT_MS = 5_000;
 export const JOGRE_FM_HELPERS = 8;
 
 // Rows of the line: z, first x, last x. Each fire pushes the player one tile west, or east at a wall. A row starts at
@@ -395,6 +399,38 @@ export function parseStartLimit(text: string | undefined): { fires: number; tick
     return { fires: Number(m[1]), tick: Number(m[2]) };
 }
 
+/** Records an account again when the shared list of owned accounts lost it: two processes that log in at the same time can
+ * overwrite each other. Only the process that logged the account in may call this. Returns true when it wrote. */
+export function keepOwned(name: string, server: string, opts?: OwnedAccountsOptions): boolean {
+    if (ownedAccounts(server, opts).has(name.toLowerCase())) return false;
+    recordOwnedAccount(name, server, opts?.verifiedFile);
+    return true;
+}
+
+/** The partners that the trade guard would refuse. */
+export function unownedPartners(names: readonly string[], owned: ReadonlySet<string>): string[] {
+    return names.filter(n => !owned.has(n.toLowerCase()));
+}
+
+const serverOf = (name: string) => serverFromEnv(readFileSync(resolveBotEnvPath(name), 'utf8'));
+
+/** Keeps the own name of a session in the list until the end of the run. */
+async function holdOwned(s: Session, stop: () => boolean): Promise<void> {
+    try {
+        const server = serverOf(s.name);
+        for (; !stop(); await waitTicks(s, OWNED_CHECK_TICKS)) keepOwned(s.name, server);
+    } catch (e) { if (!stop()) console.log(`WARN owned accounts ${s.name}: ${String(e)}`); }
+}
+
+/** Waits until the trade guard knows every partner. Throws with the missing names. */
+async function partnersOwned(account: string, names: readonly string[]): Promise<void> {
+    const server = serverOf(account);
+    let missing: string[];
+    for (const end = Date.now() + OWNED_WAIT_MS; (missing = unownedPartners(names, tradePartners(server))).length > 0; await Bun.sleep(25)) {
+        if (Date.now() > end) throw Error(`not in the list of owned accounts: ${missing.join(' ')}`);
+    }
+}
+
 async function dropJunk(s: Session, stop: () => boolean): Promise<void> {
     for (let n = 0; n < 12 && !stop(); n++) {
         const box = slotOfId(s, TINDERBOX), junk = s.sdk.getInventory().filter(i => i.slot !== box);
@@ -413,8 +449,8 @@ if (import.meta.main) {
         if (!name || !target || !Number.isInteger(load)) throw Error('usage: firemaking-jogre.ts <helper> --supplier <account> --load=<n>');
         mkdirSync('.practice', { recursive: true });
         rmSync(readyFile(target, load), { force: true });
-        // All 9 accounts log in close together, so the shared list of owned accounts can miss one. Each side names its own partners.
-        const s = await openBot(name, { allowTradePartners: [target] });
+        const s = await openBot(name);
+        void holdOwned(s, () => gone && stop());
         let end = s.tick() + STAND_TICKS, stoodAt = 0, renewAt = 0, gone = false;
         const stop = () => existsSync(`.practice/stop-${name}`) || existsSync('.practice/stop-all') || s.tick() >= end;
         const go = () => {
@@ -446,13 +482,15 @@ if (import.meta.main) {
     let stopFlag = false;
     let tail: Promise<unknown> = Promise.resolve();
     if (!externalSupplierName()) {
-        for (const h of names.flatMap(t => t.split(',')).filter(Boolean)) helpers.push(await openBot(h, { allowTradePartners: [account], onStop: async () => { console.log(`WARN helper ${h} stopped`); } }));
+        for (const h of names.flatMap(t => t.split(',')).filter(Boolean)) helpers.push(await openBot(h, { onStop: async () => { console.log(`WARN helper ${h} stopped`); } }));
         if (helpers.length < JOGRE_FM_HELPERS) await finish(helpers, false, `needs ${JOGRE_FM_HELPERS} helpers`);
         let left = helpers.length, go!: () => void;
         const ready = new Promise<void>(res => { go = res; }), standing = new Set<number>();
         tail = Promise.all(helpers.map((h, n) => serveJogreLoad(h, account, n, () => stopFlag, () => { if (--left === 0) go(); }, () => standing.add(n).size === helpers.length)
             .catch(e => { standing.add(n); if (!stopFlag) console.log(`WARN helper ${n}: ${String(e)}`); if (--left === 0) go(); })));
+        for (const h of helpers) void holdOwned(h, () => stopFlag);
         await ready;
+        try { await partnersOwned(account, givers); } catch (e) { stopFlag = true; await finish(helpers, false, String(e)); }
     } else {
         const each = (f: (account: string, load: number) => string) => Array.from({ length: JOGRE_FM_HELPERS }, (_, n) => f(account, n));
         const all = async (files: string[], ms: (load: number) => number) => {
@@ -464,11 +502,13 @@ if (import.meta.main) {
         for (const f of each(readyFile)) rmSync(f, { force: true });
         await all(each(standFile), () => STAND_FRESH_MS);
         givers = each(standFile).slice(LAYERS).map(f => readFileSync(f, 'utf8'));
+        await partnersOwned(account, givers);
         writeFileSync(goFile(account), '');
         await all(each(readyFile), readyMs);
     }
-    const main = await openBot(account, { allowTradePartners: givers, onStop: async () => { stopFlag = true; } });
+    const main = await openBot(account, { onStop: async () => { stopFlag = true; } });
     const t0 = main.tick();
+    void holdOwned(main, () => stopFlag);
     const xp = () => main.sdk.getSkillXp('Firemaking') ?? 0, level = () => main.sdk.getSkill('Firemaking')?.baseLevel ?? 1;
     let lit = 0, slow = false;
     const slowStart = () => slow ||= !!startLimit && lit < startLimit.fires && main.tick() - t0 >= startLimit.tick;
