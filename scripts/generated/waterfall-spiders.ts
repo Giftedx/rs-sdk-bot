@@ -43,7 +43,14 @@ function forecast(open: (x: number, z: number, dx: number, dz: number) => boolea
  * world tile of scene tile 0,0, `price` is the price of one attack in ticks, and no spider attacks at the end of the
  * next `shield` ticks. Undefined when no way leads to the goal in `maxTicks`.
  */
-export function quietStep(flags: FlagsAt, base: Spot, from: Spot, goal: Spot, spiders: readonly Spider[], { price = 20, shield = 0, maxTicks = 34 } = {}): Spot | undefined {
+export function quietStep(flags: FlagsAt, base: Spot, from: Spot, goal: Spot, spiders: readonly Spider[], opts: QuietOptions = {}): Spot | undefined {
+    return quietWay(flags, base, from, goal, spiders, opts)?.first;
+}
+
+type QuietOptions = { price?: number; shield?: number; maxTicks?: number };
+
+/** The same search with the ticks of its way and the attacks to expect on it, to choose the moment of the start. */
+export function quietWay(flags: FlagsAt, base: Spot, from: Spot, goal: Spot, spiders: readonly Spider[], { price = 20, shield = 0, maxTicks = 34 }: QuietOptions = {}): { first?: Spot; ticks: number; attacks: number } | undefined {
     const key = (x: number, z: number) => x * 16384 + z;
     const steps = new Map<number, boolean>();
     const open = (x: number, z: number, dx: number, dz: number): boolean => {
@@ -65,7 +72,7 @@ export function quietStep(flags: FlagsAt, base: Spot, from: Spot, goal: Spot, sp
     };
     // One layer for each tick: the cheapest way to stand on a tile at its end.
     let layer = new Map<number, { x: number; z: number; cost: number; first?: Spot }>([[key(from.x, from.z), { ...from, cost: 0 }]]);
-    let best: { cost: number; first?: Spot } | undefined;
+    let best: { cost: number; ticks: number; first?: Spot } | undefined;
     for (let tick = 1; tick <= maxTicks; tick++) {
         const next = new Map<number, { x: number; z: number; cost: number; first?: Spot }>();
         for (const at of layer.values()) {
@@ -76,8 +83,8 @@ export function quietStep(flags: FlagsAt, base: Spot, from: Spot, goal: Spot, sp
             }
         }
         const done = next.get(key(goal.x, goal.z));
-        if (done && (!best || done.cost < best.cost)) best = done;
+        if (done && (!best || done.cost < best.cost)) best = { cost: done.cost, first: done.first, ticks: tick };
         layer = next;
     }
-    return best?.first;
+    return best && { first: best.first, ticks: best.ticks, attacks: (best.cost - best.ticks) / price };
 }

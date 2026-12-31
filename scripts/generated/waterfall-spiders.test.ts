@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { quietStep } from './waterfall-spiders';
+import { quietStep, quietWay } from './waterfall-spiders';
 
 type Spot = { x: number; z: number };
 // A hall of 12 by 7 tiles with a wall round it, at the place of the real one. `#` is shut.
@@ -36,4 +36,12 @@ test('the account runs past a spider while a hit keeps it off, or when an attack
 test('a goal behind a wall gives no step, and a wall is never crossed', () => {
     const wall = OPEN.map(r => `${r.slice(0, 6)}#${r.slice(7)}`);
     expect(quietStep(hall(wall), BASE, world({ x: 1, z: 3 }), world({ x: 9, z: 3 }), [])).toBeUndefined();
+});
+
+test('the way names its ticks and the attacks to expect', () => {
+    const rows = Array.from({ length: 7 }, () => '............'), from = world({ x: 1, z: 3 }), goal = world({ x: 9, z: 3 });
+    expect(quietWay(hall(rows), BASE, from, goal, [])).toMatchObject({ ticks: 4, attacks: 0 });
+    const beset = quietWay(hall(rows), BASE, from, goal, [4, 5, 6].map(x => ({ ...world({ x, z: 3 }), dx: 0, dz: 0 })))!;
+    expect(beset.attacks).toBeGreaterThan(0.2);
+    expect(quietWay(hall(['#']), BASE, from, goal, [])).toBeUndefined();
 });
