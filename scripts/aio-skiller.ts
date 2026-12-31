@@ -285,6 +285,7 @@ export const SKILLER_ROUTES: readonly SkillerRouteSpec[] = [
  {skill:'magic',method:'own-curse',script:'scripts/aio-skiller.ts',defaultArgs:['combat','magic-own-curse'],description:'Strict self-mined essence, Water/Body runecrafting, -65 splash armor, and Ardougne cow-fence Curse splash'},
  {skill:'magic',method:'splash-coop',script:'scripts/aio-skiller.ts',defaultArgs:['combat','magic-splash-coop'],defaultEnv:{SPLASH_SITE:'coop'},description:'The record route opening: Wind Strike and Confuse from the starter pack at the Lumbridge coop, no bank'},
  {skill:'magic',method:'specialist',script:'scripts/magic-specialist.ts',description:'Fresh-clock 1-to-99 Magic via enchant ladder, Mage Arena, and 5-per-tick Charge'},
+ {skill:'magic',method:'specialist-arena',script:'scripts/mage-specialist.ts',description:'Fresh-clock 1-to-99 Magic with one supplier: item spells on the walk to the Mage Arena, Kolodion, and Charge'},
  // Prayer
  {skill:'prayer',method:'bury',script:'scripts/aio-skiller.ts',defaultArgs:['artisan','prayer','bury'],description:'Bury bones / big bones / dragon bones to target Prayer level'},
  {skill:'prayer',method:'flick',script:'scripts/aio-skiller.ts',defaultArgs:['combat','prayer-flick'],description:'1-tick prayer flicking upkeep'},

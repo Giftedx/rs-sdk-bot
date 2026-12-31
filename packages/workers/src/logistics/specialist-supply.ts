@@ -15,6 +15,7 @@ import { RESERVED_ACCOUNTS } from '../../../core/src/specialist-boards';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { goTo, sessionWalker, walkPath, walkRoute, withoutTeleports } from '../../../core/src/walk';
 import { ACCOUNT_NAME_RE } from './admission';
+import { CASTER_INDEX, CASTER_RUNES, deliveryOf, parseSmithStock, preloadRelay, relayTotals, runRelayHelper, SEERS_BANK_SPOT, SMITH_GIVERS, smithLoads } from './smithing-relay';
 import { REPO_ROOT } from './types';
 
 export const EDGEVILLE_BANK = { x: 3094, z: 3491, level: 0 } as const;
@@ -23,8 +24,6 @@ export const DEFAULT_STAGE_BANK = { x: 3092, z: 3243, level: 0 } as const;
 export const EDGEVILLE_SUPPLIER_STAND = { x: 3089, z: 3496, level: 0 } as const;
 export const BODY_RUINS = { x: 3050, z: 3442, level: 0 } as const;
 export const BODY_ALTAR_STAND = { x: 2523, z: 4833, level: 0 } as const;
-export const VARROCK_WEST_BANK = { x: 3185, z: 3436, level: 0 } as const;
-export const VARROCK_WEST_ANVIL = { x: 3188, z: 3426, level: 0 } as const;
 export const LUMBRIDGE_SAFE_SPOT = { x: 3222, z: 3222, level: 0 } as const;
 export const GATHERING_HELPER_SPAWN = { x: 3223, z: 3222, level: 0 } as const;
 
@@ -100,6 +99,7 @@ export const SPECIALIST_ITEM_IDS = {
     earthrune: 557,
     firerune: 554,
     mindrune: 558,
+    naturerune: 561,
     cosmicrune: 564,
     lawrune: 563,
     bloodrune: 565,
@@ -240,6 +240,23 @@ export const MINING_SPECIALIST_LIVE_KIT: readonly KitSpecItem[] = [
     { id: 1712, name: 'Amulet of glory(4)', count: 1, stackable: false },
     { id: 2552, name: 'Ring of dueling(8)', count: 1, stackable: false },
 ] as const;
+
+/** The hobgoblin mine with a helper: a shortbow in place of the ring (packages/workers/src/gather/iron-beat-run.ts). */
+export const MINING_BEAT_KIT: readonly KitSpecItem[] = MINING_SPECIALIST_LIVE_KIT.map(item =>
+    item.id === 2552 ? { id: 841, name: 'Shortbow', count: 1, stackable: false } : item,
+);
+
+/** The new account that casts on the miner: CASTER_KIT of iron-beat-run.ts and the way to Edgeville (scripts/companion-caster.ts --prepare). */
+export const IRON_CASTER_KIT: readonly KitSpecItem[] = [
+    { id: 556, name: 'Air rune', count: 700, stackable: true },
+    { id: 558, name: 'Mind rune', count: 700, stackable: true },
+    { id: 1117, name: 'Bronze platebody', count: 1, stackable: false },
+    { id: 1075, name: 'Bronze platelegs', count: 1, stackable: false },
+    { id: 1155, name: 'Bronze full helm', count: 1, stackable: false },
+    { id: 1189, name: 'Bronze kiteshield', count: 1, stackable: false },
+    { id: 385, name: 'Shark', count: 10, stackable: false },
+    { id: 1712, name: 'Amulet of glory(4)', count: 1, stackable: false },
+];
 
 export const THIEVING_SPECIALIST_KIT: readonly KitSpecItem[] = [
     { id: 995, name: 'Coins', count: 200, stackable: true },
@@ -482,29 +499,24 @@ const STACKABLE_IDS = new Set<number>([
     995,
     SPECIALIST_ITEM_IDS.airrune, SPECIALIST_ITEM_IDS.waterrune, SPECIALIST_ITEM_IDS.earthrune,
     SPECIALIST_ITEM_IDS.firerune, SPECIALIST_ITEM_IDS.mindrune, SPECIALIST_ITEM_IDS.cosmicrune,
-    SPECIALIST_ITEM_IDS.lawrune, SPECIALIST_ITEM_IDS.bloodrune, SPECIALIST_ITEM_IDS.bodyrune,
+    SPECIALIST_ITEM_IDS.lawrune, SPECIALIST_ITEM_IDS.bloodrune, SPECIALIST_ITEM_IDS.bodyrune, SPECIALIST_ITEM_IDS.naturerune,
+    ...CASTER_RUNES.map(r => r.id),
 ]);
-
-const SMITHING_RUNNER_QUEUE: readonly { barId: number; count: number }[] = [
-    { barId: SPECIALIST_ITEM_IDS.iron_bar, count: 25 },
-    ...Array.from({ length: 4 }, () => ({ barId: SPECIALIST_ITEM_IDS.steel_bar, count: 25 })),
-    ...Array.from({ length: 11 }, () => ({ barId: SPECIALIST_ITEM_IDS.mithril_bar, count: 25 })),
-    ...Array.from({ length: 15 }, () => ({ barId: SPECIALIST_ITEM_IDS.adamantite_bar, count: 25 })),
-];
 
 export const PRAYER_SPECIALIST_KIT: readonly KitSpecItem[] = [
     { id: SPECIALIST_ITEM_IDS.dragon_bones, name: 'Dragon bones', count: PRAYER_BONES_NEEDED, stackable: false },
 ];
 
+const SMITHING_ITEM_NAMES: Readonly<Record<number, string>> = {
+    [SPECIALIST_ITEM_IDS.hammer]: 'Hammer', [SPECIALIST_ITEM_IDS.bronze_bar]: 'Bronze bar', [SPECIALIST_ITEM_IDS.iron_bar]: 'Iron bar',
+    [SPECIALIST_ITEM_IDS.steel_bar]: 'Steel bar', [SPECIALIST_ITEM_IDS.mithril_bar]: 'Mithril bar', [SPECIALIST_ITEM_IDS.adamantite_bar]: 'Adamantite bar',
+    566: 'Soul rune', [SPECIALIST_ITEM_IDS.lawrune]: 'Law rune', [SPECIALIST_ITEM_IDS.airrune]: 'Air rune',
+};
+
+/** All that the two smithing helpers need for the full plan: the hammer, the bars and the caster's runes. */
 export const SMITHING_SPECIALIST_KIT: readonly KitSpecItem[] = [
-    { id: SPECIALIST_ITEM_IDS.hammer, name: 'Hammer', count: 1, stackable: false },
-    { id: SPECIALIST_ITEM_IDS.amulet_of_glory_4, name: 'Amulet of glory(4)', count: 1, stackable: false },
-    { id: SPECIALIST_ITEM_IDS.bronze_bar, name: 'Bronze bar', count: 9, stackable: false },
-    { id: SPECIALIST_ITEM_IDS.iron_bar, name: 'Iron bar', count: 42, stackable: false },
-    { id: SPECIALIST_ITEM_IDS.steel_bar, name: 'Steel bar', count: 100, stackable: false },
-    { id: SPECIALIST_ITEM_IDS.mithril_bar, name: 'Mithril bar', count: 275, stackable: false },
-    { id: SPECIALIST_ITEM_IDS.adamantite_bar, name: 'Adamantite bar', count: 375, stackable: false },
-];
+    ...relayTotals(smithLoads()).map(i => ({ ...i, stackable: false })), ...CASTER_RUNES.map(i => ({ ...i, stackable: true })),
+].map(i => ({ id: i.id, name: SMITHING_ITEM_NAMES[i.id]!, count: i.count, stackable: i.stackable }));
 
 export const RUNECRAFT_SPECIALIST_KIT: readonly KitSpecItem[] = [
     { id: SPECIALIST_ITEM_IDS.amulet_of_glory_4, name: 'Amulet of glory(4)', count: 1, stackable: false },
@@ -748,6 +760,50 @@ export const MAGIC_BANK_SPECIALIST_KIT: readonly KitSpecItem[] = [...MAGIC_BANK_
     stackable: STACKABLE_IDS.has(id),
 }));
 
+/**
+ * One trade of 28 slots for scripts/mage-specialist.ts: casts while it walks from Castle Wars to the Mage Arena, then banks
+ * at Gundai beside the arena.
+ */
+export const MAGIC_ARENA_GIVE: readonly { id: number; count: number }[] = [
+    { id: SPECIALIST_ITEM_IDS.staff_of_fire, count: 1 },
+    // Amulet of glory(4). It has the +10 magic attack of an Amulet of magic.
+    { id: 1712, count: 1 },
+    // Blue wizard hat: +2 magic attack.
+    { id: 579, count: 1 },
+    { id: SPECIALIST_ITEM_IDS.wizards_mind_bomb, count: 1 },
+    { id: SPECIALIST_ITEM_IDS.ring_of_dueling_8, count: 1 },
+    { id: SPECIALIST_ITEM_IDS.knife, count: 1 },
+    { id: SPECIALIST_ITEM_IDS.bodyrune, count: 4 },
+    { id: SPECIALIST_ITEM_IDS.mindrune, count: 8 },
+    { id: SPECIALIST_ITEM_IDS.cosmicrune, count: 120 },
+    { id: SPECIALIST_ITEM_IDS.waterrune, count: 250 },
+    { id: SPECIALIST_ITEM_IDS.airrune, count: 1200 },
+    { id: SPECIALIST_ITEM_IDS.earthrune, count: 1100 },
+    { id: SPECIALIST_ITEM_IDS.naturerune, count: 150 },
+    { id: SPECIALIST_ITEM_IDS.bloodrune, count: 800 },
+    { id: SPECIALIST_ITEM_IDS.dragon_bones, count: 8 },
+];
+
+/** Each item that the trade brings as a note. */
+export const MAGIC_ARENA_NOTED: readonly { id: number; certId: number; count: number }[] = [
+    { id: SPECIALIST_ITEM_IDS.sapphire_ring, certId: 1638, count: 120 },
+    { id: SPECIALIST_ITEM_IDS.ruby_ring, certId: 1642, count: 34 },
+    { id: SPECIALIST_ITEM_IDS.diamond_ring, certId: 1644, count: 60 },
+    { id: SPECIALIST_ITEM_IDS.wizards_mind_bomb, certId: 1908, count: 10 },
+    { id: SPECIALIST_ITEM_IDS.prayer_potion_4, certId: 2435, count: 2 },
+];
+
+// One Wizard's mind bomb comes as an item for the first spell, and ten come as notes.
+const MAGIC_ARENA_IDS = [...new Set([...MAGIC_ARENA_GIVE, ...MAGIC_ARENA_NOTED].map(k => k.id))];
+const magicArenaCount = (id: number): number =>
+    (MAGIC_ARENA_GIVE.find(k => k.id === id)?.count ?? 0) + (MAGIC_ARENA_NOTED.find(k => k.id === id)?.count ?? 0);
+export const MAGIC_ARENA_SPECIALIST_KIT: readonly KitSpecItem[] = MAGIC_ARENA_IDS.map(id => ({
+    id,
+    name: STATIC_KIT_ITEM_NAMES[id] ?? catalogItemsById().get(id)?.name ?? `Item ${id}`,
+    count: magicArenaCount(id),
+    stackable: STACKABLE_IDS.has(id),
+}));
+
 export const MAGIC_SPECIALIST_KIT: readonly KitSpecItem[] = (() => {
     const counts = new Map<number, number>();
     for (const batch of MAGIC_BATCHES) for (const item of batch.give) counts.set(item.id, (counts.get(item.id) ?? 0) + item.count);
@@ -795,6 +851,8 @@ export const SPECIALIST_KITS = {
     fishing: FISHING_SPECIALIST_KIT,
     mining: MINING_SPECIALIST_KIT,
     'mining-live': MINING_SPECIALIST_LIVE_KIT,
+    'mining-beat': MINING_BEAT_KIT,
+    'iron-caster': IRON_CASTER_KIT,
     thieving: THIEVING_SPECIALIST_KIT,
     'thieving-live': THIEVING_SPECIALIST_LIVE_KIT,
     cooking: COOKING_SPECIALIST_KIT,
@@ -810,6 +868,7 @@ export const SPECIALIST_KITS = {
     herblore: HERBLORE_SPECIALIST_KIT,
     magic: MAGIC_SPECIALIST_KIT,
     'magic-bank': MAGIC_BANK_SPECIALIST_KIT,
+    'magic-arena': MAGIC_ARENA_SPECIALIST_KIT,
 } as const satisfies Record<string, readonly KitSpecItem[]>;
 
 export type SpecialistKitName = keyof typeof SPECIALIST_KITS;
@@ -908,16 +967,17 @@ export function resolveSupplierKitPlan(kitName: string | undefined = process.env
             combined: SPECIALIST_KITS['crafting-cw'],
         };
     }
-    if (raw === 'magic-bank') {
+    if (raw === 'magic-bank' || raw === 'magic-arena') {
+        const [give, noted] = raw === 'magic-bank' ? [MAGIC_BANK_GIVE, MAGIC_BANK_NOTED] : [MAGIC_ARENA_GIVE, MAGIC_ARENA_NOTED];
         return {
-            name: 'magic-bank',
+            name: raw,
             legs: [{
-                kit: [...MAGIC_BANK_GIVE.map(g => invSpec(g.id, g.count)), ...MAGIC_BANK_NOTED.map(g => invSpec(g.certId, g.count))],
+                kit: [...give.map(g => invSpec(g.id, g.count)), ...noted.map(g => invSpec(g.certId, g.count))],
                 handoff: LUMBRIDGE_HANDOFF,
                 bank: DEFAULT_STAGE_BANK,
                 noted: false,
             }],
-            combined: SPECIALIST_KITS['magic-bank'],
+            combined: SPECIALIST_KITS[raw],
         };
     }
     if (raw === 'herblore') {
@@ -1402,6 +1462,7 @@ export async function runSpecialistServe(args: readonly string[], env: Record<st
     const stopFile = () => existsSync(join(REPO_ROOT, '.practice', `stop-${holder}`)) || (!isLocalServer(serverHost) && existsSync(join(REPO_ROOT, '.practice', 'stop-swarm')));
     const bankTile = { x: parsed.bankX ?? DEFAULT_STAGE_BANK.x, z: parsed.bankZ ?? DEFAULT_STAGE_BANK.z, level: 0 };
 
+    if (plan.name === 'smithing') await preloadRelay();
     const s = await openBot(holder);
     const stop = () => stopFile();
     try {
@@ -1417,7 +1478,7 @@ export async function runSpecialistServe(args: readonly string[], env: Record<st
             }
         }
         const kitName = activePlan.name;
-        if (kitName !== 'prayer' && kitName !== 'smithing' && kitName !== 'runecraft' && kitName !== 'crafting' && kitName !== 'crafting-cw' && kitName !== 'magic-bank' && kitName !== 'herblore' && kitName !== 'magic' && kitName !== 'firemaking' && kitName !== 'agility') {
+        if (kitName !== 'prayer' && kitName !== 'smithing' && kitName !== 'runecraft' && kitName !== 'crafting' && kitName !== 'crafting-cw' && kitName !== 'magic-bank' && kitName !== 'magic-arena' && kitName !== 'herblore' && kitName !== 'magic' && kitName !== 'firemaking' && kitName !== 'agility') {
             const peerRe = exactNameRe(specialist);
             for (let legIdx = 0; legIdx < activePlan.legs.length; legIdx++) {
                 const leg = activePlan.legs[legIdx]!;
@@ -1487,40 +1548,19 @@ export async function runSpecialistServe(args: readonly string[], env: Record<st
             }
             allDone = delivered >= PRAYER_BONES_NEEDED;
         } else if (kitName === 'smithing') {
-            const role = parseSupplierRole(args, env);
-            let ok = true;
-            if (role !== 'runner') {
-                const starter = [
-                    invSpec(SPECIALIST_ITEM_IDS.hammer, 1),
-                    invSpec(SPECIALIST_ITEM_IDS.amulet_of_glory_4, 1),
-                    invSpec(SPECIALIST_ITEM_IDS.bronze_bar, 9),
-                    invSpec(SPECIALIST_ITEM_IDS.iron_bar, 17),
-                ];
-                if (!hasExactKit(s.sdk.getInventory(), starter)) await withdrawExactKit(s, starter, bankTile, stop);
-                await moveGroundTo(s, LUMBRIDGE_HANDOFF, 2, stop);
-                emitReady();
-                ok = (await serveFastBatch(s, specialist, starter, t0, CAP, stop)) === 'ok';
-            }
-            if (ok && role !== 'starter') {
-                const runnerIdx = role === 'runner' ? (parsed.runnerIndex ?? 0) : 0;
-                const runnerCount = role === 'runner' ? (parsed.runnerCount ?? 1) : 1;
-                const runnerBank = role === 'runner' && (parsed.bankX !== undefined || parsed.bankZ !== undefined) ? bankTile : VARROCK_WEST_BANK;
-                let idx = runnerIdx, finishedEarly = false;
-                while (ok && !stop() && s.tick() - t0 < CAP && idx < SMITHING_RUNNER_QUEUE.length) {
-                    const delivery = SMITHING_RUNNER_QUEUE[idx]!;
-                    const batch = [invSpec(delivery.barId, delivery.count)];
-                    if (!hasExactKit(s.sdk.getInventory(), batch)) await withdrawExactKit(s, batch, idx === runnerIdx ? runnerBank : VARROCK_WEST_BANK, stop);
-                    await moveGroundTo(s, VARROCK_WEST_ANVIL, 1, stop);
-                    emitReady();
-                    const res = await serveFastBatch(s, specialist, batch, t0, CAP, stop, { exitAfterAbsenceTicks: 180 });
-                    if (res === 'ok') idx += runnerCount;
-                    else if (res === 'finished') { finishedEarly = true; break; }
-                    else { ok = false; break; }
-                }
-                allDone = ok && (finishedEarly || idx >= SMITHING_RUNNER_QUEUE.length);
-            } else {
-                allDone = ok;
-            }
+            // --runner=0/2 holds load 1 at Seers' Village. --runner=1/2 is the caster in Lumbridge.
+            const index = parsed.runnerIndex ?? -1;
+            if (parsed.runnerCount !== SMITH_GIVERS) throw Error(`specialist-supplier: smithing needs --runner=<index>/${SMITH_GIVERS}`);
+            const loads = smithLoads(parseSmithStock(args.find(a => a.startsWith('--stock='))?.slice(8) ?? env.SMITH_STOCK));
+            const caster = index === CASTER_INDEX;
+            const first = (caster ? CASTER_RUNES : deliveryOf(loads, index)).map(i => invSpec(i.id, i.count));
+            if (!hasExactKit(s.sdk.getInventory(), first)) await withdrawExactKit(s, first, caster ? bankTile : SEERS_BANK_SPOT, stop);
+            if (caster) await moveGroundTo(s, LUMBRIDGE_HANDOFF, 2, stop);
+            allDone = await runRelayHelper(s, {
+                index, smith: specialist, loads, ready: emitReady,
+                stop: () => stop() || s.tick() - t0 >= CAP,
+                withdraw: async items => void await withdrawExactKit(s, items.map(i => invSpec(i.id, i.count)), SEERS_BANK_SPOT, stop),
+            }) === 'done';
         } else if (kitName === 'runecraft') {
             const role = parseSupplierRole(args, env);
             const insideBody = () => { const p = s.sdk.getState()?.player; return !!p && p.worldZ > 4500 && p.worldX < 2600; };
@@ -1616,7 +1656,7 @@ export async function runSpecialistServe(args: readonly string[], env: Record<st
             await moveGroundTo(s, LUMBRIDGE_HANDOFF, 2, stop);
             emitReady();
             allDone = (await serveFastBatch(s, specialist, batch, t0, CAP, stop, { primeOnArrival: true })) === 'ok';
-        } else if (kitName === 'magic-bank') {
+        } else if (kitName === 'magic-bank' || kitName === 'magic-arena') {
             const batch = activePlan.legs[0]!.kit;
             if (!hasExactKit(s.sdk.getInventory(), batch)) await withdrawExactKit(s, batch, bankTile, stop, false);
             await moveGroundTo(s, LUMBRIDGE_HANDOFF, 2, stop);

@@ -75,6 +75,11 @@ export function feudStep(s: FeudState, held: Counts): FeudStep {
     }
 }
 
+/** The stage after the second pocket: from here on the bandits and the Menaphites show Lure and Knock-Out (feud_npc_multi is 2). */
+export const FEUD_BLACKJACK = 9;
+/** True for an account that can knock out all three kinds of the town: the stage is there and a blackjack is in its hand. */
+export const feudArmed = (s: FeudState, wears: (id: number) => boolean): boolean => s.stage >= FEUD_BLACKJACK && (wears(I.oakBlackjack) || wears(I.willowBlackjack));
+
 /** What the town gives before the hag asks for it, so one trip to her house ends her part. */
 export const wantsSnake = (s: FeudState, held: Counts): boolean => s.stage < 18 && !held(I.snake);
 export const wantsDung = (s: FeudState, held: Counts): boolean => s.stage < 22 && !held(I.dung);
