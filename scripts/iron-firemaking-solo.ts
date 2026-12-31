@@ -48,9 +48,15 @@ async function climbToTop(): Promise<void> {
         const from = floor();
         const stairs = (s.sdk.getState()?.nearbyLocs ?? []).find(l => l.x === STAIRS.x && l.z === STAIRS.z && /staircase/i.test(l.name));
         const op = stairs?.optionsWithIndex?.find(o => /^climb-up$/i.test(o.text))?.opIndex;
-        if (!stairs || op === undefined) { await s.bot.walkTo(STAIRS.x + 2, STAIRS.z - 1, 1); continue; }
+        // Out of sight of the stairs: one click toward them, and the next look a tick later.
+        if (!stairs || op === undefined) {
+            console.log(`MARK stairs-not-in-sight t=${elapsed()} at=${at().join(',')}`);
+            await s.bot.walkTo(STAIRS.x + 2, STAIRS.z - 1, 1);
+            continue;
+        }
         await s.direct({ type: 'interactLoc', x: stairs.x, z: stairs.z, locId: stairs.id, optionIndex: op, reason: 'SDK' });
         await waitUntil(s, () => floor() > from, { timeoutTicks: 20 });
+        console.log(`MARK floor=${floor()} t=${elapsed()} at=${at().join(',')}`);
     }
     if (floor() !== CASTLE_LEVEL) throw Error(`no way to the top floor of the castle: at ${at().join(',')} level ${floor()}`);
 }
@@ -65,6 +71,7 @@ try {
     const offline = practice ? offlineClock({ live: false, tick: () => s.tick() }) : null;
     if (practice && !offline) throw Error('this practice world has no save port, so nothing runs it while the player is offline');
     await skipTutorialFast(s, stop);
+    console.log(`MARK tutorial t=${elapsed()} at=${at().join(',')}`);
     // A new account has no XP, also when a file of an older account with this name is there.
     if (xp() > 0) try { const k = JSON.parse(readFileSync(clockFile, 'utf8')) as { ticks: number; relogs: number }; past += k.ticks; relogs += k.relogs + 1; } catch { /* the first start has no file */ }
     if (!s.sdk.getInventory().some(i => i.id === TINDERBOX)) throw Error('no tinderbox in the pack');
