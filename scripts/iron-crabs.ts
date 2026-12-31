@@ -18,7 +18,7 @@ import { waitTicks, waitUntil } from '../packages/core/src/ticks';
 import { prayAtAltar } from '../packages/workers/src/logistics/recover';
 import { equipBatchFastOrBot } from '../packages/workers/src/combat/tick-combat';
 import { giantStyle } from '../packages/workers/src/combat/melee-gather';
-import { AREA_SPOTS, Areas, attackOp, bestWeapon, CRAB_EDGE, REST_SPOT, CRAB_FIELD, eatLine, inField, pickCrab, wakeTile, type CrabNpc } from './iron-crabs-lib';
+import { AREA_SPOTS, Areas, attackOp, bestWeapon, cameIntoNewArea, CRAB_EDGE, REST_SPOT, CRAB_FIELD, eatLine, inField, pickCrab, wakeTile, type CrabNpc } from './iron-crabs-lib';
 
 /** The walk to a new area starts here at the first gap between two crabs, and here in any case (the rule: 1,000). */
 const AREA_TICKS = 880, AREA_LAST = 960;
@@ -111,9 +111,10 @@ if (import.meta.main) {
                 const spot = stalled ? AREA_SPOTS[stalls++ % AREA_SPOTS.length]! : areas.fresh(me);
                 moves++; target = -1;
                 await goTo(s, await getWorld(), { ...spot, level: 0 }, accountOf(s));
+                const fresh = stalled || await cameIntoNewArea(areas, at, () => s.tick(), () => waitTicks(s, 1), AREA_TICKS);
                 clickedAt = -99; movedAt = s.tick();
                 console.log(`CRAB_MOVE ${moves}${stalled ? ' stalled' : ''} at=${at().x},${at().z} age=${areas.age(at(), s.tick())} ticks=${s.tick() - now} hp=${hp()}`);
-                if (!stalled && areas.age(at(), s.tick()) >= AREA_TICKS) throw Error('the walk to a new area went nowhere');
+                if (!fresh) throw Error('the walk to a new area went nowhere');
                 continue;
             }
             const prey = current ?? pickCrab(npcs);

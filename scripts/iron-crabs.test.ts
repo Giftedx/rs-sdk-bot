@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { Areas, bestWeapon, CRAB_EDGE, eatLine, inField, pickCrab, wakeTile, type CrabNpc } from './iron-crabs-lib';
+import { Areas, bestWeapon, cameIntoNewArea, CRAB_EDGE, eatLine, inField, pickCrab, wakeTile, type CrabNpc } from './iron-crabs-lib';
 
 const npc = (index: number, name: string, x: number, z: number, distance: number, hp: number | null = null): CrabNpc => ({
     index, name, x, z, distance, hp, targetIndex: -1, inCombat: false, optionsWithIndex: name === 'Rock Crab' ? [{ text: 'Attack', opIndex: 2 }] : [],
@@ -41,4 +41,20 @@ test('the mithril scimitar beats Excalibur and the starter sword, and the walk e
     expect(bestWeapon([1277, 35, 1329])).toBe(1329);
     expect(bestWeapon([995])).toBeUndefined();
     expect(inField(CRAB_EDGE)).toBe(true);
+});
+
+test('a walk that ends two tiles early still comes into the new area, and a player who stands does not', async () => {
+    // The live stop: the walk to (2706,3700) ended at (2708,3702), 891 ticks after the last new area.
+    const field = { x: 2715, z: 3712 };
+    let tick = 0, me = { ...field };
+    const areas = new Areas();
+    areas.age(me, tick);
+    tick = 891; me = { x: 2708, z: 3702 };
+    expect(areas.age(me, tick)).toBe(891);
+    const run = async () => { tick++; me = { x: Math.max(2706, me.x - 2), z: Math.max(3700, me.z - 2) }; };
+    expect(await cameIntoNewArea(areas, () => me, () => tick, run, 880)).toBe(true);
+    const still = new Areas();
+    still.age(field, 0); tick = 900;
+    expect(await cameIntoNewArea(still, () => field, () => tick, async () => { tick++; }, 880)).toBe(false);
+    expect(tick).toBe(906);
 });

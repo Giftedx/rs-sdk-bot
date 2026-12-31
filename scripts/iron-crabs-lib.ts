@@ -39,6 +39,18 @@ export class Areas {
     }
 }
 
+/**
+ * Waits until the player stands in a new area. A walk ends up to two tiles before its spot, and the player still runs then, so a look
+ * in the same tick finds the old area. False when he does not come into one in `ticks`.
+ */
+export async function cameIntoNewArea(areas: Pick<Areas, 'age'>, at: () => Spot, tick: () => number, wait: () => Promise<unknown>, limit: number, ticks = 6): Promise<boolean> {
+    for (let left = ticks; ; left--) {
+        if (areas.age(at(), tick()) < limit) return true;
+        if (left <= 0) return false;
+        await wait();
+    }
+}
+
 /** The south edge of the field, more than one tile from each spawn. */
 export const CRAB_EDGE: Spot = { x: 2698, z: 3713 };
 export const inField = (p: Spot, slack = 0): boolean => p.x >= CRAB_FIELD.minX - slack && p.x <= CRAB_FIELD.maxX + slack && p.z >= CRAB_FIELD.minZ - slack && p.z <= CRAB_FIELD.maxZ + slack;
