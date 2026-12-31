@@ -65,6 +65,9 @@ export class Areas {
         }
         return tick - this.since;
     }
+    /** The same count without a look at the player. Between two ticks his tile is that of the picture, which can be one behind, and one
+     * such look gave an area that the server did not have: the count was then too low by hundreds of ticks. */
+    ticks(tick: number): number { return tick - this.since; }
     /** The nearest spot that is a new area. Two areas count, so one of the three spots always is. */
     fresh(me: Spot): Spot {
         const far = (p: Spot) => Math.max(Math.abs(p.x - me.x), Math.abs(p.z - me.z));
@@ -98,6 +101,14 @@ export function pickCrab(npcs: readonly CrabNpc[], reach = 6): CrabNpc | undefin
     return npcs.filter(n => attackOp(n) !== undefined && n.hp !== 0 && n.distance <= reach && inField(tile(n), 8))
         .sort((a, b) => a.distance - b.distance || (a.hp ?? 50) - (b.hp ?? 50) || a.index - b.index)[0];
 }
+
+/**
+ * Each rock beside the player woke within one tick in 410 of 410 cases of hosted runs 52957630211, 52957638423 and 52957642483. So after
+ * this many ticks beside one the server has shut the field for him, and he leaves for a new area at once.
+ */
+export const DEAF_TICKS = 4;
+/** Without the rocks west of the field: from the spot in the south-west one of them is near, but no way leads to it. */
+export const fieldRocks = (npcs: readonly CrabNpc[]): CrabNpc[] => npcs.filter(n => !isRock(n) || inField(tile(n), 2));
 
 /** The tile beside the nearest sleeping rock, on the side of the player. */
 export function wakeTile(npcs: readonly CrabNpc[], me: Spot): Spot | undefined {

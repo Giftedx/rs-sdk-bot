@@ -19,7 +19,7 @@ import { waitTicks, waitUntil } from '../packages/core/src/ticks';
 import { prayAtAltar } from '../packages/workers/src/logistics/recover';
 import { createCombatSwingTracker, equipBatchFastOrBot } from '../packages/workers/src/combat/tick-combat';
 import { giantStyle } from '../packages/workers/src/combat/melee-gather';
-import { AREA_SPOTS, Areas, attackOp, bestWeapon, cameIntoNewArea, STRENGTH_PRAYERS, swingPrayer, weaponStrength, CRAB_EDGE, REST_SPOT, CRAB_FIELD, eatLine, inField, pickCrab, wakeTile, type CrabNpc } from './iron-crabs-lib';
+import { AREA_SPOTS, Areas, attackOp, bestWeapon, cameIntoNewArea, DEAF_TICKS, fieldRocks, STRENGTH_PRAYERS, swingPrayer, weaponStrength, CRAB_EDGE, REST_SPOT, CRAB_FIELD, eatLine, inField, pickCrab, wakeTile, type CrabNpc } from './iron-crabs-lib';
 
 /** The walk to a new area starts here at the first gap between two crabs, and here in any case (the rule: 1,000). */
 const AREA_TICKS = 880, AREA_LAST = 960;
@@ -81,8 +81,11 @@ if (import.meta.main) {
         await train(shielding ? 'Defence' : skill);
         phase('field');
         stageStart = elapsed(); stageXp = xp();
-        let target = -1, clickedAt = -99, struckAt = s.tick(), lastXp = xp(), nextLog = 500;
-        const areas = new Areas(), offAreas = s.onTick(() => { areas.age(at(), s.tick()); });
+        // Hitpoints XP comes with each hit, also while the account trains Defence first.
+        const hits = () => s.sdk.getSkillXp('Hitpoints') ?? 0;
+        let target = -1, clickedAt = -99, struckAt = s.tick(), lastXp = hits(), nextLog = 500;
+        const areas = new Areas(); areas.age(at(), s.tick());
+        const offAreas = s.onTick(() => { areas.age(at(), s.tick()); });
         // The points left from the road buy a Strength prayer that is on for the tick of a swing. Crabs hit 1, so no prayer protects him here.
         const bonus = weaponStrength(bestWeapon(s.sdk.getEquipment().map(i => i.id)));
         const swings = createCombatSwingTracker(s);
@@ -117,14 +120,14 @@ if (import.meta.main) {
                 ...(current ? [s.direct({ type: 'interactNpc', npcIndex: current.index, optionIndex: attackOp(current)!, reason: 'SDK' })] : []),
             ]);
         };
-        let moves = 0, movedAt = s.tick(), stalls = 0, lost = 0;
+        let moves = 0, movedAt = s.tick(), stalls = 0, lost = 0, besideAt = -1;
         const done = () => level() >= goal || elapsed() - stageStart >= limit;
         while (!over() && !done()) {
             if (shielding && guarded()) { shielding = false; await train(skill); phase('guarded'); }
             const now = s.tick(), npcs = crabs(), me = at();
             lowest = Math.min(lowest, hp());
-            if (xp() > lastXp) { lastXp = xp(); struckAt = now; }
-            const age = areas.age(me, now);
+            if (hits() > lastXp) { lastXp = hits(); struckAt = now; }
+            const age = areas.ticks(now);
             const current = npcs.find(n => n.index === target && attackOp(n) !== undefined && n.hp !== 0);
             await pray(now, current);
             if (target >= 0 && !current) { kills++; target = -1; }
@@ -144,14 +147,15 @@ if (import.meta.main) {
             }
             // No rock wakes for a player who stays, so he takes a short walk out of the field between two crabs, or at the latest in time.
             // The count can be a tile off that of the server, so a stand-still ends the same way, at the next spot in turn.
-            const stalled = !current && now - Math.max(struckAt, movedAt) >= STALL_TICKS;
+            const deaf = !current && besideAt >= 0 && now - besideAt >= DEAF_TICKS;
+            const stalled = deaf || (!current && now - Math.max(struckAt, movedAt) >= STALL_TICKS);
             if (stalled || (age >= AREA_TICKS && (!current || age >= AREA_LAST))) {
                 const spot = stalled || lost > 0 ? AREA_SPOTS[stalls++ % AREA_SPOTS.length]! : areas.fresh(me);
-                moves++; target = -1;
+                moves++; target = besideAt = -1;
                 await goTo(s, await getWorld(), { ...spot, level: 0 }, accountOf(s));
-                const fresh = stalled || await cameIntoNewArea(areas, at, () => s.tick(), () => waitTicks(s, 1), AREA_TICKS);
+                const fresh = stalled || await cameIntoNewArea({ age: (_at, tick) => areas.ticks(tick) }, at, () => s.tick(), () => waitTicks(s, 1), AREA_TICKS);
                 clickedAt = -99; movedAt = s.tick();
-                console.log(`CRAB_MOVE ${moves}${stalled ? ' stalled' : ''} at=${at().x},${at().z} age=${areas.age(at(), s.tick())} ticks=${s.tick() - now} hp=${hp()}`);
+                console.log(`CRAB_MOVE ${moves}${stalled ? ' stalled' : ''} at=${at().x},${at().z} age=${areas.ticks(s.tick())} ticks=${s.tick() - now} hp=${hp()}`);
                 // The spot can lie in one of the two last areas. Then the next one follows, and only a full round without a new area is an error.
                 lost = !fresh ? lost + 1 : 0;
                 if (lost > AREA_SPOTS.length) throw Error('the walk to a new area went nowhere');
@@ -159,6 +163,7 @@ if (import.meta.main) {
             }
             const prey = current ?? pickCrab(npcs);
             if (prey) {
+                besideAt = -1;
                 // A level message or a random event can end the fight without a word, so a pause in the XP brings a new click.
                 const idle = now - Math.max(struckAt, clickedAt) >= 9;
                 if (prey.index !== target || clickedAt < 0 || idle) {
@@ -166,7 +171,8 @@ if (import.meta.main) {
                     await s.direct({ type: 'interactNpc', npcIndex: prey.index, optionIndex: attackOp(prey)!, reason: 'SDK' });
                 }
             } else {
-                const tile = wakeTile(npcs, me);
+                const tile = wakeTile(fieldRocks(npcs), me);
+                if (!tile || tile.x !== me.x || tile.z !== me.z) besideAt = -1; else if (besideAt < 0) besideAt = now;
                 if (tile && (tile.x !== me.x || tile.z !== me.z)) { if (now - clickedAt >= 2 || clickedAt < 0) { woken++; clickedAt = now; await run(tile.x, tile.z); } }
                 else if (!tile && now - clickedAt >= 6) { clickedAt = now; const next = CRAB_FIELD.stops[woken++ % CRAB_FIELD.stops.length]!; await run(next.x, next.z); }
             }
