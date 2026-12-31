@@ -410,6 +410,6 @@ test('a Magic bank round takes low rings first and keeps the diamond rings of th
   rounds.push(take.reduce((n, t) => n + t.count, 0));
   expect(take.at(-1)!.all).toBe(rounds.length < 5);
  }
- expect(rounds).toEqual([24, 24, 24, 24, 20]);
- expect(bank.get(ITEM_IDS.diamond_ring)).toBe(18);
+ expect(rounds).toEqual([24, 24, 24, 24, 22]);
+ expect(bank.get(ITEM_IDS.diamond_ring)).toBe(16);
 });

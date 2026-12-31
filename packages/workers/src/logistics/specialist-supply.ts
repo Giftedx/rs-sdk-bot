@@ -120,7 +120,7 @@ export const SPECIALIST_ITEM_IDS = {
     ring_of_life: 2570,
     ring_of_wealth: 2572,
     prayer_potion_4: 2434,
-    magic_potion_4: 3040,
+    wizards_mind_bomb: 1907,
     super_energy_4: 3016,
     shark: 385,
 } as const;
@@ -690,7 +690,7 @@ export const MAGIC_BANK_GIVE: readonly { id: number; count: number }[] = [
     { id: SPECIALIST_ITEM_IDS.shark, count: 1 },
     { id: SPECIALIST_ITEM_IDS.knife, count: 1 },
     { id: SPECIALIST_ITEM_IDS.prayer_potion_4, count: 1 },
-    { id: SPECIALIST_ITEM_IDS.magic_potion_4, count: 1 },
+    { id: SPECIALIST_ITEM_IDS.wizards_mind_bomb, count: 3 },
     { id: SPECIALIST_ITEM_IDS.amulet_of_magic, count: 1 },
 ];
 
@@ -1372,7 +1372,7 @@ export async function runSpecialistServe(args: readonly string[], env: Record<st
             }
         }
         const kitName = activePlan.name;
-        if (kitName !== 'prayer' && kitName !== 'smithing' && kitName !== 'runecraft' && kitName !== 'crafting' && kitName !== 'crafting-cw' && kitName !== 'herblore' && kitName !== 'magic' && kitName !== 'firemaking' && kitName !== 'agility') {
+        if (kitName !== 'prayer' && kitName !== 'smithing' && kitName !== 'runecraft' && kitName !== 'crafting' && kitName !== 'crafting-cw' && kitName !== 'magic-bank' && kitName !== 'herblore' && kitName !== 'magic' && kitName !== 'firemaking' && kitName !== 'agility') {
             const peerRe = exactNameRe(specialist);
             for (let legIdx = 0; legIdx < activePlan.legs.length; legIdx++) {
                 const leg = activePlan.legs[legIdx]!;
@@ -1580,6 +1580,12 @@ export async function runSpecialistServe(args: readonly string[], env: Record<st
             ];
             const batch = hasExactKit(s.sdk.getInventory(), notedBatch) ? notedBatch : earlyUnnotedBatch;
             if (!hasExactKit(s.sdk.getInventory(), batch)) await withdrawExactKit(s, earlyUnnotedBatch, bankTile, stop, false);
+            await moveGroundTo(s, LUMBRIDGE_HANDOFF, 2, stop);
+            emitReady();
+            allDone = (await serveFastBatch(s, specialist, batch, t0, CAP, stop, { primeOnArrival: true })) === 'ok';
+        } else if (kitName === 'magic-bank') {
+            const batch = activePlan.legs[0]!.kit;
+            if (!hasExactKit(s.sdk.getInventory(), batch)) await withdrawExactKit(s, batch, bankTile, stop, false);
             await moveGroundTo(s, LUMBRIDGE_HANDOFF, 2, stop);
             emitReady();
             allDone = (await serveFastBatch(s, specialist, batch, t0, CAP, stop, { primeOnArrival: true })) === 'ok';

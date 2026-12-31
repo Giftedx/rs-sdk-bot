@@ -313,10 +313,24 @@ async function keepProtectedInArena(spec: Session): Promise<void> {
   const shark = inv.find(i => i.id === ITEM_IDS.shark);
   if (shark) await spec.direct({ type: 'useInventoryItem', slot: shark.slot, optionIndex: 1, reason: 'SDK' });
  }
- if ((spec.sdk.getSkill('Magic')?.level ?? skillLevel(spec, 'Magic')) < 75) {
-  const mPot = inv.find(i => [ITEM_IDS.magic_potion_4, 3042, 3044, 3046].includes(i.id));
-  if (mPot) await spec.direct({ type: 'useInventoryItem', slot: mPot.slot, optionIndex: 1, reason: 'SDK' });
- }
+ await drinkForMagic(spec, 75);
+}
+
+/** The Magic drink of the pack and the levels that it adds: 4 for a Magic potion, 2 + 2% for a Wizard's mind bomb (consume_effects.dbrow). */
+export function magicDrink<T extends { id: number }>(inv: readonly T[], base: number): { item: T; adds: number } | undefined {
+ const potion = inv.find(i => [ITEM_IDS.magic_potion_4, 3042, 3044, 3046].includes(i.id));
+ if (potion) return { item: potion, adds: 4 };
+ const bomb = inv.find(i => i.id === ITEM_IDS.wizards_mind_bomb);
+ return bomb && { item: bomb, adds: 2 + Math.floor((base * 2) / 100) };
+}
+
+/** Drinks only when the drink lifts the current level: a drink never adds to an earlier one. */
+async function drinkForMagic(spec: Session, needed: number): Promise<boolean> {
+ const base = skillLevel(spec, 'Magic');
+ const drink = magicDrink(spec.sdk.getInventory(), base);
+ if (!drink || base + drink.adds < needed || (spec.sdk.getSkill('Magic')?.level ?? base) >= needed) return false;
+ await spec.direct({ type: 'useInventoryItem', slot: (drink.item as unknown as { slot: number }).slot, optionIndex: 1, reason: 'SDK' });
+ return true;
 }
 
 export async function reachMageArena(spec: Session, start: number, deadline: number): Promise<void> {
@@ -552,10 +566,7 @@ export async function spamChargeTo99(spec: Session, target: number, deadline: nu
  while (spec.tick() < deadline && skillLevel(spec, 'Magic') < target) {
   // charge.rs2 calls if_close on click and has zero p_delay: all 5 casts/tick resolve even over levelup modals.
   const acts: Promise<unknown>[] = [];
-  if ((spec.sdk.getSkill('Magic')?.level ?? skillLevel(spec, 'Magic')) < 80) {
-   const magicPot = spec.sdk.getInventory().find(i => [ITEM_IDS.magic_potion_4, 3042, 3044, 3046].includes(i.id));
-   if (magicPot) acts.push(spec.direct({ type: 'useInventoryItem', slot: magicPot.slot, optionIndex: 1, reason: 'SDK' }));
-  }
+  acts.push(drinkForMagic(spec, 80));
   for (let i = 0; i < 5; i++) {
    acts.push(spec.direct({ type: 'clickComponent', componentId: charge, reason: 'SDK' }));
   }
@@ -582,14 +593,14 @@ interface MagicPhaseTicks {
 
 const CASTLE_WARS_CHEST = { x: 2444, z: 3083 } as const;
 const ENCHANT_RUNES: ReadonlySet<number> = new Set([ITEM_IDS.cosmicrune, ITEM_IDS.airrune, ITEM_IDS.waterrune, ITEM_IDS.earthrune]);
-const ARENA_RINGS = 18;
+const ARENA_RUNES: ReadonlySet<number> = new Set([ITEM_IDS.cosmicrune, ITEM_IDS.airrune, ITEM_IDS.earthrune]);
+const ARENA_RINGS = 16;
 const ARENA_KIT: readonly number[] = [
  ITEM_IDS.bloodrune,
  ITEM_IDS.lawrune,
  ITEM_IDS.knife,
  ITEM_IDS.prayer_potion_4,
- ITEM_IDS.magic_potion_4,
- ITEM_IDS.amulet_of_magic,
+ ITEM_IDS.wizards_mind_bomb,
  ITEM_IDS.shark,
 ];
 
@@ -673,6 +684,7 @@ async function enchantAtCastleWars(spec: Session, target: number, start: number,
  }
  const rows = bankSlots(spec);
  const kit = ARENA_KIT.flatMap(id => rows.filter(r => r.id === id)).map((r): BankClick => ({ type: 'bankWithdraw', slot: r.slot, amount: -1, reason: 'SDK' }));
+ kit.unshift(...depositClicks(spec, ARENA_RUNES));
  const rings = rows.find(r => r.id === ITEM_IDS.diamond_ring);
  if (rings) kit.push({ type: 'bankWithdraw', slot: rings.slot, amount: -1, reason: 'SDK' });
  await sendBankClicks(spec, kit, true);
@@ -685,8 +697,10 @@ async function executeMagicBank(spec: Session, target: number, start: number, de
  const t0 = spec.tick();
  await receiveKit();
  const trade = spec.tick() - t0;
- const staff = spec.sdk.getInventory().find(x => x.id === ITEM_IDS.staff_of_fire);
- if (staff) await spec.bot.equipItem(staff);
+ for (const id of [ITEM_IDS.amulet_of_magic, ITEM_IDS.staff_of_fire]) {
+  const worn = spec.sdk.getInventory().find(x => x.id === id);
+  if (worn) await spec.bot.equipItem(worn);
+ }
  const w0 = spec.tick();
  await castWindStrikeToLevel7(spec, deadline);
  const wind = spec.tick() - w0;
@@ -769,23 +783,20 @@ async function finishAtMageArena(spec: Session, target: number, start: number, d
  const preArenaTicks = spec.tick() - start;
  logPhase(spec, start, `magic_pre_arena lvl=${skillLevel(spec, 'Magic')} pray=${skillLevel(spec, 'Prayer')}`);
 
- // No batch carries death runes for Fire Blast: base 71 plus the Magic potion (+4) must reach Fire Wave (75).
- if (skillLevel(spec, 'Magic') < 71) throw Error(`magic < 71 (${skillLevel(spec, 'Magic')}) before Mage Arena: potion +4 must reach Fire Wave 75`);
+ // No batch carries death runes for Fire Blast: the base level plus the drink must reach Fire Wave (75).
+ const base = skillLevel(spec, 'Magic');
+ const adds = magicDrink(spec.sdk.getInventory(), base)?.adds ?? 0;
+ if (base + adds < 75) throw Error(`Magic ${base} + ${adds} before Mage Arena does not reach Fire Wave 75`);
  await completeMageArena(spec, start, deadline);
  const arenaDoneTicks = spec.tick() - start;
- // Finish any remaining dragonstone rings if Kolodion ended before Lv 76, then drink Magic potion(+4) for Charge at 80.
- if (skillLevel(spec, 'Magic') < 76) {
+ // Finish the remaining rings when the fight ended too low, then drink for Charge at 80.
+ const chargeBase = 80 - (magicDrink(spec.sdk.getInventory(), 76)?.adds ?? 0);
+ if (skillLevel(spec, 'Magic') < chargeBase) {
   const ePost0 = spec.tick();
-  await enchantHeldRings(spec, 76, deadline, 'postArena');
+  await enchantHeldRings(spec, chargeBase, deadline, 'postArena');
   enchantTicks += spec.tick() - ePost0;
  }
- if (skillLevel(spec, 'Magic') >= 76 && (spec.sdk.getSkill('Magic')?.level ?? skillLevel(spec, 'Magic')) < 80) {
-  const magicPot = spec.sdk.getInventory().find(i => [ITEM_IDS.magic_potion_4, 3042, 3044, 3046].includes(i.id));
-  if (magicPot) {
-   await spec.direct({ type: 'useInventoryItem', slot: magicPot.slot, optionIndex: 1, reason: 'SDK' });
-   await waitTicks(spec, 1);
-  }
- }
+ if (await drinkForMagic(spec, 80)) await waitTicks(spec, 1);
  // Fallback if still below boosted 80 Magic.
  const camelotFallback = componentId('magic:camelot_teleport');
  while (spec.tick() < deadline && (spec.sdk.getSkill('Magic')?.level ?? skillLevel(spec, 'Magic')) < 80) {
