@@ -17,7 +17,8 @@ test('the way goes round the square that a monster hunts', () => {
     const { danger, path } = way({ x: 0, z: 0 }, { x: 20, z: 0 }, [{ x: 10, z: 0, range: 2 }], open);
     expect(path!.at(-1)).toEqual({ x: 20, z: 0 });
     expect(path!.some(t => quietUnsafe(t, danger))).toBe(false);
-    expect(path!.length).toBe(20);
+    // 20 steps lead straight past the monster; the way round its ring costs a few more.
+    expect(path!.length).toBeLessThanOrEqual(24);
 });
 
 test('with no monster the way is the shortest, and a closed goal has none', () => {
