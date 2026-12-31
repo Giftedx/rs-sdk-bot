@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { Areas, bestWeapon, CRAB_EDGE, eatLine, inField, pickCrab, wakeTile, type CrabNpc } from './iron-crabs-lib';
+import { Areas, bestWeapon, CRAB_EDGE, eatLine, inField, pickCrab, wakeTile, type CrabNpc, burstPays, maxHit } from './iron-crabs-lib';
 
 const npc = (index: number, name: string, x: number, z: number, distance: number, hp: number | null = null): CrabNpc => ({
     index, name, x, z, distance, hp, targetIndex: -1, inCombat: false, optionsWithIndex: name === 'Rock Crab' ? [{ text: 'Attack', opIndex: 2 }] : [],
@@ -34,6 +34,12 @@ test('each short walk out of the field comes into a new area, and the way back d
         go(home);
         expect(areas.age(me, tick)).toBeLessThan(60);
     }
+});
+
+test('Burst of Strength is on only where it lifts the highest hit of the scimitar', () => {
+    expect(maxHit(84, 20)).toBe(12);
+    expect(maxHit(85, 20)).toBe(13);
+    expect(Array.from({ length: 16 }, (_, i) => 83 + i).filter(level => burstPays(level, 20))).toEqual([83, 84, 88, 89, 90, 91, 96, 97, 98]);
 });
 
 test('the mithril scimitar beats Excalibur and the starter sword, and the walk ends in the field', () => {

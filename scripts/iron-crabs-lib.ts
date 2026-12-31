@@ -15,6 +15,12 @@ const ZONE = 21;
  * (hosted run 52929857929). */
 export const AREA_SPOTS: readonly Spot[] = [{ x: 2706, z: 3700 }, { x: 2690, z: 3698 }, { x: 2726, z: 3704 }];
 /** Out of the reach of the crabs, to rest without a meal. */
+/** Burst of Strength (5%): index 1, a point each 20 ticks. */
+export const BURST = { index: 1, factor: 1.05 };
+/** The highest hit with an aggressive style (combat formula of the server: level + 3 + 8, bonus + 64, over 640). */
+export const maxHit = (level: number, bonus: number, factor = 1): number => Math.floor(0.5 + (Math.floor(level * factor) + 11) * (bonus + 64) / 640);
+/** True where the prayer lifts the highest hit by one. At the other levels its points buy nothing. */
+export const burstPays = (level: number, bonus: number): boolean => maxHit(level, bonus, BURST.factor) > maxHit(level, bonus);
 export const REST_SPOT: Spot = { x: 2690, z: 3698 };
 /**
  * A rock wakes only for a player who came into a new area in the last 1,000 ticks (engine Player.ts updateAfkZones): the two last areas
@@ -73,6 +79,7 @@ const WEAPONS: Readonly<Record<number, { strength: number; speed: number }>> = {
     1277: { strength: 5, speed: 4 }, 1279: { strength: 7, speed: 4 }, 1281: { strength: 12, speed: 4 }, 1285: { strength: 17, speed: 4 },
     35: { strength: 25, speed: 5 }, 1325: { strength: 14, speed: 4 }, 1329: { strength: 20, speed: 4 },
 };
+export const weaponStrength = (id: number | undefined): number => WEAPONS[id ?? -1]?.strength ?? 0;
 /** The weapon with the most damage a tick, among the ids that the account carries or wears. */
 export function bestWeapon(ids: readonly number[]): number | undefined {
     const rate = (id: number) => (WEAPONS[id]!.strength + 64) / WEAPONS[id]!.speed;

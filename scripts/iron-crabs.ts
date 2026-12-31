@@ -17,7 +17,7 @@ import { waitTicks, waitUntil } from '../packages/core/src/ticks';
 import { prayAtAltar } from '../packages/workers/src/logistics/recover';
 import { equipBatchFastOrBot } from '../packages/workers/src/combat/tick-combat';
 import { giantStyle } from '../packages/workers/src/combat/melee-gather';
-import { AREA_SPOTS, Areas, attackOp, bestWeapon, CRAB_EDGE, REST_SPOT, CRAB_FIELD, eatLine, inField, pickCrab, wakeTile, type CrabNpc } from './iron-crabs-lib';
+import { AREA_SPOTS, Areas, attackOp, bestWeapon, BURST, burstPays, weaponStrength, CRAB_EDGE, REST_SPOT, CRAB_FIELD, eatLine, inField, pickCrab, wakeTile, type CrabNpc } from './iron-crabs-lib';
 
 /** The walk to a new area starts here at the first gap between two crabs, and here in any case (the rule: 1,000). */
 const AREA_TICKS = 880, AREA_LAST = 960;
@@ -80,6 +80,20 @@ if (import.meta.main) {
         stageStart = elapsed(); stageXp = xp();
         let target = -1, clickedAt = -99, struckAt = s.tick(), lastXp = xp(), nextLog = 500;
         const areas = new Areas(), offAreas = s.onTick(() => { areas.age(at(), s.tick()); });
+        // The points left from the road buy Burst of Strength at the levels where it lifts the highest hit. Crabs hit 1, so no prayer
+        // protects him here.
+        const bonus = weaponStrength(bestWeapon(s.sdk.getEquipment().map(i => i.id)));
+        let toggledAt = -99, burstTicks = 0;
+        const burst = async (now: number): Promise<void> => {
+            if (skill !== 'Strength') return;
+            const prayers = st()?.prayers, on = !!prayers?.activePrayers?.[BURST.index];
+            if (on) burstTicks++;
+            const want = !shielding && (prayers?.prayerPoints ?? 0) > 0 && burstPays(level(), bonus);
+            if (on === want || now - toggledAt < 4) return;
+            toggledAt = now;
+            console.log(`CRAB_BURST ${want ? 'on' : 'off'} tick=${elapsed()} level=${level()} points=${prayers?.prayerPoints} ticks=${burstTicks}`);
+            await s.direct({ type: 'togglePrayer', prayerIndex: BURST.index, reason: 'SDK' });
+        };
         let moves = 0, movedAt = s.tick(), stalls = 0;
         const done = () => level() >= goal || elapsed() - stageStart >= limit;
         while (!over() && !done()) {
@@ -87,6 +101,7 @@ if (import.meta.main) {
             const now = s.tick(), npcs = crabs(), me = at();
             lowest = Math.min(lowest, hp());
             if (xp() > lastXp) { lastXp = xp(); struckAt = now; }
+            await burst(now);
             const age = areas.age(me, now);
             const current = npcs.find(n => n.index === target && attackOp(n) !== undefined && n.hp !== 0);
             if (target >= 0 && !current) { kills++; target = -1; }

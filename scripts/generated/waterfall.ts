@@ -1236,14 +1236,29 @@ try {
         }
         const first = lastHit();
         if (first >= 0) {
-            await dash('hall edge', [[2574, 9869]]);
+            await dash('hall edge', [[2574, 9871]]);
             await waitUntil(s, () => lastHit() > first || died, { timeoutTicks: Math.max(1, first + 8 - s.tick()) });
         }
         console.log(`WATERFALL_RAT_SHIELD first=${first} last=${lastHit()} now=${s.tick()} ticks=${s.tick() - from} points=${prayerPoints()} at=${pos()?.worldX},${pos()?.worldZ}`);
     };
+    // The door east of the spiders is shut. A walk click through it is refused, and the walker then opened it with a tick to spare
+    // beside the last spider, whose attack came in the first tick after the rat's hit wore off (6 of 6 plays of run 52929119425
+    // that were drained on the way in). So the door click starts the run, and the next click goes out as soon as the door is open.
+    const openHallDoor = async (): Promise<void> => {
+        const shut = () => findLoc(l => l.id === 1519 && l.x === 2582 && l.z === 9876);
+        const door = shut();
+        if (!door) return;
+        let sent = -99;
+        for (let i = 0; i < 20 && shut(); i++) {
+            await guard('hall door');
+            if (s.tick() - sent >= 9) { sent = s.tick(); await opLoc(door, opIndex(door, /^open$/i)); }
+            await waitTicks(s, 1);
+        }
+    };
     if (!inRoom) coverHall();
     if (!inRoom && !has(ITEM.baxKey)) {
         await ratShield();
+        await openHallDoor();
         await dash('falls crate', [[2574, 9873], [2584, 9876]]);
         await dash('falls crate', [[2589, 9887]]);
         await step('falls crate', () => opLoc(LOC.baxCrate), () => has(ITEM.baxKey), 12, 3);

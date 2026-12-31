@@ -756,6 +756,13 @@ export function buildQuestSweepCases(): BenchCase[] {
         ...(points === 'low' ? { current: { Prayer: 6 } } : {}) },
       pass: (s: string) => ok(s) && /^QUEST_SWEEP_RESUME .*"from":5,.*"inPlace":true/m.test(s) && /^RESULT ok attackXp=.* milestones=[\d,]*\b10\b/m.test(s)
         && (points === 'low') === /^WATERFALL_RECHARGE .*why=resume/m.test(s) } as BenchCase)),
+    // The way in from the raft with the 32 prayer points that the tomb leaves and no key yet: the run past the shadow spiders to
+    // the crate and back to the giant door. A second altar trip (WATERFALL_RECHARGE why=door) costs about 255 ticks.
+    { key: 'extra:waterfall-spiders', script: 'scripts/aio-quester.ts', preset: 'quest_waterfall_falls', timeoutMs: 900_000,
+      scriptArgs: ['sweep', 'waterfall', ...STRICT_SWEEP_CASE_ENV, 'IRONMAN_LIVE_STAGE=1'],
+      presetConfig: { ...PRESETS.quest_waterfall_falls!, position: { x: 2527, z: 3413, level: 0 }, skills: { Prayer: 47 }, current: { Prayer: 32 },
+        inventory: [295, 296, 954].map(id => ({ id, count: 1 })).concat([556, 557, 555].map(id => ({ id, count: 6 }))) },
+      pass: (s: string) => ok(s) && /^RESULT ok attackXp=.* milestones=[\d,]*\b10\b/m.test(s) } as BenchCase,
     // A stop at the later stages. -tomb: in the tomb with the urn, the runes gone from the ground. -pebble: outside with
     // the pebble alone. -pillars: in the pillar room with nine runes placed. -raised: in front of the chalice. -raised-out:
     // washed out at 8, when the statue has the amulet. -death: at the respawn with an empty pack and coins in the bank.
