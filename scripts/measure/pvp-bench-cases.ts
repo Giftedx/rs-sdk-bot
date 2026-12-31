@@ -123,7 +123,7 @@ const GUARD_RIVALS: Readonly<Record<string, readonly [string, object]>> = {
   melee: ['duel-verac-food', MELEE], bow: ['duel-verac-food', { rotation: ['ranged'], spec: undefined }], mix: ['duel-verac-food', {}], mage: ['duel-ahrim-blood', { ...MAGIC, damageSpell: 12929 }],
 };
 const DUEL_RIVALS: Readonly<Record<string, readonly [string, object]>> = {
-  verac: ['duel-verac-food', MELEE], plate: ['duel-plate-nostaff', {}], ice: ['duel-ahrim-ice', { ...MAGIC, damageSpell: 12891 }], bow: ['duel-hide-bow', { ...BOW, ...longbow(1) }],
+  verac: ['duel-verac-food', MELEE], 'verac-bow': ['duel-verac-longbow', { ...MELEE, ...longbow(0.65) }], plate: ['duel-plate-nostaff', {}], ice: ['duel-ahrim-ice', { ...MAGIC, damageSpell: 12891 }], bow: ['duel-hide-bow', { ...BOW, ...longbow(1) }],
 };
 
 export const kitFixture = (kit: string, x: number, z = 3555): SaveConfig => ({
