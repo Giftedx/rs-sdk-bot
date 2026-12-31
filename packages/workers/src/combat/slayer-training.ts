@@ -1904,20 +1904,28 @@ export async function planAhead(o: {
 /** The tasks of Turael whose first plan is slow: the jungle of Karamja twice, and the skeletons below Edgeville. */
 const TURAEL_WALKS: readonly Point[] = [ALL_SLAYER_CAMPS.monkeys, ALL_SLAYER_CAMPS.spiders, { x: 3095, z: 3469, level: 0 }];
 
-async function talkToMaster(s: Session, masterKey: MasterKey, walk: Walk, stop: () => boolean, skip = false): Promise<Task> {
-    if (masterKey !== 'turael') return await askMaster(s, masterKey, walk, stop, skip);
+type PlanWalk = Parameters<typeof planAhead>[0]['plan'];
+const planWithBank = (s: Session): PlanWalk => async (from, to, ms) => {
+    // The walk itself also plans a stop at a bank, so the bank belongs to the plan. A plan that used its whole budget is not complete.
+    const stock = canBankStop(s) && s.name ? bankStock(s.name, { server: walkerServer(s) }) : undefined;
+    const out = await planTripOffThreadOutcome({ ...from, level: 0 }, { ...to, level: 0 }, accountForSdk(s.sdk), stock, ms, 0, { priority: 'low' });
+    return (out.timing?.searchMs ?? 0) >= ms ? 'budget' : out.status;
+};
+
+/** Plans the walks of TURAEL_WALKS until the returned function is called. Only the runs with SLAYER_PLAN_AHEAD=1 do this: the plans cost time of the route service that all accounts share. */
+export function startPlanAhead(s: Session, stop: () => boolean, plan: PlanWalk = planWithBank(s)): () => void {
+    if (process.env.SLAYER_PLAN_AHEAD !== '1') return () => {};
     let done = false;
     const beside = () => { const p = s.sdk.getState()?.player; return p && p.level === 0 && Math.max(Math.abs(p.worldX - TURAEL.x), Math.abs(p.worldZ - TURAEL.z)) <= 8 ? { x: p.worldX, z: p.worldZ, level: 0 } : TURAEL; };
-    void planAhead({
-        at: beside, to: TURAEL_WALKS, done: () => done || stop(), tick: () => waitTicks(s, 1),
-        plan: async (from, to, ms) => {
-            // The walk itself also plans a stop at a bank, so the bank belongs to the plan. A plan that used its whole budget is not complete.
-            const stock = canBankStop(s) && s.name ? bankStock(s.name, { server: walkerServer(s) }) : undefined;
-            const out = await planTripOffThreadOutcome({ ...from, level: 0 }, { ...to, level: 0 }, accountForSdk(s.sdk), stock, ms, 0, { priority: 'low' });
-            return (out.timing?.searchMs ?? 0) >= ms ? 'budget' : out.status;
-        },
-    }).then(parts => console.log(`SLAYER_PLAN_AHEAD parts=${parts}`), e => console.log('SLAYER_PLAN_AHEAD ' + String(e).slice(0, 120)));
-    try { return await askMaster(s, masterKey, walk, stop, skip); } finally { done = true; }
+    void planAhead({ at: beside, to: TURAEL_WALKS, done: () => done || stop(), tick: () => waitTicks(s, 1), plan })
+        .then(parts => console.log(`SLAYER_PLAN_AHEAD parts=${parts}`), e => console.log('SLAYER_PLAN_AHEAD ' + String(e).slice(0, 120)));
+    return () => { done = true; };
+}
+
+async function talkToMaster(s: Session, masterKey: MasterKey, walk: Walk, stop: () => boolean, skip = false): Promise<Task> {
+    if (masterKey !== 'turael') return await askMaster(s, masterKey, walk, stop, skip);
+    const end = startPlanAhead(s, stop);
+    try { return await askMaster(s, masterKey, walk, stop, skip); } finally { end(); }
 }
 
 async function askMaster(s: Session, masterKey: MasterKey, walk: Walk, stop: () => boolean, skip = false): Promise<Task> {
