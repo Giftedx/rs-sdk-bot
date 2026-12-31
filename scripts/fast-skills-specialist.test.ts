@@ -275,6 +275,7 @@ test('multi-supplier runecraft role parsing, cooldown partner selection, and ext
 
     expect(SPECIALIST_FAST_SKILLS_EXTERNAL_CASES.map(c => c.key)).toEqual([
         'extra:specialist-runecraft',
+        'extra:specialist-mage',
         'extra:herblore-drop',
     ]);
     const rcExt = SPECIALIST_FAST_SKILLS_EXTERNAL_CASES[0]!;

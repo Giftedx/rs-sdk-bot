@@ -30,6 +30,8 @@ export const SPECIALIST_BOARDS: Readonly<Record<string, {name:string; category:n
     haggisdef: {name:'Defence', category:2},
     haggisrange: {name:'Ranged', category:5},
     haggismagic: {name:'Magic', category:7},
+    // The same board again, with casts while it walks.
+    magichaggis: {name:'Magic', category:7},
 };
 
 // Specialist accounts that have logged in: the owner recycles them into the fleet. They keep their board row (the

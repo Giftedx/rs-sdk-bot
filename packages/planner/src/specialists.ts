@@ -128,6 +128,8 @@ export const DUEL_MELEE_WHIP_ENV = { ...DUEL_MELEE_ENV, NEXT_WEAPON_ID: '4151', 
 export const DUEL_DEFENCE_ENV = { ...DUEL_ENV, WEAPON_ID: '4151', CAP: '7500' } as const;
 /** One supplier with notes and the Castle Wars chest (scripts/magic-specialist.ts). */
 export const MAGIC_BANK_ENV = { MAGIC_KIT: 'bank', CAP: '1600' } as const;
+/** One supplier, casts on the walk to the Mage Arena, and Gundai's bank (scripts/mage-specialist.ts). */
+export const MAGIC_ARENA_ENV = { CAP: '1300' } as const;
 /** Three quests, one supplier, no tank (scripts/attack-specialist.ts). */
 export const ATTACK_QUESTS_ENV = { VARIANT: 'quests', CAP: '3500' } as const;
 export const DUEL_RANGED_ENV = { VARIANT: 'duel', SWING_MODE: 'normal', SWING_PLACE: 'duel', SWING_POTIONS: '0', CAP: '5000' } as const;
@@ -675,6 +677,40 @@ export const SPECIALIST_SPECS: readonly SpecialistSpec[] = [
             supply(1727, 'Amulet of magic', 1, 'Magic'),
             supply(1907, "Wizard's mind bomb", 4, 'Magic'),
             supply(2434, 'Prayer potion(4)', 1, 'Magic'),
+            supply(2552, 'Ring of dueling(8)', 1, 'Magic'),
+        ],
+    },
+    {
+        account: 'magichaggis',
+        board: SPECIALIST_BOARDS.magichaggis!.name,
+        category: SPECIALIST_BOARDS.magichaggis!.category,
+        skill: 'magic',
+        protectedClock: true,
+        status: 'reserved',
+        variant: 'solo',
+        script: 'scripts/mage-specialist.ts',
+        defaultEnv: MAGIC_ARENA_ENV,
+        planTicks: 844,
+        weight: 1.0,
+        defaultStagingHolder: null,
+        requiredSupplies: [
+            supply(536, 'Dragon bones', 8, 'Magic'),
+            supply(555, 'Water rune', 250, 'Magic'),
+            supply(556, 'Air rune', 1200, 'Magic'),
+            supply(557, 'Earth rune', 1100, 'Magic'),
+            supply(558, 'Mind rune', 8, 'Magic'),
+            supply(559, 'Body rune', 4, 'Magic'),
+            supply(561, 'Nature rune', 150, 'Magic'),
+            supply(564, 'Cosmic rune', 120, 'Magic'),
+            supply(565, 'Blood rune', 800, 'Magic'),
+            supply(946, 'Knife', 1, 'Magic'),
+            supply(1387, 'Staff of fire', 1, 'Magic'),
+            supply(1637, 'Sapphire ring', 120, 'Magic'),
+            supply(1641, 'Ruby ring', 34, 'Magic'),
+            supply(1643, 'Diamond ring', 60, 'Magic'),
+            supply(1712, 'Amulet of glory(4)', 1, 'Magic'),
+            supply(1907, "Wizard's mind bomb", 11, 'Magic'),
+            supply(2434, 'Prayer potion(4)', 2, 'Magic'),
             supply(2552, 'Ring of dueling(8)', 1, 'Magic'),
         ],
     },
