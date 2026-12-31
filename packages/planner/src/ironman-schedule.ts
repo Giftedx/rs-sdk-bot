@@ -1802,6 +1802,7 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
     'gnome-mine': {},
     // An account for the Ranged board alone: Hazeel Cult pays the arrows, and the rock crabs give the rest (extra:iron-crabs-full).
     'ranged-board': { rows: {
+        waterfall: ({ coins: _, minLevel: _levels, ...row }) => row,
         'ranged-dragons': ({ minLevel: _levels, strict: _strict, setupTicks: _setup, ...row }) => ({ ...row, requires: [], train: { ...row.train!, xpPerTick: { ...row.train!.xpPerTick, floor: 125, realistic: 115 } } }),
     } },
     // An account for the Attack board alone: Fight Arena comes last, because its fights end at the XP that its reward lacks.
