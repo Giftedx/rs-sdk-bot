@@ -11,6 +11,8 @@ import { plannedWait } from '../packages/core/src/session-stand';
 export const SLEEP_TICKS = 5;
 const ANIM_ASLEEP = 838, ANIM_UP = 808;
 const CURTAIN_SHUT = 1528, CURTAIN_OPEN = 1529;
+/** Sharks for the helpers, and the hitpoints under which they eat one. */
+export const HELPER_FOOD = 385, EAT_UNDER = 40;
 export const BLACKJACK_OAK = 4599, BLACKJACK_WILLOW = 4600;
 
 export type Tile = { x: number; z: number };
@@ -73,11 +75,11 @@ const LEAD_TICKS = 10;
 const MISSED = 3;
 const RETALIATE_FROM = 8, RETALIATE_TO = 12;
 
-export interface KnockoutStats { blows: number; glances: number; seen: number; lures: number; evicted: number; picks: number; stuns: number }
+export interface KnockoutStats { blows: number; glances: number; seen: number; lures: number; evicted: number; picks: number; stuns: number; meals: number }
 
 /** The helpers: 0 and 1 lure a thug each, 2 moves the curtain, 3 the inner one, the last one leads a thug too many out, and all of them strike. */
 export class KnockoutCrew {
-    readonly stats: KnockoutStats = { blows: 0, glances: 0, seen: 0, lures: 0, evicted: 0, picks: 0, stuns: 0 };
+    readonly stats: KnockoutStats = { blows: 0, glances: 0, seen: 0, lures: 0, evicted: 0, picks: 0, stuns: 0, meals: 0 };
     /** The two thugs, by npc index. The second comes in while the first sleeps. */
     readonly thugs: [number | undefined, number | undefined] = [undefined, undefined];
     /** Main ticks of the failed blows on each thug. */
@@ -120,7 +122,7 @@ export class KnockoutCrew {
     private helper(s: Session, i: number): () => void {
         const { den } = this, evictor = this.helpers.length - 1;
         const watch = new SleepWatch();
-        let lastMessage = -1, struck: number | undefined, following: number | undefined, lureAt = -99, pages = 0, lostAt = -1, moved = -99, stop = 0, waited = 0, ledAt = -99, barred = -99, shown = '';
+        let lastMessage = -1, struck: number | undefined, following: number | undefined, lureAt = -99, pages = 0, lostAt = -1, moved = -99, stop = 0, waited = 0, ledAt = -99, barred = -99, ate = -99, shown = '';
         const st = () => s.sdk.getState() as any;
         const thugsSeen = (): Npc[] => (st()?.nearbyNpcs ?? []).filter((n: Npc) => den.npc.test(n.name));
         const me = (): Tile => ({ x: st().player.worldX, z: st().player.worldZ });
@@ -213,8 +215,16 @@ export class KnockoutCrew {
                 lastMessage = m.observationId;
                 if (/render them unconscious/i.test(m.text)) { this.stats.blows++; if (struck !== undefined) watch.since.set(struck, t); this.note(`h${i} blow on ${struck}`); }
                 else if (/only glances off/i.test(m.text)) { this.stats.glances++; if (struck !== undefined) this.angry.set(struck, this.mainTick()); this.note(`h${i} glance on ${struck}`); }
-                else if (/will see me/i.test(m.text)) { this.stats.seen++; this.note(`h${i} seen at ${struck}`); }
+                else if (/will see me/i.test(m.text)) {
+                    this.stats.seen++;
+                    this.note(`h${i} seen at ${struck}: ${thugsSeen().filter(n => far(npcTile(n), me()) <= 7).map(n => `${n.index}@${npcTile(n).x},${npcTile(n).z}/k${watch.since.get(n.index) ?? '-'}`).join(' ')}`);
+                }
                 else this.note(`h${i} ${me().x},${me().z}: ${m.text}`);
+            }
+            // A failed blow costs 4 hitpoints, and the thug then hits up to 7. A bite takes no tick from the next blow.
+            if ((state.player.hp ?? 99) < EAT_UNDER) {
+                const meal = (state.inventory ?? []).find((x: any) => x?.id === HELPER_FOOD);
+                if (meal && s.tick() - ate >= 3) { ate = s.tick(); this.stats.meals++; void s.direct({ type: 'useInventoryItem', slot: meal.slot, optionIndex: 1, reason: 'SDK' }); }
             }
             const seen = thugsSeen();
             if (TRACE && i < 2) {
