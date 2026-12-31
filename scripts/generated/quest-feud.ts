@@ -45,7 +45,8 @@ const FRESH_HEAP = 6257;
 const SAFE = 'the_feud_safe', CODE = ['over_model1', 'over_model1', 'overstate_model2', 'overstate_model3', 'overstate_model5', 'overstate_model8'];
 const HANDS = 9;
 const PASS_GATE = { id: 4031, x: 3302, z: 3116, name: '' };
-const DESERT_WAY = [[3299, 3090], [3299, 3071], [3298, 3060], [3317, 3040], [3335, 3019], [3353, 2999], [3356, 2989], [3354, 2979]] as const;
+/** The corners of the shortest way from the gate of Shantay to the north of Pollnivneach: 158 tiles. */
+const DESERT_WAY = [[3302, 3109], [3299, 3106], [3299, 3071], [3298, 3070], [3298, 3060], [3316, 3042], [3317, 3040], [3321, 3035], [3321, 3033], [3349, 3005], [3353, 3000], [3353, 2998], [3356, 2995], [3356, 2987], [3354, 2985], [3354, 2979], [3356, 2977], [3356, 2972], [3361, 2967], [3360, 2962], [3359, 2959]] as const;
 const UNTIL_BLACKJACK = process.argv.includes('UNTIL=blackjack'), UNTIL_POCKETS = process.argv.includes('UNTIL=pockets');
 const NPC = {
     ali: /^Ali Morrisane$/i, shantay: /^Shantay$/i, drunk: /^Drunken Ali$/i, barman: /^Ali The barman$/i, thug: /^Menaphite Thug$/i, operator: /^Ali the Operator$/i, bandit: /^Bandit$/i,
@@ -105,7 +106,10 @@ try {
             await q.converse([/^Yeah, that poster/i], inDesert, 40);
         }
         if (!inDesert()) await q.fail('the gate of Shantay stays shut');
-        await walkPath(await sessionWalker(q.s), DESERT_WAY.map(([x, z]) => ({ x, z, tol: 3 })), { maxTicks: 200, reclickAt: 10, look: 22 });
+        // The way round the wolves and the scorpions of the desert led to and fro for 2,000 ticks: this walk goes straight on, corner by corner.
+        const deps = { ...await sessionWalker(q.s), hunters: () => [], danger: undefined, dangerAsync: undefined, prepare: undefined, planAsync: undefined, plan: (_level: number, _from: { x: number; z: number }, to: { x: number; z: number }) => [to] };
+        const walked = await walkPath(deps, DESERT_WAY.map(([x, z]) => ({ x, z, tol: 3 })), { maxTicks: 200, reclickAt: 10, look: 22 });
+        console.log(`DESERT ${JSON.stringify(walked)}`);
         q.milestone('town');
     };
 

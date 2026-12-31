@@ -212,6 +212,17 @@ export const KNOCKOUT_CASES: BenchCase[] = [
         companions: BANDIT_HELPERS.map(([x, z], i) => ({ suffix: 'bcde'[i]!, preset: 'fresh_lumbridge', presetConfig: blackjackHelper(x, z, FEUD_POCKETS, 4599) })),
         output: /\bticks=(\d+)/,
     },
+    // The stalls of East Ardougne from level 5 to 45 beside two fighters (scripts/thieving-market-lib.ts).
+    {
+        key: 'extra:thieving-market', script: 'scripts/measure/market-steals.ts', preset: 'fresh_lumbridge',
+        presetConfig: { position: { x: 2662, z: 3306, level: 0 }, skills: { Thieving: 5, Hitpoints: 10 }, varps: { 173: 1 }, inventory: expandSupplyInventory(KNOCKOUT_THIEF_KIT) },
+        scriptArgs: ['{bot:b}', '{bot:c}', 'GOAL=45', 'TRACE=1'],
+        companions: ['b', 'c'].map((suffix, i) => ({ suffix, preset: 'fresh_lumbridge', presetConfig: {
+            position: { x: 2660 + 4 * i, z: 3307, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99 }, varps: { 173: 1 },
+            equipment: [{ id: 4151, count: 1, slot: 3 }], inventory: Array.from({ length: 5 }, () => ({ id: 385, count: 1 })),
+        } })),
+        pass: stdout => /^RESULT ok /m.test(stdout), timeoutMs: 600_000, output: /\bticks=(\d+)/,
+    },
     routeCase('extra:thieving-knockout-route', FRESH_TUTORIAL_START),
     routeCase('extra:thieving-knockout-from-quest', { position: { x: 3315, z: 3235, level: 0 }, skills: { Thieving: 45, Hitpoints: 10 }, varps: { 173: 1 },
         inventory: expandSupplyInventory(KNOCKOUT_THIEF_KIT) }, ['FROM=quest']),
