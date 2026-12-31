@@ -1503,7 +1503,7 @@ export async function runSpecialistServe(args: readonly string[], env: Record<st
             }
         }
         const kitName = activePlan.name;
-        if (kitName !== 'prayer' && kitName !== 'smithing' && kitName !== 'runecraft' && kitName !== 'crafting' && kitName !== 'crafting-cw' && kitName !== 'magic-bank' && kitName !== 'magic-arena' && kitName !== 'herblore' && kitName !== 'magic' && kitName !== 'firemaking' && kitName !== 'agility') {
+        if (kitName !== 'prayer' && kitName !== 'smithing' && kitName !== 'runecraft' && kitName !== 'crafting' && kitName !== 'crafting-cw' && kitName !== 'magic-bank' && kitName !== 'magic-arena' && kitName !== 'woodcutting-oaks' && kitName !== 'herblore' && kitName !== 'magic' && kitName !== 'firemaking' && kitName !== 'agility') {
             const peerRe = exactNameRe(specialist);
             for (let legIdx = 0; legIdx < activePlan.legs.length; legIdx++) {
                 const leg = activePlan.legs[legIdx]!;
@@ -1681,7 +1681,7 @@ export async function runSpecialistServe(args: readonly string[], env: Record<st
             await moveGroundTo(s, LUMBRIDGE_HANDOFF, 2, stop);
             emitReady();
             allDone = (await serveFastBatch(s, specialist, batch, t0, CAP, stop, { primeOnArrival: true })) === 'ok';
-        } else if (kitName === 'magic-bank' || kitName === 'magic-arena') {
+        } else if (kitName === 'magic-bank' || kitName === 'magic-arena' || kitName === 'woodcutting-oaks') {
             const batch = activePlan.legs[0]!.kit;
             if (!hasExactKit(s.sdk.getInventory(), batch)) await withdrawExactKit(s, batch, bankTile, stop, false);
             await moveGroundTo(s, LUMBRIDGE_HANDOFF, 2, stop);

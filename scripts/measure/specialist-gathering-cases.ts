@@ -182,9 +182,9 @@ export const SPECIALIST_GATHERING_EXTERNAL_CASES: BenchCase[] = [
     externalCase('cooking', COOKING_SPECIALIST_SUPPLIES, /\bticks=(\d+)/, true),
     externalCase('woodcutting', WOODCUTTING_SPECIALIST_SUPPLIES, /\bticks=(\d+)/),
     externalCase('woodcutting', WOODCUTTING_SPECIALIST_SUPPLIES, /\bticks=(\d+)/, true),
-    // The whole route of a new account: OAK_BEAT=1 of woodcutting-specialist.ts.
-    {
-        key: 'extra:specialist-woodcutting-oaks',
+    // The whole route of a new account: OAK_BEAT=1 of woodcutting-specialist.ts. "late" plays it with the late clicks of the live line.
+    ...['', '-late'].map((late): BenchCase => ({
+        key: `extra:specialist-woodcutting-oaks${late}`,
         script: 'scripts/woodcutting-specialist.ts',
         preset: 'fresh_lumbridge',
         presetConfig: FRESH_TUTORIAL_START,
@@ -193,11 +193,11 @@ export const SPECIALIST_GATHERING_EXTERNAL_CASES: BenchCase[] = [
             { suffix: 'b', preset: 'fresh_lumbridge', presetConfig: helperBesideLumbridge(OAK_BEAT_SUPPLIES) },
             { suffix: 'c', preset: 'fresh_lumbridge', presetConfig: OAK_THROWER },
         ],
-        engineEnv: { SIM_LIVE_CROWD: '1' },
+        engineEnv: { SIM_LIVE_CROWD: '1', ...(late ? { SIM_LATE_CLICKS: '1' } : {}) },
         pass: specialistPass,
         timeoutMs: 900_000,
         output: /\bticks=(\d+)/,
-    },
+    })),
     {
         key: 'extra:oak-thrower-prepare',
         script: 'scripts/measure/specialist-bench.ts',
