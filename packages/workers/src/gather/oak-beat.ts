@@ -12,7 +12,7 @@ import type { Session } from '../../../core/src/inprocess';
 import { componentId } from '../../../core/src/logout';
 import { RETALIATE_OFF, RETALIATE_ON } from '../../../core/src/retaliate';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
-import { besideTree, chooseTree, logChance, OAK_TREES, stepsTo, throwTile, type Tile } from './oak-plan';
+import { besideTree, chooseTree, logChance, OAK_TREES, seesTile, stepsTo, THROW_RANGE, throwTile, type Tile } from './oak-plan';
 
 const KNIFE = 946, LOG = 1511, OAK_LOG = 1521, HANDS = [1059, 1063], THROWN = [864, 863], POTIONS = [2434, 139, 141, 143];
 /** Monk's robes and a holy symbol: +19 Prayer, so a dose lasts 1.6 times as long. */
@@ -96,6 +96,9 @@ export class KnifeThrower {
     /** No hit came on the tick that needed it: the server has the other order now. */
     missed(): void { this.lead = 5 - this.lead; this.flips++; }
 
+    /** True when the helper throws now, so a late hit can still come. */
+    get busy(): boolean { return this.attacking; }
+
     /** `plan` is new when `fresh` is set. A hit is wanted on the tick after its roll, and then on each second tick. */
     step(n: number, plan: Plan, fresh: boolean, safe: boolean, facing: boolean): Promise<unknown>[] {
         const st = this.s.sdk.getState(), at = pos(this.s), acts: Promise<unknown>[] = [];
@@ -124,7 +127,9 @@ export class KnifeThrower {
             this.attacking = false;
         }
         if (plan.knife && !this.attacking) this.attackAt = plan.roll + 1 - this.lead;
-        if (count && !this.attacking && n >= this.attackAt) {
+        const inSight = Math.max(Math.abs(at.x - plan.stand.x), Math.abs(at.z - plan.stand.z)) <= THROW_RANGE && seesTile(at, plan.stand);
+        if (count && !this.attacking && n >= this.attackAt && !inSight && this.post && !sameTile(this.post, at)) walk(this.post);
+        if (count && !this.attacking && n >= this.attackAt && inSight) {
             const t = st?.nearbyPlayers.find(p => p.name.toLowerCase() === this.target.toLowerCase());
             if (!t) return acts;
             send({ type: 'interactPlayer', playerIndex: t.index, optionIndex: 2, approach: false });
@@ -156,6 +161,7 @@ export async function runOakBeat(s: Session, o: OakBeatOptions): Promise<OakBeat
     const gaps: Record<number, number> = {}, backs: Record<number, number> = {};
     const res = { rolls: 0, logs: 0, hitRolls: 0, knifeRolls: 0, moves: 0, damage: 0, lost: 0, noHit: 0, drinks: 0 };
     let expected = 0, last = begin, plan: Plan | undefined, xp = s.sdk.getSkillXp('Woodcutting') ?? 0;
+    let lastLevel = s.sdk.getSkill('Woodcutting')?.level ?? 1, waited = false;
     const seen = new Set<string>(), refused: string[] = [];
     while (!o.stop()) {
         const n = s.tick(), st = s.sdk.getState(), at = pos(s);
@@ -181,7 +187,7 @@ export async function runOakBeat(s: Session, o: OakBeatOptions): Promise<OakBeat
         const slot = (want: number) => pack.find(i => i.id === want)?.slot;
         let note = '', fresh = false;
         const choose = (from: number, soonest = 0) => {
-            const next = chooseTree({ at, now: from, level, back }, { respawn });
+            const next = chooseTree({ at, now: from, level, back, levelled: level > lastLevel }, { respawn, plays: 120 });
             if (!next) return;
             const roll = Math.max(next.roll, soonest), knife = roll - last !== 2;
             plan = { tree: next.tree, stand: next.stand, roll, knife };
@@ -225,6 +231,7 @@ export async function runOakBeat(s: Session, o: OakBeatOptions): Promise<OakBeat
             choose(n, n + 3);
         }
         xp = nowXp;
+        lastLevel = level;
         if (!plan) { await waitTicks(s, 1); continue; }
         const low = (s.sdk.getSkill('Prayer')?.level ?? 0) <= 12, drink = low ? pack.find(i => POTIONS.includes(i.id)) : undefined;
         if (plan.knife && plan.roll - n >= 3) {
@@ -241,11 +248,19 @@ export async function runOakBeat(s: Session, o: OakBeatOptions): Promise<OakBeat
         const facing = st.player?.combat?.targetType === 'player';
         if (!plan.knife && n === plan.roll - 1 && !facing) {
             res.noHit++;
-            o.thrower.missed();
-            note += ' NOHIT';
-            plan = { ...plan, roll: n + 3, knife: true };
-            fresh = true;
-        }
+            if (!waited && o.thrower.busy) {
+                // The server drew a new order, so the hit comes one tick later. The rolls go on from there.
+                waited = true;
+                o.thrower.missed();
+                plan = { ...plan, roll: n + 2 };
+                note += ' WAIT';
+            } else {
+                waited = false;
+                plan = { ...plan, roll: n + 3, knife: true };
+                fresh = true;
+                note += ' NOHIT';
+            }
+        } else if (facing) waited = false;
         if (!missilesOn(s) && (s.sdk.getSkill('Prayer')?.level ?? 0) > 0) { send({ type: 'togglePrayer', prayerIndex: MISSILES }); note += ' PRAY'; }
         if (st.modalOpen || st.dialog?.isOpen) send({ type: 'closeModal' });
         const left = plan.roll - n, loc = locs[plan.tree];

@@ -148,12 +148,14 @@ export interface OakView {
     readonly level: number;
     /** For each tree the tick that shows it again, 0 when it stands. */
     readonly back: readonly number[];
+    /** A new level: its window holds the player for one tick. */
+    readonly levelled?: boolean;
 }
 const RATE = 400, OAK_XP = 937.5, TREE_XP = 625, TREE_BACK = 160;
 
 /** Plays each choice forward `plays` times and gives the one with the most XP over the ticks that it takes. */
-export function chooseTree(v: OakView, o: { respawn?: number; plays?: number; horizon?: number; random?: () => number } = {}): TreeChoice | undefined {
-    const respawn = Math.min(MAX_RESPAWN, o.respawn ?? 20), plays = o.plays ?? 60, horizon = o.horizon ?? 70, random = o.random ?? Math.random;
+export function chooseTree(v: OakView, o: { respawn?: number; plays?: number; horizon?: number; rate?: number; random?: () => number } = {}): TreeChoice | undefined {
+    const respawn = Math.min(MAX_RESPAWN, o.respawn ?? 20), plays = o.plays ?? 60, horizon = o.horizon ?? 70, rate = o.rate ?? RATE, seed = Math.floor((o.random ?? Math.random)() * 2 ** 31);
     const chance = OAK_TREES.map(t => (t.oak && v.level < 15 ? 0 : logChance(t.oak, v.level)));
     const worth = OAK_TREES.map((t, i) => (t.oak ? OAK_XP : TREE_XP) * chance[i]!);
     const back = new Float64Array(OAK_TREES.length);
@@ -162,7 +164,7 @@ export function chooseTree(v: OakView, o: { respawn?: number; plays?: number; ho
         for (const p of optionsFrom(at)) {
             if (!chance[p.tree]) continue;
             const ready = back[p.tree]!, roll = Math.max(t + p.ticks, ready > t ? ready + 1 : 0);
-            const score = worth[p.tree]! - RATE * (roll - t) + (OAK_TREES[p.tree]!.oak ? 500 : 0) - p.steps;
+            const score = worth[p.tree]! - rate * (roll - t) + (OAK_TREES[p.tree]!.oak ? 500 : 0) - p.steps;
             if (score > bestScore) { bestScore = score; best = p; bestRoll = roll; }
         }
         return best && { opt: best, roll: bestRoll };
@@ -170,11 +172,15 @@ export function chooseTree(v: OakView, o: { respawn?: number; plays?: number; ho
     const first = optionsFrom(v.at).filter(p => chance[p.tree]);
     let best: TreeChoice | undefined, bestValue = -Infinity;
     for (const p of first) {
-        const roll0 = Math.max(v.now + p.ticks, v.back[p.tree]! > v.now ? v.back[p.tree]! + 1 : 0);
+        const ticks = v.levelled && p.steps > 0 ? Math.max(p.ticks, Math.ceil(p.steps / 2) + 2) : p.ticks;
+        const roll0 = Math.max(v.now + ticks, v.back[p.tree]! > v.now ? v.back[p.tree]! + 1 : 0);
         if (roll0 - v.now > respawn + 12) continue;
         let value = 0;
         for (let k = 0; k < plays; k++) {
             back.set(v.back);
+            // Each choice plays the same random numbers, so their difference has less noise.
+            let r = (seed + k * 7919) | 0;
+            const random = () => { r = (Math.imul(r, 1103515245) + 12345) & 0x7fffffff; return ((r >> 8) & 0x3fffff) / 0x400000; };
             let t = roll0, at = STANDS[p.stand]!.at, tree = p.tree, xp = 0;
             for (;;) {
                 let up = true;
@@ -188,7 +194,7 @@ export function chooseTree(v: OakView, o: { respawn?: number; plays?: number; ho
                 if (!next) break;
                 t = next.roll; at = STANDS[next.opt.stand]!.at; tree = next.opt.tree;
             }
-            value += xp - RATE * (t - v.now);
+            value += xp - rate * (t - v.now);
         }
         if (value > bestValue) { bestValue = value; best = { tree: p.tree, stand: STANDS[p.stand]!.at, steps: p.steps, roll: roll0 }; }
     }
