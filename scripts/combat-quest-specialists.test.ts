@@ -571,6 +571,39 @@ describe('Combat-quest specialists: safety, targeting, and registration', () => 
         expect(t).toBeLessThan(60);
     });
 
+    test.each([0, 1, 2, 3])('rubRingOfDueling leaves while a hit closes the menu on tick %i of each 4', async beat => {
+        let t = 100, menuAt = -1, clicked = false, running = true;
+        const closed = { isOpen: false, options: [] };
+        let dialog: any = closed;
+        let pos = { worldX: 3217, worldZ: 3209, level: 0 };
+        const listeners = new Set<() => void>();
+        const step = () => {
+            t++;
+            if (clicked && dialog.isOpen) pos = { worldX: 2440, worldZ: 3090, level: 0 };
+            clicked = false;
+            if (t === menuAt) dialog = { isOpen: true, isWaiting: false, options: [{ index: 2, text: 'Castle Wars Arena.' }] };
+            if (t % 4 === beat) dialog = closed;
+            for (const cb of [...listeners]) cb();
+            if (running) setImmediate(step);
+        };
+        setImmediate(step);
+        const session: any = {
+            tick: () => t,
+            onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); },
+            direct: async (a: { type: string }) => { if (a.type === 'useInventoryItem' && menuAt <= t) menuAt = t + 3; },
+            sdk: {
+                getState: () => ({ player: pos, dialog }),
+                getDialog: () => dialog,
+                getInventory: () => [{ id: 2552, slot: 0, optionsWithIndex: [{ text: 'Rub', opIndex: 4 }] }],
+                sendClickDialog: async () => { clicked = true; },
+            },
+        };
+        try {
+            await rubRingOfDueling(session, /castle wars/i, { x: 2440, z: 3090 }, () => false);
+        } finally { running = false; }
+        expect(pos.worldX).toBe(2440);
+    });
+
     test('pickBankDuelingRingId prefers lowest remaining charge before fresh rings', async () => {
         const { canUseFastKeepRebank, pickBankDuelingRingId } = await import('./combat-quest-specialists');
         expect(pickBankDuelingRingId([])).toBeNull();
@@ -643,6 +676,18 @@ describe('Combat-quest specialists: safety, targeting, and registration', () => 
             expect(plan.combined).toEqual(MELEE_PVP_SCIM_KIT);
         }
         expect(resolveSupplierKitPlan('hp-pvp-scim')).toEqual(resolveSupplierKitPlan('hitpoints-pvp-scim'));
+    });
+
+    test('the whip has a Defence and an Attack style, swings normally and brings super strength', async () => {
+        const { MELEE_PVP_WHIP_KIT, normalSwingStyle, resolveMeleeWeaponId, resolveSwingMode } = await import('./combat-quest-specialists');
+        const { componentId } = await import('../packages/core/src/logout');
+        expect(resolveMeleeWeaponId('4151')).toBe(4151);
+        expect(resolveSwingMode(4151, '')).toBe('normal');
+        expect(normalSwingStyle('defence', 4151, 83)).toBe(componentId('combat_whip:whip2'));
+        expect(normalSwingStyle('attack', 4151, 83)).toBe(componentId('combat_whip:whip0'));
+        expect(() => normalSwingStyle('strength', 4151, 83)).toThrow('no Strength style');
+        expect(kitSlotTotal(MELEE_PVP_WHIP_KIT)).toBe(27);
+        expect(resolveSupplierKitPlan('defence-whip').combined).toEqual(MELEE_PVP_WHIP_KIT);
     });
 
     test('a scimitar swings normally and a Rune 2h relogs, unless SWING_MODE says otherwise', async () => {

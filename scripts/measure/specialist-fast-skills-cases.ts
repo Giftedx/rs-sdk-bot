@@ -214,7 +214,7 @@ export const SPECIALIST_FAST_SKILLS_CASES: readonly BenchCase[] = [
   script: 'scripts/aio-skiller.ts',
   preset: 'fresh_lumbridge',
   presetConfig: freshTutorialStart(),
-  scriptArgs: ['magic', 'specialist', 'CAP=1300', helperArg(MAGIC_BATCHES.length)],
+  scriptArgs: ['magic', 'specialist', 'CAP=1500', helperArg(MAGIC_BATCHES.length)],
   pass: okSpecialist,
   output: /ticks=(\d+)/,
   timeoutMs: 600_000,

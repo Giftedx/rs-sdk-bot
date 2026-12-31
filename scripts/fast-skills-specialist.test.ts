@@ -19,7 +19,7 @@ import {
     type SupplyEntry,
 } from './fast-skills-lib';
 import { HERBLORE_BANK_HELPER_SPOT, HERBLORE_DROP_SUPPLY_BILL, HERBLORE_SUPPLY_BILL } from './herblore-specialist';
-import { MAGIC_SUPPLY_BILL } from './magic-specialist';
+import { arenaJunk, bestRing, magicDrink, MAGIC_SUPPLY_BILL, ringRound } from './magic-specialist';
 import { SPECIALIST_FAST_SKILLS_CASES, SPECIALIST_FAST_SKILLS_EXTERNAL_CASES } from './measure/specialist-fast-skills-cases';
 import { buryAllBones, PRAYER_BONES_NEEDED, PRAYER_SUPPLY_BILL } from './prayer-specialist';
 import { RUNECRAFT_SUPPLY_BILL } from './runecraft-specialist';
@@ -400,4 +400,34 @@ test('the Prayer route buries one bone in each 2 ticks, whether the pack shows a
   await run;
   expect(clicks).toEqual([0, 2, 4, 6, 8]);
  }
+});
+
+test('a Magic bank round takes low rings first and keeps the diamond rings of the arena', () => {
+ const bank = new Map<number, number>([[ITEM_IDS.sapphire_ring, 12], [ITEM_IDS.emerald_ring, 27], [ITEM_IDS.ruby_ring, 16], [ITEM_IDS.diamond_ring, 79]]);
+ const rounds: number[] = [];
+ for (let take = ringRound(bank, 24); take.length; take = ringRound(bank, 24)) {
+  for (const t of take) bank.set(t.id, bank.get(t.id)! - t.count);
+  rounds.push(take.reduce((n, t) => n + t.count, 0));
+  expect(take.at(-1)!.all).toBe(rounds.length < 5);
+ }
+ expect(rounds).toEqual([24, 24, 24, 24, 22]);
+ expect(bank.get(ITEM_IDS.diamond_ring)).toBe(16);
+});
+
+test('the arena enchants a diamond ring when no dragonstone ring is held, and a mind bomb adds 3 at Magic 72', () => {
+ const diamond = { id: ITEM_IDS.diamond_ring, slot: 4 };
+ expect(bestRing([diamond], 72)?.slot).toBe(4);
+ expect(bestRing([diamond, { id: ITEM_IDS.dragonstone_ring, slot: 9 }], 72)?.slot).toBe(9);
+ expect(bestRing([diamond], 56)).toBeUndefined();
+ const bomb = { id: ITEM_IDS.wizards_mind_bomb };
+ expect(magicDrink([bomb], 72)?.adds).toBe(3);
+ expect(magicDrink([bomb, { id: ITEM_IDS.magic_potion_4 }], 72)?.adds).toBe(4);
+ expect(magicDrink([], 72)).toBeUndefined();
+});
+
+test('the run drops finished rings and glasses before the cape, and keeps runes, rings to enchant and drinks', () => {
+ const keep = [ITEM_IDS.bloodrune, ITEM_IDS.airrune, ITEM_IDS.diamond_ring, ITEM_IDS.wizards_mind_bomb];
+ const ringOfLife = 2570, beerGlass = 1919;
+ const inv = [...keep, ringOfLife, beerGlass].map((id, slot) => ({ id, slot }));
+ expect(arenaJunk(inv)).toEqual([4, 5]);
 });

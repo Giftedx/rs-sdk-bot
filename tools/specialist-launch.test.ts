@@ -753,6 +753,12 @@ describe('specialist launch companions', () => {
         expect(check('A,B')).toThrow(/tank B has 10 of \d+ sharks or manta rays/);
         tank('B', { hp: 60 });
         expect(check('A,B')).toThrow(/tank B is not qualified: Hitpoints 60/);
+        // Defence with the whip takes the weaker pair. Each other board and the scimitar refuse it.
+        tank('B', { hp: 79 });
+        const defence = (env: Record<string, string>, board = 'Defence') => () => assertSwingTanks(tempRoot, board, 'A,B', { ...SWING_ENV, NEXT_BOARDS: '', SWING_POTIONS: '0', ...env }, NOW);
+        expect(defence({ WEAPON_ID: '4151' })).not.toThrow();
+        expect(defence({})).toThrow(/Hitpoints 79, the duel needs 83/);
+        expect(defence({}, 'Ranged')).toThrow(/Hitpoints 79, the duel needs 83/);
         tank('B', { bankAt: NOW - 7_200_000 });
         expect(check('A,B')).toThrow(/no fresh live bank observation .* B/);
         tank('B', { def: 99 });

@@ -133,18 +133,20 @@ export function countAntipoisonDoses(items: readonly { id: number; baseId?: numb
 
 export const DEFAULT_MELEE_WEAPON_ID = 1319;
 export const SCIMITAR_MELEE_WEAPON_ID = 1333;
-export type MeleeWeaponId = typeof DEFAULT_MELEE_WEAPON_ID | typeof SCIMITAR_MELEE_WEAPON_ID;
+/** Attack 70, no quest. It has an Attack and a Defence style, and no Strength style (weapon_whip_table). */
+export const WHIP_MELEE_WEAPON_ID = 4151;
+export type MeleeWeaponId = typeof DEFAULT_MELEE_WEAPON_ID | typeof SCIMITAR_MELEE_WEAPON_ID | typeof WHIP_MELEE_WEAPON_ID;
 
 export function resolveMeleeWeaponId(raw = process.env.WEAPON_ID): MeleeWeaponId {
     const trimmed = raw?.trim();
     if (!trimmed) return DEFAULT_MELEE_WEAPON_ID;
     const n = Number(trimmed);
-    if (n === DEFAULT_MELEE_WEAPON_ID || n === SCIMITAR_MELEE_WEAPON_ID) return n;
-    throw Error(`invalid WEAPON_ID=${raw} (expected 1319|1333)`);
+    if (n === DEFAULT_MELEE_WEAPON_ID || n === SCIMITAR_MELEE_WEAPON_ID || n === WHIP_MELEE_WEAPON_ID) return n;
+    throw Error(`invalid WEAPON_ID=${raw} (expected 1319|1333|4151)`);
 }
 
 export function meleeWeaponName(weaponId: MeleeWeaponId): string {
-    return weaponId === SCIMITAR_MELEE_WEAPON_ID ? 'Rune scimitar' : 'Rune 2h sword';
+    return weaponId === WHIP_MELEE_WEAPON_ID ? 'Abyssal whip' : weaponId === SCIMITAR_MELEE_WEAPON_ID ? 'Rune scimitar' : 'Rune 2h sword';
 }
 
 export function meleePvpCoreKit(weaponId: MeleeWeaponId = DEFAULT_MELEE_WEAPON_ID): readonly KitSpecItem[] {
@@ -157,14 +159,17 @@ export function meleePvpCoreKit(weaponId: MeleeWeaponId = DEFAULT_MELEE_WEAPON_I
         { id: 2552, name: 'Ring of dueling(8)', count: 1, stackable: false },
         { id: 954, name: 'Rope', count: 1, stackable: false },
         { id: 2434, name: 'Prayer potion(4)', count: 2, stackable: false },
-        { id: 385, name: 'Shark', count: weaponId === SCIMITAR_MELEE_WEAPON_ID ? 3 : 1, stackable: false },
+        { id: 385, name: 'Shark', count: weaponId === DEFAULT_MELEE_WEAPON_ID ? 1 : 3, stackable: false },
         { id: 536, name: 'Dragon bones', count: 11, stackable: false },
+        // One dose for each duel. Strength stays at 83 in a run with the whip, so the dose raises the highest hit from 25 to 30.
+        ...(weaponId === WHIP_MELEE_WEAPON_ID ? [{ id: 2440, name: 'Super strength(4)', count: 4, stackable: false }] : []),
     ] as const;
 }
 
 // 21 slots: Waterfall (83 Atk/Str) + 1-tick melee relog Keep PvP (infinite run enabled -> no Super energy(4)).
 export const MELEE_PVP_CORE_KIT: readonly KitSpecItem[] = meleePvpCoreKit(DEFAULT_MELEE_WEAPON_ID);
 export const MELEE_PVP_SCIM_KIT: readonly KitSpecItem[] = meleePvpCoreKit(SCIMITAR_MELEE_WEAPON_ID);
+export const MELEE_PVP_WHIP_KIT: readonly KitSpecItem[] = meleePvpCoreKit(WHIP_MELEE_WEAPON_ID);
 
 export const MELEE_PVP_SPECIALIST_KIT: readonly KitSpecItem[] = MELEE_PVP_CORE_KIT;
 
@@ -737,6 +742,9 @@ export async function rubRingOfDueling(
         const p = posOf(s);
         return !!p && p.level === 0 && d8({ x: p.worldX, z: p.worldZ }, destTile) <= radius;
     };
+    // A hit closes the menu. The wait changes with each try, so that the tries leave the rhythm of an attacker.
+    let tries = 0;
+    let rubs = 0;
     while (!stop() && s.tick() < deadline) {
         if (arrived()) return;
         const loopTick = s.tick();
@@ -746,7 +754,7 @@ export async function rubRingOfDueling(
             : undefined;
         if (pick) {
             await s.sdk.sendClickDialog(pick.index);
-            await waitUntil(s, () => arrived() || stop(), { timeoutTicks: 8 });
+            await waitUntil(s, () => arrived() || stop(), { timeoutTicks: 8 - (tries++ % 3) });
         } else {
             if (d?.isOpen && !d.isWaiting) {
                 void s.direct({ type: 'closeModal', reason: 'SDK' });
@@ -760,7 +768,7 @@ export async function rubRingOfDueling(
                 if (s.tick() <= loopTick) return false;
                 const curD: any = s.sdk.getDialog();
                 return !!curD?.isOpen && !curD.isWaiting && (curD.options ?? []).some((o: any) => optionRe.test(o.text ?? ''));
-            }, { timeoutTicks: 4 });
+            }, { timeoutTicks: 4 + (rubs++ % 3) });
         }
         if (!arrived() && !stop() && s.tick() === loopTick) {
             await waitTicks(s, 1);
@@ -951,6 +959,10 @@ export function meleeStyleComponent(
                 ? 'aggressive'
                 : null;
     if (!style) return null;
+    if (weaponId === WHIP_MELEE_WEAPON_ID) {
+        if (board === 'strength') throw Error('the abyssal whip has no Strength style');
+        return componentId(style === 'aggressive' ? 'combat_whip:whip1' : 'combat_whip:whip2');
+    }
     if (weaponId === SCIMITAR_MELEE_WEAPON_ID) {
         return componentId(style === 'aggressive' ? 'combat_hacksword:hack1' : 'combat_hacksword:hack3');
     }
@@ -1200,7 +1212,7 @@ export const MELEE_BOARD_SKILL: Readonly<Record<MeleeBoard, MeleeSkill>> = {
 export type SwingMode = 'normal' | 'relog';
 export function resolveSwingMode(weaponId: MeleeWeaponId, raw = process.env.SWING_MODE): SwingMode {
     const mode = raw?.trim();
-    if (!mode) return weaponId === SCIMITAR_MELEE_WEAPON_ID ? 'normal' : 'relog';
+    if (!mode) return weaponId === DEFAULT_MELEE_WEAPON_ID ? 'relog' : 'normal';
     if (mode === 'normal' || mode === 'relog') return mode;
     throw Error(`invalid SWING_MODE=${raw} (expected normal|relog)`);
 }
@@ -1290,6 +1302,7 @@ export function planSwingUpkeep(i: SwingUpkeepInput): { drinkSlot: number | null
 /** The attack style for normal swings. The style stays on between boards, so each board needs its own click. */
 export function normalSwingStyle(board: MeleeBoard, weaponId: MeleeWeaponId, strengthBaseLevel: number): number {
     // Each style gives the same Hitpoints XP for one point of damage, and the aggressive one has the highest hit.
+    if (weaponId === WHIP_MELEE_WEAPON_ID) return meleeStyleComponent(board, weaponId, strengthBaseLevel) ?? componentId('combat_whip:whip0');
     return meleeStyleComponent(board === 'hitpoints' ? 'strength' : board, weaponId, strengthBaseLevel) ??
         componentId(weaponId === SCIMITAR_MELEE_WEAPON_ID ? 'combat_hacksword:hack0' : 'combat_heavysword:heavy0');
 }
@@ -1537,6 +1550,9 @@ export const swingKitsNeeded = (boards: readonly MeleeBoard[], place: SwingPlace
     Math.ceil(boards.reduce((sum, b) => sum + BOARD_SWING_TICKS[place][b], 0) / (place === 'duel' ? DUEL_REFILL_TICKS : KEEP_REFILL_TICKS));
 
 /** The tanks that the matched runs proved for each place. `food` is the number of sharks for each tank. */
+/** Defence with the whip ends in 4,198 to 4,470 ticks against two tanks with 79 Hitpoints (limit 6,855). Ranged needs the
+ *  83 of SWING_TANKS: with 79 it ends in 4,395 to 4,458 ticks (limit 4,391). */
+export const DEFENCE_DUEL_TANK_HITPOINTS = 79;
 export const SWING_TANKS: Readonly<Record<SwingPlace, { count: number; minHitpoints: number; maxDefence: number; food: number }>> = {
     keep: { count: 3, minHitpoints: 99, maxDefence: 40, food: 450 },
     duel: { count: 2, minHitpoints: 83, maxDefence: 1, food: 800 },
@@ -1724,7 +1740,7 @@ export async function runWildyPvpSwings(
     const start = s.tick();
     const xp0 = skillInfo(s, skill).experience;
     const r: SwingReport = { skill, ticks: 0, xp: 0, noTank: 0, tankChanges: 0, handovers: 0, handoverTicks: 0, escapes: 0, escapeTicks: 0, duels: 0, entryTicks: 0, doses: 0, lostTicks: 0, lowHp: 99 };
-    const attackRate = bow ? bow.attackRate : melee!.weaponId === SCIMITAR_MELEE_WEAPON_ID ? 4 : 7;
+    const attackRate = bow ? bow.attackRate : melee!.weaponId === DEFAULT_MELEE_WEAPON_ID ? 7 : 4;
     const owned = [...opts.tankNames, opts.supplierName, s.name, ...(opts.ownedNames ?? [])];
     let lastDrink = -99;
     let lastXp = xp0;

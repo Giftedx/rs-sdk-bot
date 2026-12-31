@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { createRequire } from 'node:module';
 import { join, relative, resolve } from 'node:path';
 import { SPECIALIST_BOARDS } from '../../packages/core/src/specialist-boards';
-import { DUEL_DEFENCE_ENV, DUEL_MELEE_ENV, DUEL_RANGED_ENV } from '../../packages/planner/src/specialists';
+import { DUEL_DEFENCE_ENV, DUEL_MELEE_ENV, DUEL_RANGED_ENV, MAGIC_BANK_ENV } from '../../packages/planner/src/specialists';
 import { checkSpecialistSegment, type RehearsalReport, type Segment, type SupplierSpec } from '../../packages/practice/src/rehearse';
 import type { SaveConfig } from '../../packages/practice/src/presets';
 import { playerSavePath } from '../../packages/practice/src/save-library';
@@ -43,6 +43,7 @@ export const READY_SPECIALIST_ACCOUNTS = [
     'HaggisMelee',
     'HaggisDef',
     'HaggisRange',
+    'HaggisMagic',
 ] as const;
 
 export type ReadySpecialistAccount = (typeof READY_SPECIALIST_ACCOUNTS)[number];
@@ -189,12 +190,12 @@ function combatPvpSuppliers(mode: CombatPvpMode, rangedTank = false): readonly S
 
 /** Two duel tanks with the levels of our own tanks. The first one hands over the kit too. */
 function duelSuppliers(mode: 'duel-hitpoints' | 'duel-defence' | 'ranged-duel'): readonly SpecialistSupplierDef[] {
-    const { COMBAT_BENCH_MODES, duelTankSaves } = loadMod<typeof import('./specialist-combat-quests-cases')>('./specialist-combat-quests-cases');
+    const { COMBAT_BENCH_MODES, DEFENCE_DUEL_TANKS, duelTankSaves } = loadMod<typeof import('./specialist-combat-quests-cases')>('./specialist-combat-quests-cases');
     return (['supplier-tank', 'tank'] as const).map((role, i): SpecialistSupplierDef => ({
         script: 'scripts/measure/specialist-combat-quests-cases.ts',
         args: ['--companion', '{ACTOR}', role, mode, i === 0 ? '1' : '0'],
         env: PVP_COMPANION_GUARD_ENV,
-        save: () => duelTankSaves(COMBAT_BENCH_MODES[mode].kit)[i]!,
+        save: () => duelTankSaves(COMBAT_BENCH_MODES[mode].kit, mode === 'duel-defence' ? DEFENCE_DUEL_TANKS : undefined)[i]!,
     }));
 }
 
@@ -619,8 +620,8 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
         env: DUEL_DEFENCE_ENV,
         suppliers: () => duelSuppliers('duel-defence'),
         defaultSeed: 7,
-        planTicks: 5745,
-        planSource: 'hosted-bench extra:specialist-duel-defence 5713/5695/5749t (<=6855t vs #1 6995t)',
+        planTicks: 4490,
+        planSource: '400ms rehearsals with the whip and two tanks with 79 Hitpoints: board 4346/4347/4406t, logout 4486/4496/4543t (<=6855t vs #1 6995t)',
         targetCap: 6855,
     },
     {
@@ -633,6 +634,23 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
         planTicks: 4195,
         planSource: 'hosted-bench extra:specialist-duel-ranged 4241/4219/4211t (<=4391t vs #1 4481t)',
         targetCap: 4391,
+    },
+    {
+        account: 'HaggisMagic',
+        id: 'haggismagic-magic',
+        script: 'scripts/magic-specialist.ts',
+        env: MAGIC_BANK_ENV,
+        suppliers: () => [{
+            script: 'scripts/aio-logistics.ts',
+            args: ['specialist-supplier', '{ACTOR}', '--kit=magic-bank', '3000'],
+            save: () => ({
+                position: { x: 3223, z: 3222, level: 0 },
+                inventory: expandKitToSave(getLogisticsKits().resolveSupplierKitPlan('magic-bank').legs[0]!.kit),
+            }),
+        }],
+        planTicks: 1110,
+        planSource: 'hosted-bench skiller:magic:specialist 1122/1112/1090t with seven suppliers (<=1297t vs #1 1324t)',
+        targetCap: 1297,
     },
 ];
 
