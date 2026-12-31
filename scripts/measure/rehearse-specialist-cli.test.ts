@@ -12,7 +12,7 @@ import { craftingEdgeKitName, resolveSupplierKitPlan } from '../../packages/work
 import { CRAFTING_EDGE_SUPPLY_BILL } from '../crafting-specialist';
 import { HERBLORE_SUPPLY_BILL } from '../herblore-specialist';
 import { MAGIC_SUPPLY_BILL } from '../magic-specialist';
-import { PRAYER_RUNNER_COUNT, PRAYER_SUPPLY_BILL } from '../prayer-specialist';
+import { PRAYER_EDGEVILLE_KIT } from '../prayer-edgeville-plan';
 import { RANGED_PVP_GLORY_KIT } from '../ranged-specialist';
 import { MELEE_PVP_CORE_KIT } from '../combat-quest-specialists';
 import { BODY_RUNNER_COUNT, RUNECRAFT_SUPPLY_BILL } from '../runecraft-specialist';
@@ -105,6 +105,9 @@ test('all ready specialists construct valid --specialist segments matching board
         'HaggisSlays',
         'HaggisSwipe',
         'HaggisMaxxed',
+        'HaggisPrayer',
+        'HaggisBones',
+        'HaggisBury',
     ]);
 
     const expectedBills: Record<string, readonly { id: number; count: number }[]> = {
@@ -119,7 +122,7 @@ test('all ready specialists construct valid --specialist segments matching board
         CutMyJewels: CRAFTING_EDGE_SUPPLY_BILL.map(b => ({ id: b.itemId, count: b.count })),
         GrindMyHerb: HERBLORE_SUPPLY_BILL.map(b => ({ id: b.itemId, count: b.count })),
         CastMyLoad: MAGIC_SUPPLY_BILL.map(b => ({ id: b.itemId, count: b.count })),
-        BigBoner: PRAYER_SUPPLY_BILL.map(b => ({ id: b.itemId, count: b.count })),
+        BigBoner: PRAYER_EDGEVILLE_KIT.give.map(k => ({ id: k.id, count: k.count })),
         SteelRod: SMITHING_SPECIALIST_KIT.map(k => ({ id: k.id, count: k.count })),
         Mineshafted: MINING_SPECIALIST_LIVE_KIT.map(k => ({ id: k.id, count: k.count })),
         Polevaulter: [...CAMP_TRADE_1, ...CAMP_TRADE_2, ...CAMP_TRADE_3, ...SPARE_BARS].map(k => ({ id: k.id, count: k.count })),
@@ -244,6 +247,8 @@ test('all ready specialists construct valid --specialist segments matching board
                 expect([sup.script, sup.args]).toEqual(['scripts/companion-caster.ts', ['--check']]);
             } else if (['Polevaulter', 'HaggisAgile', 'HaggisRunner'].includes(account)) {
                 expect(sup).toEqual({ script: 'scripts/agility-camp-route.ts', args: [], openedBy: 'worker', save: sup.save });
+            } else if (['BigBoner', 'HaggisPrayer', 'HaggisBones', 'HaggisBury'].includes(account)) {
+                expect(sup).toEqual({ script: 'scripts/prayer-specialist.ts', args: [], openedBy: 'worker', save: sup.save });
             } else if (['HaggisThief', 'HaggisSwipe'].includes(account)) {
                 // The worker logs all nine in itself.
                 expect([sup.script, sup.openedBy, sups.length]).toEqual(['scripts/thieving-knockout-specialist.ts', 'worker', 9]);
@@ -279,7 +284,7 @@ test('all ready specialists construct valid --specialist segments matching board
     }
 
     const prayer = resolveSpecialistSegment('BigBoner');
-    expect(prayer.suppliers).toHaveLength(PRAYER_RUNNER_COUNT);
+    expect(prayer.suppliers).toHaveLength(1);
 
     const crafting = resolveSpecialistSegment('CutMyJewels');
     expect(crafting.suppliers).toHaveLength(1);

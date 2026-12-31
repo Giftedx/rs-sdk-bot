@@ -308,10 +308,10 @@ export const SPECIALIST_SPECS: readonly SpecialistSpec[] = withSecondNames<Speci
         variant: 'solo',
         script: 'scripts/prayer-specialist.ts',
         defaultEnv: { CAP: '1500' },
-        planTicks: 1213,
+        planTicks: 1144,
         weight: 1.0,
         defaultStagingHolder: null,
-        requiredSupplies: [supply(536, 'Dragon bones', 555, 'Prayer')],
+        requiredSupplies: [supply(536, 'Dragon bones', 555, 'Prayer'), supply(1712, 'Amulet of glory(4)', 1, 'Prayer')],
     },
     {
         account: 'castmyload',

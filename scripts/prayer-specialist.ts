@@ -691,7 +691,12 @@ if (import.meta.main) {
         defaultHelpers: PRAYER_HELPER_COUNT,
     });
     const externalSuppliers = parseExternalSuppliers(cfg.env);
-    if (externalSuppliers.length > 0) {
+    // A live launch names its helper in SUPPLIER. This program plays both sides of the trade: a separate supplier costs ticks.
+    if (externalSuppliers.length > 0 && cfg.env.SUPPLIER_EXTERNAL !== '1') {
+        await withSpecialistFleet(cfg.account, externalSuppliers.slice(0, PRAYER_HELPER_COUNT), (spec, helpers) =>
+            runPrayerSpecialist(spec, helpers, { cap: cfg.cap, target: cfg.target }),
+        );
+    } else if (externalSuppliers.length > 0) {
         await withSingleSpecialist(cfg.account, spec =>
             runPrayerExternal(spec, externalSuppliers, { cap: cfg.cap, target: cfg.target }),
         );
