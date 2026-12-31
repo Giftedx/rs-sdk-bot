@@ -884,7 +884,7 @@ describe('the cuts of an account order', () => {
         expect(['knights-sword', 'grand-tree'].flatMap(row => texts(row, cuts)).filter(t => t.includes('gnome-mine.ts'))).toEqual([]);
         expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('slay-board')).map(([name]) => name)).toEqual(['SlayOnly']);
     });
-    test('rune-board fishes for its fights, and repeats the guard fight with cakes until it owns the talisman', () => {
+    test('rune-board fishes for its fights, and repeats the guard fight with fish until it owns the talisman', () => {
         const cuts = loadIronmanAccountCuts('RuneOnly'), steps = (planRowSpec('body-talisman', loadIronmanAccountOrder('RuneOnly')!, cuts) as { steps: RowStep[] }).steps;
         const fights = steps.filter(s => s.text.includes('ardougne_guard'));
         const talisman = fights.filter(s => s.text.includes('UNTIL_ITEM=body talisman'));
@@ -897,12 +897,20 @@ describe('the cuts of an account order', () => {
         const train = fights.filter(s => !talisman.includes(s));
         expect(train.length).toBeGreaterThan(0);
         expect(train.every(s => s.skipAtLevel?.skill === 'Hitpoints' && s.tries === 1)).toBe(true);
+        // The row plays a text once after it passed: equal texts gave one fight of five on seed 9 of hosted run 52929663863.
+        expect(new Set(train.map(s => s.text)).size).toBe(train.length);
+        const between = steps.filter(s => /eat-to-full|morytania-prep/.test(s.text)).map(s => s.text);
+        expect(new Set(between).size).toBe(between.length);
         const order = loadIronmanAccountOrder('RuneOnly')!;
         expect(order.indexOf('rune-pickaxe')).toBeLessThan(order.indexOf('body-talisman'));
         expect(order.indexOf('body-talisman')).toBeLessThan(order.indexOf('shilo-village'));
         expect(texts('shilo-village', cuts).some(t => t.includes('agility order gnome 60'))).toBe(true);
         const shilo = texts('shilo-village', cuts);
-        expect(shilo.findIndex(t => t.includes('stall-cakes.ts'))).toBeLessThan(shilo.findIndex(t => t.includes('sweep zombiequeen')));
+        // It eats from the bank before the course. The baker's stall belongs to other accounts at that time.
+        const first = (part: string) => shilo.findIndex(t => t.includes(part));
+        expect(first('eat-to-full.ts AT=58 BANK=1')).toBeLessThan(first('agility order gnome 60'));
+        expect(first('morytania-prep.ts meals')).toBeLessThan(first('sweep zombiequeen'));
+        expect(['body-talisman', 'shilo-village', 'rc-fire-yanille'].flatMap(row => texts(row, cuts)).some(t => t.includes('stall-cakes.ts'))).toBe(false);
         const loop = texts('rc-fire-yanille', cuts);
         expect(loop.filter(t => t.includes('rc-body-loop.ts')).every(t => t.includes('BODY_BATCH=1'))).toBe(true);
         expect(loop.some(t => /sweep (death|troll)/.test(t))).toBe(false);

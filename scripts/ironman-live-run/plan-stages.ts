@@ -2055,14 +2055,17 @@ const RUNE_RIVER_STEP: RowStep = { text: 'scripts/route/river-trout.ts 4 20', sk
 /** The Defence style: with Strength the account stayed at Defence 26, ate all its fish on the guards (seed 8 of hosted run 52927593011)
  *  and lost to a wolf in the lamp quest (seed 12 of run 52927596465). */
 const RUNE_GUARDS = 'scripts/aio-fighter.ts ardougne_guard BANK_PACK=1 COMBAT_FOOD=12 COMBAT_STYLE=defence';
-/** Ten tries for the talisman: 3 kills of 128 drop it, and a try ends when the food does. Cakes heal the account between two tries. */
+/** Lobsters of Catherby, where no other account of the plan waits for a stall. A failed trip does not stop the row. */
+const runeMeals = (count: number): RowStep => ({ text: `scripts/route/morytania-prep.ts meals ${count}`, tries: 1 });
+/** Ten tries for the talisman: 3 kills of 128 drop it, and a try ends when the food does. The row plays a text once after it passed,
+ *  so each try has its own numbers. */
 const RUNE_TALISMAN_STEPS: readonly RowStep[] = Array.from({ length: 10 }).flatMap((_, i, all): RowStep[] => [
-    ...(i ? [{ text: 'scripts/route/stall-cakes.ts 6 BANK_PACK=1', tries: 1 }] : []), { text: 'scripts/eat-to-full.ts AT=45' },
+    ...(i ? [runeMeals(12 + i)] : []), { text: `scripts/eat-to-full.ts AT=${45 + i} BANK=1` },
     { text: `${RUNE_GUARDS} MAX_KILLS=500 "UNTIL_ITEM=body talisman"`, ...(i < all.length - 1 && { tries: 1 }) },
 ].map(s => ({ ...s, skipIfOwnedIds: [BODY_TALISMAN] })));
 /** A guard gives about 700 Hitpoints XP and 2,200 Defence XP in 28 ticks. Shilo Village stopped accounts of 49 to 53 Hitpoints. */
-const RUNE_HITPOINTS_STEPS: readonly RowStep[] = Array.from({ length: 5 }, () => (
-    { text: `${RUNE_GUARDS} MAX_KILLS=15 UNTIL_ITEM=`, skipAtLevel: { skill: 'Hitpoints', level: 60 }, tries: 1 }));
+const RUNE_HITPOINTS_STEPS: readonly RowStep[] = Array.from({ length: 5 }, (_, i) => (
+    { text: `${RUNE_GUARDS} MAX_KILLS=${15 + i} UNTIL_ITEM=`, skipAtLevel: { skill: 'Hitpoints', level: 60 }, tries: 1 }));
 const SLAY_CAKES_STEP: RowStep = { text: 'scripts/route/stall-cakes.ts 20 BANK_PACK=1', skipIfOwnedIds: [...PLAIN_FOOD], skipIfOwnedMin: 20, skipAtLevel: { skill: 'Slayer', level: 30 } };
 /** The nails, the axe and the wire serve quests that an account for one board does not play. */
 const withoutNailKit = (spec: StepRow): StepRow => ({ ...spec, steps: spec.steps.filter(s => !s.text.includes('gnome-mine.ts')) });
@@ -2444,11 +2447,10 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
         'rune-mysteries': spec => ({ ...spec, steps: spec.steps.filter(s => s.quest === 'Rune Mysteries Quest') }),
         'family-crest': spec => ({ ...spec, steps: [...spec.steps, ...LATE_FREE_QUESTS] }),
         'shilo-village': spec => ({ ...spec, steps: [
-            // Two of three accounts without food died in the Shilo Village fight. The baker's stall stands beside the guards, and its cakes
-            // need no fire. The quest takes the fish first, and the cakes that stay heal the account for the wolf of the lamp quest.
-            // Other accounts share the stall, so the step ends after 1,200 ticks with what it has, and Catherby gives the missing meals.
-            { text: 'scripts/route/stall-cakes.ts 20 BANK_PACK=1', skipIfOwnedIds: [1891], skipIfOwnedMin: 20, quest: 'Shilo Village', tries: 1 },
-            { text: 'scripts/route/morytania-prep.ts meals 12', skipIfOwnedIds: [...PLAIN_FOOD, 1891], skipIfOwnedMin: 8, quest: 'Shilo Village', tries: 1 },
+            // Two of three accounts without food died in the Shilo Village fight. The guards left one at 17 of 64 Hitpoints with 21 fish in
+            // the bank, and the course refused it (seed 18 of hosted run 52929676668).
+            { text: 'scripts/eat-to-full.ts AT=58 BANK=1', quest: 'Shilo Village' },
+            { ...runeMeals(12), skipIfOwnedIds: [...PLAIN_FOOD], skipIfOwnedMin: 16, quest: 'Shilo Village' },
             { text: 'scripts/aio-logistics.ts walk-to 2461 3382 0', skipAtLevel: AGILITY_60_STEP.trains }, AGILITY_60_STEP,
             // Shilo Village fills the prayer points in Ardougne first: two boats.
             ...stepSetting(spec, ' sweep junglepotion ', 'QUEST_SPARE_COINS=60').steps] }),
