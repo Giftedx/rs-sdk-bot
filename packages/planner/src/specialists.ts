@@ -1,7 +1,7 @@
 // Canonical specialist specifications shared across planner reporting and fleet campaigns.
 // Keeps solo specialist variants (schedule with sacrificed other boards, pvp-relog-combat disabled)
 // explicitly distinct from Haggis Overall route variants (scheduleOverall with full trick/lever graph).
-import { CRAFTING_EDGE_KITS, SPECIALIST_BOARDS } from '../../core/src/specialist-boards';
+import { CRAFTING_EDGE_KITS, craftingStones, SPECIALIST_BOARDS } from '../../core/src/specialist-boards';
 import { levelForXp, xpForLevel } from './curve';
 import {
     haggisActivities,
@@ -15,6 +15,9 @@ import {
     type Mode,
     type Skill,
 } from './haggis';
+
+/** The Crafting kit of a run that names no other one. */
+const EDGE_KIT = CRAFTING_EDGE_KITS[craftingStones(undefined)];
 
 export interface SpecialistSupplyItem {
     readonly itemId: number;
@@ -438,16 +441,16 @@ export const SPECIALIST_SPECS: readonly SpecialistSpec[] = [
         variant: 'solo',
         script: 'scripts/crafting-specialist.ts',
         defaultEnv: { CAP: '2500', CRAFTING_MODE: 'edge' },
-        planTicks: CRAFTING_EDGE_KITS['222'].planTicks,
+        planTicks: EDGE_KIT.planTicks,
         weight: 1.0,
         defaultStagingHolder: null,
         requiredSupplies: [
-            supply(1617, 'Uncut diamond', CRAFTING_EDGE_KITS['222'].diamond, 'Crafting'),
+            supply(1617, 'Uncut diamond', EDGE_KIT.diamond, 'Crafting'),
             supply(1619, 'Uncut ruby', 5, 'Crafting'),
             supply(1621, 'Uncut emerald', 3, 'Crafting'),
             supply(1623, 'Uncut sapphire', 2, 'Crafting'),
             supply(1625, 'Uncut opal', 13, 'Crafting'),
-            supply(1631, 'Uncut dragonstone', CRAFTING_EDGE_KITS['222'].dragonstone, 'Crafting'),
+            supply(1631, 'Uncut dragonstone', EDGE_KIT.dragonstone, 'Crafting'),
             supply(1712, 'Amulet of glory(4)', 1, 'Crafting'),
             supply(1755, 'Chisel', 1, 'Crafting'),
             supply(3345, 'Blamish myre shell', 2, 'Crafting'),
@@ -463,16 +466,16 @@ export const SPECIALIST_SPECS: readonly SpecialistSpec[] = [
         variant: 'solo',
         script: 'scripts/crafting-specialist.ts',
         defaultEnv: { CAP: '2500', CRAFTING_MODE: 'edge' },
-        planTicks: CRAFTING_EDGE_KITS['222'].planTicks,
+        planTicks: EDGE_KIT.planTicks,
         weight: 1.0,
         defaultStagingHolder: null,
         requiredSupplies: [
-            supply(1617, 'Uncut diamond', CRAFTING_EDGE_KITS['222'].diamond, 'Crafting'),
+            supply(1617, 'Uncut diamond', EDGE_KIT.diamond, 'Crafting'),
             supply(1619, 'Uncut ruby', 5, 'Crafting'),
             supply(1621, 'Uncut emerald', 3, 'Crafting'),
             supply(1623, 'Uncut sapphire', 2, 'Crafting'),
             supply(1625, 'Uncut opal', 13, 'Crafting'),
-            supply(1631, 'Uncut dragonstone', CRAFTING_EDGE_KITS['222'].dragonstone, 'Crafting'),
+            supply(1631, 'Uncut dragonstone', EDGE_KIT.dragonstone, 'Crafting'),
             supply(1712, 'Amulet of glory(4)', 1, 'Crafting'),
             supply(1755, 'Chisel', 1, 'Crafting'),
             supply(3345, 'Blamish myre shell', 2, 'Crafting'),

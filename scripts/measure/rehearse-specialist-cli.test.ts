@@ -245,7 +245,7 @@ test('all ready specialists construct valid --specialist segments matching board
     for (const [stones, kit] of Object.entries(CRAFTING_EDGE_KITS)) {
         const seg = resolveSpecialistSegment('HaggisCraft', { env: { CRAFTING_STONES: stones } });
         const name = craftingEdgeKitName(stones as CraftingStones), sup = seg.suppliers![0]!;
-        expect([seg.plan.ticks, seg.env.CRAFTING_STONES, sup.args]).toEqual([kit.planTicks, stones, ['specialist-supplier', '{ACTOR}', `--kit=${name}`, '3000']]);
+        expect([seg.plan!.ticks, seg.env!.CRAFTING_STONES, sup.args]).toEqual([kit.planTicks, stones, ['specialist-supplier', '{ACTOR}', `--kit=${name}`, '3000']]);
         expect(sup.save.inventory!.filter(i => i.count > 20).map(i => i.count)).toEqual([kit.diamond, kit.dragonstone]);
         // The launch finds the holder's kit from the counts of the receipt.
         const supplies = resolveSupplierKitPlan(name).combined.map(k => ({ item: k.name, itemId: k.id, count: k.count }));
