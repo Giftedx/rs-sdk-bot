@@ -3071,6 +3071,8 @@ export async function runMeleePvpSpecialist(
 
     // Drop Waterfall rewards and equip Keep melee gear while running straight from barrel (2527,3413) to Ardougne lever under Protect from Melee.
     const postWaterfallJunk = new Set<number>([1601, 2357, 299, 297, 298, 292, 293, 294, 295, 296, 229, 954]);
+    // The amulet opens the fire giants to the Slayer run.
+    if (process.env.MELEE_KIT === 'slayer') postWaterfallJunk.delete(295);
     if (place === 'duel') {
         for (const i of s.sdk.getInventory().filter(i => postWaterfallJunk.has(i.id))) void s.direct({ type: 'dropItem', slot: i.slot, reason: 'SDK' });
         await setPrayerState(s, PROTECT_MELEE_INDEX, false, opts.stop);

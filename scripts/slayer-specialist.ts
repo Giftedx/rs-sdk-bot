@@ -23,6 +23,7 @@ import { castTeleport } from '../packages/workers/src/runecraft/teleport-loop';
 import { cutUnlockedGems } from './crafting-specialist';
 import { fastTradeExternalReceive, skillLevel } from './fast-skills-lib';
 import { enchantHeldRings } from './magic-specialist';
+import { buryAllBones } from './prayer-specialist';
 import { walkWaypointsSafe } from './gathering-specialist-lib';
 
 const ROOT = resolve(import.meta.dir, '..');
@@ -30,7 +31,7 @@ export const SLAYER_LEGS = ['melee', 'kit', 'logs', 'lost-city', 'key-pack', 'ke
 export type SlayerLeg = (typeof SLAYER_LEGS)[number];
 
 type Item = { id: number; amount: number };
-const CHISEL = 1755, WHIP = 4151, AMULET = 1725;
+const CHISEL = 1755, BONES = 536, WHIP = 4151, AMULET = 1725;
 const GEM_ROUND: readonly Item[] = [{ id: CHISEL, amount: 1 }, { id: 1625, amount: 18 }, { id: 1623, amount: 9 }];
 const RING_RUNES: readonly Item[] = [{ id: 564, amount: 40 }, { id: 555, amount: 20 }, { id: 556, amount: 100 }];
 const RING_ROUNDS: readonly (readonly Item[])[] = [[{ id: 1637, amount: 12 }, { id: 1639, amount: 13 }], [{ id: 1639, amount: 7 }]];
@@ -44,7 +45,7 @@ export const KEY_PACK: readonly Item[] = [
     { id: WHIP, amount: 1 }, { id: AMULET, amount: 1 }, { id: 563, amount: 2 }, { id: 556, amount: 6 },
     { id: 555, amount: 1 }, { id: 554, amount: 1 }, { id: 385, amount: 8 },
 ];
-export const SLAYER_LEG_LEVELS = { Crafting: 31, Magic: 45, Woodcutting: 36 } as const;
+export const SLAYER_LEG_LEVELS = { Prayer: 90, Crafting: 31, Magic: 45, Woodcutting: 36 } as const;
 
 const progressFile = (account: string) => join(ROOT, '.practice', 'slayer-specialist', `${account.toLowerCase()}.json`);
 export function nextLegs(done: readonly string[]): SlayerLeg[] {
@@ -99,6 +100,15 @@ async function kitLeg(s: Session, courier: string, stop: () => boolean): Promise
         console.log(`SLAYER_KIT traded in ${s.tick() - at} ticks`);
         await depositEverything(s);
     }
+    const prayerStart = s.tick();
+    while (skillLevel(s, 'Prayer') < SLAYER_LEG_LEVELS.Prayer && !stop()) {
+        const amount = Math.min(28, bankCount(s, BONES));
+        if (!amount) throw Error('bones ran out at Prayer ' + skillLevel(s, 'Prayer'));
+        await take(s, [{ id: BONES, amount }], stop);
+        await buryAllBones(s, SLAYER_LEG_LEVELS.Prayer, s.tick() + 120);
+        await depositEverything(s);
+    }
+    console.log(`SLAYER_PRAYER level=${skillLevel(s, 'Prayer')} ticks=${s.tick() - prayerStart}`);
     if (skillLevel(s, 'Crafting') < SLAYER_LEG_LEVELS.Crafting) {
         await take(s, GEM_ROUND, stop);
         await cutUnlockedGems(s, SLAYER_LEG_LEVELS.Crafting, s.tick() + 120);
@@ -110,7 +120,7 @@ async function kitLeg(s: Session, courier: string, stop: () => boolean): Promise
         await enchantHeldRings(s, SLAYER_LEG_LEVELS.Magic, s.tick() + 200);
         await depositEverything(s);
     }
-    for (const skill of ['Crafting', 'Magic'] as const) {
+    for (const skill of ['Prayer', 'Crafting', 'Magic'] as const) {
         if (skillLevel(s, skill) < SLAYER_LEG_LEVELS[skill]) throw Error(`${skill} ${skillLevel(s, skill)} after the kit leg`);
     }
     await take(s, SWAMP_PACK, stop);
