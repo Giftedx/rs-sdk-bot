@@ -650,9 +650,27 @@ describe('tools/specialist-launch CLI', () => {
             minFreeGB: 4,
             jobs: [{ account: 'MoreHaggis', script: 'scripts/ironman-live-run/live-runner.ts', args: ['--account', 'MoreHaggis', '--arrav-alt', 'YewFirst'], enabled: true }],
         });
-        expect(() =>
-            runSpecialistLaunch(['tipmyshaft', '--holder', 'YewFirst', '--skip-hiscores', '--launch', '--run-id', 'launch-partner-1'], { root: tempRoot, now: NOW, log: () => {}, freeGB: 64 }),
-        ).toThrow(/companion YewFirst is the Iron Man partner of MoreHaggis/);
+        for (const extra of [[], ['--dry-run']]) {
+            expect(() =>
+                runSpecialistLaunch(['tipmyshaft', '--holder', 'YewFirst', '--skip-hiscores', '--launch', '--run-id', 'launch-partner-1', ...extra], { root: tempRoot, now: NOW, log: () => {}, freeGB: 64 }),
+            ).toThrow(/companion YewFirst is the Iron Man partner of MoreHaggis/);
+        }
+        expect(existsSync(join(tempRoot, specialistTokenPath('tipmyshaft')))).toBe(false);
+    });
+
+    test('--launch refuses a login that names another server, also in a dry run', () => {
+        const fx = setupWorkerTree(tempRoot, 'tipmyshaft');
+        writeHiscoresFixture(tempRoot, { account: 'tipmyshaft', board: 'Fletching', category: 10, leaderTicks: 56, relPath: '.practice/specialist-launch/hiscores.json' });
+        writeFullRehearsalFixture(tempRoot, { account: 'tipmyshaft', context: fx.context, board: 'Fletching', planTicks: 54, boardTick: 54, requirements: fx.requirements });
+        writeHolderStagingInputs(tempRoot, 'YewFirst', 'Dipstick', fx.requirements);
+        const env = join(tempRoot, 'vendor', 'rs-sdk', 'bots', 'tipmyshaft', 'bot.env');
+        mkdirSync(dirname(env), { recursive: true });
+        writeFileSync(env, 'SERVER=other.example\n');
+        for (const extra of [[], ['--dry-run']]) {
+            expect(() =>
+                runSpecialistLaunch(['tipmyshaft', '--holder', 'YewFirst', '--skip-hiscores', '--launch', '--run-id', 'launch-server-1', ...extra], { root: tempRoot, now: NOW, log: () => {}, freeGB: 64 }),
+            ).toThrow(/names the server other\.example/);
+        }
         expect(existsSync(join(tempRoot, specialistTokenPath('tipmyshaft')))).toBe(false);
     });
 

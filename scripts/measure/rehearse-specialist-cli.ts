@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { createRequire } from 'node:module';
 import { join, relative, resolve } from 'node:path';
 import { SPECIALIST_BOARDS } from '../../packages/core/src/specialist-boards';
-import { ATTACK_QUESTS_ENV, DUEL_DEFENCE_ENV, DUEL_MELEE_ENV, DUEL_MELEE_WHIP_ENV, DUEL_RANGED_ENV, MAGIC_BANK_ENV } from '../../packages/planner/src/specialists';
+import { ATTACK_QUESTS_ENV, DUEL_DEFENCE_ENV, DUEL_MELEE_ENV, DUEL_MELEE_WHIP_ENV, DUEL_RANGED_ENV, MAGIC_ARENA_ENV, MAGIC_BANK_ENV } from '../../packages/planner/src/specialists';
 import { checkSpecialistSegment, type RehearsalReport, type Segment, type SupplierSpec } from '../../packages/practice/src/rehearse';
 import type { SaveConfig } from '../../packages/practice/src/presets';
 import { playerSavePath } from '../../packages/practice/src/save-library';
@@ -46,6 +46,7 @@ export const READY_SPECIALIST_ACCOUNTS = [
     'HaggisRange',
     'HaggisMagic',
     'HaggisAttack',
+    'HaggisMage',
     'HaggisHerb',
 ] as const;
 
@@ -669,6 +670,23 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
         planTicks: 2440,
         planSource: 'hosted rehearse-specialist-cli HaggisAttack 2437/2457/2359t (<=2607t vs #1 2661t)',
         targetCap: 2607,
+    },
+    {
+        account: 'HaggisMage',
+        id: 'haggismage-magic',
+        script: 'scripts/mage-specialist.ts',
+        env: MAGIC_ARENA_ENV,
+        suppliers: () => [{
+            script: 'scripts/aio-logistics.ts',
+            args: ['specialist-supplier', '{ACTOR}', '--kit=magic-arena', '3000'],
+            save: () => ({
+                position: { x: 3223, z: 3222, level: 0 },
+                inventory: expandKitToSave(getLogisticsKits().resolveSupplierKitPlan('magic-arena').legs[0]!.kit),
+            }),
+        }],
+        planTicks: 810,
+        planSource: 'hosted-bench skiller:magic:specialist-arena mean 810t, 771-911t in 48 runs on seeds 7 to 30, 47 of 48 <=862t (vs #1 880t)',
+        targetCap: 862,
     },
     {
         account: 'HaggisHerb',

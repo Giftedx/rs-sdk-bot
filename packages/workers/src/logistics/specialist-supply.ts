@@ -100,6 +100,7 @@ export const SPECIALIST_ITEM_IDS = {
     earthrune: 557,
     firerune: 554,
     mindrune: 558,
+    naturerune: 561,
     cosmicrune: 564,
     lawrune: 563,
     bloodrune: 565,
@@ -481,7 +482,7 @@ const STACKABLE_IDS = new Set<number>([
     995,
     SPECIALIST_ITEM_IDS.airrune, SPECIALIST_ITEM_IDS.waterrune, SPECIALIST_ITEM_IDS.earthrune,
     SPECIALIST_ITEM_IDS.firerune, SPECIALIST_ITEM_IDS.mindrune, SPECIALIST_ITEM_IDS.cosmicrune,
-    SPECIALIST_ITEM_IDS.lawrune, SPECIALIST_ITEM_IDS.bloodrune, SPECIALIST_ITEM_IDS.bodyrune,
+    SPECIALIST_ITEM_IDS.lawrune, SPECIALIST_ITEM_IDS.bloodrune, SPECIALIST_ITEM_IDS.bodyrune, SPECIALIST_ITEM_IDS.naturerune,
 ]);
 
 const SMITHING_RUNNER_QUEUE: readonly { barId: number; count: number }[] = [
@@ -747,6 +748,50 @@ export const MAGIC_BANK_SPECIALIST_KIT: readonly KitSpecItem[] = [...MAGIC_BANK_
     stackable: STACKABLE_IDS.has(id),
 }));
 
+/**
+ * One trade of 28 slots for scripts/mage-specialist.ts: casts while it walks from Castle Wars to the Mage Arena, then banks
+ * at Gundai beside the arena.
+ */
+export const MAGIC_ARENA_GIVE: readonly { id: number; count: number }[] = [
+    { id: SPECIALIST_ITEM_IDS.staff_of_fire, count: 1 },
+    // Amulet of glory(4). It has the +10 magic attack of an Amulet of magic.
+    { id: 1712, count: 1 },
+    // Blue wizard hat: +2 magic attack.
+    { id: 579, count: 1 },
+    { id: SPECIALIST_ITEM_IDS.wizards_mind_bomb, count: 1 },
+    { id: SPECIALIST_ITEM_IDS.ring_of_dueling_8, count: 1 },
+    { id: SPECIALIST_ITEM_IDS.knife, count: 1 },
+    { id: SPECIALIST_ITEM_IDS.bodyrune, count: 4 },
+    { id: SPECIALIST_ITEM_IDS.mindrune, count: 8 },
+    { id: SPECIALIST_ITEM_IDS.cosmicrune, count: 120 },
+    { id: SPECIALIST_ITEM_IDS.waterrune, count: 250 },
+    { id: SPECIALIST_ITEM_IDS.airrune, count: 1200 },
+    { id: SPECIALIST_ITEM_IDS.earthrune, count: 1100 },
+    { id: SPECIALIST_ITEM_IDS.naturerune, count: 150 },
+    { id: SPECIALIST_ITEM_IDS.bloodrune, count: 800 },
+    { id: SPECIALIST_ITEM_IDS.dragon_bones, count: 8 },
+];
+
+/** Each item that the trade brings as a note. */
+export const MAGIC_ARENA_NOTED: readonly { id: number; certId: number; count: number }[] = [
+    { id: SPECIALIST_ITEM_IDS.sapphire_ring, certId: 1638, count: 120 },
+    { id: SPECIALIST_ITEM_IDS.ruby_ring, certId: 1642, count: 34 },
+    { id: SPECIALIST_ITEM_IDS.diamond_ring, certId: 1644, count: 60 },
+    { id: SPECIALIST_ITEM_IDS.wizards_mind_bomb, certId: 1908, count: 10 },
+    { id: SPECIALIST_ITEM_IDS.prayer_potion_4, certId: 2435, count: 2 },
+];
+
+// One Wizard's mind bomb comes as an item for the first spell, and ten come as notes.
+const MAGIC_ARENA_IDS = [...new Set([...MAGIC_ARENA_GIVE, ...MAGIC_ARENA_NOTED].map(k => k.id))];
+const magicArenaCount = (id: number): number =>
+    (MAGIC_ARENA_GIVE.find(k => k.id === id)?.count ?? 0) + (MAGIC_ARENA_NOTED.find(k => k.id === id)?.count ?? 0);
+export const MAGIC_ARENA_SPECIALIST_KIT: readonly KitSpecItem[] = MAGIC_ARENA_IDS.map(id => ({
+    id,
+    name: STATIC_KIT_ITEM_NAMES[id] ?? catalogItemsById().get(id)?.name ?? `Item ${id}`,
+    count: magicArenaCount(id),
+    stackable: STACKABLE_IDS.has(id),
+}));
+
 export const MAGIC_SPECIALIST_KIT: readonly KitSpecItem[] = (() => {
     const counts = new Map<number, number>();
     for (const batch of MAGIC_BATCHES) for (const item of batch.give) counts.set(item.id, (counts.get(item.id) ?? 0) + item.count);
@@ -809,6 +854,7 @@ export const SPECIALIST_KITS = {
     herblore: HERBLORE_SPECIALIST_KIT,
     magic: MAGIC_SPECIALIST_KIT,
     'magic-bank': MAGIC_BANK_SPECIALIST_KIT,
+    'magic-arena': MAGIC_ARENA_SPECIALIST_KIT,
 } as const satisfies Record<string, readonly KitSpecItem[]>;
 
 export type SpecialistKitName = keyof typeof SPECIALIST_KITS;
@@ -907,16 +953,17 @@ export function resolveSupplierKitPlan(kitName: string | undefined = process.env
             combined: SPECIALIST_KITS['crafting-cw'],
         };
     }
-    if (raw === 'magic-bank') {
+    if (raw === 'magic-bank' || raw === 'magic-arena') {
+        const [give, noted] = raw === 'magic-bank' ? [MAGIC_BANK_GIVE, MAGIC_BANK_NOTED] : [MAGIC_ARENA_GIVE, MAGIC_ARENA_NOTED];
         return {
-            name: 'magic-bank',
+            name: raw,
             legs: [{
-                kit: [...MAGIC_BANK_GIVE.map(g => invSpec(g.id, g.count)), ...MAGIC_BANK_NOTED.map(g => invSpec(g.certId, g.count))],
+                kit: [...give.map(g => invSpec(g.id, g.count)), ...noted.map(g => invSpec(g.certId, g.count))],
                 handoff: LUMBRIDGE_HANDOFF,
                 bank: DEFAULT_STAGE_BANK,
                 noted: false,
             }],
-            combined: SPECIALIST_KITS['magic-bank'],
+            combined: SPECIALIST_KITS[raw],
         };
     }
     if (raw === 'herblore') {
@@ -1416,7 +1463,7 @@ export async function runSpecialistServe(args: readonly string[], env: Record<st
             }
         }
         const kitName = activePlan.name;
-        if (kitName !== 'prayer' && kitName !== 'smithing' && kitName !== 'runecraft' && kitName !== 'crafting' && kitName !== 'crafting-cw' && kitName !== 'magic-bank' && kitName !== 'herblore' && kitName !== 'magic' && kitName !== 'firemaking' && kitName !== 'agility') {
+        if (kitName !== 'prayer' && kitName !== 'smithing' && kitName !== 'runecraft' && kitName !== 'crafting' && kitName !== 'crafting-cw' && kitName !== 'magic-bank' && kitName !== 'magic-arena' && kitName !== 'herblore' && kitName !== 'magic' && kitName !== 'firemaking' && kitName !== 'agility') {
             const peerRe = exactNameRe(specialist);
             for (let legIdx = 0; legIdx < activePlan.legs.length; legIdx++) {
                 const leg = activePlan.legs[legIdx]!;
@@ -1615,7 +1662,7 @@ export async function runSpecialistServe(args: readonly string[], env: Record<st
             await moveGroundTo(s, LUMBRIDGE_HANDOFF, 2, stop);
             emitReady();
             allDone = (await serveFastBatch(s, specialist, batch, t0, CAP, stop, { primeOnArrival: true })) === 'ok';
-        } else if (kitName === 'magic-bank') {
+        } else if (kitName === 'magic-bank' || kitName === 'magic-arena') {
             const batch = activePlan.legs[0]!.kit;
             if (!hasExactKit(s.sdk.getInventory(), batch)) await withdrawExactKit(s, batch, bankTile, stop, false);
             await moveGroundTo(s, LUMBRIDGE_HANDOFF, 2, stop);
