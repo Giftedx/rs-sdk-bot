@@ -16,7 +16,7 @@
 //      bronze..rune arrowheads (refusing overstocked or unstocked items), attach at 5/t, log out to restock, finish 99.
 //
 // Usage: bun scripts/iron-fletching-specialist.ts <account> [CAP=10125] [MAX_WALL_MIN=345] [TARGET_LEVEL=99]
-import { existsSync } from 'node:fs';
+import { existsSync, writeSync } from 'node:fs';
 import { countById } from '../packages/core/src/inventory-count';
 import { RELOG_PENALTY_TICKS } from '../packages/core/src/relog-cost';
 import { levelForXp, xpForLevel } from '../packages/core/src/xp-curve';
@@ -1723,12 +1723,20 @@ export async function runIronFletchingSpecialist(
 
     let ok = false;
     let detail = '';
+    let tracedPhase = '';
+    // writeSync: a line must reach the log even when the event loop stands still.
+    const trace = (line: string) => writeSync(1, `TRACE ${line}\n`);
+    trace('loop-start');
 
     try {
         while (!isStopped()) {
             const activeCfg = ironAxeUnavailable ? { ...cfg, buyIronAxe: false } : cfg;
             const snap = readSnapshot(s);
             const phase = determinePhase(snap, activeCfg);
+            if (phase !== tracedPhase) {
+                tracedPhase = phase;
+                trace(`phase=${phase} at=${snap.x},${snap.z},${snap.level} tick=${onlineTicksNow()} relogs=${relogs} wait=${offlineWaitTicksTotal} fl=${snap.fletchingLevel} th=${snap.thievingLevel} coins=${countById(snap.inv, OBJ.COINS)}`);
+            }
             assertProgressOrThrow(phase, snap);
 
             if (phase === 'done') {
