@@ -11,11 +11,13 @@
 // Env: CAP (default 14795): the board ticks over all logins at which the run stops, 6 for each login after the first.
 //   DONE_TICKS: the board ticks of the rows before this one, when no clock file exists (default 0).
 //   SHELF_WAIT (default 27000): the logged-out ticks at the shelves, 3 hours. After them the account buys at any price, if
-//   its coins pay all that is still short. If not, it goes on with cheap visits until SHELF_WAIT_MAX (default 42000).
+//   its coins pay all that is still short. If not, it goes on with cheap visits.
+//   SHELF_WAIT_MAX (default 42000): the logged-out ticks of one start of the script. After them the script stops with the
+//   coins in the pack. A later start goes on from there, and the board clock stands still in between.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { accountOf, finish, getWorld, openBot, relogSession } from '../packages/core/src/bot';
 import { disembark, sail } from '../packages/core/src/boat';
-import { ensureBankOpen, type FastBankSession, withdrawBatchFast } from '../packages/core/src/bank-trip';
+import { ensureBankOpen, type FastBankSession, walkFromBank, withdrawBatchFast } from '../packages/core/src/bank-trip';
 import type { Session } from '../packages/core/src/inprocess';
 import { countById } from '../packages/core/src/inventory-count';
 import { hasIronmanLossGate } from '../packages/core/src/ironman-loss-gate';
@@ -98,7 +100,7 @@ export const shelfWait = (short: { water: number; body: number }, depth = WAIT_D
 export async function playIronMagic(account: string, opened: (s: Session) => void = () => {}): Promise<void> {
     const cap = Number(process.env.CAP ?? 14_795), maxWait = Number(process.env.SHELF_WAIT ?? 27_000), lastWait = Number(process.env.SHELF_WAIT_MAX ?? 42_000);
     const clockFile = `.practice/iron-magic-${account.toLowerCase()}.json`;
-    let stopFlag = false, over = false;
+    let stopFlag = false, over = false, paused = false, waitedHere = 0;
     let s = await openBot(account, {
         onStop: async () => { stopFlag = true; },
         onSessionEnd: async (sess, why) => { if (!over) await finish([sess], false, `the login ended: ${why}`); },
@@ -185,13 +187,13 @@ export async function playIronMagic(account: string, opened: (s: Session) => voi
     };
     /**
      * One visit at a rune shop. The runes with the longest way to go come first when the coins are short. `rush` buys below
-     * the depth: 'paid' only if the coins then reach for all that is short, 'any' always.
+     * the depth, but only if the coins then reach for all that is short.
      */
-    const visit = async (shop: RuneShop, shelfDepth: number, rush?: 'paid' | 'any') => {
+    const visit = async (shop: RuneShop, shelfDepth: number, rush = false) => {
         await openShopNpc(s, shop.npc, shop.name);
         await waitUntil(s, () => !!shelf(ID.body), { timeoutTicks: 3 });
         const need = short(), line = (id: number, cost: number, want: number) => ({ cost, base: BASE[shop.name]![id]!, stock: shelf(id)?.count ?? 0, want });
-        const deep = rush === 'any' || (rush === 'paid' && rushPays([line(ID.body, 3, need.body), line(ID.water, 4, need.water)], held(ID.coins) - SHIP_COINS));
+        const deep = rush && rushPays([line(ID.body, 3, need.body), line(ID.water, 4, need.water)], held(ID.coins) - SHIP_COINS);
         const depth = deep ? 1_000 : shelfDepth;
         for (const [id, cost] of [[ID.body, 3], [ID.water, 4]] as const) {
             const row = shelf(id), want = short()[id === ID.body ? 'body' : 'water'];
@@ -212,6 +214,7 @@ export async function playIronMagic(account: string, opened: (s: Session) => voi
         base = at + RELOG_TICKS;
         start = 0;
         waited += ticks;
+        waitedHere += ticks;
         await bind();
         keepClock();
     };
@@ -228,9 +231,8 @@ export async function playIronMagic(account: string, opened: (s: Session) => voi
             const wants = [ID.coins, ...RUNES].map(id => ({ id, amount: countById(s.sdk.getState()?.bank?.items ?? [], id) })).filter(r => r.amount > 0);
             if (wants.length) await withdrawBatchFast(s as unknown as FastBankSession, wants.map(r => ({ id: r.id, amount: -1 })));
             await waitUntil(s, () => wants.every(r => held(r.id) >= r.amount), { timeoutTicks: 6 });
-            await s.bot.closeBank();
             mark('bank');
-            await go(BARNABY, 'Ardougne dock');
+            await walkFromBank(s, () => go(BARNABY, 'Ardougne dock'));
             await ship(/^captain barnaby$/i, [/^yes please/i], BRIMHAVEN_DECK, 'Brimhaven');
         }
         if (regionOf(pos().worldX, pos().worldZ) === 'karamja') {
@@ -271,11 +273,13 @@ export async function playIronMagic(account: string, opened: (s: Session) => voi
     const buyRunes = async () => {
         await go(BETTY.at, 'Betty');
         for (let visits = 0; ; visits++) {
-            const before = held(ID.water) + held(ID.body), patient = waited < lastWait;
-            await visit(BETTY, visits ? WAIT_DEPTH : SHELF_DEPTH, !patient ? 'any' : waited >= maxWait ? 'paid' : undefined);
+            const before = held(ID.water) + held(ID.body);
+            await visit(BETTY, visits ? WAIT_DEPTH : SHELF_DEPTH, waited >= maxWait);
             if (enough() || held(ID.coins) < SHIP_COINS + 24) return;
-            // The patience is over and this visit bought what the shelf had: cast with it and come back.
-            if (!patient && held(ID.body) >= 100 && held(ID.water) >= 200) return;
+            if (waitedHere >= lastWait) {
+                paused = true;
+                throw Error(`paused, the rune shelf stays low: water ${held(ID.water)} body ${held(ID.body)} coins ${held(ID.coins)}. Start the script again later`);
+            }
             if (visits > 60) throw Error(`the shelf stays empty: water ${held(ID.water)} body ${held(ID.body)}`);
             const got = held(ID.water) + held(ID.body) - before;
             console.log(`IRON_MAGIC_WAIT ${JSON.stringify({ got, short: short(), ticks: shelfWait(short()) })}`);
@@ -307,7 +311,7 @@ export async function playIronMagic(account: string, opened: (s: Session) => voi
     };
     let ok = false, detail = '';
     // Each part starts from what the account holds, so a click that failed costs a few ticks and not the run.
-    for (let tries = 1; !ok && tries <= 4 && !stop(); tries++) {
+    for (let tries = 1; !ok && !paused && tries <= 4 && !stop(); tries++) {
         try {
             detail = await run();
             ok = /^level=99\b/.test(detail);
