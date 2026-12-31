@@ -111,6 +111,14 @@ export function buildJogreRoute(plan = JOGRE_PLAN): JogreRoute {
 const DROP_AHEAD = 155;
 /** The ticks from the login to the first click. */
 const TO_LINE_TICKS = 15;
+/** Files between the processes of an external run. A helper renews its stand file while it waits at its place. The process
+ * of the player writes the go file when all helpers stand, and then the clock of the drops starts. */
+const standFile = (account: string, load: number) => `.practice/fm-jogre-stand-${account.toLowerCase()}-${load}`;
+const goFile = (account: string) => `.practice/fm-jogre-go-${account.toLowerCase()}`;
+const STAND_RENEW_TICKS = 10, STAND_FRESH_MS = 15_000;
+/** The ticks that a helper stands ready for the player process: 20 minutes. */
+const STAND_TICKS = 3000;
+const fileTime = (f: string) => statSync(f, { throwIfNoEntry: false })?.mtimeMs ?? 0;
 /** An external helper writes this file when the player can log in. An older file is from another run, and the items of
  * load 0 go 300 ticks after their drop. */
 const readyMs = (load: number) => load === 0 ? 40_000 : 180_000;
@@ -184,10 +192,11 @@ async function layLoad(s: Session, load: JogreLoad, stop: () => boolean): Promis
     }
 }
 
-/** One helper: lays its load at its drop tick, then a second load from the bank. The clock starts when the player stands on the line. */
-export async function serveJogreLoad(s: Session, mainName: string, n: number, stop: () => boolean, onReady: () => void): Promise<void> {
+/** One helper: lays its load at its drop tick, then a second load from the bank. The clock starts when the player stands on the line.
+ * `go` says that the first items can go to the ground. They last 300 ticks, so the helper stands and waits for it. */
+export async function serveJogreLoad(s: Session, mainName: string, n: number, stop: () => boolean, onReady: () => void, go: () => boolean = () => true): Promise<void> {
     const loads = jogreLoads(), mine = [loads[n], loads[n + JOGRE_FM_HELPERS]].filter((l): l is JogreLoad => !!l);
-    const first = loads[0]!, begin = s.tick();
+    const first = loads[0]!, early = mine[0]!.dropTick < 0;
     let zero: number | undefined;
     const seen = () => {
         const p = (s.sdk.getState()?.nearbyPlayers ?? []).find(q => q.name.toLowerCase() === mainName.toLowerCase());
@@ -195,10 +204,12 @@ export async function serveJogreLoad(s: Session, mainName: string, n: number, st
         return zero !== undefined;
     };
     const until = async (ok: () => boolean) => { while (!ok() && !stop()) { seen(); await waitTicks(s, 1); } };
+    await goTo(s, early ? mine[0]!.tiles[0]! : JOGRE_WAIT_TILE, early ? 1 : 3, stop);
+    await until(go);
+    const begin = s.tick();
     let k = 0;
-    if (mine[0]!.dropTick < 0) {
+    if (early) {
         const l = mine[0]!;
-        await goTo(s, l.tiles[0]!, 1, stop);
         await until(() => s.tick() - begin >= l.dropTick - first.dropTick);
         await layLoad(s, l, stop);
         console.log(`NOTE load ${l.index} down at ${s.tick() - begin}`);
@@ -245,17 +256,29 @@ if (import.meta.main) {
         const [name, target] = pos;
         const load = Number(argv.find(a => a.startsWith('--load='))?.slice(7));
         if (!name || !target || !Number.isInteger(load)) throw Error('usage: firemaking-jogre.ts <helper> --supplier <account> --load=<n>');
+        mkdirSync('.practice', { recursive: true });
         rmSync(readyFile(target, load), { force: true });
-        const s = await openBot(name), t0 = s.tick();
-        const stop = () => existsSync(`.practice/stop-${name}`) || existsSync('.practice/stop-all') || s.tick() - t0 >= 2 * cap;
+        const s = await openBot(name);
+        let end = s.tick() + STAND_TICKS, stoodAt = 0, renewAt = 0, gone = false;
+        const stop = () => existsSync(`.practice/stop-${name}`) || existsSync('.practice/stop-all') || s.tick() >= end;
+        const go = () => {
+            if (gone) return true;
+            if (stoodAt === 0) {
+                stoodAt = Date.now();
+                console.log(`SUPPLIER_READY ${JSON.stringify({ helper: name, target, load })}`);
+            } else if (fileTime(goFile(target)) >= stoodAt) {
+                end = s.tick() + 2 * cap;
+                return gone = true;
+            }
+            if (s.tick() >= renewAt) { writeFileSync(standFile(target, load), ''); renewAt = s.tick() + STAND_RENEW_TICKS; }
+            return false;
+        };
         let ok = true, detail = `load ${load} laid`;
         try {
-            await serveJogreLoad(s, target, load, stop, () => {
-                mkdirSync('.practice', { recursive: true });
-                writeFileSync(readyFile(target, load), '');
-                console.log(`SUPPLIER_READY ${JSON.stringify({ helper: name, target, load })}`);
-            });
+            await serveJogreLoad(s, target, load, stop, () => writeFileSync(readyFile(target, load), ''), go);
+            if (!gone) { ok = false; detail = `load ${load} not laid: the player did not start`; }
         } catch (e) { ok = false; detail = String(e); }
+        rmSync(standFile(target, load), { force: true });
         await finish([s], ok && !stop(), detail);
         process.exit(ok ? 0 : 1);
     }
@@ -269,17 +292,22 @@ if (import.meta.main) {
         for (const h of names.flatMap(t => t.split(',')).filter(Boolean)) helpers.push(await openBot(h, { onStop: async () => { console.log(`WARN helper ${h} stopped`); } }));
         if (helpers.length < JOGRE_FM_HELPERS) await finish(helpers, false, `needs ${JOGRE_FM_HELPERS} helpers`);
         let left = helpers.length, go!: () => void;
-        const ready = new Promise<void>(res => { go = res; });
-        tail = Promise.all(helpers.map((h, n) => serveJogreLoad(h, account, n, () => stopFlag, () => { if (--left === 0) go(); })
-            .catch(e => { if (!stopFlag) console.log(`WARN helper ${n}: ${String(e)}`); if (--left === 0) go(); })));
+        const ready = new Promise<void>(res => { go = res; }), standing = new Set<number>();
+        tail = Promise.all(helpers.map((h, n) => serveJogreLoad(h, account, n, () => stopFlag, () => { if (--left === 0) go(); }, () => standing.add(n).size === helpers.length)
+            .catch(e => { standing.add(n); if (!stopFlag) console.log(`WARN helper ${n}: ${String(e)}`); if (--left === 0) go(); })));
         await ready;
     } else {
-        const files = Array.from({ length: JOGRE_FM_HELPERS }, (_, n) => readyFile(account, n));
-        const fresh = (f: string) => Date.now() - (statSync(f, { throwIfNoEntry: false })?.mtimeMs ?? 0) < readyMs(files.indexOf(f));
-        for (const end = Date.now() + readyMs(1); !files.every(fresh);) {
-            if (Date.now() > end) throw Error(`helpers not ready: ${files.filter(f => !fresh(f)).join(' ')}`);
-            await Bun.sleep(25);
-        }
+        const each = (f: (account: string, load: number) => string) => Array.from({ length: JOGRE_FM_HELPERS }, (_, n) => f(account, n));
+        const all = async (files: string[], ms: (load: number) => number) => {
+            const old = () => files.filter((f, n) => Date.now() - fileTime(f) >= ms(n));
+            for (const end = Date.now() + readyMs(1); old().length > 0; await Bun.sleep(25)) {
+                if (Date.now() > end) throw Error(`helpers not ready: ${old().join(' ')}`);
+            }
+        };
+        for (const f of each(readyFile)) rmSync(f, { force: true });
+        await all(each(standFile), () => STAND_FRESH_MS);
+        writeFileSync(goFile(account), '');
+        await all(each(readyFile), readyMs);
     }
     const main = await openBot(account, { onStop: async () => { stopFlag = true; } });
     const t0 = main.tick();
