@@ -1606,6 +1606,7 @@ export async function runSpecialistServe(args: readonly string[], env: Record<st
         // The kit has a ring of dueling, and the planner then compares its teleports too.
         await warmRoutePlans(trips, ['ring_of_dueling_8']);
     }
+    if (plan.name === 'runecraft' && parseSupplierRole(args, env) === 'runner') await warmRoutePlans([[BODY_RUINS, EDGEVILLE_BANK], [{ x: 3051, z: 3441, level: 0 }, EDGEVILLE_BANK], [EDGEVILLE_BANK, BODY_RUINS]]);
     const s = await openBot(holder);
     const stop = () => stopFile();
     try {

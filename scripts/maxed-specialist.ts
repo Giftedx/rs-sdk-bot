@@ -25,7 +25,7 @@ import { fastTradeExternalReceive, GLORY_IDS, parseExternalSuppliers, skillLevel
 import { rubTeleport, skipTutorialFast, dropTutorialJunk, walkWaypointsSafe } from './gathering-specialist-lib';
 import { holdAccount } from './held-legs';
 import { resolveInProcessStep } from './ironman-live-run/plan-row-live';
-import { depositEverything, sessionLeg } from './slayer-specialist';
+import { depositEverything, sessionLeg, warmSlayerTrips } from './slayer-specialist';
 import { MAXED_RINGS, maxedBars, maxedGems, maxedHerbs } from './maxed-stock';
 import { runFletch99 } from './measure/haggis-first-five';
 import { seaSlugAndFly } from './measure/haggis-stage4';
@@ -48,6 +48,10 @@ const OPENING: BankOpening = {
 };
 /** The bows of the duels, the ring to the Duel Arena and the glory back. */
 export const MAXED_DUEL_PACK = items([[841, 1], [857, 1], [861, 1], [884, 500], [892, 1500], [1731, 1], [2552, 1], [1712, 1]]);
+/** The long walks of the quest legs, whose first plan holds a tick for more than 0.2 s. */
+const LONG_WALKS = [[[3222, 3219], [3259, 3382]], [[3222, 3219], [2749, 3497, 1]], [[3222, 3219], [2694, 3461]], [[3222, 3219], [2617, 3308]], [[3222, 3219], [2607, 3209]],
+    [[3092, 3244], [2566, 3197]], [[3308, 3120], [2522, 3494]], [[2884, 3398], [2889, 3509, 1]], [[2884, 3398], [2617, 3308]], [[2931, 3536], [3095, 3469]], [[2442, 4429], [2511, 3494]]] as const;
+const tile = ([x, z, level = 0]: readonly [number, number, number?]) => ({ x, z, level });
 /** Magic 80 to 99 is 163 casts of Charge with 3 blood runes each. */
 const CHARGE_PACK = magePack.map(i => i.id === 565 ? { ...i, amount: 540 } : i);
 /** Only food goes into the Wilderness, so a death there costs the way back and nothing else. */
@@ -196,7 +200,8 @@ async function runLegs(account: string): Promise<void> {
     for (const key of ['CAP', 'TARGET']) delete process.env[key];
     const from = process.env.MAXED_FROM ?? MAXED_LEGS[0]!.name, until = process.env.MAXED_UNTIL ?? 'slayer';
     const done = readDone(account).slice(), held = holdAccount(account, { danger });
-    await warmRoutePlans();
+    await warmSlayerTrips();
+    for (const coins of [60_000, 1_000]) await warmRoutePlans(LONG_WALKS.map(([a, b]) => [tile(a), tile(b)] as const), [], coins);
     let total = 0;
     for (const leg of MAXED_LEGS.slice(MAXED_LEGS.findIndex(l => l.name === from)).filter(l => !done.includes(l.name))) {
         if (hasStopFile(account, ROOT)) return held.end(false, 'stop file');

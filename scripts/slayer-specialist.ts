@@ -183,6 +183,17 @@ export function childOf(leg: SlayerLeg, account: string): { args: string[]; env:
     }
 }
 
+/** Plans the walks to all camps before the login. */
+export async function warmSlayerTrips(): Promise<void> {
+    await warmRoutePlans();
+    // The camps of all tasks, from the altar of Lumbridge, from the door of Zanaris, from Chaeldar, from Camelot and from Turael.
+    const turael = { x: 2931, z: 3536, level: 0 }, starts = [WARM_HUBS[0]!, { x: 3201, z: 3169, level: 0 }, CHAELDAR_TILE, WARM_HUBS[2]!, turael];
+    await warmRoutePlans(starts.map(from => [from, turael] as const).slice(0, -1));
+    await warmRoutePlans([...Object.values(ALL_SLAYER_CAMPS), ...Object.values(STRONG_SLAYER_CAMPS)].flatMap(c => starts.map(from => [from, { x: c.x, z: c.z, level: c.level }] as const)));
+    // The fares of the ships and gliders that a small purse pays make other ways out of Turael's village.
+    for (const coins of [0, 100, 1_000, 5_000]) await warmRoutePlans(Object.values(ALL_SLAYER_CAMPS).map(c => [turael, { x: c.x, z: c.z, level: c.level }] as const), [], coins);
+}
+
 /** Plays the legs that the account still lacks on one login. */
 async function runLegs(account: string): Promise<void> {
     // A rehearsal names the holder among the tanks. The holder takes no duel.
@@ -191,13 +202,7 @@ async function runLegs(account: string): Promise<void> {
     // The melee leg gets its own settings back in childOf; the other legs keep their defaults.
     for (const key of [...Object.keys(SLAYER_MELEE_ENV), 'CAP']) delete process.env[key];
     const done = readDone(account).slice(), until = process.env.SLAYER_UNTIL ?? 'slayer', held = holdAccount(account);
-    await warmRoutePlans();
-    // The camps of all tasks, from the altar of Lumbridge, from the door of Zanaris, from Chaeldar, from Camelot and from Turael.
-    const turael = { x: 2931, z: 3536, level: 0 }, starts = [WARM_HUBS[0]!, { x: 3201, z: 3169, level: 0 }, CHAELDAR_TILE, WARM_HUBS[2]!, turael];
-    await warmRoutePlans(starts.map(from => [from, turael] as const).slice(0, -1));
-    await warmRoutePlans([...Object.values(ALL_SLAYER_CAMPS), ...Object.values(STRONG_SLAYER_CAMPS)].flatMap(c => starts.map(from => [from, { x: c.x, z: c.z, level: c.level }] as const)));
-    // The fares of the ships and gliders that a small purse pays make other ways out of Turael's village.
-    for (const coins of [0, 100, 1_000, 5_000]) await warmRoutePlans(Object.values(ALL_SLAYER_CAMPS).map(c => [turael, { x: c.x, z: c.z, level: c.level }] as const), [], coins);
+    await warmSlayerTrips();
     for (const leg of nextLegs(done)) {
         if (hasStopFile(account, ROOT)) return held.end(false, 'stop file');
         const { args, env } = childOf(leg, account);
