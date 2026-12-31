@@ -708,10 +708,13 @@ describe('a launch with several holders', () => {
     type Row = { item: string; count: number; itemId: number };
 
     /** Two rehearsed suppliers: the first brings the arrowtips, the second the headless arrows and four soul runes. */
-    function setup(change: { short?: number; magic?: number; runes?: number; rehearsed?: number } = {}): { script: string; argv: string[] } {
+    function setup(change: { short?: number; magic?: number; runes?: number; rehearsed?: number; grounded?: boolean } = {}): { script: string; argv: string[] } {
         const fx = setupWorkerTree(tempRoot, 'tipmyshaft');
         writeHiscoresFixture(tempRoot);
-        writeFullRehearsalFixture(tempRoot, { context: fx.context, requirements: fx.requirements });
+        // Items that lie on the ground are in no trade, so the receipt lists no supplies.
+        writeFullRehearsalFixture(tempRoot, change.grounded
+            ? { context: specialistContext('tipmyshaft', fx.source, fx.rehearsalMission, []), requirements: [] }
+            : { context: fx.context, requirements: fx.requirements });
         const parts = [fx.requirements.slice(0, 6), fx.requirements.slice(6)];
         const rows = (lines: readonly Row[]) => lines.map((r) => ({ id: r.itemId, count: r.count }));
         writeJsonRel(tempRoot, '.practice/hosted-rehearse/tipmyshaft.segment.json', {
@@ -737,11 +740,10 @@ describe('a launch with several holders', () => {
                 inventory: i === 1 ? [{ id: RUNES.id, count: change.runes ?? RUNES.count }] : [],
                 skills: [{ name: 'Magic', level: i === 1 ? (change.magic ?? 90) : 1 }],
             });
-            writeJsonRel(tempRoot, `.practice/specialist-launch/leg-${i}.json`, {
+            writeJsonRel(tempRoot, `.practice/specialist-launch/tipmyshaft/${name.toLowerCase()}/delivery.json`, {
                 ok: true, observed: true, server: 'rs-sdk-demo.fly.dev', from: 'Dipstick', to: name, at: NOW - 30_000, before: [], after: items, items,
             });
         }
-        writeJsonRel(tempRoot, '.practice/specialist-launch/tipmyshaft.delivery.json', { legs: ['leg-0.json', 'leg-1.json'] });
         const live = { side: 'local', server: 'rs-sdk-demo.fly.dev' };
         writeJsonRel(tempRoot, 'fleet/owners.json', { accounts: { TipsFirst: live, ArrowsNext: live, Dipstick: live } });
         writeJsonRel(tempRoot, 'swarm.json', { maxBots: 17, minFreeGB: 4, jobs: [] });
@@ -782,6 +784,17 @@ describe('a launch with several holders', () => {
         expect(() => launch(argv, () => ready('TipsFirst'))).toThrow(/^ArrowsNext printed no SUPPLIER_READY/);
         expect(swarmJobs().map((j) => [j.account, j.enabled])).toEqual([['TipsFirst', false], ['ArrowsNext', false]]);
         expect(existsSync(join(tempRoot, specialistTokenPath('tipmyshaft')))).toBe(false);
+    });
+
+    test('suppliers that lay their items on the ground leave no supply line, and their holders are still required and checked', () => {
+        const { argv } = setup({ grounded: true });
+        const alone = argv.filter((a) => a !== '--holder' && a !== 'TipsFirst, ArrowsNext');
+        expect(() => launch(alone)).toThrow(/had 2 suppliers: name one holder for each/);
+        const res = launch(argv, () => { ready('TipsFirst'); ready('ArrowsNext'); });
+        expect(res.stagingPath).toBeUndefined();
+        expect(swarmJobs().map((j) => j.account)).toEqual(['TipsFirst', 'ArrowsNext', 'tipmyshaft']);
+        const short = setup({ grounded: true, short: 1 });
+        expect(() => launch(short.argv)).toThrow(/holder ArrowsNext has 3599 of 3600 of item 53/);
     });
 
     test('evidence that changes while the holders start turns their jobs off again', () => {

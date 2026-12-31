@@ -19,6 +19,39 @@ export interface HolderPlan {
 const strings = (raw: unknown): Record<string, string> =>
     isPlainRecord(raw) ? Object.fromEntries(Object.entries(raw).filter((e): e is [string, string] => typeof e[1] === 'string')) : {};
 
+/** The rehearsed segment of an account, unless a caller names another file. */
+export const segmentPath = (root: string, account: string) => join(practiceRoot(root), 'hosted-rehearse', `${account}.segment.json`);
+
+function rehearsedSuppliers(path: string): Record<string, unknown>[] {
+    const raw = existsSync(path) ? (JSON.parse(readFileSync(path, 'utf8')) as unknown) : undefined;
+    return isPlainRecord(raw) && Array.isArray(raw.suppliers) ? raw.suppliers.filter(isPlainRecord) : [];
+}
+
+/** All items that a rehearsed supplier owned at its start, in its pack and its bank. */
+function partOf(supplier: Record<string, unknown>): Map<number, number> {
+    const save = isPlainRecord(supplier.save) ? supplier.save : {}, owned = new Map<number, number>();
+    for (const row of [...normalizeItemRows(save.inventory), ...normalizeItemRows(save.bank)]) owned.set(row.id, (owned.get(row.id) ?? 0) + row.count);
+    return owned;
+}
+
+/** The items of supplier `index` of `count`, for the staging of one holder (tools/stage-holder.ts). */
+export function rehearsedPart(path: string, index: number, count: number): { id: number; count: number }[] {
+    const suppliers = rehearsedSuppliers(path);
+    if (suppliers.length !== count) throw Error(`${path} has ${suppliers.length} suppliers, not ${count}`);
+    const part = [...partOf(suppliers[index] ?? {})].map(([id, n]) => ({ id, count: n }));
+    if (part.length === 0) throw Error(`supplier ${index} of ${path} owns nothing`);
+    return part;
+}
+
+/**
+ * Refuses a launch without helpers when the rehearsal had several suppliers. The receipt counts only traded items as
+ * supplies. Suppliers that lay their items on the ground leave that list empty, so it does not show what is missing.
+ */
+export function assertHoldersNamed(root: string, account: string): void {
+    const n = rehearsedSuppliers(segmentPath(root, account)).length;
+    if (n > 1) throw Error(`the rehearsal of ${account} had ${n} suppliers: name one holder for each with --holder <a,b,...>`);
+}
+
 /** One plan for each named holder. The first name takes the first rehearsed supplier, the second name the second one. */
 export function holderPlans(o: {
     readonly root: string;
@@ -28,17 +61,14 @@ export function holderPlans(o: {
     readonly requirements: readonly SupplyRequirement[];
     readonly runId: string;
 }): HolderPlan[] {
-    const path = join(practiceRoot(o.root), 'hosted-rehearse', `${o.account}.segment.json`);
-    const raw = existsSync(path) ? (JSON.parse(readFileSync(path, 'utf8')) as unknown) : undefined;
-    const suppliers = isPlainRecord(raw) && Array.isArray(raw.suppliers) ? raw.suppliers.filter(isPlainRecord) : [];
+    const suppliers = rehearsedSuppliers(segmentPath(o.root, o.account));
     if (suppliers.length !== o.holders.length) {
         throw Error(`the rehearsal of ${o.account} had ${suppliers.length} suppliers, and --holder names ${o.holders.length}`);
     }
     const lineOf = new Map(o.requirements.map((r) => [r.itemId, r.item]));
     const plans = suppliers.map((s, i): HolderPlan => {
         const name = o.holders[i]!, save = isPlainRecord(s.save) ? s.save : {};
-        const owned = new Map<number, number>();
-        for (const row of [...normalizeItemRows(save.inventory), ...normalizeItemRows(save.bank)]) owned.set(row.id, (owned.get(row.id) ?? 0) + row.count);
+        const owned = partOf(s);
         if (typeof s.script !== 'string' || !Array.isArray(s.args)) throw Error(`the rehearsed supplier ${i} of ${o.account} has no script or arguments`);
         return {
             name,

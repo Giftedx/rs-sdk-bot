@@ -23,7 +23,7 @@ import {
 import { capabilityRevision, releaseFiles, workerEntries } from '../packages/core/src/worker-release';
 import { FLEET } from '../scripts/fleet';
 import { isPlainRecord, toRepoRel, type ItemEntry, normalizeItemRows, sumItemId, loadHolderBankSnapshot, type CompanionJob, planLaunchCompanions } from '../scripts/specialist-companions';
-import { assertHolders, holderPlans, logMarks, waitForHolders, type HolderPlan } from '../scripts/specialist-holders';
+import { assertHolders, assertHoldersNamed, holderPlans, logMarks, waitForHolders, type HolderPlan } from '../scripts/specialist-holders';
 
 const HOUR_MS = 3_600_000;
 const REHEARSAL_MAX_AGE_MS = 7 * 86_400_000;
@@ -700,6 +700,7 @@ function allocateHolder(
         for (const p of [
             `.practice/specialist-launch/${account}/delivery.json`,
             `.practice/specialist-launch/${account}.delivery.json`,
+            `.practice/specialist-launch/${account}/${holder.toLowerCase()}/delivery.json`,
         ]) {
             if (existsSync(join(root, p))) candidateRelPaths.add(p);
         }
@@ -1044,6 +1045,7 @@ export function runSpecialistLaunch(
     });
 
     const holders = parsed.holder?.split(',') ?? [];
+    if (holders.length === 0 && !parsed.tanks) assertHoldersNamed(root, account);
     const parts = holders.length > 1
         ? holderPlans({ root, account, board: board.name, holders, requirements: rehearsal.requirements, runId })
         : undefined;

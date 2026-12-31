@@ -126,6 +126,7 @@ export function loadHolderBankSnapshot(
     }
     for (const rel of [
         `.practice/specialist-launch/${account}/bank.json`,
+        `.practice/specialist-launch/${account}/${holder.toLowerCase()}/bank.json`,
         `.practice/specialist-launch/${account}.bank.json`,
     ]) {
         const abs = join(root, rel);
