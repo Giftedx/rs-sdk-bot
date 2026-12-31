@@ -168,17 +168,27 @@ test('A pocket in the tick of the next blow counts only with the race', () => {
     expect([false, true].map(race => sleep.sleeps(1, end + SLEEP_TICKS, end + 1, race))).toEqual([false, true]);
 });
 
-test('The race is open only while the thief knows that a helper comes before him', () => {
+test('A pocket in the tick of a blow is safe with a helper who was seen before the thief', () => {
     const order = new PlayerOrder();
     order.struck(0, 5, true); order.struck(1, 5, false);
-    expect(order.open).toBe(false);
-    order.probed(true);
-    order.struck(1, 10, false); order.struck(0, 10, true);
-    // A blow of helper 1 with no word of helper 0 tells nothing.
-    order.struck(1, 15, true);
-    expect(order.open).toBe(true);
-    order.struck(0, 20, false); order.struck(1, 20, true);
-    expect(order.open).toBe(false);
-    order.probed(true); order.probed(false);
-    expect(order.open).toBe(false);
+    expect(order.safe([0, 1])).toBe(false);
+    // The word of the thief can come before that of the striker, or after it.
+    order.probed(10); order.struck(1, 10, true);
+    expect(order.safe([1])).toBe(true);
+    // Helper 0 comes before helper 1, so he comes before the thief too. Nobody knows that of helper 2.
+    expect(order.safe([0])).toBe(true);
+    expect(order.safe([2])).toBe(false);
+    // Helper 2 struck in place of the others, and the pocket failed: that says nothing about them.
+    order.struck(2, 15, true); order.lost(15);
+    expect(order.safe([0, 1])).toBe(true);
+    order.struck(1, 20, true); order.lost(20);
+    expect(order.safe([0, 1])).toBe(false);
+});
+
+test('A new order of the helpers makes the thief ask again', () => {
+    const order = new PlayerOrder();
+    order.struck(0, 5, true); order.struck(1, 5, false); order.probed(5);
+    expect(order.safe([0])).toBe(true);
+    order.struck(0, 10, false); order.struck(1, 10, true);
+    expect(order.safe([0, 1])).toBe(false);
 });

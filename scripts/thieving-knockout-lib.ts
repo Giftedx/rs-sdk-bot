@@ -177,29 +177,41 @@ const RACE_HITPOINTS = 8;
 /**
  * The order in which the server runs the players of a tick, as far as the crew sees it. The server makes a new random one each 100 to
  * 150 ticks (PlayerLoop.ts). All helpers strike in the tick in which a sleep ends, and the first of them wins. When one who lost against
- * another one wins against him, the order is new. The thief learns his own place from a Lure in the tick of a blow (`probed`).
+ * another one wins against him, the order is new. The thief learns his own place from a Lure or a talk in the tick of a blow (`probed`).
  */
 export class PlayerOrder {
     private readonly before = new Set<string>();
     private tick = -1;
     private first: number | undefined;
     private readonly late: number[] = [];
-    /** True when a helper comes before the thief, undefined when nobody knows. */
-    private last: boolean | undefined;
+    /** The helpers who come before the thief. */
+    private readonly ahead = new Set<number>();
+    /** The tick in which the thief found the thug asleep. */
+    private asleep = -1;
     /** Helper `i` struck in `tick`, or found that another one had struck before him. */
     struck(i: number, tick: number, won: boolean): void {
         if (tick !== this.tick) { this.tick = tick; this.first = undefined; this.late.length = 0; }
         if (won) this.first = i; else this.late.push(i);
         if (this.first === undefined) return;
         for (const l of this.late.splice(0)) {
-            if (this.before.has(`${l},${this.first}`)) { this.before.clear(); this.last = undefined; }
+            if (this.before.has(`${l},${this.first}`)) { this.before.clear(); this.ahead.clear(); }
             this.before.add(`${this.first},${l}`);
         }
+        if (this.asleep === tick) this.ahead.add(this.first);
     }
-    /** The thief found the thug asleep in the tick of a blow, or he came before all helpers. */
-    probed(asleep: boolean): void { this.last = asleep; }
-    /** True when a pocket in the tick of a blow is safe. */
-    get open(): boolean { return this.last === true; }
+    /** The thief found the thug asleep in the tick of a blow, so the one who struck in it comes before him. */
+    probed(tick: number): void {
+        this.asleep = tick;
+        if (this.tick === tick && this.first !== undefined) this.ahead.add(this.first);
+    }
+    /** The pocket in the tick of a blow failed. When another one struck in place of a helper who missed, what the thief knows stays true. */
+    lost(tick: number): void {
+        if (this.tick !== tick || this.first === undefined || this.ahead.has(this.first)) this.ahead.clear();
+    }
+    /** True when one of these helpers comes before the thief: a pocket in the tick of his blow is safe. */
+    safe(ready: readonly number[]): boolean {
+        return ready.some(i => this.ahead.has(i) || [...this.ahead].some(a => this.before.has(`${i},${a}`)));
+    }
 }
 
 /** KNOCKOUT_TRACE=1 prints the steps of the helpers and, for each tick, what the thief sees. */
@@ -378,9 +390,9 @@ export class KnockoutCrew {
         return !other || Object.keys(this.den.pocketLevel).length < 2 || n.combatLevel !== other.combatLevel;
     }
     note(text: string): void { if (TRACE && this.lines++ < TRACE_LINES) console.log(`KO ${text}`); }
-    /** True when the thief can take a pocket in the tick of the next blow: one thug, and at least two helpers beside him. */
+    /** True when the thief can take a pocket in the tick of the next blow: one thug, and beside him a helper who comes before the thief. */
     race(tick: number, inside: number): boolean {
-        return inside === 1 && this.order.open && [...this.ready.values()].filter(t => tick - t <= 1).length >= 2;
+        return inside === 1 && this.order.safe([...this.ready].filter(([, t]) => tick - t <= 1).map(([i]) => i));
     }
 
     /**
@@ -751,11 +763,11 @@ export function pickSleepers(s: Session, crew: KnockoutCrew, onPick: (tick: numb
         for (const m of (state.gameMessages ?? []).filter((x: any) => (x.observationId ?? 0) > lastMessage).sort((a: any, b: any) => a.observationId - b.observationId)) {
             lastMessage = m.observationId;
             if (/^you attempt to pick/i.test(m.text)) { last = t; crew.stats.picks++; onPick(t); }
-            else if (/i can't do that\. they're unconscious/i.test(m.text)) { if (asked === t) crew.order.probed(true); }
+            else if (/i can't (do that|talk to them)\. they're unconscious/i.test(m.text)) { if (asked === t) crew.order.probed(t); }
             else if (/i can't reach that/i.test(m.text)) { sent = -99; crew.note(`t=${t} thief: ${m.text}`); }
             else if (/been stunned|you fail to pick/i.test(m.text)) {
                 crew.stats.stuns++; crew.note(`t=${t} thief: ${m.text}`);
-                if (raced === last) { raced = -99; crew.order.probed(false); }
+                if (raced === last) { crew.order.lost(raced); raced = -99; }
             }
         }
         const me = { x: state.player.worldX, z: state.player.worldZ };
@@ -777,9 +789,9 @@ export function pickSleepers(s: Session, crew: KnockoutCrew, onPick: (tick: numb
         const move = planPocket(me, next, sleepers, room);
         if (!move) {
             idleAt = t;
-            // Nothing else to do in the tick of the next blow, so he asks for his place in the order. When he comes first, a talk opens, and the next click ends it.
-            const one = near.filter(n => inDen(crew.den, npcTile(n))), op = one[0]?.optionsWithIndex.find(o => /^lure$/i.test(o.text));
-            if (one.length === 1 && op && !slack && !crew.order.open && crew.sleep.until(one[0]!.index) === next && beside(npcTile(one[0]!), me)) {
+            // The bandits have no Lure for a thief who works for neither side. Nothing else to do in the tick of the next blow, so he asks for his place in the order. When he comes first, a talk opens, and the next click ends it.
+            const one = near.filter(n => inDen(crew.den, npcTile(n))), options = one[0]?.optionsWithIndex ?? [], op = options.find(o => /^lure$/i.test(o.text)) ?? options.find(o => /^talk-to$/i.test(o.text));
+            if (one.length === 1 && op && !slack && !race && crew.sleep.until(one[0]!.index) === next && beside(npcTile(one[0]!), me)) {
                 asked = next;
                 void s.direct({ type: 'interactNpc', npcIndex: one[0]!.index, optionIndex: op.opIndex, reason: 'SDK' });
             }
