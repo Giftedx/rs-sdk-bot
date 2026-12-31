@@ -804,7 +804,7 @@ export function loadIronmanSeeds(mode: Mode, path = IRONMAN_SEEDS_FILE): string[
 }
 
 /** New runs that play the stored order of an older run. An entry of the account's own wins. */
-export const IRONMAN_ORDER_OF: Readonly<Record<string, string>> = { HaggisBTW: 'HaggisAgain', HaggisNew: 'HaggisAgain', WeeHaggis: 'HardRockCafe', HaggisLuck: 'NextSafe', HaggisUnluck: 'NextSafe', HaggisIronSm: 'SmithOnly', HaggisIronPr: 'PrayOnly', HaggisIronSl: 'SlayOnly', HaggisIronRc: 'RuneOnly', HaggisIronCk: 'CookOnly', HaggisIronFi: 'FishOnly', HaggisIronAt: 'AttackOnly', HaggisSneak: 'SneakOnly' };
+export const IRONMAN_ORDER_OF: Readonly<Record<string, string>> = { HaggisBTW: 'HaggisAgain', HaggisNew: 'HaggisAgain', WeeHaggis: 'HardRockCafe', HaggisLuck: 'NextSafe', HaggisUnluck: 'NextSafe', HaggisIronSm: 'SmithOnly', HaggisIronPr: 'PrayOnly', HaggisIronSl: 'SlayOnly', HaggisIronRc: 'RuneOnly', HaggisIronCk: 'CookOnly', HaggisIronFi: 'FishOnly', HaggisIronAt: 'AttackOnly', HaggisSneak: 'SneakOnly', HaggisIronDf: 'DefenceOnly' };
 
 /** The name in the seeds file whose order and cuts `account` plays. Its practice proof in ready-rows.json has this name too. */
 export function ironmanOrderName(account: string, path = IRONMAN_SEEDS_FILE): string {
@@ -1808,6 +1808,14 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
     // An account for the Thieving board alone: one script from the tutorial to Thieving 99 (extra:iron-thief-route).
     'thieving-board': { rows: {
         'thieve-knights': ({ minLevel: _levels, calibration: _calibration, strict: _strict, setupTicks: _setup, ...row }) => ({ ...row, requires: [], coins: { ...row.coins!, cost: 0 }, train: { ...row.train!, xpPerTick: { ...row.train!.xpPerTick, floor: 460, realistic: 420 } } }),
+    } },
+    // An account for the Defence board alone: Attack and Strength from Waterfall Quest, then the rock crabs north of Rellekka to
+    // level 99 (scripts/iron-crabs.ts).
+    'defence-board': { rows: {
+        waterfall: ({ coins: _, minLevel: _levels, ...row }) => ({ ...row, xp: { ...row.xp, defence: 1_000_000 } }),
+        'merlins-crystal': ({ coins: _, minLevel: _levels, ...row }) => row,
+        'holy-grail': ({ coins: _, minLevel: _levels, ...row }) => row,
+        'pray-finish': row => ({ ...row, requires: ['holy-grail'] }),
     } },
     // An account for the Prayer board alone: The Restless Ghost, Waterfall Quest, Merlin's Crystal and Holy Grail pay for their
     // own kit, and the bone yard gives the rest (extra:solo-prayer-yard).
