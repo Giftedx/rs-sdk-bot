@@ -898,10 +898,15 @@ export const SLAYER_SPECIALIST_KIT: readonly KitSpecItem[] = SLAYER_KIT_GIVE.map
     id, name: STATIC_KIT_ITEM_NAMES[id] ?? catalogItemsById().get(id)?.name ?? `Item ${id}`, count, stackable: STACKABLE_IDS.has(id),
 }));
 
-/** Both kits of a Slayer run: one holder gives the opening kit at Lumbridge, then the kit `slayer` beside the Duel Arena chest. */
+/** The holder of a Slayer run pays this at the gate of Al Kharid, between its bank and the Duel Arena. */
+const SLAYER_HOLDER_TOLL = 10;
+/** What the player gets from both kits of a Slayer run: one holder gives the opening kit at Lumbridge, then the kit `slayer`
+ *  beside the Duel Arena chest. The holder takes the coins of the toll from its bank too (resolveSupplierKitPlan). */
 export const SLAYER_RUN_KIT: readonly KitSpecItem[] = [
     ...SLAYER_MELEE_KIT.filter(a => !SLAYER_SPECIALIST_KIT.some(b => b.id === a.id)),
-    ...SLAYER_SPECIALIST_KIT.map(b => ({ ...b, count: b.count + (SLAYER_MELEE_KIT.find(a => a.id === b.id)?.count ?? 0) })),
+    ...SLAYER_SPECIALIST_KIT.map(b => ({
+        ...b, count: b.count + (SLAYER_MELEE_KIT.find(a => a.id === b.id)?.count ?? 0) - (b.id === 995 ? SLAYER_HOLDER_TOLL : 0),
+    })),
 ];
 
 const maxedSpec = ({ id, certId, count, name }: MaxedKitRow): KitSpecItem => ({ id, name, count, stackable: STACKABLE_IDS.has(id) || (certId === undefined && count > 1) });
