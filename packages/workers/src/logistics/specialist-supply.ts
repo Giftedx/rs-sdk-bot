@@ -25,7 +25,6 @@ export const BODY_RUINS = { x: 3050, z: 3442, level: 0 } as const;
 export const BODY_ALTAR_STAND = { x: 2523, z: 4833, level: 0 } as const;
 export const VARROCK_WEST_BANK = { x: 3185, z: 3436, level: 0 } as const;
 export const VARROCK_WEST_ANVIL = { x: 3188, z: 3426, level: 0 } as const;
-export const HERBLORE_BANK_HELPER_SPOT = { x: 3094, z: 3492, level: 0 } as const;
 export const LUMBRIDGE_SAFE_SPOT = { x: 3222, z: 3222, level: 0 } as const;
 export const GATHERING_HELPER_SPAWN = { x: 3223, z: 3222, level: 0 } as const;
 
@@ -571,26 +570,28 @@ export const CRAFTING_SPECIALIST_KIT: readonly KitSpecItem[] = [
     { id: SPECIALIST_ITEM_IDS.uncut_dragonstone, name: 'Uncut dragonstone', count: 277, stackable: false },
 ];
 
-const HERBLORE_STARTER_GIVE = [
+/** The pack that a new account gets when it skips the tutorial, less the bread. A supplier takes it in the trade, so a full kit fits. */
+export const TUTORIAL_PACK_IDS: readonly number[] = [1351, 590, 303, 315, 1925, 1931, 1265, 1205, 1277, 1171, 841, 882, 556, 558, 555, 557, 559];
+
+const HERBLORE_UNNOTED_GIVE = [
     { id: SPECIALIST_ITEM_IDS.necklace_of_minigames_8, count: 1 },
     { id: SPECIALIST_ITEM_IDS.raw_beef, count: 1 },
     { id: SPECIALIST_ITEM_IDS.raw_rat_meat, count: 1 },
     { id: SPECIALIST_ITEM_IDS.raw_bear_meat, count: 1 },
     { id: SPECIALIST_ITEM_IDS.raw_chicken, count: 1 },
     { id: SPECIALIST_ITEM_IDS.amulet_of_glory_4, count: 1 },
+    { id: SPECIALIST_ITEM_IDS.harralandervial, count: 7 },
+    { id: SPECIALIST_ITEM_IDS.chocolate_dust, count: 7 },
+    { id: 1891, count: 2 },
 ] as const;
 
 const HERBLORE_NOTED_SUPPLIES = [
-    { id: SPECIALIST_ITEM_IDS.harralandervial, certId: 98, count: 10 },
-    { id: SPECIALIST_ITEM_IDS.chocolate_dust, certId: 1976, count: 10 },
-    { id: SPECIALIST_ITEM_IDS.iritvial, certId: 102, count: 10 },
-    { id: SPECIALIST_ITEM_IDS.eye_of_newt, certId: 222, count: 10 },
-    { id: SPECIALIST_ITEM_IDS.kwuarmvial, certId: 106, count: 30 },
-    { id: SPECIALIST_ITEM_IDS.limpwurt_root, certId: 226, count: 10 },
-    { id: SPECIALIST_ITEM_IDS.dragon_scale_dust, certId: 242, count: 50 },
-    { id: SPECIALIST_ITEM_IDS.lantadymevial, certId: 2484, count: 30 },
-    { id: SPECIALIST_ITEM_IDS.torstolvial, certId: 112, count: 170 },
-    { id: SPECIALIST_ITEM_IDS.jangerberries, certId: 248, count: 170 },
+    { id: SPECIALIST_ITEM_IDS.harralandervial, certId: 98, count: 55 },
+    { id: SPECIALIST_ITEM_IDS.chocolate_dust, certId: 1976, count: 55 },
+    { id: 107, certId: 108, count: 12 },
+    { id: 239, certId: 240, count: 12 },
+    { id: 109, certId: 110, count: 210 },
+    { id: 245, certId: 246, count: 210 },
 ] as const;
 
 // Exact names from knowledge/items.json for static specialist kits, avoiding eager 734 KB JSON parse at import time.
@@ -598,10 +599,14 @@ const STATIC_KIT_ITEM_NAMES: Readonly<Record<number, string>> = {
     97: 'Unfinished potion',
     101: 'Unfinished potion',
     105: 'Unfinished potion',
+    107: 'Unfinished potion',
+    109: 'Unfinished potion',
     111: 'Unfinished potion',
     221: 'Eye of newt',
     225: 'Limpwurt root',
+    239: 'White berries',
     241: 'Dragon scale dust',
+    245: 'Wine of zamorak',
     247: 'Jangerberries',
     536: 'Dragon bones',
     555: 'Water rune',
@@ -620,6 +625,7 @@ const STATIC_KIT_ITEM_NAMES: Readonly<Record<number, string>> = {
     1643: 'Diamond ring',
     1712: 'Amulet of glory(4)',
     1727: 'Amulet of magic',
+    1891: 'Cake',
     1975: 'Chocolate dust',
     2132: 'Raw beef',
     2134: 'Raw rat meat',
@@ -639,7 +645,7 @@ function itemCatalogName(id: number): string | undefined {
 
 export const HERBLORE_SPECIALIST_KIT: readonly KitSpecItem[] = (() => {
     const counts = new Map<number, number>();
-    for (const item of HERBLORE_STARTER_GIVE) counts.set(item.id, (counts.get(item.id) ?? 0) + item.count);
+    for (const item of HERBLORE_UNNOTED_GIVE) counts.set(item.id, (counts.get(item.id) ?? 0) + item.count);
     for (const item of HERBLORE_NOTED_SUPPLIES) counts.set(item.id, (counts.get(item.id) ?? 0) + item.count);
     return [...counts.entries()].map(([id, count]) => ({
         id,
@@ -916,10 +922,12 @@ export function resolveSupplierKitPlan(kitName: string | undefined = process.env
     if (raw === 'herblore') {
         return {
             name: 'herblore',
-            legs: [
-                { kit: HERBLORE_STARTER_GIVE.map(g => invSpec(g.id, g.count)), handoff: LUMBRIDGE_HANDOFF, bank: DEFAULT_STAGE_BANK },
-                { kit: HERBLORE_NOTED_SUPPLIES.map(g => invSpec(g.certId, g.count)), handoff: HERBLORE_BANK_HELPER_SPOT, bank: EDGEVILLE_BANK, noted: true },
-            ],
+            legs: [{
+                kit: [...HERBLORE_UNNOTED_GIVE.map(g => invSpec(g.id, g.count)), ...HERBLORE_NOTED_SUPPLIES.map(g => invSpec(g.certId, g.count))],
+                handoff: LUMBRIDGE_HANDOFF,
+                bank: DEFAULT_STAGE_BANK,
+                noted: false,
+            }],
             combined: SPECIALIST_KITS.herblore,
         };
     }
@@ -1584,23 +1592,11 @@ export async function runSpecialistServe(args: readonly string[], env: Record<st
                 allDone = ok;
             }
         } else if (kitName === 'herblore') {
-            const starterBatch = HERBLORE_STARTER_GIVE.map(g => invSpec(g.id, g.count));
-            const notedBatch = HERBLORE_NOTED_SUPPLIES.map(g => invSpec(g.certId, g.count));
-            if (parsed.batchIndex !== undefined && parsed.batchIndex > 1) throw Error(`herblore --batch=${parsed.batchIndex} out of range (0..1)`);
-            let ok = true;
-            if (parsed.batchIndex === undefined || parsed.batchIndex === 0) {
-                if (!hasExactKit(s.sdk.getInventory(), starterBatch)) await withdrawExactKit(s, starterBatch, bankTile, stop);
-                await moveGroundTo(s, LUMBRIDGE_HANDOFF, 2, stop);
-                emitReady();
-                ok = (await serveFastBatch(s, specialist, starterBatch, t0, CAP, stop)) === 'ok';
-            }
-            if (ok && (parsed.batchIndex === undefined || parsed.batchIndex === 1)) {
-                if (!hasExactKit(s.sdk.getInventory(), notedBatch)) await withdrawExactKit(s, notedBatch, EDGEVILLE_BANK, stop, true);
-                await moveGroundTo(s, HERBLORE_BANK_HELPER_SPOT, 2, stop);
-                emitReady();
-                ok = (await serveFastBatch(s, specialist, notedBatch, t0, CAP, stop)) === 'ok';
-            }
-            allDone = ok;
+            const batch = activePlan.legs[0]!.kit;
+            if (!hasExactKit(s.sdk.getInventory(), batch)) await withdrawExactKit(s, batch, bankTile, stop, false);
+            await moveGroundTo(s, LUMBRIDGE_HANDOFF, 2, stop);
+            emitReady();
+            allDone = (await serveFastBatch(s, specialist, batch, t0, CAP, stop, { primeOnArrival: true, allowedReturnIds: TUTORIAL_PACK_IDS })) === 'ok';
         } else if (kitName === 'crafting-cw') {
             const earlyUnnotedBatch = [
                 invSpec(2552, 1),

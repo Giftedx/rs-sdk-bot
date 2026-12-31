@@ -1,12 +1,12 @@
-// Fresh-account 1-to-99 Herblore specialist via Games necklace Druidic Ritual (+6,250 XP) and Edgeville 4-tick 13-potion bank cycles.
+// Fresh-account 1-to-99 Herblore specialist: one trade at Lumbridge, Druidic Ritual (+6,250 XP), then energy, super defence and ranging potions at the Edgeville bank.
 import { ownTileWalk } from '../packages/core/src/bank-trip';
 import type { Session } from '../packages/core/src/inprocess';
 import { sessionWalker, walkPath, type PathDeps } from '../packages/core/src/walk';
+import { TUTORIAL_PACK_IDS } from '../packages/workers/src/logistics/specialist-supply';
 import { ClientProt } from '../vendor/rs-sdk/server/webclient/src/io/ClientProt';
 import {
  assertCatalogItems,
  countItem,
- dropItemsFast,
  fastTradeExternalReceive,
  findLocBy,
  findNpcBy,
@@ -35,9 +35,10 @@ import {
 
 export const KAQEMEEX_SPOT = { x: 2925, z: 3486, level: 0 } as const;
 export const HERBLORE_BANK_SPOT = { x: 3094, z: 3491, level: 0 } as const;
-export const HERBLORE_BANK_HELPER_SPOT = { x: 3094, z: 3492, level: 0 } as const;
 
 const GLORY_SET = new Set<number>(GLORY_IDS);
+const CAKE_IDS = [1891, 1893, 1895] as const;
+const FOOD_IDS: ReadonlySet<number> = new Set<number>([...CAKE_IDS, 2309, 315]);
 
 export interface HerbloreNotedSupply {
  readonly id: number;
@@ -45,40 +46,54 @@ export interface HerbloreNotedSupply {
  readonly count: number;
 }
 
-export const HERBLORE_NOTED_SUPPLIES: readonly HerbloreNotedSupply[] = [
- { id: ITEM_IDS.harralandervial, certId: 98, count: 10 },
- { id: ITEM_IDS.chocolate_dust, certId: 1976, count: 10 },
- { id: ITEM_IDS.iritvial, certId: 102, count: 10 },
- { id: ITEM_IDS.eye_of_newt, certId: 222, count: 10 },
- { id: ITEM_IDS.kwuarmvial, certId: 106, count: 30 },
- { id: ITEM_IDS.limpwurt_root, certId: 226, count: 10 },
- { id: ITEM_IDS.dragon_scale_dust, certId: 242, count: 50 },
- { id: ITEM_IDS.lantadymevial, certId: 2484, count: 30 },
- { id: ITEM_IDS.torstolvial, certId: 112, count: 170 },
- { id: ITEM_IDS.jangerberries, certId: 248, count: 170 },
+export interface HerblorePotionKind {
+ readonly unf: number;
+ readonly sec: number;
+ readonly xp: number;
+ readonly level: number;
+ /** Pairs of this potion in the kit, notes and carried pairs together. */
+ readonly count: number;
+}
+
+// Potions in the order of the run. The kit has no torstol and no kwuarm, which the market does not sell.
+export const HERBLORE_POTIONS: readonly HerblorePotionKind[] = [
+ { unf: ITEM_IDS.harralandervial, sec: ITEM_IDS.chocolate_dust, xp: 1687.5, level: 26, count: 62 },
+ { unf: ITEM_IDS.cadantinevial, sec: ITEM_IDS.white_berries, xp: 3750, level: 66, count: 12 },
+ // 208 pairs reach level 99. The other 2 are spare.
+ { unf: ITEM_IDS.dwarfweedvial, sec: ITEM_IDS.wine_of_zamorak, xp: 4062.5, level: 72, count: 210 },
 ];
 
-// Live-affordable drop-herbs route (Chaos Druids / Sinister keys: Kwuarm + Cadantine + Dwarf weed, zero Torstol/Lantadyme/Dragon scale dust).
-export const HERBLORE_DROP_NOTED_SUPPLIES: readonly HerbloreNotedSupply[] = [
- { id: ITEM_IDS.harralandervial, certId: 98, count: 13 },
- { id: ITEM_IDS.chocolate_dust, certId: 1976, count: 13 },
- { id: ITEM_IDS.iritvial, certId: 102, count: 13 },
- { id: ITEM_IDS.eye_of_newt, certId: 222, count: 13 },
- { id: ITEM_IDS.kwuarmvial, certId: 106, count: 13 },
- { id: ITEM_IDS.limpwurt_root, certId: 226, count: 13 },
- { id: ITEM_IDS.cadantinevial, certId: 108, count: 14 },
- { id: ITEM_IDS.white_berries, certId: 240, count: 14 },
- { id: ITEM_IDS.dwarfweedvial, certId: 110, count: 208 },
- { id: ITEM_IDS.wine_of_zamorak, certId: 246, count: 208 },
-];
+/** Energy potion pairs that the player carries through the quest and mixes on the way to the bank. */
+export const HERBLORE_CARRIED_PAIRS = 7;
+
+export interface HerbloreTrip {
+ /** Pairs to withdraw. */
+ readonly load: number;
+ /** Potions to mix before the next bank click. */
+ readonly brew: number;
+}
+
+// Each potion that raises a level puts a message in the engine queue. The queue closes one message per tick, and the
+// booth stays shut while a message waits. The XP is fixed, so the ticks of the level-ups are known. This table is the
+// fastest split of the 275 pairs into trips: no trip ends on a potion that raises a level, if that costs less.
+export const HERBLORE_TRIPS: readonly HerbloreTrip[] = (
+ [
+  [12, 10], [10, 11], [10, 10], [10, 10], [13, 12], [12, 14], [13, 11], [10, 11], [10, 11], [14, 14], [14, 14], [14, 14],
+  [14, 13], [10, 10], [10, 10], [10, 10], [10, 10], [13, 14], [14, 14], [14, 14], [14, 14], [14, 13], [10, 11],
+ ] as const
+).map(([load, brew]) => ({ load, brew }));
+
+export const HERBLORE_NOTED_SUPPLIES: readonly HerbloreNotedSupply[] = HERBLORE_POTIONS.flatMap((p, i) => {
+ const count = p.count - (i === 0 ? HERBLORE_CARRIED_PAIRS : 0);
+ return [p.unf, p.sec].map(id => ({ id, certId: id + 1, count }));
+});
 
 export interface HerbloreBatchPlan {
  give: readonly { id: number; count: number }[];
  returnIds: readonly number[];
 }
 
-export const HERBLORE_STARTER_BATCH: HerbloreBatchPlan = {
- // Starter kit traded at Lumbridge for Games necklace -> Druidic Ritual (+6,250 XP) and Glory -> Edgeville Bank.
+export const HERBLORE_KIT_BATCH: HerbloreBatchPlan = {
  give: [
   { id: ITEM_IDS.necklace_of_minigames_8, count: 1 },
   { id: ITEM_IDS.raw_beef, count: 1 },
@@ -86,39 +101,37 @@ export const HERBLORE_STARTER_BATCH: HerbloreBatchPlan = {
   { id: ITEM_IDS.raw_bear_meat, count: 1 },
   { id: ITEM_IDS.raw_chicken, count: 1 },
   { id: ITEM_IDS.amulet_of_glory_4, count: 1 },
+  { id: HERBLORE_POTIONS[0]!.unf, count: HERBLORE_CARRIED_PAIRS },
+  { id: HERBLORE_POTIONS[0]!.sec, count: HERBLORE_CARRIED_PAIRS },
+  // Three bites each: the skeletons and the suit of armour at the cauldron hit a player with 10 Hitpoints.
+  { id: CAKE_IDS[0], count: 2 },
+  ...HERBLORE_NOTED_SUPPLIES.map(s => ({ id: s.certId, count: s.count })),
  ],
- returnIds: [],
+ // The supplier takes the tutorial pack, so the kit fits.
+ returnIds: TUTORIAL_PACK_IDS,
 };
 
-export const HERBLORE_NOTED_BATCH: HerbloreBatchPlan = {
- give: HERBLORE_NOTED_SUPPLIES.map(s => ({ id: s.certId, count: s.count })),
- returnIds: [],
-};
-
-export const HERBLORE_DROP_NOTED_BATCH: HerbloreBatchPlan = {
- give: HERBLORE_DROP_NOTED_SUPPLIES.map(s => ({ id: s.certId, count: s.count })),
- returnIds: [],
-};
-
-export const HERBLORE_ALL_BATCHES: readonly HerbloreBatchPlan[] = [HERBLORE_STARTER_BATCH, HERBLORE_NOTED_BATCH];
-
-export const HERBLORE_DROP_ALL_BATCHES: readonly HerbloreBatchPlan[] = [HERBLORE_STARTER_BATCH, HERBLORE_DROP_NOTED_BATCH];
-
-export const HERBLORE_SUPPLY_BILL: readonly SupplyEntry[] = aggregateHerbloreSupply(HERBLORE_NOTED_SUPPLIES);
-
-export const HERBLORE_DROP_SUPPLY_BILL: readonly SupplyEntry[] = aggregateHerbloreSupply(HERBLORE_DROP_NOTED_SUPPLIES);
-
-function aggregateHerbloreSupply(supplies: readonly HerbloreNotedSupply[] = HERBLORE_NOTED_SUPPLIES): SupplyEntry[] {
+export const HERBLORE_SUPPLY_BILL: readonly SupplyEntry[] = (() => {
  const counts = new Map<number, number>();
- for (const item of HERBLORE_STARTER_BATCH.give) counts.set(item.id, (counts.get(item.id) ?? 0) + item.count);
- for (const item of supplies) counts.set(item.id, (counts.get(item.id) ?? 0) + item.count);
+ const baseOf = new Map(HERBLORE_NOTED_SUPPLIES.map(s => [s.certId, s.id]));
+ for (const item of HERBLORE_KIT_BATCH.give) {
+  const id = baseOf.get(item.id) ?? item.id;
+  counts.set(id, (counts.get(id) ?? 0) + item.count);
+ }
  const catalog = loadItemCatalog();
  return [...counts.entries()].map(([itemId, count]) => ({
   itemId,
   item: catalog.get(itemId)?.name ?? `Item ${itemId}`,
   count,
  }));
-}
+})();
+
+/** What the player keeps after the quest. */
+const AFTER_QUEST_IDS: ReadonlySet<number> = new Set<number>([
+ ...GLORY_IDS,
+ ...HERBLORE_POTIONS.flatMap(p => [p.unf, p.sec]),
+ ...HERBLORE_NOTED_SUPPLIES.map(s => s.certId),
+]);
 
 async function eatIfHurt(spec: Session, guard?: { lastTick: number }): Promise<void> {
  if ((spec.sdk.getSkill('Hitpoints')?.level ?? 10) > 6) return;
@@ -127,7 +140,7 @@ async function eatIfHurt(spec: Session, guard?: { lastTick: number }): Promise<v
   if (guard.lastTick === now) return;
   guard.lastTick = now;
  }
- const food = spec.sdk.getInventory().find(i => i.id === ITEM_IDS.shark || i.id === 2309 || i.id === 315);
+ const food = spec.sdk.getInventory().find(i => FOOD_IDS.has(i.id));
  if (food) await spec.direct({ type: 'useInventoryItem', slot: food.slot, optionIndex: 1, reason: 'SDK' });
 }
 
@@ -358,6 +371,7 @@ async function rubChainedTeleport(
  arrived: () => boolean,
  deadline: number,
  immediateChoice = false,
+ beforeRub?: () => Promise<void>,
 ): Promise<void> {
  let lastRubTick = -10;
  while (spec.tick() < deadline) {
@@ -372,6 +386,7 @@ async function rubChainedTeleport(
    const age = spec.tick() - lastRubTick;
    if (item && age >= 4) {
     lastRubTick = spec.tick();
+    await beforeRub?.();
     await spec.direct({ type: 'useInventoryItem', slot: item.slot, optionIndex: 4, reason: 'SDK' });
     if (immediateChoice) {
      await spec.direct({ type: 'clickComponent', componentId, reason: 'SDK' });
@@ -584,10 +599,10 @@ async function completeDruidicRitual(spec: Session, start: number, deadline: num
  const tSan2 = spec.tick() - start;
 
  await climbLoc(spec, 1740, 2898, 3428, /climb-down/i, () => (playerPos(spec)?.level ?? 1) === 0, deadline);
- // Drop tutorial junk, sharks, and spent necklace (keeping Glory) while running back to Kaqemeex.
+ // Drop the spent necklace and the food while running back to Kaqemeex.
  const offDrop = spec.onTick(() => {
   if (spec.sdk.getState()?.dialog?.isOpen) return;
-  const slots = spec.sdk.getInventory().filter(i => !GLORY_SET.has(i.id)).slice(0, 4).map(i => i.slot);
+  const slots = spec.sdk.getInventory().filter(i => !AFTER_QUEST_IDS.has(i.id)).slice(0, 4).map(i => i.slot);
   for (const slot of slots) void spec.direct({ type: 'dropItem', slot, reason: 'SDK' });
  });
  try {
@@ -598,7 +613,7 @@ async function completeDruidicRitual(spec: Session, start: number, deadline: num
    1,
    deadline,
    () =>
-    spec.sdk.getInventory().every(i => GLORY_SET.has(i.id)) &&
+    spec.sdk.getInventory().every(i => AFTER_QUEST_IDS.has(i.id)) &&
     !!findNpcBy(spec, n => /^kaqemeex$/i.test(n.name) && n.distance <= 15),
    walker,
   );
@@ -622,8 +637,36 @@ async function completeDruidicRitual(spec: Session, start: number, deadline: num
  }
 }
 
-async function teleportEdgevilleAndDropGlory(spec: Session, deadline: number): Promise<void> {
- // Amulet of glory has no p_delay before p_choice5_header; send rub + Edgeville (2494) in one tick.
+interface PackItem {
+ readonly id: number;
+ readonly slot: number;
+ readonly count: number;
+}
+
+/** The pairs in the pack, the lowest potion first. */
+export function heldPairs(inv: readonly PackItem[]): { unf: number; sec: number }[] {
+ return HERBLORE_POTIONS.flatMap(p => {
+  const unfs = inv.filter(i => i.id === p.unf);
+  const secs = inv.filter(i => i.id === p.sec);
+  return unfs.slice(0, secs.length).map((u, k) => ({ unf: u.slot, sec: secs[k]!.slot }));
+ });
+}
+
+async function mixPairs(spec: Session, pairs: readonly { unf: number; sec: number }[]): Promise<void> {
+ await Promise.all(pairs.map(p => spec.direct({ type: 'useItemOnItem', sourceSlot: p.unf, targetSlot: p.sec, reason: 'SDK' })));
+}
+
+async function clickBankBooth(spec: Session): Promise<boolean> {
+ const booth = findLocBy(spec, l => /bank booth/i.test(l.name) && !!l.optionsWithIndex?.some(o => /use-quickly/i.test(o.text)));
+ if (!booth) return false;
+ const op = booth.optionsWithIndex?.find(o => /use-quickly/i.test(o.text))?.opIndex ?? 2;
+ await spec.direct({ type: 'interactLoc', x: booth.x, z: booth.z, locId: booth.id, optionIndex: op, reason: 'SDK' });
+ return true;
+}
+
+/** Teleports to Edgeville and opens the bank. The carried pairs are mixed on the way, so their level-up messages close during the walk. */
+async function teleportToBank(spec: Session, deadline: number): Promise<void> {
+ // Amulet of glory has no p_delay before p_choice5_header: 3 potions, the rub and Edgeville (2494) go in one tick.
  await rubChainedTeleport(
   spec,
   GLORY_IDS,
@@ -635,385 +678,295 @@ async function teleportEdgevilleAndDropGlory(spec: Session, deadline: number): P
   },
   deadline,
   true,
+  () => mixPairs(spec, heldPairs(spec.sdk.getInventory()).slice(0, 3)),
  );
- let gloryDropped = false;
- while (spec.tick() < deadline) {
-  const p = playerPos(spec);
-  if (p && nearTile(spec, HERBLORE_BANK_SPOT.x, HERBLORE_BANK_SPOT.z, 0, 0)) return;
-  const acts: Promise<unknown>[] = [
-   spec.direct({ type: 'walkTo', x: HERBLORE_BANK_SPOT.x, z: HERBLORE_BANK_SPOT.z, running: true, reason: 'SDK' }),
-  ];
-  if (!gloryDropped) {
-   const glory = spec.sdk.getInventory().find(i => GLORY_SET.has(i.id));
-   if (glory) {
-    gloryDropped = true;
-    acts.push(spec.direct({ type: 'dropItem', slot: glory.slot, reason: 'SDK' }));
-   }
-  }
-  await Promise.all(acts);
-  await waitTicks(spec, 1);
- }
-}
-
-async function openEdgevilleBank(spec: Session, deadline: number): Promise<void> {
  while (spec.tick() < deadline) {
   const st = spec.sdk.getState();
   if (st?.bank?.isOpen) return;
-  const booth = findLocBy(spec, l => /bank booth/i.test(l.name) && !!l.optionsWithIndex?.some(o => /use-quickly/i.test(o.text)));
-  const op = booth?.optionsWithIndex?.find(o => /use-quickly/i.test(o.text))?.opIndex ?? 2;
-  if (booth) {
-   await spec.direct({ type: 'interactLoc', x: booth.x, z: booth.z, locId: booth.id, optionIndex: op, reason: 'SDK' });
-  } else if (st?.dialog?.isOpen || st?.interface?.isOpen) {
-   await spec.direct({ type: 'closeModal', reason: 'SDK' });
+  const inv = spec.sdk.getInventory();
+  const pairs = heldPairs(inv).slice(0, 4);
+  await mixPairs(spec, pairs);
+  const glory = pairs.length < 4 ? inv.find(i => GLORY_SET.has(i.id)) : undefined;
+  if (glory) await spec.direct({ type: 'dropItem', slot: glory.slot, reason: 'SDK' });
+  // The booth click comes last: a use or a drop clears the interaction. A plain walk does not start while a message waits.
+  if (!(await clickBankBooth(spec))) {
+   await spec.direct({ type: 'walkTo', x: HERBLORE_BANK_SPOT.x, z: HERBLORE_BANK_SPOT.z, running: true, reason: 'SDK' });
   }
   await waitTicks(spec, 1);
  }
- throw Error('openEdgevilleBank exceeded cap');
+ throw Error('teleportToBank exceeded cap');
 }
 
-async function brewCyclePotions(spec: Session, unfId: number, secId: number, target: number, deadline: number, openBankAtEnd = false): Promise<void> {
+/** Pairs of each potion among the first n pairs of the kit. */
+export function pairsUpTo(n: number): number[] {
+ let rest = n;
+ return HERBLORE_POTIONS.map(p => {
+  const take = Math.min(rest, p.count);
+  rest -= take;
+  return take;
+ });
+}
+
+export type BankAct =
+ | { readonly kind: 'deposit'; readonly slot: number; readonly packets: 1 }
+ | { readonly kind: 'withdraw'; readonly id: number; readonly slot: number; readonly amount: number; readonly packets: 1 | 2 };
+
+/** The bank packets that take the pack to `want` pairs of each potion. The second item of the last potion fills the pack. */
+export function planBankActs(inv: readonly PackItem[], bank: readonly PackItem[], want: readonly number[]): BankAct[] {
+ const acts: BankAct[] = [];
+ const keep = new Set<number>(HERBLORE_POTIONS.flatMap((p, k) => (want[k]! > 0 ? [p.unf, p.sec] : [])));
+ const seen = new Set<number>();
+ for (const item of inv) {
+  if (keep.has(item.id) || seen.has(item.id)) continue;
+  seen.add(item.id);
+  acts.push({ kind: 'deposit', slot: item.slot, packets: 1 });
+ }
+ // The items of this trip go to the bank first.
+ const urgent = new Set(HERBLORE_NOTED_SUPPLIES.filter(s => keep.has(s.id)).map(s => s.certId));
+ const idAt = new Map(inv.map(i => [i.slot, i.id]));
+ acts.sort((a, b) => Number(urgent.has(idAt.get(b.slot)!)) - Number(urgent.has(idAt.get(a.slot)!)));
+
+ const last = want.reduce((best, n, k) => (n > 0 ? k : best), -1);
+ const take = (id: number, need: number, fill: boolean) => {
+  const row = bank.find(i => i.id === id);
+  if (!row || need <= 0) return;
+  if (fill || need >= row.count) acts.push({ kind: 'withdraw', id, slot: row.slot, amount: -1, packets: 1 });
+  else acts.push({ kind: 'withdraw', id, slot: row.slot, amount: need, packets: need === 1 || need === 5 || need === 10 ? 1 : 2 });
+ };
+ HERBLORE_POTIONS.forEach((p, k) => {
+  if (want[k]! <= 0) return;
+  take(p.unf, want[k]! - countItem(inv, p.unf), false);
+  take(p.sec, want[k]! - countItem(inv, p.sec), k === last);
+ });
+ return acts;
+}
+
+const BANK_MAIN_INV = 5382;
+
+async function sendBankAct(spec: Session, act: BankAct): Promise<void> {
+ if (act.kind === 'deposit') {
+  await spec.direct({ type: 'bankDeposit', slot: act.slot, amount: -1, reason: 'SDK' });
+ } else if (act.packets === 1) {
+  await spec.direct({ type: 'bankWithdraw', slot: act.slot, amount: act.amount, reason: 'SDK' });
+ } else {
+  // Withdraw X and its count in one tick. The SDK action waits for the count box, which takes one more tick.
+  const c = spec.client as { writeOpcode?: (op: number) => void; out?: { p2(v: number): void; p4(v: number): void }; flush?: () => void } | undefined;
+  if (!c?.writeOpcode || !c.out) {
+   await spec.direct({ type: 'bankWithdraw', slot: act.slot, amount: act.amount, reason: 'SDK' });
+   return;
+  }
+  c.writeOpcode(ClientProt.INV_BUTTON5);
+  c.out.p2(act.id);
+  c.out.p2(act.slot);
+  c.out.p2(BANK_MAIN_INV);
+  c.writeOpcode(ClientProt.RESUME_P_COUNTDIALOG);
+  c.out.p4(act.amount);
+  c.flush?.();
+ }
+}
+
+/** Loads the pack for one trip. Returns after the tick that sent the last bank packet. */
+async function loadTrip(spec: Session, want: readonly number[], brew: number, deadline: number): Promise<void> {
  while (spec.tick() < deadline) {
-  if (skillLevel(spec, 'Herblore') >= target) return;
-  const stNow = spec.sdk.getState();
-  const inv = spec.sdk.getInventory();
-  const unfs = inv.filter(i => i.id === unfId);
-  const secs = inv.filter(i => i.id === secId);
-  const pairCount = Math.min(5, unfs.length, secs.length);
-  if (pairCount <= 0) return;
-  if (stNow?.bank?.isOpen) {
-   // MoveClickHandler closes any open modal immediately in processClientsIn, avoiding a separate closeModal tick.
-   const pNow = playerPos(spec);
-   const maxCloseBatch = Math.min(4, unfs.length, secs.length);
-   if (pNow && maxCloseBatch > 0 && (!openBankAtEnd || (unfs.length > maxCloseBatch && secs.length > maxCloseBatch))) {
-    await ownTileWalk(spec);
-    const acts: Promise<unknown>[] = [];
-    for (let k = 0; k < maxCloseBatch; k++) {
-     acts.push(spec.direct({ type: 'useItemOnItem', sourceSlot: unfs[k]!.slot, targetSlot: secs[k]!.slot, reason: 'SDK' }));
-    }
-    await Promise.all(acts);
-    await waitTicks(spec, 1);
-    continue;
-   }
-   await spec.direct({ type: 'closeModal', reason: 'SDK' });
+  const st = spec.sdk.getState();
+  if (!st?.bank?.isOpen) {
+   await clickBankBooth(spec);
    await waitTicks(spec, 1);
    continue;
   }
-  const acts: Promise<unknown>[] = [];
-  for (let k = 0; k < pairCount; k++) {
-   acts.push(spec.direct({ type: 'useItemOnItem', sourceSlot: unfs[k]!.slot, targetSlot: secs[k]!.slot, reason: 'SDK' }));
+  const inv = spec.sdk.getInventory();
+  const acts = planBankActs(inv, st.bank.items ?? [], want);
+  let packets = 0;
+  let sent = 0;
+  for (const act of acts) {
+   if (packets + act.packets > 5) break;
+   packets += act.packets;
+   sent++;
+   await sendBankAct(spec, act);
   }
-  const willFinishInv = unfs.length === pairCount || secs.length === pairCount;
-  if (openBankAtEnd && willFinishInv && pairCount <= 4) {
-   const booth = findLocBy(spec, l => /bank booth/i.test(l.name) && !!l.optionsWithIndex?.some(o => /use-quickly/i.test(o.text)));
-   const op = booth?.optionsWithIndex?.find(o => /use-quickly/i.test(o.text))?.opIndex ?? 2;
-   if (booth) {
-    acts.push(spec.direct({ type: 'interactLoc', x: booth.x, z: booth.z, locId: booth.id, optionIndex: op, reason: 'SDK' }));
-   }
+  const loaded = HERBLORE_POTIONS.every((p, k) => {
+   const has = (id: number) => countItem(inv, id) >= want[k]! || acts.some((a, i) => i < sent && a.kind === 'withdraw' && a.id === id);
+   return want[k]! <= 0 || (has(p.unf) && has(p.sec));
+  });
+  const done = sent === acts.length && loaded;
+  if (done && packets < 5) {
+   // The own-tile walk closes the bank at once, so pairs from the last trip can be mixed in this tick too.
+   await ownTileWalk(spec);
+   await mixPairs(spec, heldPairs(inv).slice(0, Math.min(brew, 4 - packets)));
   }
-  await Promise.all(acts);
+  await waitTicks(spec, 1);
+  if (done) return;
+ }
+ throw Error('herblore bank load exceeded cap');
+}
+
+/** Mixes until `keep` pairs are left, with the bank click in the tick of the last potions. */
+async function brewTrip(spec: Session, keep: number, target: number, last: boolean, deadline: number): Promise<void> {
+ while (spec.tick() < deadline) {
+  if (skillLevel(spec, 'Herblore') >= target) return;
+  const pairs = heldPairs(spec.sdk.getInventory());
+  const left = pairs.length - keep;
+  const bankOpen = !!spec.sdk.getState()?.bank?.isOpen;
+  if (left <= 0) {
+   if (last || bankOpen) return;
+   await clickBankBooth(spec);
+  } else if (bankOpen) {
+   await ownTileWalk(spec);
+   await mixPairs(spec, pairs.slice(0, Math.min(4, left)));
+  } else {
+   await mixPairs(spec, pairs.slice(0, Math.min(5, left)));
+   if (left <= 4 && !last) await clickBankBooth(spec);
+  }
   await waitTicks(spec, 1);
  }
  throw Error('herblore brewing exceeded cap');
 }
 
-interface BankBrewPlanStep {
- readonly unf: number;
- readonly sec: number;
- readonly count: number;
- readonly openBankAtEnd: boolean;
-}
+async function fastInProcessHerbloreTrade(
+ spec: Session,
+ helper: Session,
+ giveIds: readonly number[],
+ deadlineTick: number,
+): Promise<void> {
+ const begin = spec.tick();
+ const helperLower = helper.name.toLowerCase();
+ const specLower = spec.name.toLowerCase();
+ const giveSet = new Set(giveIds);
+ // The tutorial items go to the helper in the same trade, so the kit fits.
+ const spareSlots = (offered: readonly { id: number }[]) =>
+  spec.sdk.getInventory().filter(i => TUTORIAL_PACK_IDS.includes(i.id) && !offered.some(o => o.id === i.id)).map(i => i.slot);
+ let sawConfirm = false;
+ let lastReqTick = -10;
 
-const FAST_HERB_STEPS: readonly BankBrewPlanStep[] = [
- { unf: ITEM_IDS.harralandervial, sec: ITEM_IDS.chocolate_dust, count: 10, openBankAtEnd: true },
- { unf: ITEM_IDS.iritvial, sec: ITEM_IDS.eye_of_newt, count: 10, openBankAtEnd: true },
- { unf: ITEM_IDS.kwuarmvial, sec: ITEM_IDS.limpwurt_root, count: 10, openBankAtEnd: true },
- // Weapon poison x20 as 10 + 10 (2 brew ticks each, no leftovers).
- { unf: ITEM_IDS.kwuarmvial, sec: ITEM_IDS.dragon_scale_dust, count: 10, openBankAtEnd: true },
- { unf: ITEM_IDS.kwuarmvial, sec: ITEM_IDS.dragon_scale_dust, count: 10, openBankAtEnd: true },
- // Antifire x30 as 13 + 13 + 4 (0 leftovers).
- { unf: ITEM_IDS.lantadymevial, sec: ITEM_IDS.dragon_scale_dust, count: 13, openBankAtEnd: true },
- { unf: ITEM_IDS.lantadymevial, sec: ITEM_IDS.dragon_scale_dust, count: 13, openBankAtEnd: true },
- { unf: ITEM_IDS.lantadymevial, sec: ITEM_IDS.dragon_scale_dust, count: 4, openBankAtEnd: true },
- // Zamorak brew x170 as 13x13 (hits 99 on 12th of cycle 13).
- ...Array.from({ length: 13 }, (_, idx): BankBrewPlanStep => ({
-  unf: ITEM_IDS.torstolvial,
-  sec: ITEM_IDS.jangerberries,
-  count: 13,
-  openBankAtEnd: idx < 12,
- })),
-];
+ while (spec.tick() < deadlineTick) {
+  const st = spec.sdk.getTradeState();
+  const ht = helper.sdk.getTradeState();
 
-const DROP_HERB_STEPS: readonly BankBrewPlanStep[] = [
- { unf: ITEM_IDS.harralandervial, sec: ITEM_IDS.chocolate_dust, count: 13, openBankAtEnd: true },
- { unf: ITEM_IDS.iritvial, sec: ITEM_IDS.eye_of_newt, count: 13, openBankAtEnd: true },
- { unf: ITEM_IDS.kwuarmvial, sec: ITEM_IDS.limpwurt_root, count: 13, openBankAtEnd: true },
- { unf: ITEM_IDS.cadantinevial, sec: ITEM_IDS.white_berries, count: 14, openBankAtEnd: true },
- ...Array.from({ length: 16 }, (_, idx): BankBrewPlanStep => ({
-  unf: ITEM_IDS.dwarfweedvial,
-  sec: ITEM_IDS.wine_of_zamorak,
-  count: 13,
-  openBankAtEnd: idx < 15,
- })),
-];
-
- function pushExactWithdraw(acts: Promise<unknown>[], spec: Session, slot: number, need: number, bankCount: number): void {
-  if (need <= 0) return;
-  if (need >= bankCount) {
-   acts.push(spec.direct({ type: 'bankWithdraw', slot, amount: -1, reason: 'SDK' }));
-   return;
-  }
-  let rem = need;
-  while (rem >= 10) {
-   acts.push(spec.direct({ type: 'bankWithdraw', slot, amount: 10, reason: 'SDK' }));
-   rem -= 10;
-  }
-  while (rem >= 5) {
-   acts.push(spec.direct({ type: 'bankWithdraw', slot, amount: 5, reason: 'SDK' }));
-   rem -= 5;
-  }
-  while (rem >= 1) {
-   acts.push(spec.direct({ type: 'bankWithdraw', slot, amount: 1, reason: 'SDK' }));
-   rem -= 1;
-  }
- }
-
- async function fastInProcessHerbloreTrade(
-  spec: Session,
-  helper: Session,
-  giveIds: readonly number[],
-  deadlineTick: number,
- ): Promise<void> {
-  const begin = spec.tick();
-  const helperLower = helper.name.toLowerCase();
-  const specLower = spec.name.toLowerCase();
-  const giveSet = new Set(giveIds);
-  let sawConfirm = false;
-  let lastReqTick = -10;
-
-  while (spec.tick() < deadlineTick) {
-   const st = spec.sdk.getTradeState();
-   const ht = helper.sdk.getTradeState();
-
-   if (!st.isOpen && !ht.isOpen) {
-    if (giveIds.every(id => countItem(helper.sdk.getInventory(), id) === 0)) {
-     console.log(`TRADE_TICKS helper=${helper.name} at=${begin} ticks=${spec.tick() - begin}`);
-     return;
-    }
-    if (sawConfirm) {
-     // A closed confirm screen with the items still held: allow one tick for the inventory update, then trade again.
-     sawConfirm = false;
-     await Promise.all([waitTicks(spec, 1), waitTicks(helper, 1)]);
-     continue;
-    }
-    const hTarget = spec.sdk.getNearbyPlayers().find(p => p.name.toLowerCase() === helperLower);
-    const sTarget = helper.sdk.getNearbyPlayers().find(p => p.name.toLowerCase() === specLower);
-    const acts: Promise<unknown>[] = [];
-    if (sTarget && hTarget && spec.tick() - lastReqTick >= 2) {
-     lastReqTick = spec.tick();
-     acts.push(helper.direct({ type: 'interactPlayer', playerIndex: sTarget.index, optionIndex: 4, reason: 'SDK' }));
-     acts.push(spec.direct({ type: 'interactPlayer', playerIndex: hTarget.index, optionIndex: 4, reason: 'SDK' }));
-    } else if (!sTarget || !hTarget) {
-     const tp = playerPos(spec);
-     if (tp) acts.push(helper.direct({ type: 'walkTo', x: tp.worldX + 1, z: tp.worldZ, running: true, reason: 'SDK' }));
-    }
-    if (acts.length) await Promise.all(acts);
+  if (!st.isOpen && !ht.isOpen) {
+   if (giveIds.every(id => countItem(helper.sdk.getInventory(), id) === 0)) {
+    console.log(`TRADE_TICKS helper=${helper.name} at=${begin} ticks=${spec.tick() - begin}`);
+    return;
+   }
+   if (sawConfirm) {
+    // A closed confirm screen with the items still held: allow one tick for the inventory update, then trade again.
+    sawConfirm = false;
     await Promise.all([waitTicks(spec, 1), waitTicks(helper, 1)]);
     continue;
    }
-
-   if (st.screen === 'confirm' || ht.screen === 'confirm') {
-    sawConfirm = true;
-    const acts: Promise<unknown>[] = [];
-    if (ht.isOpen && ht.screen === 'confirm' && !ht.myAccepted) {
-     acts.push(helper.direct({ type: 'clickComponent', componentId: TRADE_CONFIRM_ACCEPT, reason: 'SDK' }));
-    }
-    if (st.isOpen && st.screen === 'confirm' && !st.myAccepted) {
-     acts.push(spec.direct({ type: 'clickComponent', componentId: TRADE_CONFIRM_ACCEPT, reason: 'SDK' }));
-    }
-    if (acts.length) await Promise.all(acts);
-    await Promise.all([waitTicks(spec, 1), waitTicks(helper, 1)]);
-    if (!spec.sdk.getTradeState().isOpen && !helper.sdk.getTradeState().isOpen && giveIds.every(id => countItem(helper.sdk.getInventory(), id) === 0)) {
-     console.log(`TRADE_TICKS helper=${helper.name} at=${begin} ticks=${spec.tick() - begin}`);
-     return;
-    }
-    continue;
+   const hTarget = spec.sdk.getNearbyPlayers().find(p => p.name.toLowerCase() === helperLower);
+   const sTarget = helper.sdk.getNearbyPlayers().find(p => p.name.toLowerCase() === specLower);
+   const acts: Promise<unknown>[] = [];
+   if (sTarget && hTarget && spec.tick() - lastReqTick >= 2) {
+    lastReqTick = spec.tick();
+    // A drop clears the interaction, so the drops go before the request.
+    await Promise.all(spareSlots([]).slice(0, 4).map(slot => spec.direct({ type: 'dropItem', slot, reason: 'SDK' })));
+    acts.push(helper.direct({ type: 'interactPlayer', playerIndex: sTarget.index, optionIndex: 4, reason: 'SDK' }));
+    acts.push(spec.direct({ type: 'interactPlayer', playerIndex: hTarget.index, optionIndex: 4, reason: 'SDK' }));
+   } else if (!sTarget || !hTarget) {
+    const tp = playerPos(spec);
+    if (tp) acts.push(helper.direct({ type: 'walkTo', x: tp.worldX + 1, z: tp.worldZ, running: true, reason: 'SDK' }));
    }
-
-   const hActs: Promise<unknown>[] = [];
-   const sActs: Promise<unknown>[] = [];
-   const alreadyOffered = new Set(ht.myOffer.map(o => o.id));
-   const remaining: number[] = [];
-   const seenRem = new Set<number>();
-   for (const item of helper.sdk.getInventory()) {
-    if (giveSet.has(item.id) && !alreadyOffered.has(item.id) && !seenRem.has(item.id)) {
-     seenRem.add(item.id);
-     remaining.push(item.slot);
-    }
-   }
-   const maxOffer = remaining.length > 4 ? 5 : 4;
-   const batchOffer = remaining.slice(0, maxOffer);
-   for (const slot of batchOffer) {
-    hActs.push(helper.direct({ type: 'clickComponentWithOption', componentId: TRADE_OFFER_INV, optionIndex: 4, slot, reason: 'SDK' }));
-   }
-   const allOffered = remaining.length <= batchOffer.length;
-   if (allOffered && batchOffer.length <= 4 && !ht.myAccepted) {
-    hActs.push(helper.direct({ type: 'clickComponent', componentId: TRADE_MAIN_ACCEPT, reason: 'SDK' }));
-   }
-   if (allOffered && batchOffer.length === 0 && ht.myAccepted) {
-    hActs.push(helper.direct({ type: 'clickComponent', componentId: TRADE_CONFIRM_ACCEPT, reason: 'SDK' }));
-   }
-   const seenUnique = new Set(st.theirOffer.map(x => x.id)).size;
-   if (allOffered && batchOffer.length === 0 && !st.myAccepted && seenUnique >= giveIds.length) {
-    sActs.push(spec.direct({ type: 'clickComponent', componentId: TRADE_MAIN_ACCEPT, reason: 'SDK' }));
-    if (ht.myAccepted) {
-     sActs.push(spec.direct({ type: 'clickComponent', componentId: TRADE_CONFIRM_ACCEPT, reason: 'SDK' }));
-    }
-   }
-   if (hActs.length) await Promise.all(hActs);
-   if (sActs.length) await Promise.all(sActs);
+   if (acts.length) await Promise.all(acts);
    await Promise.all([waitTicks(spec, 1), waitTicks(helper, 1)]);
+   continue;
   }
-  throw Error(`fastInProcessHerbloreTrade(${helper.name}) exceeded cap`);
+
+  if (st.screen === 'confirm' || ht.screen === 'confirm') {
+   sawConfirm = true;
+   const acts: Promise<unknown>[] = [];
+   if (ht.isOpen && ht.screen === 'confirm' && !ht.myAccepted) {
+    acts.push(helper.direct({ type: 'clickComponent', componentId: TRADE_CONFIRM_ACCEPT, reason: 'SDK' }));
+   }
+   if (st.isOpen && st.screen === 'confirm' && !st.myAccepted) {
+    acts.push(spec.direct({ type: 'clickComponent', componentId: TRADE_CONFIRM_ACCEPT, reason: 'SDK' }));
+   }
+   if (acts.length) await Promise.all(acts);
+   await Promise.all([waitTicks(spec, 1), waitTicks(helper, 1)]);
+   if (!spec.sdk.getTradeState().isOpen && !helper.sdk.getTradeState().isOpen && giveIds.every(id => countItem(helper.sdk.getInventory(), id) === 0)) {
+    console.log(`TRADE_TICKS helper=${helper.name} at=${begin} ticks=${spec.tick() - begin}`);
+    return;
+   }
+   continue;
+  }
+
+  const hActs: Promise<unknown>[] = [];
+  const sActs: Promise<unknown>[] = [];
+  const alreadyOffered = new Set(ht.myOffer.map(o => o.id));
+  const remaining: number[] = [];
+  const seenRem = new Set<number>();
+  for (const item of helper.sdk.getInventory()) {
+   if (giveSet.has(item.id) && !alreadyOffered.has(item.id) && !seenRem.has(item.id)) {
+    seenRem.add(item.id);
+    remaining.push(item.slot);
+   }
+  }
+  const maxOffer = remaining.length > 4 ? 5 : 4;
+  const batchOffer = remaining.slice(0, maxOffer);
+  for (const slot of batchOffer) {
+   hActs.push(helper.direct({ type: 'clickComponentWithOption', componentId: TRADE_OFFER_INV, optionIndex: 4, slot, reason: 'SDK' }));
+  }
+  const allOffered = remaining.length <= batchOffer.length;
+  if (allOffered && batchOffer.length <= 4 && !ht.myAccepted) {
+   hActs.push(helper.direct({ type: 'clickComponent', componentId: TRADE_MAIN_ACCEPT, reason: 'SDK' }));
+  }
+  if (allOffered && batchOffer.length === 0 && ht.myAccepted) {
+   hActs.push(helper.direct({ type: 'clickComponent', componentId: TRADE_CONFIRM_ACCEPT, reason: 'SDK' }));
+  }
+  const seenUnique = new Set(st.theirOffer.map(x => x.id)).size;
+  const spares = st.isOpen ? spareSlots(st.myOffer).slice(0, 5) : [];
+  for (const slot of spares) {
+   sActs.push(spec.direct({ type: 'clickComponentWithOption', componentId: TRADE_OFFER_INV, optionIndex: 4, slot, reason: 'SDK' }));
+  }
+  if (spares.length === 0 && allOffered && batchOffer.length === 0 && !st.myAccepted && seenUnique >= giveIds.length) {
+   sActs.push(spec.direct({ type: 'clickComponent', componentId: TRADE_MAIN_ACCEPT, reason: 'SDK' }));
+   if (ht.myAccepted) {
+    sActs.push(spec.direct({ type: 'clickComponent', componentId: TRADE_CONFIRM_ACCEPT, reason: 'SDK' }));
+   }
+  }
+  if (hActs.length) await Promise.all(hActs);
+  if (sActs.length) await Promise.all(sActs);
+  await Promise.all([waitTicks(spec, 1), waitTicks(helper, 1)]);
  }
+ throw Error(`fastInProcessHerbloreTrade(${helper.name}) exceeded cap`);
+}
 
 async function executeHerbloreLoop(
  spec: Session,
  target: number,
  start: number,
  deadline: number,
- receiveStarter: () => Promise<void>,
- receiveNoted: () => Promise<void>,
- notedHelper?: Session,
+ receiveKit: () => Promise<void>,
 ): Promise<{ ok: boolean; detail: string; ticks: number; level: number; xp: number }> {
  await skipTutorial2Ticks(spec, deadline);
- if (spec.sdk.getInventory().length > 19) {
-  await dropItemsFast(spec, new Set(), deadline);
- }
- await receiveStarter();
+ await receiveKit();
+ const tradeEnd = spec.tick() - start;
 
  const druidTrace = await completeDruidicRitual(spec, start, deadline);
  const druidTicks = spec.tick() - start;
 
- await teleportEdgevilleAndDropGlory(spec, deadline);
- const tTrade0 = spec.tick();
- await receiveNoted();
- const tradeTicks = spec.tick() - tTrade0;
+ await teleportToBank(spec, deadline);
+ const bankAt = spec.tick() - start;
+ logPhase(spec, start, `herb_at_bank lvl=${skillLevel(spec, 'Herblore')}`);
 
- const invAfterTrade = spec.sdk.getInventory();
- const useDropRoute = countItem(invAfterTrade, 112) === 0 && countItem(invAfterTrade, 110) >= 198;
- const brewSteps = useDropRoute ? DROP_HERB_STEPS : FAST_HERB_STEPS;
-
- let bankTicks = 0;
+ const total = HERBLORE_POTIONS.reduce((n, p) => n + p.count, 0);
+ let loaded = HERBLORE_CARRIED_PAIRS;
+ let brewed = HERBLORE_CARRIED_PAIRS;
+ let loadTicks = 0;
  let brewTicks = 0;
- let bankRefused = 0;
- let bankOpenTicks = 0;
- let depositedNotes = false;
-
- for (let c = 0; c < brewSteps.length && skillLevel(spec, 'Herblore') < target; c++) {
-  const step = brewSteps[c]!;
-  const b0 = spec.tick();
-  if (!spec.sdk.getState()?.bank?.isOpen) {
-   const o0 = spec.tick();
-   await openEdgevilleBank(spec, deadline);
-   bankOpenTicks += spec.tick() - o0;
-  }
-  if (!depositedNotes) {
-   if (step.count === 10) {
-    // Deposit step 0 notes + 3 others first; remaining notes overlap with step 0 withdrawal.
-    const inv = spec.sdk
-     .getInventory()
-     .filter(i => !GLORY_SET.has(i.id))
-     .sort((a, b) => Number(b.id === 98 || b.id === 1976) - Number(a.id === 98 || a.id === 1976));
-    if (inv.length > 5) {
-     const acts = inv.slice(0, 5).map(item => spec.direct({ type: 'bankDeposit', slot: item.slot, amount: -1, reason: 'SDK' }));
-     const res = (await Promise.all(acts)) as Array<{ success?: boolean } | undefined>;
-     if (res.some(r => r?.success === false)) bankRefused++;
-     await waitTicks(spec, 1);
-    }
-   } else {
-    while (spec.tick() < deadline) {
-     const inv = spec.sdk
-      .getInventory()
-      .filter(i => !GLORY_SET.has(i.id))
-      .sort((a, b) => Number(b.id === 98 || b.id === 1976) - Number(a.id === 98 || a.id === 1976));
-     if (inv.length === 0) break;
-     const acts = inv.slice(0, 5).map(item => spec.direct({ type: 'bankDeposit', slot: item.slot, amount: -1, reason: 'SDK' }));
-     const res = (await Promise.all(acts)) as Array<{ success?: boolean } | undefined>;
-     if (res.some(r => r?.success === false)) bankRefused++;
-     await waitTicks(spec, 1);
-    }
-   }
-   depositedNotes = true;
-  }
-
-  while (spec.tick() < deadline) {
-   const st = spec.sdk.getState();
-   const inv = spec.sdk.getInventory();
-   const haveUnf = countItem(inv, step.unf);
-   const haveSec = countItem(inv, step.sec);
-   if (haveUnf >= step.count && haveSec >= step.count) break;
-   if (!st?.bank?.isOpen) {
-    const o1 = spec.tick();
-    await openEdgevilleBank(spec, deadline);
-    bankOpenTicks += spec.tick() - o1;
-    continue;
-   }
-   const bankItems = st.bank.items ?? [];
-   const unfBank = bankItems.find((i: any) => i.id === step.unf);
-   const secBank = bankItems.find((i: any) => i.id === step.sec);
-   if (!unfBank || !secBank) {
-    await waitTicks(spec, 1);
-    continue;
-   }
-
-   const acts: Promise<unknown>[] = [];
-   const seenDrop = new Set<number>();
-   for (const item of inv) {
-    if (item.id === step.unf || item.id === step.sec || seenDrop.has(item.id)) continue;
-    seenDrop.add(item.id);
-    acts.push(spec.direct({ type: 'bankDeposit', slot: item.slot, amount: -1, reason: 'SDK' }));
-   }
-
-   if (step.count === 13) {
-    // Keep 2 leftover items from the previous 15+13 cycle when switching between unf and sec.
-    if (haveUnf > 0 && haveUnf < 13) {
-     pushExactWithdraw(acts, spec, unfBank.slot, 13 - haveUnf, unfBank.count);
-     acts.push(spec.direct({ type: 'bankWithdraw', slot: secBank.slot, amount: -1, reason: 'SDK' }));
-    } else if (haveSec > 0 && haveSec < 13) {
-     pushExactWithdraw(acts, spec, secBank.slot, 13 - haveSec, secBank.count);
-     acts.push(spec.direct({ type: 'bankWithdraw', slot: unfBank.slot, amount: -1, reason: 'SDK' }));
-    } else {
-     // Empty inv (28 free): 10 + 5 = 15 unf, then Withdraw-All (-1) fills remaining 13 with sec.
-     pushExactWithdraw(acts, spec, unfBank.slot, 15, unfBank.count);
-     acts.push(spec.direct({ type: 'bankWithdraw', slot: secBank.slot, amount: -1, reason: 'SDK' }));
-    }
-   } else if (c === 0 && step.count === 10 && acts.length >= 4) {
-    // Keep up to 2 leftover notes in inv on C0 so bankDeposit(3) + withdraw(10) + withdraw(10) fits in 1 tick.
-    acts.length = 3;
-    pushExactWithdraw(acts, spec, unfBank.slot, step.count - haveUnf, unfBank.count);
-    pushExactWithdraw(acts, spec, secBank.slot, step.count - haveSec, secBank.count);
-   } else if (step.count === 14 && haveSec === 0) {
-    // Withdraw remaining unf (10+1+1+1+1) then Withdraw-All (-1) for sec across 2 ticks (leaving 0 leftovers).
-    pushExactWithdraw(acts, spec, unfBank.slot, step.count - haveUnf, unfBank.count);
-    acts.push(spec.direct({ type: 'bankWithdraw', slot: secBank.slot, amount: -1, reason: 'SDK' }));
-   } else {
-    pushExactWithdraw(acts, spec, unfBank.slot, step.count - haveUnf, unfBank.count);
-    pushExactWithdraw(acts, spec, secBank.slot, step.count - haveSec, secBank.count);
-   }
-
-   const tickActs = acts.slice(0, 5);
-   const results = tickActs.length ? ((await Promise.all(tickActs)) as Array<{ success?: boolean } | undefined>) : [];
-   const okActs = results.every(r => r?.success !== false);
-   if (!okActs) bankRefused++;
-   if (okActs && tickActs.length <= 4) {
-    await spec.direct({ type: 'closeModal', reason: 'SDK' });
-   }
-   await waitTicks(spec, 1);
-  }
-  bankTicks += spec.tick() - b0;
-  const p0 = spec.tick();
-  await brewCyclePotions(spec, step.unf, step.sec, target, deadline, step.openBankAtEnd);
-  brewTicks += spec.tick() - p0;
+ for (let i = 0; skillLevel(spec, 'Herblore') < target; i++) {
+  // After the table, the spare pairs make up for a potion that did not mix.
+  const trip = HERBLORE_TRIPS[i] ?? { load: Math.min(14, total - loaded), brew: Math.min(14, total - brewed) };
+  if (trip.load <= 0 && trip.brew <= 0) break;
+  loaded += trip.load;
+  const to = pairsUpTo(loaded);
+  const from = pairsUpTo(brewed);
+  const t0 = spec.tick();
+  await loadTrip(spec, to.map((n, k) => n - from[k]!), trip.brew, deadline);
+  const t1 = spec.tick();
+  brewed += trip.brew;
+  await brewTrip(spec, loaded - brewed, target, i === HERBLORE_TRIPS.length - 1, deadline);
+  loadTicks += t1 - t0;
+  brewTicks += spec.tick() - t1;
  }
 
  const level = skillLevel(spec, 'Herblore');
@@ -1022,7 +975,7 @@ async function executeHerbloreLoop(
  const ticks = spec.tick() - start;
  return {
   ok,
-  detail: `skill=herblore route=${useDropRoute ? 'drop' : 'torstol'} level=${level} xp=${xp} ticks=${ticks} druid=${druidTicks} tr=${tradeTicks} bank=${bankTicks}(open=${bankOpenTicks},ref=${bankRefused}) brew=${brewTicks} (${druidTrace})`,
+  detail: `skill=herblore level=${level} xp=${xp} ticks=${ticks} trade=${tradeEnd} druid=${druidTicks} bankAt=${bankAt} load=${loadTicks} brew=${brewTicks} (${druidTrace})`,
   ticks,
   level,
   xp,
@@ -1032,90 +985,47 @@ async function executeHerbloreLoop(
 export async function runHerbloreSpecialist(
  spec: Session,
  helpers: readonly Session[],
- opts: { cap: number; target?: number; dropRoute?: boolean },
+ opts: { cap: number; target?: number },
 ): Promise<{ ok: boolean; detail: string; ticks: number; level: number; xp: number }> {
- const useDrop = !!opts.dropRoute || process.env.HERBLORE_ROUTE === 'drop';
- assertCatalogItems(useDrop ? HERBLORE_DROP_SUPPLY_BILL : HERBLORE_SUPPLY_BILL);
- const batches = useDrop ? HERBLORE_DROP_ALL_BATCHES : HERBLORE_ALL_BATCHES;
- if (helpers.length < batches.length) {
-  throw Error(`herblore specialist requires ${batches.length} helpers, got ${helpers.length}`);
- }
- const target = opts.target ?? 99;
+ assertCatalogItems(HERBLORE_SUPPLY_BILL);
+ const helper = helpers[0];
+ if (!helper) throw Error('herblore specialist requires 1 helper, got 0');
  const start = spec.tick();
  const deadline = start + opts.cap;
- let done = false;
- const keepers = helpers.map(h =>
-  (async () => {
-   while (!done && h.tick() < deadline) {
-    await waitTicks(h, 1);
-   }
-  })(),
+ return executeHerbloreLoop(spec, opts.target ?? 99, start, deadline, () =>
+  fastInProcessHerbloreTrade(spec, helper, HERBLORE_KIT_BATCH.give.map(g => g.id), deadline),
  );
- try {
-  const notedBatch = useDrop ? HERBLORE_DROP_NOTED_BATCH : HERBLORE_NOTED_BATCH;
-  return await executeHerbloreLoop(
-   spec,
-   target,
-   start,
-   deadline,
-   () => fastInProcessHerbloreTrade(spec, helpers[0]!, HERBLORE_STARTER_BATCH.give.map(g => g.id), deadline),
-   () => fastInProcessHerbloreTrade(spec, helpers[1]!, notedBatch.give.map(g => g.id), deadline),
-   helpers[1],
-  );
- } finally {
-  done = true;
-  await Promise.allSettled(keepers);
- }
 }
 
 export async function runHerbloreExternal(
  spec: Session,
  supplierNames: readonly string[],
- opts: { cap: number; target?: number; dropRoute?: boolean },
+ opts: { cap: number; target?: number },
 ): Promise<{ ok: boolean; detail: string; ticks: number; level: number; xp: number }> {
- const useDrop = !!opts.dropRoute || process.env.HERBLORE_ROUTE === 'drop';
- assertCatalogItems(useDrop ? HERBLORE_DROP_SUPPLY_BILL : HERBLORE_SUPPLY_BILL);
+ assertCatalogItems(HERBLORE_SUPPLY_BILL);
  if (!supplierNames.length) throw Error('herblore external mode requires at least 1 supplier');
- const target = opts.target ?? 99;
  const start = spec.tick();
  const deadline = start + opts.cap;
- const starterSuppliers = supplierNames.length >= 2 ? [supplierNames[0]!] : supplierNames;
- const notedSuppliers = supplierNames.length >= 2 ? [supplierNames[1]!] : supplierNames;
- return executeHerbloreLoop(
-  spec,
-  target,
-  start,
-  deadline,
-  () =>
-   fastTradeExternalReceive(spec, starterSuppliers, {
-    acceptOffer: offer => HERBLORE_STARTER_BATCH.give.every(g => countItem(offer, g.id) >= g.count),
-    deadlineTick: deadline,
-   }).then(() => {}),
-  () =>
-   fastTradeExternalReceive(spec, notedSuppliers, {
-    acceptOffer: offer =>
-     HERBLORE_NOTED_BATCH.give.every(g => countItem(offer, g.id) >= g.count) ||
-     HERBLORE_DROP_NOTED_BATCH.give.every(g => countItem(offer, g.id) >= g.count),
-    deadlineTick: deadline,
-   }).then(() => {}),
+ return executeHerbloreLoop(spec, opts.target ?? 99, start, deadline, () =>
+  fastTradeExternalReceive(spec, supplierNames, {
+   acceptOffer: offer => HERBLORE_KIT_BATCH.give.every(g => countItem(offer, g.id) >= g.count),
+   returnIds: HERBLORE_KIT_BATCH.returnIds,
+   // Four drops go with the trade request. The other tutorial items go into the offer.
+   dropUnwanted: new Set([2309]),
+   minFreeSlots: 14,
+   deadlineTick: deadline,
+  }).then(() => {}),
  );
 }
 
 if (import.meta.main) {
- const cfg = parseSpecialistArgs(process.argv.slice(2), process.env, {
-  cap: 600,
-  target: 99,
-  defaultHelpers: HERBLORE_ALL_BATCHES.length,
- });
- const dropRoute = cfg.env.HERBLORE_ROUTE === 'drop' || process.argv.includes('--drop');
+ const cfg = parseSpecialistArgs(process.argv.slice(2), process.env, { cap: 600, target: 99, defaultHelpers: 1 });
  const externalSuppliers = parseExternalSuppliers(cfg.env);
  if (externalSuppliers.length > 0) {
-  await withSingleSpecialist(cfg.account, spec =>
-   runHerbloreExternal(spec, externalSuppliers, { cap: cfg.cap, target: cfg.target, dropRoute }),
-  );
+  await withSingleSpecialist(cfg.account, spec => runHerbloreExternal(spec, externalSuppliers, { cap: cfg.cap, target: cfg.target }));
  } else {
   await withSpecialistFleet(cfg.account, cfg.helpers, (spec, helpers) =>
-   runHerbloreSpecialist(spec, helpers, { cap: cfg.cap, target: cfg.target, dropRoute }),
+   runHerbloreSpecialist(spec, helpers, { cap: cfg.cap, target: cfg.target }),
   );
  }
 }
