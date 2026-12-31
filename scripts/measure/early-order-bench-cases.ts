@@ -254,6 +254,13 @@ function soloCases(): BenchCase[] {
         ...([['tree', 'arena'], ['arena', 'tree']] as const).map(([one, two]) => chain(`extra:solo-attack-${one}`, ['scripts/generated/quest-priest.ts',
             sweep('doric'), sweep('waterfall'),
             `${sweep(one)}${one === 'arena' ? ' ARENA_ATTACK_XP=389708' : ''}`, `${sweep(two)}${two === 'arena' ? ' ARENA_ATTACK_XP=694083' : ''}`], start)),
+        // Magic with no quest: Thieving from level 1, two rounds of Curse, then High Alchemy on the natures of the Magic Guild.
+        chain('extra:solo-magic-thief', ['scripts/generated/thieving60.ts TARGET=55 CAP=3000 CLEAN_FOOD=1',
+            'scripts/aio-skiller.ts thieving knights -- TARGET_COINS=75000 TICKS=9000',
+            shop('Body.rune', 220, 3500, 'betty'), shop('Water.rune', 480, 8500, 'betty'), shop('Earth.rune', 560, 12000, 'betty'),
+            'scripts/aio-skiller.ts magic splash 66 4000', 'scripts/aio-skiller.ts magic splash 66 4000',
+            shop('Staff.of.fire', 1, 2000, 'magic_guild'), shop('Nature.rune', 555, 46000, 'magic_guild'), shop('Air.rune', 560, 9500, 'magic_guild'),
+            'scripts/aio-skiller.ts magic alch-train 99 6000 ALCH_ITEM=airrune'], start),
         // Magic: coins from the knights, Curse to the door of the Magic Guild, then High Alchemy on its natures.
         chain('extra:solo-magic', ['scripts/route/strict-imp-beads.ts STRICT_IMP_MODE=loop STRICT_IMP_CAMP=2625,3217 STRICT_IMP_ATTACK=93 STRICT_IMP_EXIT=bank',
             'scripts/aio-skiller.ts thieving knights -- TARGET_COINS=62000 TICKS=9000', `${sweep('imp')} QUEST_SWEEP_CARRY=946:1@2903/3148`,
