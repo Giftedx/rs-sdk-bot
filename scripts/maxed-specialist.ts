@@ -188,6 +188,8 @@ export const MAXED_LEGS: readonly Leg[] = [
     quest('zanaris', { QUEST_PRAYER_POTION: '1' }),
     { name: 'slayer-pack', cap: 400, play: slayerPackLeg },
     worker('dusty-key', 'scripts/aio-quester.ts', ['dusty-key']),
+    quest('death'),
+    quest('troll'),
     { name: 'pray', cap: 300, play: prayAtVarrock },
     worker('slayer', 'scripts/route/slayer-training.ts', ['99', 'CAP=150000'], { SLAYER_VIALS_FIRST: '1', SLAYER_GROWN_DRAGONS: '1' }),
 ];

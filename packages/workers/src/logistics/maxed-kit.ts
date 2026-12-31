@@ -120,6 +120,10 @@ export const MAXED_BANK_KIT: readonly MaxedKitRow[] = [
     row(377, 378, 12, 'Raw lobster'),
     row(371, 372, 110, 'Raw swordfish'),
     row(383, 384, 210, 'Raw shark'),
+    row(1905, undefined, 1, 'Asgarnian ale'),
+    row(2064, undefined, 1, 'Blurberry special'),
+    row(2309, 2310, 10, 'Bread'),
+    row(333, 334, 10, 'Trout'),
 ];
 
 /** Trades with 28 slots, so that one item stays in one trade. */
