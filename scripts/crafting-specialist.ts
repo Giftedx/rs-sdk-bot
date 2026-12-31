@@ -6,6 +6,7 @@ import {
  countItem,
  dropItemsFast,
  fastTradeExternalReceive,
+ GLORY_IDS,
  goalXp,
  ITEM_IDS,
  levelForXp,
@@ -13,6 +14,7 @@ import {
  parseExternalSuppliers,
  parseSpecialistArgs,
  playerPos,
+ rubChainedTeleport,
  skillLevel,
  skillXp,
  TRADE_CONFIRM_ACCEPT,
@@ -22,8 +24,11 @@ import {
  waitUntil,
  withSingleSpecialist,
  withSpecialistFleet,
+ xpForLevel,
  type SupplyEntry,
 } from './fast-skills-lib';
+import { TUTORIAL_PACK_IDS } from '../packages/workers/src/logistics/specialist-supply';
+import { craftAtEdgevilleBank, cutOpals, EDGE_GEMS, EDGE_GIVE, EDGE_OPALS, EDGE_RESERVE_OPALS } from './crafting-edge-route';
 import { sumCounts } from '../packages/core/src/inventory-count';
 
 export interface CraftingGemTier {
@@ -282,6 +287,17 @@ export const CRAFTING_CW_DIAMOND_SUPPLY_BILL: readonly SupplyEntry[] = [
  { itemId: ITEM_IDS.uncut_emerald, item: 'Uncut emerald', count: 6 },
  { itemId: ITEM_IDS.uncut_ruby, item: 'Uncut ruby', count: 3 },
  { itemId: ITEM_IDS.uncut_diamond, item: 'Uncut diamond', count: 363 },
+];
+
+export const CRAFTING_EDGE_SUPPLY_BILL: readonly SupplyEntry[] = [
+ { itemId: ITEM_IDS.amulet_of_glory_4, item: 'Amulet of glory(4)', count: 1 },
+ { itemId: ITEM_IDS.chisel, item: 'Chisel', count: 1 },
+ { itemId: ITEM_IDS.uncut_opal, item: 'Uncut opal', count: EDGE_OPALS + EDGE_RESERVE_OPALS },
+ { itemId: ITEM_IDS.uncut_sapphire, item: 'Uncut sapphire', count: EDGE_GEMS[0]!.count },
+ { itemId: ITEM_IDS.uncut_emerald, item: 'Uncut emerald', count: EDGE_GEMS[1]!.count },
+ { itemId: ITEM_IDS.uncut_ruby, item: 'Uncut ruby', count: EDGE_GEMS[2]!.count },
+ { itemId: ITEM_IDS.uncut_diamond, item: 'Uncut diamond', count: EDGE_GEMS[3]!.count },
+ { itemId: ITEM_IDS.uncut_dragonstone, item: 'Uncut dragonstone', count: EDGE_GEMS[4]!.count },
 ];
 
 // Pack ordered { id, count } queues into fixed-size (27-gem) CW chest cycles cleanly.
@@ -1119,7 +1135,7 @@ async function executeCraftingCastleWars(
  return craftAtCastleWarsBank(spec, target, start, deadline);
 }
 
-type CraftingMode = 'cw' | 'cw-hybrid' | 'cw-diamond' | 'multi' | 'hybrid' | 'diamond';
+type CraftingMode = 'edge' | 'cw' | 'cw-hybrid' | 'cw-diamond' | 'multi' | 'hybrid' | 'diamond';
 
 const CW_ACCEPTABLE_BATCHES: readonly CraftingBatchPlan[] = [
  CRAFTING_CW_BATCH,
@@ -1135,7 +1151,7 @@ function resolveCraftingMode(opts?: { mode?: CraftingMode; cw?: boolean; cwDiamo
  if (opts?.mode) return opts.mode;
  if (opts?.cwDiamond) return 'cw-diamond';
  const raw = process.env.CRAFTING_MODE;
- if (raw === 'cw' || raw === 'cw-hybrid' || raw === 'cw-diamond' || raw === 'multi' || raw === 'hybrid' || raw === 'diamond') {
+ if (raw === 'edge' || raw === 'cw' || raw === 'cw-hybrid' || raw === 'cw-diamond' || raw === 'multi' || raw === 'hybrid' || raw === 'diamond') {
   return raw;
  }
  if (opts?.cw) return 'cw';
@@ -1146,6 +1162,49 @@ function resolveCwPlan(mode: CraftingMode | undefined): { batch: CraftingBatchPl
  if (mode === 'cw-diamond') return { batch: CRAFTING_CW_DIAMOND_BATCH, bill: CRAFTING_CW_DIAMOND_SUPPLY_BILL };
  if (mode === 'cw-hybrid') return { batch: CRAFTING_CW_HYBRID_BATCH, bill: CRAFTING_CW_HYBRID_SUPPLY_BILL };
  return { batch: CRAFTING_CW_BATCH, bill: CRAFTING_CW_SUPPLY_BILL };
+}
+
+/** Edgeville route: amulet of glory in place of the ring of dueling, and bank loads planned around the level messages. */
+async function runCraftingEdge(
+ spec: Session,
+ supplierNames: readonly string[],
+ target: number,
+ cap: number,
+): Promise<{ ok: boolean; detail: string; ticks: number; level: number; xp: number }> {
+ assertCatalogItems(CRAFTING_EDGE_SUPPLY_BILL);
+ const start = spec.tick();
+ const deadline = start + cap;
+ await skipTutorial2Ticks(spec, deadline);
+ await fastTradeExternalReceive(spec, supplierNames, {
+  acceptOffer: offer => EDGE_GIVE.every(g => countItem(offer, g.id) >= g.count),
+  // Four tutorial items are dropped with the request and ten go into the offer, five a tick. The runes left are dropped on the walk.
+  returnIds: TUTORIAL_PACK_IDS.slice(4, 14),
+  dropUnwanted: new Set<number>(),
+  minFreeSlots: 14,
+  deadlineTick: deadline,
+ });
+ logPhase(spec, start, 'crafting_edge_traded');
+ await rubChainedTeleport(
+  spec,
+  GLORY_IDS,
+  /edgeville/i,
+  2494,
+  () => {
+   const p = playerPos(spec);
+   return !!p && p.worldX > 3060 && p.worldZ > 3460 && p.worldZ < 4000;
+  },
+  deadline,
+  true,
+  async () => {
+   await cutOpals(spec, 3);
+  },
+ );
+ logPhase(spec, start, 'crafting_edge_arrived');
+ await craftAtEdgevilleBank(spec, target, target === 99 ? goalXp() : xpForLevel(target), deadline, label => logPhase(spec, start, label));
+ const level = skillLevel(spec, 'Crafting');
+ const xp = skillXp(spec, 'Crafting');
+ const ticks = spec.tick() - start;
+ return { ok: level >= target, detail: `skill=crafting mode=edge level=${level} xp=${xp} ticks=${ticks}`, ticks, level, xp };
 }
 
 function resolveMultiPlan(
@@ -1163,6 +1222,7 @@ export async function runCraftingSpecialist(
 ): Promise<{ ok: boolean; detail: string; ticks: number; level: number; xp: number }> {
  const cwMode = helpers.length === 1;
  const mode = resolveCraftingMode(opts);
+ if (mode === 'edge') throw Error('the crafting edge route needs an external supplier (--kit=crafting-edge)');
  const cwPlan = resolveCwPlan(mode);
  const multiPlan = resolveMultiPlan(mode);
  assertCatalogItems(cwMode ? cwPlan.bill : multiPlan.bill);
@@ -1258,6 +1318,7 @@ export async function runCraftingExternal(
  assertCatalogItems(cwForced ? cwPlan.bill : multiPlan.bill);
  if (!supplierNames.length) throw Error('crafting external mode requires at least 1 supplier');
  const target = opts.target ?? 99;
+ if (mode === 'edge') return runCraftingEdge(spec, supplierNames, target, opts.cap);
  const start = spec.tick();
  const deadline = start + opts.cap;
  if (cwForced) {
