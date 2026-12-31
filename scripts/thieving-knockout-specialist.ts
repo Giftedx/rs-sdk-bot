@@ -32,11 +32,14 @@ const FEUD_VARP = 435, FEUD_ASKED = 3;
 const RELOG_TICKS = 6;
 
 export interface KnockoutArgs { account: string; supplier: string; guards: string[]; bandits: string[]; thugs: string[]; cap: number; fromQuest: boolean; until: string }
-export function parseKnockoutArgs(argv: readonly string[]): KnockoutArgs {
+/** The names come from the arguments, from SUPPLIER, GUARDS, BANDITS and THUGS, or in a rehearsal from PRACTICE_SUPPLIER: the supplier, two fighters, four and four helpers. */
+export function parseKnockoutArgs(argv: readonly string[], env: Readonly<Record<string, string | undefined>> = {}): KnockoutArgs {
     const names = argv.filter(a => !a.includes('=') && !a.startsWith('-'));
-    const opt = (key: string) => argv.find(a => a.startsWith(`${key}=`))?.slice(key.length + 1);
+    const made = (env.PRACTICE_SUPPLIER ?? '').split(',').map(n => n.trim()).filter(Boolean);
+    const practice: Record<string, string> = made.length === 11 ? { SUPPLIER: made[0]!, GUARDS: made.slice(1, 3).join(), BANDITS: made.slice(3, 7).join(), THUGS: made.slice(7).join() } : {};
+    const opt = (key: string) => argv.find(a => a.startsWith(`${key}=`))?.slice(key.length + 1) ?? practice[key] ?? env[key];
     const list = (key: string) => (opt(key) ?? '').split(',').map(n => n.trim()).filter(Boolean);
-    const args = { account: names[0] ?? '', supplier: names[1] ?? '', guards: list('GUARDS'), bandits: list('BANDITS'), thugs: list('THUGS'), cap: Number(opt('CAP') ?? 1900), fromQuest: opt('FROM') === 'quest', until: opt('UNTIL') ?? '' };
+    const args = { account: names[0] ?? '', supplier: names[1] ?? opt('SUPPLIER') ?? '', guards: list('GUARDS'), bandits: list('BANDITS'), thugs: list('THUGS'), cap: Number(opt('CAP') ?? 1900), fromQuest: opt('FROM') === 'quest', until: opt('UNTIL') ?? '' };
     if (!args.account || args.bandits.length < 4 || args.thugs.length < 4) throw Error('usage: <thief> <supplier> BANDITS=<4 names> THUGS=<4 names>');
     const all = [args.account, ...args.guards, ...args.bandits, ...args.thugs].map(n => n.toLowerCase());
     if (new Set(all).size !== all.length) throw Error('each account has one part');
@@ -47,7 +50,7 @@ if (import.meta.main) {
     process.env.EAT_GUARD ??= '0';
     process.env.FLEE_GUARD ??= '0';
     process.env.PRAYER_GUARD ??= '0';
-    const { account, supplier: supplierName, guards, bandits, thugs, cap, fromQuest, until } = parseKnockoutArgs(process.argv.slice(2));
+    const { account, supplier: supplierName, guards, bandits, thugs, cap, fromQuest, until } = parseKnockoutArgs(process.argv.slice(2), process.env);
     // A helper who waits or keeps a door gets no experience and no items. The cap of this script ends the run instead.
     process.env.STALL_TICKS ??= String(cap);
     let stopFlag = false, over = false, relogging = false, token = 0, relogs = 0, past = 0, sessStart = 0;

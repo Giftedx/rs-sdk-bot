@@ -50,6 +50,7 @@ export const READY_SPECIALIST_ACCOUNTS = [
     'HaggisMining',
     'HaggisHerb',
     'HaggisSmith',
+    'HaggisThief',
 ] as const;
 
 export type ReadySpecialistAccount = (typeof READY_SPECIALIST_ACCOUNTS)[number];
@@ -125,9 +126,10 @@ export function aggregateKitBank(items: readonly { id: number; count: number }[]
 }
 
 interface SpecialistSupplierDef {
-    readonly script: 'scripts/aio-logistics.ts' | 'scripts/companion-caster.ts' | 'scripts/measure/specialist-combat-quests-cases.ts';
+    readonly script: 'scripts/aio-logistics.ts' | 'scripts/thieving-knockout-specialist.ts' | 'scripts/companion-caster.ts' | 'scripts/measure/specialist-combat-quests-cases.ts';
     readonly args: readonly string[];
     readonly env?: Readonly<Record<string, string>>;
+    readonly inWorker?: true;
     readonly save: () => SaveConfig;
 }
 
@@ -230,6 +232,12 @@ const herbloreSuppliers = (): readonly SpecialistSupplierDef[] => [{
         inventory: expandKitToSave(getLogisticsKits().resolveSupplierKitPlan('herblore').legs[0]!.kit),
     }),
 }];
+
+// The worker logs all of them in itself: the supplier, two fighters for the market, four helpers for the bandits and four for the thugs.
+const knockoutSuppliers = (): readonly SpecialistSupplierDef[] => {
+    const saves = () => loadMod<typeof import('./specialist-gathering-cases')>('./specialist-gathering-cases').knockoutHelperSaves();
+    return saves().map((_, i) => ({ script: 'scripts/thieving-knockout-specialist.ts', args: [], inWorker: true, save: () => saves()[i]! }));
+};
 
 const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
     {
@@ -709,6 +717,16 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
         planSource: 'hosted rehearse-specialist-cli HaggisSmith board 1005/1005/1019t, logout 1010/1010/1024t (<=1056t vs #1 1078t)',
         targetCap: 1056,
     },
+    {
+        account: 'HaggisThief',
+        id: 'haggisthief-thieving',
+        script: 'scripts/thieving-knockout-specialist.ts',
+        env: { CAP: '1900' },
+        suppliers: knockoutSuppliers,
+        planTicks: 1400,
+        planSource: 'PLAN_SOURCE',
+        targetCap: 1460,
+    },
 ];
 
 const BY_ACCOUNT = new Map<string, SpecialistSpecDefinition>(
@@ -751,6 +769,7 @@ export function resolveSpecialistSegment(
         script: s.script,
         args: [...s.args],
         env: s.env ? { ...SUPPLIER_GUARD_ENV, ...s.env } : { ...SUPPLIER_GUARD_ENV },
+        ...(s.inWorker ? { inWorker: true as const } : {}),
     });
     const supplierDefs = scim
         ? combatPvpSuppliers(scim.mode)

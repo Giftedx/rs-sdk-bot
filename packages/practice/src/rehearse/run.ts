@@ -55,6 +55,7 @@ async function spawnSuppliers(
     }));
     for (let i = 0; i < supplierSpecs.length; i++) {
         const sup = supplierSpecs[i]!;
+        if (sup.inWorker) continue;
         const helper = helpers[i]!;
         const helperArgs = (sup.args ?? []).map(a => a === '{ACTOR}' ? account : a);
         const helperEnv = rehearsalChildEnv(process.env, sup.env, {scored: !!opts.scored, role: 'supplier', ackFile: opts.ackFile});
@@ -66,7 +67,7 @@ async function spawnSuppliers(
             windowsHide: true,
         }));
     }
-    await waitForSuppliersOnline(helpers, helperProcs, async h => (await onlineState(h, endpoints.port)).online, SUPPLIER_ONLINE_TIMEOUT_MS);
+    await waitForSuppliersOnline(helpers.filter((_, i) => !supplierSpecs[i]!.inWorker), helperProcs, async h => (await onlineState(h, endpoints.port)).online, SUPPLIER_ONLINE_TIMEOUT_MS);
     return helpers;
 }
 

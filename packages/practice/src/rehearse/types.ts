@@ -21,6 +21,8 @@ export interface SupplierSpec {
     script: string;
     args?: string[];
     env?: Record<string, string>;
+    /** The worker logs this account in itself, so the rehearsal makes the account and starts no process for it. */
+    inWorker?: true;
 }
 
 export interface Segment {

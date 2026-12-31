@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import { clickTile, followStep, leadStep, stepMap, stepsFrom, type CanStep } from './npc-lead';
 import { BANDIT_DEN, inDen, MENAPHITE_DEN, SLEEP_TICKS, planPocket, Sleepers, townBase } from './thieving-knockout-lib';
+import { knockoutHelperSaves } from './measure/specialist-gathering-cases';
 import { KNOCKOUT_THIEF_KIT, parseKnockoutArgs } from './thieving-knockout-specialist';
 import { nextStop, stepsTo, type Stop } from './thieving-market-lib';
 import { initPathfinding } from '../vendor/rs-sdk/sdk/pathfinding';
@@ -130,4 +131,12 @@ test('The arguments need four helpers for each house and one part for each accou
 test('The kit of the thief leaves five places for Tribal Totem', () => {
     const places = Object.entries(KNOCKOUT_THIEF_KIT).reduce((n, [id, count]) => n + (Number(id) === 995 ? 1 : count), 0);
     expect(places).toBeLessThanOrEqual(23);
+});
+
+test('A rehearsal gives the names of the helpers in the order of their saves', () => {
+    const made = Array.from({ length: 11 }, (_, i) => `n${i}`);
+    const args = parseKnockoutArgs(['Thief'], { PRACTICE_SUPPLIER: made.join(), CAP: '1700' });
+    expect([args.supplier, args.guards, args.bandits, args.thugs, args.cap]).toEqual(['n0', ['n1', 'n2'], ['n3', 'n4', 'n5', 'n6'], ['n7', 'n8', 'n9', 'n10'], 1700]);
+    expect(parseKnockoutArgs(['Thief'], { SUPPLIER: 's', GUARDS: 'a,b', BANDITS: 'c,d,e,f', THUGS: 'g,h,i,j' }).supplier).toBe('s');
+    expect(knockoutHelperSaves()).toHaveLength(11);
 });

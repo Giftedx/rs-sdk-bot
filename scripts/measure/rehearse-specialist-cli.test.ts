@@ -1,3 +1,4 @@
+import { KNOCKOUT_THIEF_KIT } from '../thieving-knockout-specialist';
 import { expect, test } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -84,6 +85,7 @@ test('all ready specialists construct valid --specialist segments matching board
         'HaggisMining',
         'HaggisHerb',
         'HaggisSmith',
+        'HaggisThief',
     ]);
 
     const expectedBills: Record<string, readonly { id: number; count: number }[]> = {
@@ -116,6 +118,7 @@ test('all ready specialists construct valid --specialist segments matching board
         HaggisMining: MINING_BEAT_KIT.map(k => ({ id: k.id, count: k.count })),
         HaggisHerb: HERBLORE_SUPPLY_BILL.map(b => ({ id: b.itemId, count: b.count })),
         HaggisSmith: SMITHING_SPECIALIST_KIT.map(k => ({ id: k.id, count: k.count })),
+        HaggisThief: Object.entries(KNOCKOUT_THIEF_KIT).map(([id, count]) => ({ id: Number(id), count })),
     };
 
     const expectedTargets: Record<string, number> = {
@@ -148,6 +151,7 @@ test('all ready specialists construct valid --specialist segments matching board
         HaggisMining: 3557,
         HaggisHerb: 372,
         HaggisSmith: 1056,
+        HaggisThief: 1460,
     };
 
     const pvpCombatAccounts = new Set(['Shaftshooter', 'HiltsDeep', 'RockSolid', 'BigSwinger', 'FullBlooded', 'HaggisMelee', 'HaggisStr', 'HaggisDef', 'HaggisRange']);
@@ -180,6 +184,9 @@ test('all ready specialists construct valid --specialist segments matching board
                 expect(sup.env?.DEATH_RECOVERY).toBe('0');
             } else if (account === 'HaggisMining' && sup === sups[1]) {
                 expect([sup.script, sup.args]).toEqual(['scripts/companion-caster.ts', ['{ACTOR}', '0', '6000']]);
+            } else if (account === 'HaggisThief') {
+                // The worker logs all eleven in itself.
+                expect([sup.script, sup.inWorker, sups.length]).toEqual(['scripts/thieving-knockout-specialist.ts', true, 11]);
             } else {
                 expect(sup.script).toBe('scripts/aio-logistics.ts');
                 expect(['specialist-supplier', 'gathering-supplier']).toContain(sup.args?.[0] ?? '');
