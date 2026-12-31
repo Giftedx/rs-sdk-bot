@@ -666,9 +666,13 @@ function allocateHolder(
     now: number,
     opts: StagingOptions,
     ownBankFile: string,
+    /** The holder took its load into the pack after its staging. Then the newest bank observation that has the lines proves
+     *  them, and assertHolders has checked that the bank and the pack still hold the whole count. */
+    packed = false,
 ): { readonly allocations: StagedAllocation[]; readonly bankPath: string; readonly holders: string[] } {
     const owned = collectOwnedAccountNames(root, holder);
-    const bankSnap = loadHolderBankSnapshot(root, account, holder, now, opts.bankPath);
+    const bankSnap = loadHolderBankSnapshot(root, account, holder, now, opts.bankPath,
+        packed ? (s) => requirements.every((r) => r.itemId !== undefined && sumItemId(s.bank, r.itemId) >= r.count) : undefined);
     const missingFromBank: string[] = [];
     for (const req of requirements) {
         if (req.itemId === undefined) {
@@ -830,7 +834,7 @@ export function buildStagingManifest(
     }
     const base = `.practice/specialist-launch/${account}.bank`;
     const staged = parts
-        ? parts.filter((p) => p.lines.length > 0).map((p) => allocateHolder(root, account, p.name, p.lines, now, opts, `${base}.${p.name.toLowerCase()}.json`))
+        ? parts.filter((p) => p.lines.length > 0).map((p) => allocateHolder(root, account, p.name, p.lines, now, opts, `${base}.${p.name.toLowerCase()}.json`, !!p.pack))
         : [allocateHolder(root, account, holder, requirements, now, opts, `${base}.json`)];
     const allocations = staged.flatMap((s) => s.allocations);
 

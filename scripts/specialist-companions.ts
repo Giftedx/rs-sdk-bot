@@ -82,12 +82,14 @@ export function findHolderStatusFile(root: string, holder: string): string | nul
     return null;
 }
 
+/** The newest bank observation of a holder, or with `fits` the newest one that fits, when there is one. */
 export function loadHolderBankSnapshot(
     root: string,
     account: string,
     holder: string,
     now: number,
     explicitBankPath?: string,
+    fits: (snapshot: HolderBankSnapshot) => boolean = () => true,
 ): HolderBankSnapshot {
     if (explicitBankPath) {
         const rel = toRepoRel(root, explicitBankPath);
@@ -158,7 +160,7 @@ export function loadHolderBankSnapshot(
         throw Error(`no fresh live bank observation (< 1 h old) found for holder ${holder}`);
     }
     candidates.sort((a, b) => b.bankAt - a.bankAt);
-    return candidates[0]!;
+    return candidates.find(fits) ?? candidates[0]!;
 }
 
 // The supplier kit whose items and counts equal the rehearsed external supplies: the kit that the holder hands over.

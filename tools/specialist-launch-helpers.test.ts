@@ -55,9 +55,6 @@ const LEADERS: Record<string, { level: number; ticks: number }> = {
     HaggisSlayer: { level: 99, ticks: 80_250 },
 };
 
-/** The Firemaking helpers start with a load in the pack, and the launch counts a supply line only in the bank. So the first
- *  three helpers own these Jogre bones and Yew logs more than they lay or trade. */
-const BANKED_MORE: readonly (readonly Row[])[] = [[{ id: 3125, count: 9 }], [{ id: 3125, count: 8 }, { id: 1515, count: 4 }], [{ id: 3125, count: 1 }]];
 
 const nameOf = (i: number) => `Helper${i}`;
 const statusPath = (name: string) => `.practice/live/status/${name}.json`;
@@ -99,11 +96,10 @@ function setup(account: string, packed: boolean): string[] {
     [...holders, ...tanks].forEach((save, i) => {
         const name = nameOf(i), all = total(save.inventory, save.bank);
         // The holder of the Slayer kit pays a toll from its own coins (assertKitCoins).
-        const more = packed ? BANKED_MORE[i] : undefined;
-        const own = account === 'HaggisSlayer' && i === 0 ? all.map((r) => (r.id === 995 ? { ...r, count: 60_000 } : r)) : total(all, more);
+        const own = account === 'HaggisSlayer' && i === 0 ? all.map((r) => (r.id === 995 ? { ...r, count: 60_000 } : r)) : all;
         const out = packed && i < holders.length;
         write(statusPath(name), {
-            name, server: SERVER, at: NOW - 5_000, bankAt: NOW - 10_000, bank: out ? total(save.bank, more) : own, inventory: out ? save.inventory ?? [] : [],
+            name, server: SERVER, at: NOW - 5_000, bankAt: NOW - 10_000, bank: out ? total(save.bank) : own, inventory: out ? save.inventory ?? [] : [],
             skills: Object.entries(save.skills ?? {}).map(([skill, level]) => ({ name: skill, level })),
         });
         if (i >= holders.length) return;
@@ -179,10 +175,28 @@ describe('the spares of the Firemaking helpers', () => {
         expect(() => launch(argv)).toThrow(/^holder Helper7 has 12 of 13 of item 1513$/);
     });
 
-    test('a supply line that is only in the pack is refused', () => {
+    test('a load that is still in the bank is refused, because the job does not take it from there', () => {
+        const argv = setup('HaggisFire', false);
+        expect(() => launch(argv)).toThrow(/^holder Helper0 has 0 of \d+ of item \d+ in its pack/);
+    });
+
+    test('a line needs a bank observation of the last hour that has it, after the delivery', () => {
+        const argv = setup('HaggisFire', true), path = '.practice/specialist-launch/haggisfire/helper0/bank.json';
+        const staged = JSON.parse(readFileSync(join(root, path), 'utf8')) as object;
+        rmSync(join(root, path));
+        expect(() => launch(argv)).toThrow(/^holder Helper0 bank short for haggisfire: .*unbanked in inventory/);
+        write(path, { ...staged, bankAt: NOW - 3_600_001 });
+        expect(() => launch(argv)).toThrow(/^holder Helper0 bank short/);
+        write(path, { ...staged, bankAt: NOW - 60_001 });
+        expect(() => launch(argv)).toThrow(/^no fresh observed delivery receipt found for holder Helper0/);
+        write(path, staged);
+        expect(launch(argv).launched).toBe(true);
+    });
+
+    test('items that left the pack after the staging are refused, although the staged bank has them', () => {
         const argv = setup('HaggisFire', true);
-        change(1, (s) => { s.bank = s.bank.filter((r) => r.id !== 1515); });
-        expect(() => launch(argv)).toThrow(/^holder Helper1 bank short for haggisfire: Yew logs \(1515\): bank 0\/4 \(\+8 unbanked in inventory\)$/);
+        change(4, (s) => { s.inventory = s.inventory.filter((r) => r.id !== 1515); });
+        expect(() => launch(argv)).toThrow(/^holder Helper4 has 0 of 4 of item 1515$/);
     });
 
     test('another board with script suppliers still needs the exact count', () => {
