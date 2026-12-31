@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { dropSlots, isBesideTree, logChance, nextSwings, OBJ_LOGS, OBJ_WILLOW_LOGS, outOfGuardReach, rankStands, wantsPrayer, TWIN_TREES, WOODCUTTING_SPECIALIST_SUPPLIES } from './woodcutting-specialist';
+import { clickLanding, dropSlots, isBesideTree, logChance, nextSwings, OBJ_LOGS, OBJ_WILLOW_LOGS, outOfGuardReach, rankStands, wantsPrayer, TWIN_TREES, WOODCUTTING_SPECIALIST_SUPPLIES } from './woodcutting-specialist';
 
 const NEAR_OAKS = { x: 3117, z: 3242 };
 
@@ -51,4 +51,12 @@ test('the prayer is on for the tick of a swing, for an overdue swing, and while 
     expect([101, 102, 103, 104, 105].map(t => wantsPrayer([100], t))).toEqual([false, false, false, false, true]);
     expect(wantsPrayer([100], 107)).toBe(true);
     expect([106, 107, 110].map(t => wantsPrayer([102, 105], t))).toEqual([false, true, true]);
+});
+
+test('a click ends on the side that the client finds first', () => {
+    const middle = { x: 3087, z: 3231, kind: 'willow' as const }, north = { x: 3088, z: 3234, kind: 'willow' as const };
+    const blocked = (x: number, z: number) => [middle, north].some(t => x >= t.x && x < t.x + 2 && z >= t.z && z < t.z + 2);
+    expect(clickLanding({ x: 3089, z: 3231 }, north, blocked)).toEqual({ x: 3089, z: 3233 });
+    expect(clickLanding({ x: 3089, z: 3233 }, middle, blocked)).toEqual({ x: 3088, z: 3233 });
+    expect(clickLanding({ x: 3095, z: 3231 }, middle, blocked)).toBeUndefined();
 });

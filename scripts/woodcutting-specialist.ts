@@ -4,7 +4,7 @@ import { componentId } from '../packages/core/src/logout';
 import { finish } from '../packages/core/src/bot';
 import type { Session } from '../packages/core/src/inprocess';
 import { waitTicks } from '../packages/core/src/ticks';
-import { isFlagged } from '../vendor/rs-sdk/sdk/pathfinding';
+import { isFlagged, isTileWalkable } from '../vendor/rs-sdk/sdk/pathfinding';
 import { hitBeatTick, planHitBeat, type HitBeatInput, type HitBeatState } from '../packages/workers/src/gather/knife-reset';
 import {
     openHelperAndMain,
@@ -130,6 +130,25 @@ function wallTowards(x: number, z: number, t: Tree): boolean {
     return isFlagged(x, z, 0, side);
 }
 
+const STEPS = [[-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [1, -1], [-1, 1], [1, 1]] as const;
+
+/** The tile where a click on the tree ends within a run of one tick. The client tries west, east, south and north first. */
+export function clickLanding(from: { x: number; z: number }, tree: Tree, blocked: (x: number, z: number) => boolean): { x: number; z: number } | undefined {
+    const seen = new Set([`${from.x},${from.z}`]);
+    const queue = [{ ...from, steps: 0 }];
+    for (const at of queue) {
+        if (isBesideTree(at.x, at.z, tree)) return { x: at.x, z: at.z };
+        if (at.steps === RUN_STEPS) continue;
+        for (const [dx, dz] of STEPS) {
+            const x = at.x + dx, z = at.z + dz;
+            if (seen.has(`${x},${z}`) || blocked(x, z) || (dx !== 0 && dz !== 0 && (blocked(at.x + dx, at.z) || blocked(at.x, at.z + dz)))) continue;
+            seen.add(`${x},${z}`);
+            queue.push({ x, z, steps: at.steps + 1 });
+        }
+    }
+    return undefined;
+}
+
 export interface TreeStand {
     tree: Tree;
     x: number;
@@ -238,7 +257,7 @@ async function chopTo99(s: Session, stop: () => boolean, stats: ChopStats): Prom
     let attackers: number[] = [];
     let target: TreeStand | undefined;
     let walkSent = -99, lastTag = -99, buriedAt = -99, clickedAt = -99, drankAt = -99, level = 0, levelAt = -99;
-    let tagged = -1, tagRunes = -1;
+    let tagged = -1, tagRunes = -1, farOak = false;
 
     const hitsUpTo = (): Set<number> => {
         const hits = new Set<number>();
@@ -275,7 +294,7 @@ async function chopTo99(s: Session, stop: () => boolean, stats: ChopStats): Prom
         for (const hit of attackers) if (hit + SWING >= t) for (let k = hit + SWING; k < t + 14; k += SWING) swings.add(k);
         const attacked = attackers.length > 0;
 
-        if (wood === JAIL_WOOD && lvl >= willowFrom && beat.delay < t) {
+        if (wood === JAIL_WOOD && (lvl >= willowFrom || farOak) && beat.delay < t) {
             wood = WILLOW_WOOD;
             const from = s.tick();
             await walkWaypointsSafe(s, [[KNIGHT_VIEW.x, KNIGHT_VIEW.z, 2]], stop);
@@ -316,6 +335,12 @@ async function chopTo99(s: Session, stop: () => boolean, stats: ChopStats): Prom
             });
             walkSent = -99;
         }
+        const steps = target ? Math.max(Math.abs(target.x - pos.x), Math.abs(target.z - pos.z)) : 0;
+        // A click may end on another side of the tree than the stand. At the willows the knight must reach that side too.
+        const landing = target && steps <= RUN_STEPS ? (wood === WILLOW_WOOD ? clickLanding(pos, target.tree, (x, z) => !isTileWalkable(0, x, z)) : target) : undefined;
+        const clickable = landing !== undefined && (wood === JAIL_WOOD || inKnightReach(landing.x, landing.z));
+        // The walk to the willows takes no longer than the walk to an oak on the other side of the jail.
+        farOak = wood === JAIL_WOOD && lvl >= willowFrom - 8 && (!target || steps > 4);
         const inv = s.sdk.getInventory();
         const drops = dropSlots(inv);
         const acts: Parameters<Session['direct']>[0][] = [];
@@ -326,7 +351,6 @@ async function chopTo99(s: Session, stop: () => boolean, stats: ChopStats): Prom
             acts.push({ type: 'clickComponent', componentId: SKILL_MULTI3_MAKE1_A, reason: 'SDK' });
         };
         const tree = target && same(target.tree);
-        const steps = target ? Math.max(Math.abs(target.x - pos.x), Math.abs(target.z - pos.z)) : 0;
         const click = () => acts.push({ type: 'interactLoc', x: tree!.x, z: tree!.z, locId: tree!.id, optionIndex: tree!.op, reason: 'SDK' });
         const prayer = s.sdk.getSkill('Prayer');
         const bone = slotOfId(s, OBJ_DRAGON_BONES);
@@ -347,14 +371,14 @@ async function chopTo99(s: Session, stop: () => boolean, stats: ChopStats): Prom
         };
 
         const cast = tagRunes >= 0 && itemQty(s, OBJ_MIND_RUNE) < tagRunes;
-        if (cast || now - lastTag > 5) tagRunes = -1;
+        if (cast || now - lastTag > 9) tagRunes = -1;
         if (tagRunes >= 0) {
-            // A click or a step in this time ends the spell before it leaves.
+            // The server walks the player into range of the spell. A click or a step in this time ends the spell before it leaves.
             beat = { delay: t + 5, chopping: false };
         } else if (!target || !tree) {
             stats.noTree++;
             if (attacked || beat.chopping) clear();
-        } else if (!isBesideTree(pos.x, pos.z, tree) && (steps > RUN_STEPS || (now - clickedAt > 1 && now - clickedAt < 8))) {
+        } else if (!isBesideTree(pos.x, pos.z, tree) && (!clickable || (now - clickedAt > 1 && now - clickedAt < 8))) {
             busy = true;
             if (beat.delay === t) { click(); input = 'click'; } else if (now - walkSent > 6 || (hits.size > 0 && now > walkSent)) {
                 stats.moves++;
@@ -377,7 +401,7 @@ async function chopTo99(s: Session, stop: () => boolean, stats: ChopStats): Prom
             stats.buried++;
         } else {
             const prey = !attacked && guarded && now - lastTag > 14 && beat.delay < t && itemQty(s, OBJ_MIND_RUNE) > 0
-                ? st.nearbyNpcs.filter(n => /^(black knight|jail guard)$/i.test(n.name) && n.hp !== 0 && n.distance <= 9 && !(n.index === tagged && now - lastTag < 25) && inView(pos, n))
+                ? st.nearbyNpcs.filter(n => /^(black knight|jail guard)$/i.test(n.name) && n.hp !== 0 && n.distance <= (wood === WILLOW_WOOD ? 16 : 9) && !(n.index === tagged && now - lastTag < 25) && (n.distance > 9 || inView(pos, n)))
                     .sort((a, b) => a.distance - b.distance)[0]
                 : undefined;
             if (prey) {
