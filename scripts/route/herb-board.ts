@@ -31,7 +31,7 @@ interface Prey { drop: number; npcs: readonly number[]; at: { x: number; z: numb
 export const MEATS: readonly Prey[] = [
     { drop: 2134, npcs: [86, 87, 446], at: { x: 3197, z: 3205 }, kite: true },
     { drop: 2138, npcs: [41, 1017], at: { x: 3019, z: 3287 } },
-    { drop: 2132, npcs: [81], at: { x: 3031, z: 3305 }, kite: true },
+    { drop: 2132, npcs: [81], at: { x: 3031, z: 3305 } },
     { drop: 2136, npcs: [105, 106], at: { x: 2967, z: 3462 }, kite: true, cast: true },
 ];
 const KAQEMEEX = { x: 2924, z: 3484 }, BETTY = { x: 3012, z: 3259 }, TRUFITUS = { x: 2809, z: 3086 };
@@ -107,8 +107,8 @@ async function hunt(q: Quest, prey: Prey): Promise<void> {
             if (strike) await s.direct({ type: 'spellOnNpc', npcIndex: foe.index, spellComponent: componentId(strike.spell), reason: 'SDK' });
             else await s.direct({ type: 'interactNpc', npcIndex: foe.index, optionIndex: (foe.optionsWithIndex ?? []).find(o => /^attack$/i.test(o.text))?.opIndex ?? 2, reason: 'SDK' });
         };
-        // The rat and the cow hit an account of 10 Hitpoints too, and the food must last to the bear, so all but the chicken
-        // are kept off.
+        // The rat is kept off too: a long fight at Ranged 1 costs the food that must last to the bear. The chicken and the
+        // cow stand behind fences, where a step away loses the shot, so the account keeps off them only at 7 Hitpoints.
         if (!prey.kite && level('Hitpoints') > 7) {
             if (ready <= 0 && now - Math.max(clicked, lastShot) >= BOW_TICKS + 1) { clicked = now; await shoot(); }
         } else if (ready <= 0 && (shots === 0 || kiteShotSafe({ me: here, foe: at, size, canStep }) || kiteGap(here, at, size) > BOW_RANGE)) {
