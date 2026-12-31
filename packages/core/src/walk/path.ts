@@ -573,7 +573,8 @@ function walkPathFrom(deps: PathDeps, points: PathPoint[], opts: PathOptions): P
             const near = Math.max(0, idx), blocks = stalled ? deps.blockers?.() ?? [] : [];
             if (i > near && blocks.some(b => tiles.slice(near, i + 1).some(t => d8(t, b) <= 1))) {
                 // The nearest path tile can lie past the first step round the monster, so the search goes back to that step.
-                const first = Math.max(0, near - 2);
+                // A bot on the path never goes back along it: beside a monster that the plan did not know, it stepped to and fro.
+                const first = d8(tiles[near]!, from) === 0 ? near : Math.max(0, near - 2);
                 let k = Math.min(i, near + SHORT);
                 while (k >= first && (d8(tiles[k]!, from) === 0 || !onlyWayClear(from, tiles[k]!, blocks))) k--;
                 if (k >= first) i = k;
