@@ -48,6 +48,7 @@ export const SPECIALIST_GATHERING_CASES: BenchCase[] = [
         key: `extra:iron-cooking-${from}`,
         solo: true,
         script: 'scripts/ironman-cooking-specialist.ts',
+        scriptArgs: [],
         preset: 'fresh_lumbridge',
         presetConfig,
         pass: specialistPass,

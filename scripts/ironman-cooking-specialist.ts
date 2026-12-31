@@ -15,7 +15,7 @@ import { getWorld } from '../packages/core/src/bot';
 import { openShopNpc } from '../packages/workers/src/bank-artisan/amulet-trip';
 import { createFishingDriver, runLumbridgeFlyCooking, runStagedFishing } from '../packages/workers/src/gather/fishing';
 import { burstShopBuy, GERRANT_SHOP, runFeathers } from '../packages/workers/src/gather/foraging';
-import { chopRiverLog } from '../packages/workers/src/gather/river-fire';
+import { chopRiverLog, normalTrees } from '../packages/workers/src/gather/river-fire';
 import { normalizeGatherConfig } from '../packages/workers/src/gather/types';
 import { attachIronmanShopGuard } from '../packages/workers/src/market/ironman-shop-guard';
 import { eatAnyFood, navigateWorld, restockAtBank } from '../packages/workers/src/shared/specialist-common';
@@ -26,7 +26,8 @@ const BRONZE_AXE = 1351, TINDERBOX = 590, BRONZE_SWORD = 1277, WOODEN_SHIELD = 1
 const XP_99 = 998_458;
 /** The bank of a new account holds 25 coins (tutorial.rs2 tutorial_complete). A fly rod costs 5, a feather 2. */
 const BANK_COINS = 25, ROD_COINS = 5;
-const DRAYNOR_SPOTS = { x: 3087, z: 3229 }, DRAYNOR_BANK = { x: 3092, z: 3245, level: 0 };
+/** Trees between the knife and Draynor, and the net spots there. */
+const ROAD_TREES = { x: 3195, z: 3212 }, DRAYNOR_SPOTS = { x: 3087, z: 3229 }, DRAYNOR_BANK = { x: 3092, z: 3245, level: 0 };
 const PEN = '3229,3298';
 /** Fly fishing takes Fishing 20 (freshfish.rs2). */
 const FLY_LEVEL = 20;
@@ -100,6 +101,8 @@ if (import.meta.main) {
             if (why) throw Error(`knife: ${why}`);
         },
         shrimps: async () => {
+            if (itemQty(main, LOGS) < 1 && !normalTrees(main.sdk.getState()?.nearbyLocs ?? []).some(l => l.distance <= 12)) await walk(ROAD_TREES);
+            phase('trees');
             if (itemQty(main, LOGS) < 1 && !(await chopOne())) throw Error('no tree gave a log for the knife reset');
             phase('log');
             await walk(DRAYNOR_SPOTS);
