@@ -1,21 +1,21 @@
-// A new Iron Man account from level 1 to Firemaking 99, played alone on the logs that lie in the lumber yard north-east of
-// Varrock (packages/workers/src/gather/yard-fire.ts). Between two rounds the account waits logged out for the fires to end.
-// Usage: bun scripts/iron-firemaking-solo.ts <account> [CAP=ticks] [LOGS=6|7|8] [ROUNDS=n] [WAIT=ticks] [TRACE=rounds]
-// Bench: extra:yard-fire-short plays five rounds from Firemaking 50, extra:iron-firemaking-solo plays the whole run.
+// A new Iron Man account from level 1 to Firemaking 99, played alone on the logs that lie on the top floor of Lumbridge castle
+// (packages/workers/src/gather/castle-fire.ts). Between two rounds the account waits logged out for the fires to end.
+// Usage: bun scripts/iron-firemaking-solo.ts <account> [CAP=ticks] [ROUNDS=n] [WAIT=ticks] [TRACE=rounds]
+// Bench: extra:castle-fire-short plays twelve rounds from Firemaking 50, extra:iron-firemaking-solo plays the whole run.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import type { Session } from '../packages/core/src/inprocess';
-import { finish, openBot } from '../packages/core/src/bot';
-import { relogSession } from '../packages/core/src/bot';
+import { finish, openBot, relogSession } from '../packages/core/src/bot';
 import { attachOwnKillLootGuard } from '../packages/core/src/loot';
 import { offlineClock } from '../packages/core/src/wait-offline';
+import { waitUntil } from '../packages/core/src/ticks';
 import { LIVE_TICK_MS } from '../packages/core/src/websocket-proxy';
-import { CASTLE_ROUND, roundOrder, runYardRound, YARD_ROUNDS, YARD_WAIT_TICKS, type Tile } from '../packages/workers/src/gather/yard-fire';
-import { skipTutorialFast, walkWaypointsSafe } from './gathering-specialist-lib';
+import { CASTLE_LEVEL, CASTLE_ROUND, CASTLE_WAIT_TICKS, roundOrder, runCastleRound, type Tile } from '../packages/workers/src/gather/castle-fire';
+import { skipTutorialFast } from './gathering-specialist-lib';
 
 const TINDERBOX = 590, RELOG_TICKS = 6, GOAL = 99;
-/** From Lumbridge over the river and north on the east side of Varrock: the dark wizards stand south of the city. */
-const TO_YARD: readonly [number, number, number][] = [[3235, 3225, 3], [3259, 3228, 3], [3262, 3300, 4], [3285, 3345, 4], [3295, 3400, 4], [3292, 3460, 4]];
-/** A round with no fire means that somebody else burns the yard. After this many in a row the run stops. */
+/** The north staircase of Lumbridge castle. */
+const STAIRS = { x: 3204, z: 3229 };
+/** A round with no fire means that somebody else burns these logs. After this many in a row the run stops. */
 const EMPTY_LIMIT = 40;
 
 const account = process.argv[2];
@@ -23,10 +23,9 @@ if (!account) throw Error('usage: bun scripts/iron-firemaking-solo.ts <account>'
 process.env.IRONMAN_ELIGIBLE ??= '1';
 const args = Object.fromEntries(process.argv.slice(3).filter(a => a.includes('=')).map(a => a.split('=') as [string, string]));
 /** The scored ticks of all logins of the account together, at which the run stops. Rank 1 of the board is 6,205. */
-const CAP = Number(args.CAP ?? 6200), WAIT = Number(args.WAIT ?? YARD_WAIT_TICKS), TRACE = Number(args.TRACE ?? 3);
+const CAP = Number(args.CAP ?? 6200), WAIT = Number(args.WAIT ?? CASTLE_WAIT_TICKS), TRACE = Number(args.TRACE ?? 3);
 const ROUNDS = Number(args.ROUNDS ?? Infinity);
-const spots = args.LOGS === '4' ? CASTLE_ROUND : YARD_ROUNDS[Number(args.LOGS ?? 7) as 6 | 7 | 8];
-if (!spots) throw Error('LOGS must be 4 (the castle), 6, 7 or 8');
+const spots = CASTLE_ROUND;
 
 const practice = process.env.SIM_LOCKSTEP === '1';
 let stopFlag = false, relogging = false, past = 0, relogs = 0, lowest = 99;
@@ -42,6 +41,20 @@ const level = () => s.sdk.getSkill('Firemaking')?.baseLevel ?? 1;
 const xp = () => s.sdk.getSkillXp('Firemaking') ?? 0;
 const at = (): Tile => { const p = s.sdk.getState()?.player; lowest = Math.min(lowest, p?.hp ?? 99); return [p?.worldX ?? 0, p?.worldZ ?? 0]; };
 
+/** Walks into the castle and climbs both flights. A start on the top floor, as after a lost login, does nothing. */
+async function climbToTop(): Promise<void> {
+    const floor = () => s.sdk.getState()?.player?.level ?? 0;
+    for (let i = 0; i < 12 && floor() < CASTLE_LEVEL && !stop(); i++) {
+        const from = floor();
+        const stairs = (s.sdk.getState()?.nearbyLocs ?? []).find(l => l.x === STAIRS.x && l.z === STAIRS.z && /staircase/i.test(l.name));
+        const op = stairs?.optionsWithIndex?.find(o => /^climb-up$/i.test(o.text))?.opIndex;
+        if (!stairs || op === undefined) { await s.bot.walkTo(STAIRS.x + 2, STAIRS.z - 1, 1); continue; }
+        await s.direct({ type: 'interactLoc', x: stairs.x, z: stairs.z, locId: stairs.id, optionIndex: op, reason: 'SDK' });
+        await waitUntil(s, () => floor() > from, { timeoutTicks: 20 });
+    }
+    if (floor() !== CASTLE_LEVEL) throw Error(`no way to the top floor of the castle: at ${at().join(',')} level ${floor()}`);
+}
+
 let ok = false, detail = '', rounds = 0, fires = 0, empty = 0;
 const skips: Record<string, number> = {};
 try {
@@ -55,12 +68,11 @@ try {
     // A new account has no XP, also when a file of an older account with this name is there.
     if (xp() > 0) try { const k = JSON.parse(readFileSync(clockFile, 'utf8')) as { ticks: number; relogs: number }; past += k.ticks; relogs += k.relogs + 1; } catch { /* the first start has no file */ }
     if (!s.sdk.getInventory().some(i => i.id === TINDERBOX)) throw Error('no tinderbox in the pack');
-    const mid = spots[0]!;
-    if (Math.max(Math.abs(at()[0] - mid[0]), Math.abs(at()[1] - mid[1])) > 20) await walkWaypointsSafe(s, TO_YARD, stop);
-    console.log(`MARK yard t=${elapsed()} at=${at().join(',')} level=${level()} xp=${xp()}`);
+    await climbToTop();
+    console.log(`MARK castle t=${elapsed()} at=${at().join(',')} level=${level()} xp=${xp()}`);
     while (level() < GOAL && rounds < ROUNDS && !stop()) {
         const t0 = elapsed(), x0 = xp(), trace = rounds < TRACE;
-        const res = await runYardRound(s, roundOrder(spots, at()), { stop, done: () => level() >= GOAL, log: trace ? l => console.log(l) : undefined });
+        const res = await runCastleRound(s, roundOrder(spots, at()), { stop, done: () => level() >= GOAL, log: trace ? l => console.log(l) : undefined });
         rounds++;
         fires += res.fires;
         for (const k of res.skipped) skips[k] = (skips[k] ?? 0) + 1;

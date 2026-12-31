@@ -73,32 +73,20 @@ export const FIREMAKING_JOGRE_CASES: BenchCase[] = [
     },
 ];
 
-// One Iron Man account alone on the logs of the lumber yard north-east of Varrock.
+// One Iron Man account alone on the logs of the top floor of Lumbridge castle (castle-fire.ts).
 export const IRON_FIRE_CASES: BenchCase[] = [
-    {
-        // Twelve rounds on the four logs of the top floor of Lumbridge castle, from Firemaking 50.
-        key: 'extra:castle-fire-short',
+    ...(['-short', '', '-late'] as const).map((kind): BenchCase => ({
+        // "-short" plays twelve rounds from Firemaking 50. The others play the whole run of a new account.
+        key: kind === '-short' ? 'extra:castle-fire-short' : `extra:iron-firemaking-solo${kind}`,
         script: 'scripts/iron-firemaking-solo.ts',
         preset: 'fresh_lumbridge',
-        presetConfig: { position: { x: 3206, z: 3224, level: 2 }, skills: { Firemaking: 50 }, inventory: [{ id: 590, count: 1 }] },
-        scriptArgs: ['LOGS=4', 'ROUNDS=12', 'CAP=600', 'TRACE=12'],
+        presetConfig: kind === '-short' ? { position: { x: 3206, z: 3224, level: 2 }, skills: { Firemaking: 50 }, inventory: [{ id: 590, count: 1 }] } : FRESH_TUTORIAL_START,
+        scriptArgs: kind === '-short' ? ['ROUNDS=12', 'CAP=600'] : ['CAP=8000'],
+        engineEnv: { SIM_LIVE_CROWD: '1', ...(kind === '-late' ? { SIM_LATE_CLICKS: '1' } : {}) },
         offlineWait: true,
         solo: true,
-        pass: stdout => /^RESULT ok /m.test(stdout),
-        timeoutMs: 600_000,
-        output: /\bscored=(\d+)/,
-    },
-    ...([6, 7, 8] as const).map((logs): BenchCase => ({
-        // Five rounds from Firemaking 50 with a logout between two rounds (yard-fire.ts).
-        key: `extra:yard-fire-short-${logs}`,
-        offlineWait: true,
-        script: 'scripts/iron-firemaking-solo.ts',
-        preset: 'fresh_lumbridge',
-        presetConfig: { position: { x: 3303, z: 3500, level: 0 }, skills: { Firemaking: 50 }, inventory: [{ id: 590, count: 1 }] },
-        scriptArgs: [`LOGS=${logs}`, 'ROUNDS=5', 'CAP=600', 'TRACE=5'],
-        solo: true,
-        pass: stdout => /^RESULT ok /m.test(stdout),
-        timeoutMs: 600_000,
+        pass: kind === '-short' ? stdout => /^RESULT ok /m.test(stdout) : specialistPass,
+        timeoutMs: 3_600_000,
         output: /\bscored=(\d+)/,
     })),
 ];

@@ -2446,8 +2446,8 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
             ...spec.steps.filter(s => !s.text.includes('guild-runes.ts')).map(s => ({ ...s, text: s.text.replace(/KEEP_LAWS=\d+/, `KEEP_LAWS=${FAVOUR_LAWS}`) })),
         ] }),
     },
-    // An account for the Firemaking board alone (ORDER_CUTS fire-board): one script from the tutorial to 99, on the logs that lie in
-    // the lumber yard. It goes on after a lost login from the XP and the place of the account.
+    // An account for the Firemaking board alone (ORDER_CUTS fire-board): one script from the tutorial to 99, on the logs that lie on
+    // the top floor of Lumbridge castle. It goes on after a lost login from the XP and the place of the account.
     'fire-board': {
         [START_ROW]: spec => ({ ...spec, steps: [FIRE_BOARD_STEP], evidence: 'extra:iron-firemaking-solo' }),
         'fm-30-unlock': ({ checkSaves: _, ...spec }) => ({ ...spec, steps: [FIRE_BOARD_STEP], evidence: 'extra:iron-firemaking-solo' }),

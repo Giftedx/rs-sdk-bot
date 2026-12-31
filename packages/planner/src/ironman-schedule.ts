@@ -1844,7 +1844,7 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
         'slayer-99': row => ({ ...setup(LOST_CITY_TICKS)(row), requires: ['monkey-madness', 'shilo-village', 'knights-sword', 'rune-mysteries', 'wc-36-unlock', 'lundail-runes'] }),
     } },
     // An account for the Firemaking board alone (plan-stages.ts fire-board): the first row takes it from level 1 to 99 on the logs
-    // that lie in the lumber yard. The rate is the XP over the ticks of the row.
+    // that lie in Lumbridge castle. The rate is the XP over the ticks of the row.
     'fire-board': { rows: {
         'fm-30-unlock': ({ coins: _, minLevel: _levels, calibration: _calibration, strict: _strict, setupTicks: _setup, ...row }) => ({ ...row, requires: [], train: { skill: 'firemaking', toLevel: 99, xpPerTick: {
             floor: 170, realistic: 160, evidence: 'ESTIMATE', source: 'extra:iron-firemaking-solo' } } }),
