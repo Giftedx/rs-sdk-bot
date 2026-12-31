@@ -1,6 +1,7 @@
 // Continuous fresh-clock 1 -> 99 Agility specialist runner for the Polevaulter board.
 // Supports composable A/B route levers via env/args:
-//   AGI_ROUTE=monkeybars|gnome|tourist   (default: monkeybars)
+//   AGI_ROUTE=monkeybars|gnome|tourist|camp   (default: monkeybars)
+//     camp needs AGI_CREW=<supplierA>,<supplierB>,<captainHelper>,<guardHelper> (scripts/agility-camp-route.ts)
 //   AGI_POTION=1|0                       (default: 1, continuous +3 Agility potion boost and 49+ Wildy gate boost)
 //   AGI_PRAY=1|0                         (default: 1, Protect from Melee for Mercenary Captain / safety)
 //   AGI_PIPE_ALIGN=1|0                   (default: 1, align to (3004,3937) before Wildy pipe to skip server walk delay)
@@ -8,24 +9,36 @@
 //   SUPPLIER_EXTERNAL=1                  (default: 0; when 0 and <supplier>/bot.env exists, runs built-in supplier)
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { openBot, finish, settle } from '../packages/core/src/bot';
+import { openBot, finish, relogSession, settle } from '../packages/core/src/bot';
+import { openBankFast } from '../packages/core/src/bank-fast';
 import { depositBatchFast, withdrawBatchFast } from '../packages/core/src/bank-trip';
 import { disembark, sail } from '../packages/core/src/boat';
 import { gameTextWatch } from '../packages/core/src/game-messages';
 import type { Session } from '../packages/core/src/inprocess';
 import { componentId } from '../packages/core/src/logout';
 import { resolveBotEnvPath } from '../packages/core/src/practice-paths';
+import { accountServer } from '../packages/core/src/quest-complete';
+import { followWorldRoster } from '../packages/core/src/roster-feed';
+import { censusExclude } from '../packages/core/src/site-census';
+import { ownedAccounts } from '../packages/core/src/tradeguard';
+import { isLiveWorld } from '../packages/core/src/websocket-proxy';
 import { waitTicks, waitUntil } from '../packages/core/src/ticks';
 import { applyKnownDoorBlocks, sessionWalker, walkPath, type PathDeps } from '../packages/core/src/walk';
 import { fireSpell } from '../packages/workers/src/quest/fire-spells';
 import { fastTradeExternalReceive } from './fast-skills-lib';
 import { openQuest } from './generated/quest-lib';
+import { warmLastPages } from './generated/last-page';
 import { leaveRuneStarter } from './rune-starter';
+import type { CampCrew, Tools as CampTools } from './agility-camp-route';
+import { WildWatch } from './agility-wild-watch';
 import { countById, exactNameRe } from '../packages/workers/src/logistics';
 import { resumeStep, weaveWhileRunning, type AgilityWeaveState } from '../packages/workers/src/agility';
+import { leaveSkeletons } from '../packages/workers/src/agility/course-exit';
+import { bySkeletons } from '../packages/workers/src/agility/courses';
 import { countById as countRowsById, countWhere } from '../packages/core/src/inventory-count';
 
-export type AgilityRoute = 'tourist' | 'monkeybars' | 'gnome';
+/** 'laps' starts south of the pipe with a kit and runs only the Wilderness course, for the bench. */
+export type AgilityRoute = 'camp' | 'tourist' | 'monkeybars' | 'gnome' | 'laps';
 
 export interface AgilityRouteConfig {
     route: AgilityRoute;
@@ -219,7 +232,7 @@ export function resolveAgilityRouteConfig(
     }
     const get = (key: string, fallback?: string) => kv.get(key) ?? env[key] ?? fallback;
     const rawRoute = (get('AGI_ROUTE', pos.find(p => /^(tourist|monkeybars|gnome)$/i.test(p)) ?? 'monkeybars') ?? 'monkeybars').toLowerCase();
-    const route: AgilityRoute = rawRoute === 'tourist' || rawRoute === 'gnome' ? rawRoute : 'monkeybars';
+    const route: AgilityRoute = rawRoute === 'tourist' || rawRoute === 'gnome' || rawRoute === 'laps' || rawRoute === 'camp' ? rawRoute : 'monkeybars';
     const supplierEnv = (env.PRACTICE_SUPPLIER ?? env.SUPPLIER ?? '').trim();
     const supplierArg = pos.find(p => !/^(tourist|monkeybars|gnome|\d+)$/i.test(p));
     const capArg = pos.find(p => /^\d+$/.test(p));
@@ -313,6 +326,28 @@ const skillXp = (s: Session, name: string) => s.sdk.getSkillXp(name) ?? 0;
 const cntId = (s: Session, id: number) => countRowsById(invOf(s), id);
 const cntIds = (s: Session, ids: readonly number[]) => countWhere(invOf(s), i => ids.includes(i.id));
 const cheb = (a: { worldX: number; worldZ: number }, b: { x: number; z: number }) => Math.max(Math.abs(a.worldX - b.x), Math.abs(a.worldZ - b.z));
+
+// AGI_TRACE=1 prints the tick of each phase and of each obstacle. AGI_TRACE=2 also prints each tick until 6 laps are done.
+const TRACE = /^[12]$/.test(process.env.AGI_TRACE ?? '');
+const TRACE_TICKS = process.env.AGI_TRACE === '2';
+function trace(s: Session, label: string): void {
+    if (!TRACE) return;
+    const p = posOf(s);
+    console.log(`AGI_T ${s.tick()} ${label} at=${p?.worldX},${p?.worldZ},${p?.level} hp=${skillCur(s, 'Hitpoints')} pray=${skillCur(s, 'Prayer')}`);
+}
+
+let tickTraceOff: (() => void) | undefined;
+function traceTicks(s: Session): void {
+    if (!TRACE_TICKS) return;
+    let last = '';
+    tickTraceOff = s.onTick(() => {
+        const p = posOf(s), d: any = s.sdk.getDialog();
+        const page = d?.isOpen ? `${d.isWaiting ? 'wait ' : ''}${(d.options ?? []).length}:${String((d.allComponents ?? []).map((c: any) => c.text).filter(Boolean).at(-1) ?? d.text ?? '').slice(0, 40)}` : '-';
+        const msg = String((s.sdk.getState()?.gameMessages ?? []).at(-1)?.text ?? '').slice(0, 50);
+        trace(s, `tick anim=${p?.animId} run=${p?.runEnergy} dlg=${page}${msg !== last ? ` msg=${msg}` : ''}`);
+        last = msg;
+    });
+}
 
 async function clearDialogTick(s: Session): Promise<void> {
     if (s.sdk.getState()?.dialog?.isOpen) {
@@ -458,7 +493,7 @@ async function walkNear(
     target: { x: number; z: number; level?: number },
     tol = 2,
     maxTicks = 200,
-    opts?: { ignoreHunters?: boolean; preDrinkAgility?: boolean; stop?: () => boolean },
+    opts?: { ignoreHunters?: boolean; preDrinkAgility?: boolean; stop?: () => boolean; /** Closes an open page in the tick of the first step. */ quick?: boolean },
 ): Promise<void> {
     const t0 = s.tick();
     const at = () => {
@@ -466,7 +501,8 @@ async function walkNear(
         return !!p && (target.level === undefined || p.level === target.level) && cheb(p, target) <= tol;
     };
     if (at()) return;
-    await clearAllDialogs(s, 4);
+    if (opts?.quick) await clearDialogTick(s);
+    else await clearAllDialogs(s, 4);
     const p0 = posOf(s);
     if (p0 && cheb(p0, target) > 8) {
         let lastDrink = -10;
@@ -559,6 +595,38 @@ async function waitNearbyLoc(s: Session, re: RegExp, near?: { x: number; z: numb
     return found;
 }
 
+async function restockAtBank(s: Session, bankSpot: { x: number; z: number }, withdraw: readonly SupplyEntry[]): Promise<void> {
+    await walkNear(s, bankSpot, 2, 340);
+    const opened = await openBankFast(s, { timeoutTicks: 25 });
+    if (!opened.ok) throw Error(`supplier failed to open the bank near ${bankSpot.x},${bankSpot.z}: ${opened.message ?? ''}`);
+    const waitBank = (pred: () => boolean, timeoutTicks: number) => waitUntil(s, pred, { timeoutTicks });
+    const invIds = [...new Set(invOf(s).map(i => i.id))];
+    if (invIds.length) {
+        const dep = await depositBatchFast(s, invIds.map(id => ({ id, amount: -1 })), waitBank, { timeoutTicks: 10 });
+        if (!dep.ok) throw Error('supplier deposit batch failed');
+    }
+    const withdrawReqs: { id: number; amount: number }[] = [];
+    for (const w of withdraw) {
+        const b = ((s.sdk.getState() as any)?.bank?.items ?? []).find((i: any) => i.id === w.id);
+        if (!b || b.count < w.count) throw Error(`supplier bank short on ${w.id} (have ${b?.count ?? 0} need ${w.count})`);
+        if (b.count === w.count || (STACKABLE_IDS.has(w.id) && b.count <= w.count)) {
+            withdrawReqs.push({ id: w.id, amount: -1 });
+        } else if (w.count === 1 || w.count === 5 || w.count === 10) {
+            withdrawReqs.push({ id: w.id, amount: w.count });
+        } else {
+            withdrawReqs.push({ id: w.id, amount: w.count });
+        }
+    }
+    if (withdrawReqs.length) {
+        const wres = await withdrawBatchFast(s, withdrawReqs, waitBank, { timeoutTicks: 20 });
+        if (!wres.ok || !withdraw.every(w => cntId(s, w.id) >= w.count)) {
+            throw Error('supplier withdraw batch unobserved');
+        }
+    }
+    await s.direct({ type: 'closeModal', reason: 'SDK' });
+    await waitUntil(s, () => !s.sdk.getState()?.bank?.isOpen, { timeoutTicks: 10 });
+}
+
 class SupplierAgent {
     private session: Session | null = null;
     private readonly name: string;
@@ -621,43 +689,7 @@ class SupplierAgent {
     }
 
     async restockAtBank(bankSpot: { x: number; z: number }, withdraw: readonly SupplyEntry[]): Promise<void> {
-        const s = this.session!;
-        await walkNear(s, bankSpot, 2, 340);
-        const booth = await waitNearbyLoc(s, /^bank booth$|^banker$/i, bankSpot, 8, 20);
-        if (!booth) throw Error(`supplier bank booth missing near ${bankSpot.x},${bankSpot.z}`);
-        for (let t = 0; t < 25 && !s.sdk.getState()?.bank?.isOpen; t++) {
-            await clearDialogTick(s);
-            const op = booth.optionsWithIndex?.find((o: any) => /use-quickly|bank/i.test(o.text))?.opIndex ?? 2;
-            await s.direct({ type: 'interactLoc', x: booth.x, z: booth.z, locId: booth.id, optionIndex: op, reason: 'SDK' });
-            if (await waitUntil(s, () => !!s.sdk.getState()?.bank?.isOpen, { timeoutTicks: 2 })) break;
-        }
-        if (!s.sdk.getState()?.bank?.isOpen) throw Error('supplier failed to open bank');
-        const waitBank = (pred: () => boolean, timeoutTicks: number) => waitUntil(s, pred, { timeoutTicks });
-        const invIds = [...new Set(invOf(s).map(i => i.id))];
-        if (invIds.length) {
-            const dep = await depositBatchFast(s, invIds.map(id => ({ id, amount: -1 })), waitBank, { timeoutTicks: 10 });
-            if (!dep.ok) throw Error('supplier deposit batch failed');
-        }
-        const withdrawReqs: { id: number; amount: number }[] = [];
-        for (const w of withdraw) {
-            const b = ((s.sdk.getState() as any)?.bank?.items ?? []).find((i: any) => i.id === w.id);
-            if (!b || b.count < w.count) throw Error(`supplier bank short on ${w.id} (have ${b?.count ?? 0} need ${w.count})`);
-            if (b.count === w.count || (STACKABLE_IDS.has(w.id) && b.count <= w.count)) {
-                withdrawReqs.push({ id: w.id, amount: -1 });
-            } else if (w.count === 1 || w.count === 5 || w.count === 10) {
-                withdrawReqs.push({ id: w.id, amount: w.count });
-            } else {
-                withdrawReqs.push({ id: w.id, amount: w.count });
-            }
-        }
-        if (withdrawReqs.length) {
-            const wres = await withdrawBatchFast(s, withdrawReqs, waitBank, { timeoutTicks: 20 });
-            if (!wres.ok || !withdraw.every(w => cntId(s, w.id) >= w.count)) {
-                throw Error('supplier withdraw batch unobserved');
-            }
-        }
-        await s.direct({ type: 'closeModal', reason: 'SDK' });
-        await waitUntil(s, () => !s.sdk.getState()?.bank?.isOpen, { timeoutTicks: 10 });
+        await restockAtBank(this.session!, bankSpot, withdraw);
     }
 
     async runTouristFlow(_runnerName: string): Promise<void> {
@@ -874,6 +906,7 @@ async function runFastTouristTrap(s: Session, cap: number, _usePrayer: boolean, 
     let gateClick = -99;
     const gateMsgs = gameTextWatch(() => s.sdk.getState()?.gameMessages, /you go through the gate/i);
     for (let t = 0; t < 45 && (posOf(s)?.worldZ ?? 9999) >= 3116; t++) {
+        trace(s, 'gate');
         const dlg: any = s.sdk.getDialog();
         if (dlg?.isOpen) {
             gateClick = s.tick();
@@ -888,6 +921,7 @@ async function runFastTouristTrap(s: Session, cap: number, _usePrayer: boolean, 
         await waitTicks(s, 1);
     }
     if ((posOf(s)?.worldZ ?? 9999) >= 3116) throw Error('Shantay pass not crossed');
+    trace(s, 'gate crossed');
     await dropAllMatching(s, new Set([ITEMS.shantayDisclaimer]), 6);
 
     const q = await openQuest({ session: s, burst: true, cap, eatAt: 11, food: [ITEMS.pineapplePizza, ITEMS.shark, ITEMS.chocolateCake], lumbridgeOk: true });
@@ -952,8 +986,10 @@ async function runFastTouristTrap(s: Session, cap: number, _usePrayer: boolean, 
                 await q.converse(pats, () => { shut = q.dialogOpen() ? 0 : shut + 1; return (okFn() && !q.dialogOpen()) || shut >= 2; }, ticks);
             }
             if (!okFn()) await q.fail(`step ${label}`);
+            trace(s, label);
         };
         const fightCaptainForKey = async () => {
+            trace(s, 'start fightCaptainForKey');
             await closeDlg();
             await wearItem(s, ITEMS.fireStaff);
             const wornGlory = invOf(s).find(i => GLORY_IDS.includes(i.id));
@@ -1006,6 +1042,7 @@ async function runFastTouristTrap(s: Session, cap: number, _usePrayer: boolean, 
             }
         };
         const walkCamp = async (label: string, pts: { x: number; z: number; tol?: number }[], maxTicks = 90) => {
+            trace(s, `start ${label}`);
             await q.guard(label);
             await ensureFullPrayer(26);
             for (const pt of pts) {
@@ -1106,6 +1143,7 @@ async function runFastTouristTrap(s: Session, cap: number, _usePrayer: boolean, 
             await ensureFullPrayer();
         };
         const gateIn = async () => {
+            trace(s, 'start gateIn');
             if (inPrisonCell() || onPrisonCliff()) await escapePrisonCell();
             if (!q.has(ITEMS.metalKey)) await fightCaptainForKey();
             if (inCamp()) return;
@@ -1117,6 +1155,7 @@ async function runFastTouristTrap(s: Session, cap: number, _usePrayer: boolean, 
             await ensureFullPrayer();
         };
         const gateOut = async () => {
+            trace(s, 'start gateOut');
             const remainingSlave = [ITEMS.slaveShirt, ITEMS.slaveRobe, ITEMS.slaveBoots].filter(id => worn(id)).length;
             if (remainingSlave > 0 && invOf(s).length + remainingSlave > 28) {
                 await dropAllMatching(s, new Set([ITEMS.vial, ITEMS.shantayDisclaimer]), 4);
@@ -1146,6 +1185,7 @@ async function runFastTouristTrap(s: Session, cap: number, _usePrayer: boolean, 
             }
         };
         const mineIn = async () => {
+            trace(s, 'start mineIn');
             await slaveClothes();
             await ensureFullPrayer();
             for (let attempt = 0; attempt < 3 && z() < 9427; attempt++) {
@@ -1172,22 +1212,30 @@ async function runFastTouristTrap(s: Session, cap: number, _usePrayer: boolean, 
             if (z() < 9431) await walkNear(s, { x: 3278, z: 9432 }, 2, 12);
         };
         const mineOut = async () => {
+            trace(s, 'start mineOut');
             await q.step('mine exit', () => q.opLoc(loc(MINE_OUT), 1), () => z() < 4000, 25, 4);
             await q.waitTicks(2);
         };
-        const shabim = (label: string, pats: RegExp[], okFn: () => boolean) => q.talk(label, /^al shabim$/i, pats, okFn, SHABIM, 60);
+        const shabim = async (label: string, pats: RegExp[], okFn: () => boolean) => {
+            trace(s, `start ${label}`);
+            await q.talk(label, /^al shabim$/i, pats, okFn, SHABIM, 60);
+            trace(s, label);
+        };
 
         await q.talk('irena', /^irena$/i, [/what's the matter/i, /is there a reward/i, /okay irena, calm down/i], () => q.sawText(/red silk scarf/i), IRENA, 60);
         q.milestone(1);
+        trace(s, 'quest stage 1');
 
         // Mercenary Captain: PrayerGuard auto-activates Protect from Melee without switching manual=true.
         await maintainEnergy(s, 50);
         await fightCaptainForKey();
         await ensureFullPrayer();
         q.milestone(4);
+        trace(s, 'quest stage 4');
 
         await gateIn();
         q.milestone(5);
+        trace(s, 'quest stage 5');
         const gotClothes = () => worn(ITEMS.slaveShirt) && worn(ITEMS.slaveRobe) && worn(ITEMS.slaveBoots);
         const slavePats = [/i've just arrived/i, /oh yes, that sounds interesting/i, /what's that then/i, /i can try to undo them/i, /funny you should say that/i, /let's give it a go/i, /give it another go/i, /yes, i'll trade/i];
         const findBlockingRowdyGuard = (maxDist: number) => (q.st()?.nearbyNpcs ?? [])
@@ -1282,6 +1330,7 @@ async function runFastTouristTrap(s: Session, cap: number, _usePrayer: boolean, 
         // Keep Fire Staff, Air/Chaos runes for cave Rowdy Guard clears; only drop stray empty vials and disclaimers.
         await dropAllMatching(s, new Set([ITEMS.vial, ITEMS.shantayDisclaimer]), 5);
         q.milestone(8);
+        trace(s, 'quest stage 8');
 
         await mineIn();
         await ensureFullPrayer();
@@ -1314,6 +1363,7 @@ async function runFastTouristTrap(s: Session, cap: number, _usePrayer: boolean, 
         await maintainEnergy(s, 50);
         await shabim('shabim key', [/looking for a pineapple/i, /yes, i'm interested/i, /lost the key/i], () => q.has(ITEMS.bedKey));
         q.milestone(11);
+        trace(s, 'quest stage 11');
         onHalfway?.();
 
         const curtain = async () => {
@@ -1394,6 +1444,7 @@ async function runFastTouristTrap(s: Session, cap: number, _usePrayer: boolean, 
         await q.step('tent out', () => q.opLoc(loc(TENT_DOOR), 1), () => z() <= 3045, 10, 3);
         await shabim('shabim dart', [], () => q.has(ITEMS.pineapple));
         q.milestone(16);
+        trace(s, 'quest stage 16');
 
         await maintainEnergy(s, 50);
         await gateIn();
@@ -1736,8 +1787,9 @@ async function train1To49Gnome(s: Session, stop?: () => boolean): Promise<void> 
     await rubGlory(s, /edgeville/i, { x: 3087, z: 3496 }, 20);
 }
 
-async function runWildernessCourseTo99(s: Session, cfg: AgilityRouteConfig, stop?: () => boolean): Promise<{
+async function runWildernessCourseTo99(s: Session, cfg: AgilityRouteConfig, stop?: () => boolean, watch?: WildWatch): Promise<{
     laps: number; fails: number; doses: number; preClicks: number; closes: number; courseTicks: number;
+    /** The players for whom the laps stopped. The account stands where no monster reaches it, ready for a logout. */ hunters: string[];
 }> {
     const manualPrayer = process.env.PRAYER_GUARD === '0';
     // Walk from Edgeville (or surface ladder) to Wilderness Ridge Gate (2998, 3916).
@@ -1790,9 +1842,8 @@ async function runWildernessCourseTo99(s: Session, cfg: AgilityRouteConfig, stop
     const PIT = { id: 1755, x: 3005, z: 10363 };
     const LOG_IDX = 3;
     let i = 0, prog = 0, laps = 0, fails = 0, preClicks = 0, closes = 0, energyMin = 100;
-    let stepXp = skillXp(s, 'Agility'), lastPos = '', still = 0, inPit = false, pitClicked = false, preBlock = -1, sentTick = -1;
-    let lastPotTick = -10;
-    let preClickedIdx = -1;
+    let stepXp = skillXp(s, 'Agility'), lastPos = '', still = 0, inPit = false, pitClicked = false, pitAt = -99, preBlock = -1, sentTick = -1, ropeBack = false;
+    let lastPotTick = -10, hunters: string[] = [];
     const allowWeave = process.env.AGI_WEAVE !== '0';
     const alchIds = process.env.AGI_ALCH_IDS ? process.env.AGI_ALCH_IDS.split(',').map(Number).filter(n => Number.isSafeInteger(n) && n > 0) : undefined;
     const weave: AgilityWeaveState = { alchReadyAt: -Infinity, needsReclick: false, fletches: 0, alchs: 0 };
@@ -1823,17 +1874,34 @@ async function runWildernessCourseTo99(s: Session, cfg: AgilityRouteConfig, stop
         return !!seenLoc && seenLoc.reachable !== false;
     };
 
+    // Sends without a wait: an input that waits for its effect costs the ticks in which the next one could go out.
+    const send = (a: Parameters<Session['direct']>[0]) => {
+        const t = s.tick();
+        void Promise.resolve(s.direct(a)).then(
+            () => { if (TRACE_TICKS && s.tick() > t) trace(s, `late ${(a as { type: string }).type} from ${t}`); },
+            () => {},
+        );
+    };
+
     const clickStep = async (step: WildyStep) => {
+        const me = posOf(s);
+        // The swing starts at once only from its start tile, and the pipe only from the tile south of it.
+        const start = step.name === 'ropeswing' ? { x: 3005, z: 3953 } : { x: 3004, z: 3937 };
+        if (me && me.worldZ < 9000 && (step.name === 'ropeswing' ? (me.worldZ <= 3953 || ropeBack) && cheb(me, start) > 0
+            : step.name === 'pipe' && cfg.alignPipe && !(me.worldZ <= 3937 && me.worldX <= 3004 && cheb(me, start) <= 2))) {
+            sentTick = s.tick();
+            if (s.sdk.getState()?.dialog?.isOpen) { send({ type: 'closeModal', reason: 'SDK' }); closes++; }
+            send({ type: 'walkTo', x: start.x, z: start.z, running: true, reason: 'SDK' });
+            return;
+        }
         const { st, c, seenLoc } = nearestLocForStep(step);
         const op = seenLoc?.optionsWithIndex?.[0]?.opIndex ?? 1;
         sentTick = s.tick();
-        const acts: Promise<unknown>[] = [];
         if (st?.dialog?.isOpen) {
-            acts.push(s.direct({ type: 'closeModal', reason: 'SDK' }));
+            send({ type: 'closeModal', reason: 'SDK' });
             closes++;
         }
-        acts.push(s.direct({ type: 'interactLoc', x: c.x, z: c.z, locId: c.id, optionIndex: op, reason: 'SDK' }));
-        await Promise.all(acts);
+        send({ type: 'interactLoc', x: c.x, z: c.z, locId: c.id, optionIndex: op, reason: 'SDK' });
     };
 
     try {
@@ -1858,6 +1926,14 @@ async function runWildernessCourseTo99(s: Session, cfg: AgilityRouteConfig, stop
             }
         };
 
+        // A drink stops the player for 3 ticks, but not a walk that already runs. So the loop drinks on the way to the pipe.
+        const startLap = async () => {
+            await clickStep(WILDERNESS_STEPS[0]!);
+            await maintainEnergy(s, 78);
+            await syncPrayer(0);
+            await maybeEat();
+        };
+
         // Top-of-course potion, energy, prayer & HP prep before clicking Pipe.
         await sipAgilityPot();
         await maintainEnergy(s, 78);
@@ -1868,8 +1944,16 @@ async function runWildernessCourseTo99(s: Session, cfg: AgilityRouteConfig, stop
         while (skillLvl(s, 'Agility') < 99 && s.tick() - tStart < cfg.cap && !stop?.()) {
             await waitTicks(s, 1);
             const p = posOf(s);
-            if (!p || p.isDead) continue;
+            if (!p) continue;
+            if (p.isDead) throw Error('died on the Wilderness course');
+            // A skeleton hit holds the logout for 16 ticks, so from their ground the lap goes on to the rocks.
+            if (watch && p.worldZ < 9000 && !bySkeletons(p)) {
+                hunters = watch.of(s);
+                if (hunters.length && await leaveSkeletons(s)) break;
+                hunters = [];
+            }
             energyMin = Math.min(energyMin, p.runEnergy ?? 100);
+            if (laps >= 6) tickTraceOff?.();
             if (skillCur(s, 'Hitpoints') <= 5) await maybeEat();
             const key = `${p.worldX},${p.worldZ},${p.level}`;
             const moved = key !== lastPos;
@@ -1879,46 +1963,42 @@ async function runWildernessCourseTo99(s: Session, cfg: AgilityRouteConfig, stop
             if (failSeen > 0) {
                 failSeen = 0;
                 fails++;
+                trace(s, `fail ${WILDERNESS_STEPS[i]!.name}`);
+                ropeBack = i === 1;
                 preBlock = s.tick();
             }
 
             const gained = skillXp(s, 'Agility') - stepXp;
             if (gained > 0) {
                 stepXp = skillXp(s, 'Agility');
+                trace(s, `lap ${laps} ${WILDERNESS_STEPS[i]!.name} +${gained}`);
                 if (skillLvl(s, 'Agility') >= 99) break;
                 if (gained >= 4989 * 2.2) laps++;
                 prog = nextWildernessProgress(prog, WILDERNESS_STEPS[i]!.name);
+                ropeBack = false;
                 i = (i + 1) % WILDERNESS_STEPS.length;
-                preClickedIdx = -1;
                 weave.needsReclick = false;
                 if (i === 0) {
-                    await sipAgilityPot();
-                    await maintainEnergy(s, 78);
-                    await syncPrayer(0);
-                    await maybeEat();
+                    await startLap();
                 } else {
                     await syncPrayer(i);
                     await maybeEat();
+                    await clickStep(WILDERNESS_STEPS[i]!);
                 }
-                await clickStep(WILDERNESS_STEPS[i]!);
                 still = 0;
                 continue;
             }
 
             const step = WILDERNESS_STEPS[i]!;
             if (step.name === 'rocks') {
-                const atEnd = p.worldZ <= 3933 && p.worldZ < 9000;
+                // The bonus of a full lap comes up to two ticks after the landing.
+                const atEnd = p.worldZ <= 3933 && still >= (prog === 4 ? 3 : 1);
                 if (atEnd) {
                     prog = nextWildernessProgress(prog, 'rocks');
                     i = 0;
-                    preClickedIdx = -1;
-                    weave.needsReclick = false;
+                        weave.needsReclick = false;
                     stepXp = skillXp(s, 'Agility');
-                    await sipAgilityPot();
-                    await maintainEnergy(s, 78);
-                    await syncPrayer(0);
-                    await maybeEat();
-                    await clickStep(WILDERNESS_STEPS[0]!);
+                    await startLap();
                     still = 0;
                     continue;
                 }
@@ -1928,25 +2008,29 @@ async function runWildernessCourseTo99(s: Session, cfg: AgilityRouteConfig, stop
                 if (!inPit) {
                     inPit = true;
                     pitClicked = false;
+                    pitAt = s.tick();
                 }
-                if (!pitClicked || still >= 1) {
+                // The server drops a click while the fall holds the player, so one goes out on each of its ticks.
+                if (!pitClicked || still >= 1 || s.tick() - pitAt <= 3) {
                     pitClicked = true;
                     await syncPrayer(3);
                     await maybeEat();
-                    if (s.sdk.getState()?.dialog?.isOpen) { await s.direct({ type: 'closeModal', reason: 'SDK' }); closes++; }
-                    await s.direct({ type: 'interactLoc', x: PIT.x, z: PIT.z, locId: PIT.id, optionIndex: 1, reason: 'SDK' });
+                    if (s.sdk.getState()?.dialog?.isOpen) { send({ type: 'closeModal', reason: 'SDK' }); closes++; }
+                    send({ type: 'interactLoc', x: PIT.x, z: PIT.z, locId: PIT.id, optionIndex: 1, reason: 'SDK' });
                 }
                 continue;
             }
             if (preBlock >= 0 && moved && s.tick() > preBlock + 1) preBlock = -1;
-            if ((still >= 1 || (inPit && moved)) && (inPit || (i === 1 && p.worldZ >= 3955))) {
+            if ((still >= 1 || (inPit && moved)) && (inPit || (i === 1 && p.worldZ >= 3955 && !ropeBack))) {
                 const wasInPit = inPit;
                 inPit = false;
                 pitClicked = false;
                 let nextI = resumeStep('wilderness', p as any);
                 if (wasInPit && WILDERNESS_STEPS[nextI]?.name === 'stones') nextI = LOG_IDX;
+                // The ladder ends north of the swing, and a path of 11 tiles goes round the pit to its start tile. Without the
+                // swing the lap gives no bonus.
+                if (wasInPit && ropeBack) nextI = 1;
                 i = nextI;
-                preClickedIdx = -1;
                 stepXp = skillXp(s, 'Agility');
                 await syncPrayer(i);
                 await maybeEat();
@@ -1957,17 +2041,12 @@ async function runWildernessCourseTo99(s: Session, cfg: AgilityRouteConfig, stop
 
             // V2 wilderness pre-click: stay silent mid-obstacle so current crosses uninterrupted and PrayerGuard avoids
             // false interactLoc holds, then pre-click next obstacle once on finishing tiles once reachable.
-            if (preBlock < 0 && startedWildernessObstacle(step.name, p)) {
+            if (preBlock < 0 && startedWildernessObstacle(step.name, p) && !(i === 1 && p.worldZ === 3953)) {
                 const nextIdx = (i + 1) % WILDERNESS_STEPS.length;
-                const readyToPreClick = step.name === 'ropeswing' || canPreClickNextObstacle(step.name, p);
-                if (readyToPreClick && sentTick !== s.tick() && preClickedIdx !== i) {
-                    if (nextIdx === 0 && cfg.alignPipe) {
+                // The server drops an input while the obstacle holds the player, so send it on each of its last ticks.
+                if (canPreClickNextObstacle(step.name, p) && sentTick !== s.tick()) {
+                    if (nextIdx <= 1 || canReachStep(WILDERNESS_STEPS[nextIdx]!)) {
                         preClicks++;
-                        preClickedIdx = i;
-                        await s.direct({ type: 'walkTo', x: 3004, z: 3937, running: true, reason: 'SDK' });
-                    } else if (canReachStep(WILDERNESS_STEPS[nextIdx]!)) {
-                        preClicks++;
-                        preClickedIdx = i;
                         await syncPrayer(nextIdx);
                         await maybeEat();
                         await clickStep(WILDERNESS_STEPS[nextIdx]!);
@@ -1976,16 +2055,10 @@ async function runWildernessCourseTo99(s: Session, cfg: AgilityRouteConfig, stop
                 continue;
             }
 
-            if (i === 0 && cfg.alignPipe) {
-                if (p.worldX === 3004 && p.worldZ === 3937) {
-                    await syncPrayer(0);
-                    await maybeEat();
-                    await clickStep(step);
-                    still = 0;
-                } else if (still >= 1) {
-                    await s.direct({ type: 'walkTo', x: 3004, z: 3937, running: true, reason: 'SDK' });
-                    still = 0;
-                }
+            if (i === 0 && moved && p.worldZ <= 3936 && p.worldX <= 3001) await sipAgilityPot();
+            if ((i === 0 && cfg.alignPipe && p.worldZ <= 3937) || (i === 1 && (p.worldZ <= 3953 || ropeBack))) {
+                const near = i === 0 ? cheb(p, { x: 3004, z: 3937 }) <= 2 : cheb(p, { x: 3005, z: 3953 }) === 0;
+                if (near || still >= 1) await clickStep(step);
                 continue;
             }
 
@@ -2016,7 +2089,7 @@ async function runWildernessCourseTo99(s: Session, cfg: AgilityRouteConfig, stop
         offMsg();
         if (cfg.usePrayer && manualPrayer) await setProtectFromMelee(s, false);
     }
-    return { laps, fails, doses, preClicks, closes, courseTicks: s.tick() - tStart };
+    return { laps, fails, doses, preClicks, closes, courseTicks: s.tick() - tStart, hunters };
 }
 
 const TRADE_OFFER_INV_COMP = 3322;
@@ -2142,18 +2215,42 @@ async function agilityBurstTradeHost(
     throw Error(`agilityBurstTradeHost with ${helper.name} exceeded cap: ${lastOpenDiag}`);
 }
 
+/** The steps that scripts/agility-camp-route.ts takes from this file; it cannot import a script that still runs. */
+export const AGILITY_TOOLS: CampTools = { agilityBurstTradeHost, ensureRunOn, openQuest, restockAtBank, rubGlory, walkNear };
+
+/** The helpers of the camp route: from AGI_CREW, from a rehearsal, or from a launch with four holders. */
+export function crewNames(argv: readonly string[], env: Readonly<Record<string, string | undefined>> = process.env): string[] {
+    const list = argv.find(a => a.startsWith('AGI_CREW='))?.slice(9) || env.AGI_CREW || env.PRACTICE_SUPPLIER || env.SUPPLIER || '';
+    return list.split(',').map(v => v.trim()).filter(Boolean);
+}
+
+/** The hiscores count this many ticks for a logout and a login. */
+const RELOG_TICKS = 6;
+
 export async function runAgilitySpecialist(bot: string, argv: readonly string[] = process.argv.slice(2)): Promise<never> {
     const cfg = resolveAgilityRouteConfig(bot, argv);
     let stopped = false;
     const stop = () => stopped || existsSync(join(ROOT, '.practice', `stop-${bot}`));
-    const spec = await openBot(bot, { onStop: async () => { stopped = true; } });
+    let crew: CampCrew | null = null;
+    if (cfg.route === 'camp') {
+        const names = crewNames(argv);
+        if (names.length !== 4) throw Error('AGI_ROUTE=camp needs four helpers: AGI_CREW=<supplierA>,<supplierB>,<captainHelper>,<guardHelper>');
+        const { CampCrew } = await import('./agility-camp-route');
+        crew = new CampCrew({ supplierA: names[0]!, supplierB: names[1]!, captain: names[2]!, guards: names[3]! }, AGILITY_TOOLS);
+        // openQuest reads this table in the first ticks of the run (about 200 ms), so it is read before the login.
+        warmLastPages();
+        try { await crew.start(); } catch (e) { await crew.close().catch(() => {}); throw e; }
+    }
+    let spec = await openBot(bot, { onStop: async () => { stopped = true; } });
+    let watch: WildWatch | undefined;
     let supplier: SupplierAgent | null = null;
     let supplierTask: Promise<void> | null = null;
     try {
         const supplierEnv = (process.env.PRACTICE_SUPPLIER ?? process.env.SUPPLIER ?? '').trim();
         const useBuiltInSupplier = process.env.SUPPLIER_EXTERNAL !== '1'
             && !supplierEnv
-            && existsSync(resolveBotEnvPath(cfg.supplier, ROOT));
+            && existsSync(resolveBotEnvPath(cfg.supplier, ROOT))
+            && cfg.route !== 'laps' && cfg.route !== 'camp';
         const trade1 = trade1ForConfig(cfg);
         if (useBuiltInSupplier) {
             supplier = new SupplierAgent(cfg.supplier);
@@ -2163,7 +2260,32 @@ export async function runAgilitySpecialist(bot: string, argv: readonly string[] 
                 : supplier.runSingleLumbridgeFlow(bot, trade1);
         }
 
-        const t0 = spec.tick();
+        let t0 = spec.tick(), before = 0, relogs = 0;
+        traceTicks(spec);
+        const server = accountServer(bot), live = isLiveWorld(server);
+        watch = new WildWatch(live ? censusExclude({ site: 'wild-laps', account: bot, owned: ownedAccounts(server!) }) : new Set([bot.toLowerCase()]), live ? followWorldRoster : undefined);
+        /** The laps, with a logout while a player who can attack the account is near the course. */
+        const lapsTo99 = async () => {
+            const sum = { laps: 0, fails: 0, doses: 0, preClicks: 0, closes: 0, courseTicks: 0 };
+            for (;;) {
+                const r = await runWildernessCourseTo99(spec, cfg, stop, watch);
+                for (const k of Object.keys(sum) as (keyof typeof sum)[]) sum[k] += r[k];
+                if (!r.hunters.length || stop()) return sum;
+                const combat = (spec.sdk.getState()?.player as { combatLevel?: number } | undefined)?.combatLevel;
+                console.log(`WILD_HUNTERS ${r.hunters.join()} combat=${combat} t=${spec.tick()}`);
+                before += spec.tick() - t0 + RELOG_TICKS;
+                relogs++;
+                let waited = false;
+                // A second login try after the wait must not wait again.
+                spec = await relogSession(spec, { beforeLogin: async () => { if (!waited) await watch!.clear(combat); waited = true; } });
+                t0 = spec.tick();
+            }
+        };
+        if (cfg.route === 'laps') {
+            const lapStats = await lapsTo99();
+            return await finish([spec], !stop() && skillLvl(spec, 'Agility') >= 99, `route=laps agility=${skillLvl(spec, 'Agility')} xp=${skillXp(spec, 'Agility')} ` +
+                `ticks=${before + spec.tick() - t0} relogs=${relogs} laps=${lapStats.laps} fails=${lapStats.fails} doses=${lapStats.doses} preClicks=${lapStats.preClicks} closes=${lapStats.closes}`);
+        }
         await leaveRuneStarter(spec, stop);
         const tutorialTicks = spec.tick() - t0;
 
@@ -2202,18 +2324,28 @@ export async function runAgilitySpecialist(bot: string, argv: readonly string[] 
                 });
             }
         };
-        await receiveTradePhase(trade1, 1, 200, cfg.route !== 'tourist');
-        await spec.direct({ type: 'clickComponent', componentId: 153, reason: 'SDK' });
+        if (crew) {
+            const { runCampRoute } = await import('./agility-camp-route');
+            await runCampRoute(spec, crew, AGILITY_TOOLS, cfg.cap, stop);
+        } else await receiveTradePhase(trade1, 1, 200, cfg.route !== 'tourist');
+        trace(spec, 'trade 1');
+        if (!crew) await spec.direct({ type: 'clickComponent', componentId: 153, reason: 'SDK' });
 
         let setupTicks = 0;
         let wildStats = { laps: 0, fails: 0, doses: 0, preClicks: 0, closes: 0, courseTicks: 0 };
 
-        if (cfg.route === 'tourist') {
+        if (crew) {
+            trace(spec, 'camp route');
+        } else if (cfg.route === 'tourist') {
             await wearItem(spec, ITEMS.fireStaff);
             await runFletchingTo10(spec);
+            trace(spec, 'fletching');
             await runPrayerTo43(spec, 46);
+            trace(spec, 'prayer');
             await pickpocketLumbridgeMen(spec, 14, 55);
+            trace(spec, 'thieving');
             await runImpCatcherAndEnchant(spec, cfg.cap);
+            trace(spec, 'imp catcher');
 
             await walkNear(spec, { x: 3185, z: 3436, level: 0 }, 2, 40);
             await clearAllDialogs(spec, 3);
@@ -2222,10 +2354,12 @@ export async function runAgilitySpecialist(bot: string, argv: readonly string[] 
                 throw Error(`pre-trade-2 inventory too full (${invOf(spec).length}): ${invOf(spec).map(i => i.id).join(',')}`);
             }
             await receiveTradePhase(TOURIST_TRADE_2, 2, 450);
+            trace(spec, 'trade 2');
             await wearItem(spec, ITEMS.desertShirt);
             await wearItem(spec, ITEMS.desertRobe);
             await wearItem(spec, ITEMS.desertBoots);
             await smithTo20AtVarrock(spec);
+            trace(spec, 'smithing');
             for (const id of [ITEMS.fireStaff, ITEMS.desertShirt, ITEMS.desertRobe, ITEMS.desertBoots]) await wearItem(spec, id);
             await dropExcept(spec, new Set([...GLORY_IDS, ITEMS.airRune, ITEMS.chaosRune, ITEMS.hammer, ITEMS.pineapplePizza, ITEMS.halfPineapplePizza, ITEMS.shark]), 8);
             if (invOf(spec).length > 6) {
@@ -2233,13 +2367,17 @@ export async function runAgilitySpecialist(bot: string, argv: readonly string[] 
             }
             await walkNear(spec, { x: 3185, z: 3436, level: 0 }, 2, 30);
             await receiveTradePhase(TOURIST_TRADE_2B, 3, 450);
+            trace(spec, 'trade 2b');
             await rubGlory(spec, /al kharid/i, { x: 3293, z: 3163 }, 20);
+            trace(spec, 'al kharid');
 
             await runFastTouristTrap(spec, cfg.cap, cfg.usePrayer, () => supplier?.startEdgevilleMove());
+            trace(spec, 'quest done');
             await rubGlory(spec, /edgeville/i, { x: 3087, z: 3496 }, 20);
             await walkNear(spec, { x: 3094, z: 3491, level: 0 }, 2, 25);
             await dropAllMatching(spec, new Set(invOf(spec).map(i => i.id).filter(id => !GLORY_IDS.includes(id))), 8);
             await receiveTradePhase(TOURIST_TRADE_3, 4, 450, true);
+            trace(spec, 'trade 3');
             if (supplierTask) {
                 await supplierTask;
                 if (supplier?.lastError()) throw supplier.lastError()!;
@@ -2264,24 +2402,28 @@ export async function runAgilitySpecialist(bot: string, argv: readonly string[] 
         }
 
         setupTicks = spec.tick() - t0;
-        wildStats = await runWildernessCourseTo99(spec, cfg, stop);
+        wildStats = await lapsTo99();
 
-        const totalTicks = spec.tick() - t0;
+        const totalTicks = before + spec.tick() - t0;
         const agiLvl = skillLvl(spec, 'Agility');
         const ok = !stop() && agiLvl >= 99;
+        await crew?.close().catch(() => {});
         return await finish(
             [spec],
             ok,
             `route=${cfg.route} potion=${cfg.usePotion ? 1 : 0} pray=${cfg.usePrayer ? 1 : 0} alignPipe=${cfg.alignPipe ? 1 : 0} ` +
             `agility=1->${agiLvl} xp=${skillXp(spec, 'Agility')} ticks=${totalTicks} tutorial=${tutorialTicks} setup=${setupTicks} ` +
             `wildy=${wildStats.courseTicks} laps=${wildStats.laps} fails=${wildStats.fails} doses=${wildStats.doses} ` +
-            `preClicks=${wildStats.preClicks} closes=${wildStats.closes}`,
+            `preClicks=${wildStats.preClicks} closes=${wildStats.closes} relogs=${relogs}`,
         );
     } catch (e) {
         supplier?.stop();
         if (supplierTask) await supplierTask.catch(() => {});
         await supplier?.close().catch(() => {});
+        await crew?.close().catch(() => {});
         return await finish([spec], false, `${e instanceof Error ? e.message : String(e)} ticks=${spec.tick()}`);
+    } finally {
+        watch?.stop();
     }
 }
 
