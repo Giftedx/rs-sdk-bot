@@ -497,8 +497,8 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
         suppliers: () => loadMod<typeof import('./specialist-agility-cases')>('./specialist-agility-cases').CREW_SAVES.map((save): SpecialistSupplierDef => ({
             script: 'scripts/agility-camp-route.ts', args: [], openedBy: 'worker', save: () => save,
         })),
-        planTicks: 5010,
-        planSource: 'hosted-bench extra:agility-specialist-crew mean 5010t, 4856-5129t on seeds 7 to 30 (<=5321t vs #1 5430t)',
+        planTicks: 5000,
+        planSource: 'hosted-bench extra:agility-specialist-crew mean 4995t, 4873-5137t in 40 runs on seeds 7 to 30 (<=5321t vs #1 5430t)',
         targetCap: 5321,
     },
     {

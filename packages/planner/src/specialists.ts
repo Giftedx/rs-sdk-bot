@@ -528,7 +528,7 @@ export const SPECIALIST_SPECS: readonly SpecialistSpec[] = [
         variant: 'solo',
         script: 'scripts/agility-specialist.ts',
         defaultEnv: { CAP: '6500', AGI_ROUTE: 'camp', AGI_POTION: '1', AGI_PRAY: '1', AGI_PIPE_ALIGN: '1' },
-        planTicks: 5010,
+        planTicks: 5000,
         weight: 1.0,
         defaultStagingHolder: null,
         requiredSupplies: [
