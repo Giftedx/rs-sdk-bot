@@ -242,6 +242,7 @@ function soloCases(): BenchCase[] {
     const men = (picks: number) => `scripts/aio-skiller.ts thieving pickpocket-at-site man ${picks} ${picks * 5} ${300 + picks * 90} MEMBERS=1 WALK=1 HP_FLOOR=3 EAT_AT=3 REST=1`;
     const sweep = (quest: string) => `scripts/aio-quester.ts sweep ${quest} ${STRICT_SWEEP_ENV.join(' ')}`;
     const wood = (rest: string) => `scripts/aio-skiller.ts woodcutting fresh45 WC_BURY=0 ${rest}`;
+    const shop = (item: string, n: number, coins: number, at: string) => `scripts/aio-market.ts ITEMS=^${item}$ STOCK_TARGET=${n} STOP_AT_TARGET=1 MAX_ITEMS=${n} MAX_SPEND=${coins} FLOAT=${coins + 100} COIN_RESERVE=0 BANK_PACK=1 BANK_AT=0 NO_BUY_TICKS=40 -- shop-buy ${at} 3000`;
     const shafts = wood('TARGET=1 WC_SITE=lumbridge WC_TREE=tree WC_FLETCH=shafts FLETCH_TARGET=40 CAP=5000');
     const bows = (site: string) => wood(`TARGET=1 WC_SITE=${site} WC_TREE=willow WC_FLETCH=longbow FLETCH_TARGET=99 CAP=14000`);
     const burn = wood('TARGET=99 WC_SITE=draynor WC_BURN_TARGET=99 CAP=14000');
@@ -250,6 +251,14 @@ function soloCases(): BenchCase[] {
         ...([['tree', 'arena'], ['arena', 'tree']] as const).map(([one, two]) => chain(`extra:solo-attack-${one}`, ['scripts/generated/quest-priest.ts',
             sweep('doric'), sweep('waterfall'),
             `${sweep(one)}${one === 'arena' ? ' ARENA_ATTACK_XP=389708' : ''}`, `${sweep(two)}${two === 'arena' ? ' ARENA_ATTACK_XP=694083' : ''}`], start)),
+        // Magic: coins from the knights, Curse to the door of the Magic Guild, then High Alchemy on its natures.
+        chain('extra:solo-magic', ['scripts/generated/quest-priest.ts', sweep('doric'), sweep('waterfall'), sweep('arena'),
+            'scripts/route/strict-imp-beads.ts STRICT_IMP_MODE=loop STRICT_IMP_CAMP=2625,3217 STRICT_IMP_ATTACK=99 STRICT_IMP_EXIT=bank',
+            'scripts/aio-skiller.ts thieving knights -- TARGET_COINS=62000 TICKS=9000', `${sweep('imp')} QUEST_SWEEP_CARRY=946:1@2903/3148`,
+            shop('Body.rune', 115, 1500, 'betty'), shop('Water.rune', 230, 3500, 'betty'), shop('Earth.rune', 345, 6000, 'betty'),
+            'scripts/aio-skiller.ts magic splash 66 4000',
+            shop('Staff.of.fire', 1, 2000, 'magic_guild'), shop('Nature.rune', 555, 46000, 'magic_guild'), shop('Air.rune', 560, 9500, 'magic_guild'),
+            'scripts/aio-skiller.ts magic alch-train 99 6000 ALCH_ITEM=airrune'], start),
         chain('extra:solo-fletching', [shafts, bows('draynor')], start),
         chain('extra:solo-fletching-lumbridge', [shafts, bows('lumbridge')], start),
         chain('extra:solo-fletching-waterfall', ['scripts/generated/quest-priest.ts', sweep('waterfall'), shafts, bows('draynor')], start),
