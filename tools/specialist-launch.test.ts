@@ -339,7 +339,7 @@ describe('tools/specialist-launch CLI', () => {
                     account: 'tipmyshaft',
                     script: fx.script,
                     enabled: true,
-                    env: { CAP: '200', SUPPLIER: 'YewFirst', FLEET_RUN_ID: 'launch-tip-1' },
+                    env: { CAP: '200', SUPPLIER: 'YewFirst', TICK_RECORD: '1', FLEET_RUN_ID: 'launch-tip-1' },
                 },
             ],
         });
@@ -477,7 +477,7 @@ describe('tools/specialist-launch CLI', () => {
             account: 'tipmyshaft',
             script: fx.script,
             enabled: true,
-            env: { CAP: '200', SUPPLIER: 'YewFirst', FLEET_RUN_ID: 'launch-tip-2' },
+            env: { CAP: '200', SUPPLIER: 'YewFirst', TICK_RECORD: '1', FLEET_RUN_ID: 'launch-tip-2' },
         });
         expect(swarm.jobs[1]).toEqual({
             account: 'YewFirst',
@@ -591,6 +591,7 @@ describe('tools/specialist-launch CLI', () => {
             CAP: '200',
             SUPPLIER: 'YewFirst',
             TANKS: 'TankOne,TankTwo',
+            TICK_RECORD: '1',
             FLEET_RUN_ID: 'launch-tanks-1',
         });
 
@@ -772,7 +773,7 @@ describe('a launch with several holders', () => {
             ['tipmyshaft', script],
         ]);
         expect(jobs[0]!.env).toEqual({ EAT_GUARD: '0', STALL_TICKS: '3000', FLEET_RUN_ID: 'launch-two-1' });
-        expect(jobs[2]!.env).toEqual({ CAP: '200', SUPPLIER: 'TipsFirst,ArrowsNext', FLEET_RUN_ID: 'launch-two-1' });
+        expect(jobs[2]!.env).toEqual({ CAP: '200', SUPPLIER: 'TipsFirst,ArrowsNext', TICK_RECORD: '1', FLEET_RUN_ID: 'launch-two-1' });
         expect(jobs.every((j) => j.enabled)).toBe(true);
         const staging = JSON.parse(readFileSync(join(tempRoot, res.stagingPath!), 'utf8')) as { allocations: Array<{ holder: string; itemId: number }> };
         expect(staging.allocations.map((a) => `${a.holder}:${a.itemId}`)).toEqual([39, 40, 41, 42, 43, 44].map((id) => `TipsFirst:${id}`).concat('ArrowsNext:53'));
@@ -795,6 +796,31 @@ describe('a launch with several holders', () => {
         expect(swarmJobs().map((j) => j.account)).toEqual(['TipsFirst', 'ArrowsNext', 'tipmyshaft']);
         const short = setup({ grounded: true, short: 1 });
         expect(() => launch(short.argv)).toThrow(/holder ArrowsNext has 3599 of 3600 of item 53/);
+    });
+
+    test('holders that the worker opens get no job, and their part, their spare items and their other jobs are still checked', () => {
+        const opened = () => {
+            const fx = setup();
+            const path = '.practice/hosted-rehearse/tipmyshaft.segment.json';
+            const segment = JSON.parse(readFileSync(join(tempRoot, path), 'utf8')) as { suppliers: Array<Record<string, unknown> & { save: { inventory: unknown[] } }> };
+            const [first, second] = segment.suppliers;
+            // Two headless arrows more than the rehearsal used: a spare part.
+            second!.save.inventory.push({ id: 53, count: 2 });
+            segment.suppliers = [first!, second!].map(({ save }) => ({ script: 'scripts/agility-camp-route.ts', args: [], openedBy: 'worker', save }));
+            writeJsonRel(tempRoot, path, segment);
+            return fx.argv;
+        };
+        expect(() => launch(opened())).toThrow(/holder ArrowsNext has 3600 of 3602 of item 53/);
+        const argv = opened();
+        const file = '.practice/live/status/ArrowsNext.json';
+        const status = JSON.parse(readFileSync(join(tempRoot, file), 'utf8')) as { inventory: unknown[] };
+        status.inventory.push({ id: 53, count: 2 });
+        writeJsonRel(tempRoot, file, status);
+        writeJsonRel(tempRoot, 'swarm.json', { maxBots: 17, minFreeGB: 4, jobs: [{ account: 'ArrowsNext', script: 'scripts/aio-skiller.ts', enabled: true }] });
+        expect(() => launch(argv)).toThrow(/companion ArrowsNext already has an enabled swarm\.json job/);
+        writeJsonRel(tempRoot, 'swarm.json', { maxBots: 17, minFreeGB: 4, jobs: [] });
+        launch(argv);
+        expect(swarmJobs().map((j) => [j.account, j.env.SUPPLIER])).toEqual([['tipmyshaft', 'TipsFirst,ArrowsNext']]);
     });
 
     test('evidence that changes while the holders start turns their jobs off again', () => {

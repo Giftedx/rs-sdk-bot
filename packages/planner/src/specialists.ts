@@ -1,10 +1,9 @@
 // Canonical specialist specifications shared across planner reporting and fleet campaigns.
 // Keeps solo specialist variants (schedule with sacrificed other boards, pvp-relog-combat disabled)
 // explicitly distinct from Haggis Overall route variants (scheduleOverall with full trick/lever graph).
-import { SPECIALIST_BOARDS } from '../../core/src/specialist-boards';
+import { CRAFTING_EDGE_KITS, craftingStones, SPECIALIST_BOARDS } from '../../core/src/specialist-boards';
 import { levelForXp, xpForLevel } from './curve';
 import {
-    FIREMAKING_TIERS,
     haggisActivities,
     haggisTravel,
     loadSnapshot,
@@ -16,6 +15,9 @@ import {
     type Mode,
     type Skill,
 } from './haggis';
+
+/** The Crafting kit of a run that names no other one. */
+const EDGE_KIT = CRAFTING_EDGE_KITS[craftingStones(undefined)];
 
 export interface SpecialistSupplyItem {
     readonly itemId: number;
@@ -47,47 +49,16 @@ function supply(itemId: number, itemName: string, count: number, stage: string):
     return { itemId, itemName, count, stage };
 }
 
-const FIREMAKING_ITEM_IDS: Readonly<Record<string, { itemId: number; itemName: string }>> = {
-    logs: { itemId: 1511, itemName: 'Logs' },
-    'oak logs': { itemId: 1521, itemName: 'Oak logs' },
-    'willow logs': { itemId: 1519, itemName: 'Willow logs' },
-    'maple logs': { itemId: 1517, itemName: 'Maple logs' },
-    'yew logs': { itemId: 1515, itemName: 'Yew logs' },
-    'magic logs': { itemId: 1513, itemName: 'Magic logs' },
-};
-
-/** Derives canonical 1-99 Firemaking log counts from Haggis's FIREMAKING_TIERS and xp curve. */
-export function firemakingSpecialistSupplies(stage = 'Firemaking'): readonly SpecialistSupplyItem[] {
-    const tiers = FIREMAKING_TIERS.map(t => ({
-        ...FIREMAKING_ITEM_IDS[t.items[0]!.item]!,
-        reqLevel: t.level,
-        xp25x: t.xpPerAction,
-    }));
-    const goalXp = xpForLevel(99);
-    const counts = new Map<number, { itemName: string; count: number }>();
-    let xp = 0;
-    let idx = 0;
-    while (xp < goalXp + 25 && idx < 165) {
-        const lvl = levelForXp(xp);
-        let tier = tiers[0]!;
-        for (let i = tiers.length - 1; i >= 0; i--) {
-            if (lvl >= tiers[i]!.reqLevel) {
-                tier = tiers[i]!;
-                break;
-            }
-        }
-        const prev = counts.get(tier.itemId);
-        if (prev) prev.count += 1;
-        else counts.set(tier.itemId, { itemName: tier.itemName, count: 1 });
-        xp += tier.xp25x;
-        idx++;
-        if (xp >= goalXp && idx >= 157 && xp < goalXp + 10) continue;
-        if (xp >= goalXp) break;
-    }
-    return [...counts.entries()]
-        .sort((a, b) => a[0] - b[0])
-        .map(([itemId, info]) => supply(itemId, info.itemName, info.count, stage));
-}
+/** The items of scripts/firemaking-jogre.ts. Its test compares this bill with the built route. */
+const FIREMAKING_JOGRE_SUPPLIES: readonly SpecialistSupplyItem[] = [
+    supply(1511, 'Logs', 2, 'Firemaking'),
+    supply(1513, 'Magic logs', 118, 'Firemaking'),
+    supply(1515, 'Yew logs', 30, 'Firemaking'),
+    supply(1517, 'Maple logs', 16, 'Firemaking'),
+    supply(1519, 'Willow logs', 9, 'Firemaking'),
+    supply(1521, 'Oak logs', 4, 'Firemaking'),
+    supply(3125, 'Jogre bones', 96, 'Firemaking'),
+];
 
 export const MELEE_PVP_SPECIALIST_SUPPLIES = (stage: string): readonly SpecialistSupplyItem[] => [
     supply(385, 'Shark', 1, stage),
@@ -132,8 +103,10 @@ export const MAGIC_BANK_ENV = { MAGIC_KIT: 'bank', CAP: '1600' } as const;
 export const MAGIC_ARENA_ENV = { CAP: '1300' } as const;
 /** Three quests, one supplier, no tank (scripts/attack-specialist.ts). */
 export const ATTACK_QUESTS_ENV = { VARIANT: 'quests', CAP: '3500' } as const;
-/** Iron at the hobgoblin mine with one helper that casts (scripts/mining-specialist.ts, scripts/companion-caster.ts). */
+/** Iron at the hobgoblin mine with one helper that casts (scripts/mining-specialist.ts). scripts/companion-caster.ts prepares it. */
 export const MINING_BEAT_ENV = { IRON_BEAT: '1', LIVE: '1', CAP: '4200' } as const;
+/** The oaks of the low Wilderness with one helper that throws knives (scripts/woodcutting-oak-beat.ts, scripts/companion-thrower.ts). */
+export const OAK_BEAT_ENV = { OAK_BEAT: '1', CAP: '3200' } as const;
 export const DUEL_RANGED_ENV = { VARIANT: 'duel', SWING_MODE: 'normal', SWING_PLACE: 'duel', SWING_POTIONS: '0', CAP: '5000' } as const;
 
 const SMITHING_SPECIALIST_SUPPLIES = [
@@ -163,6 +136,33 @@ const HERBLORE_SPECIALIST_SUPPLIES = [
     supply(2138, 'Raw chicken', 1, 'Herblore'),
     supply(3853, 'Games necklace(8)', 1, 'Herblore'),
 ];
+
+/** The rows of the two Agility accounts: scripts/agility-camp-route.ts, then the laps. */
+const AGILITY_CAMP = {
+    skill: 'agility',
+    protectedClock: true,
+    status: 'reserved',
+    variant: 'solo',
+    script: 'scripts/agility-specialist.ts',
+    defaultEnv: { CAP: '6500', AGI_ROUTE: 'camp', AGI_POTION: '1', AGI_PRAY: '1', AGI_PIPE_ALIGN: '1' },
+    planTicks: 5034,
+    weight: 1.0,
+    defaultStagingHolder: null,
+    requiredSupplies: [
+        // The first and the third trade of scripts/agility-camp-route.ts, with a glory for the way of the holder to Edgeville.
+        supply(536, 'Dragon bones', 11, 'Agility'),
+        supply(53, 'Headless arrow', 50, 'Agility'),
+        supply(39, 'Bronze arrowtips', 50, 'Agility'),
+        supply(1833, 'Desert shirt', 1, 'Agility'),
+        supply(1835, 'Desert robe', 1, 'Agility'),
+        supply(1837, 'Desert boots', 1, 'Agility'),
+        supply(1712, 'Amulet of glory(4)', 2, 'Agility'),
+        supply(3853, 'Games necklace(8)', 1, 'Agility'),
+        supply(2434, 'Prayer potion(4)', 2, 'Agility'),
+        supply(1897, 'Chocolate cake', 6, 'Agility'),
+        supply(3032, 'Agility potion(4)', 6, 'Agility'),
+    ],
+} satisfies Omit<SpecialistSpec, 'account' | 'board' | 'category'>;
 
 export const SPECIALIST_SPECS: readonly SpecialistSpec[] = [
     {
@@ -334,7 +334,7 @@ export const SPECIALIST_SPECS: readonly SpecialistSpec[] = [
         variant: 'solo',
         script: 'scripts/woodcutting-specialist.ts',
         defaultEnv: { CAP: '3500' },
-        planTicks: 3240,
+        planTicks: 2740,
         weight: 1.0,
         defaultStagingHolder: null,
         requiredSupplies: [
@@ -347,8 +347,9 @@ export const SPECIALIST_SPECS: readonly SpecialistSpec[] = [
             supply(1359, 'Rune axe', 1, 'Woodcutting'),
             supply(1511, 'Logs', 1, 'Woodcutting'),
             supply(1718, 'Holy symbol', 1, 'Woodcutting'),
-            supply(2434, 'Prayer potion(4)', 5, 'Woodcutting'),
-            supply(2552, 'Ring of dueling(8)', 1, 'Woodcutting'),
+            supply(1712, 'Amulet of glory(4)', 1, 'Woodcutting'),
+            supply(1891, 'Cake', 3, 'Woodcutting'),
+            supply(2434, 'Prayer potion(4)', 2, 'Woodcutting'),
         ],
     },
     {
@@ -401,19 +402,34 @@ export const SPECIALIST_SPECS: readonly SpecialistSpec[] = [
         ],
     },
     {
-        account: 'lightmylog',
-        board: SPECIALIST_BOARDS.lightmylog!.name,
-        category: SPECIALIST_BOARDS.lightmylog!.category,
+        account: 'haggisflame',
+        board: SPECIALIST_BOARDS.haggisflame!.name,
+        category: SPECIALIST_BOARDS.haggisflame!.category,
         skill: 'firemaking',
         protectedClock: true,
         status: 'reserved',
         variant: 'solo',
-        script: 'scripts/firemaking-specialist.ts',
+        script: 'scripts/firemaking-jogre.ts',
         defaultEnv: { CAP: '900' },
-        planTicks: 749,
+        planTicks: 592,
         weight: 1.0,
         defaultStagingHolder: null,
-        requiredSupplies: firemakingSpecialistSupplies('Firemaking'),
+        requiredSupplies: FIREMAKING_JOGRE_SUPPLIES,
+    },
+    {
+        account: 'haggisfire',
+        board: SPECIALIST_BOARDS.haggisfire!.name,
+        category: SPECIALIST_BOARDS.haggisfire!.category,
+        skill: 'firemaking',
+        protectedClock: true,
+        status: 'reserved',
+        variant: 'solo',
+        script: 'scripts/firemaking-jogre.ts',
+        defaultEnv: { CAP: '900' },
+        planTicks: 592,
+        weight: 1.0,
+        defaultStagingHolder: null,
+        requiredSupplies: FIREMAKING_JOGRE_SUPPLIES,
     },
     {
         account: 'cutmyjewels',
@@ -424,19 +440,45 @@ export const SPECIALIST_SPECS: readonly SpecialistSpec[] = [
         status: 'reserved',
         variant: 'solo',
         script: 'scripts/crafting-specialist.ts',
-        defaultEnv: { CAP: '2500', CRAFTING_MODE: 'cw' },
-        planTicks: 96,
+        defaultEnv: { CAP: '2500', CRAFTING_MODE: 'edge' },
+        planTicks: EDGE_KIT.planTicks,
         weight: 1.0,
         defaultStagingHolder: null,
         requiredSupplies: [
-            supply(1617, 'Uncut diamond', 9, 'Crafting'),
-            supply(1619, 'Uncut ruby', 3, 'Crafting'),
-            supply(1621, 'Uncut emerald', 6, 'Crafting'),
-            supply(1623, 'Uncut sapphire', 3, 'Crafting'),
-            supply(1625, 'Uncut opal', 18, 'Crafting'),
-            supply(1631, 'Uncut dragonstone', 277, 'Crafting'),
+            supply(1617, 'Uncut diamond', EDGE_KIT.diamond, 'Crafting'),
+            supply(1619, 'Uncut ruby', 5, 'Crafting'),
+            supply(1621, 'Uncut emerald', 3, 'Crafting'),
+            supply(1623, 'Uncut sapphire', 2, 'Crafting'),
+            supply(1625, 'Uncut opal', 13, 'Crafting'),
+            supply(1631, 'Uncut dragonstone', EDGE_KIT.dragonstone, 'Crafting'),
+            supply(1712, 'Amulet of glory(4)', 1, 'Crafting'),
             supply(1755, 'Chisel', 1, 'Crafting'),
-            supply(2552, 'Ring of dueling(8)', 1, 'Crafting'),
+            supply(3345, 'Blamish myre shell', 2, 'Crafting'),
+        ],
+    },
+    {
+        account: 'haggiscraft',
+        board: SPECIALIST_BOARDS.haggiscraft!.name,
+        category: SPECIALIST_BOARDS.haggiscraft!.category,
+        skill: 'crafting',
+        protectedClock: true,
+        status: 'reserved',
+        variant: 'solo',
+        script: 'scripts/crafting-specialist.ts',
+        defaultEnv: { CAP: '2500', CRAFTING_MODE: 'edge' },
+        planTicks: EDGE_KIT.planTicks,
+        weight: 1.0,
+        defaultStagingHolder: null,
+        requiredSupplies: [
+            supply(1617, 'Uncut diamond', EDGE_KIT.diamond, 'Crafting'),
+            supply(1619, 'Uncut ruby', 5, 'Crafting'),
+            supply(1621, 'Uncut emerald', 3, 'Crafting'),
+            supply(1623, 'Uncut sapphire', 2, 'Crafting'),
+            supply(1625, 'Uncut opal', 13, 'Crafting'),
+            supply(1631, 'Uncut dragonstone', EDGE_KIT.dragonstone, 'Crafting'),
+            supply(1712, 'Amulet of glory(4)', 1, 'Crafting'),
+            supply(1755, 'Chisel', 1, 'Crafting'),
+            supply(3345, 'Blamish myre shell', 2, 'Crafting'),
         ],
     },
     {
@@ -489,10 +531,36 @@ export const SPECIALIST_SPECS: readonly SpecialistSpec[] = [
         variant: 'solo',
         script: 'scripts/mining-specialist.ts',
         defaultEnv: MINING_BEAT_ENV,
-        planTicks: 3500,
+        planTicks: 3515,
         weight: 1.0,
         defaultStagingHolder: null,
         requiredSupplies: [
+            supply(385, 'Shark', 3, 'Mining'),
+            supply(434, 'Clay', 6, 'Mining'),
+            supply(436, 'Copper ore', 4, 'Mining'),
+            supply(440, 'Iron ore', 2, 'Mining'),
+            supply(841, 'Shortbow', 1, 'Mining'),
+            supply(946, 'Knife', 1, 'Mining'),
+            supply(1275, 'Rune pickaxe', 1, 'Mining'),
+            supply(1511, 'Logs', 2, 'Mining'),
+            supply(1712, 'Amulet of glory(4)', 1, 'Mining'),
+        ],
+    },
+    {
+        account: 'haggisminer',
+        board: SPECIALIST_BOARDS.haggisminer!.name,
+        category: SPECIALIST_BOARDS.haggisminer!.category,
+        skill: 'mining',
+        protectedClock: true,
+        status: 'reserved',
+        variant: 'solo',
+        script: 'scripts/mining-specialist.ts',
+        defaultEnv: MINING_BEAT_ENV,
+        planTicks: 3515,
+        weight: 1.0,
+        defaultStagingHolder: null,
+        requiredSupplies: [
+            supply(385, 'Shark', 3, 'Mining'),
             supply(434, 'Clay', 6, 'Mining'),
             supply(436, 'Copper ore', 4, 'Mining'),
             supply(440, 'Iron ore', 2, 'Mining'),
@@ -522,23 +590,13 @@ export const SPECIALIST_SPECS: readonly SpecialistSpec[] = [
         account: 'polevaulter',
         board: SPECIALIST_BOARDS.polevaulter!.name,
         category: SPECIALIST_BOARDS.polevaulter!.category,
-        skill: 'agility',
-        protectedClock: true,
-        status: 'reserved',
-        variant: 'solo',
-        script: 'scripts/agility-specialist.ts',
-        defaultEnv: { CAP: '6500', AGI_ROUTE: 'monkeybars', AGI_POTION: '1', AGI_PRAY: '1', AGI_PIPE_ALIGN: '0' },
-        planTicks: 5913,
-        weight: 1.0,
-        defaultStagingHolder: null,
-        requiredSupplies: [
-            supply(536, 'Dragon bones', 11, 'Agility'),
-            supply(995, 'Coins', 500, 'Agility'),
-            supply(1712, 'Amulet of glory(4)', 1, 'Agility'),
-            supply(1897, 'Chocolate cake', 4, 'Agility'),
-            supply(2434, 'Prayer potion(4)', 3, 'Agility'),
-            supply(3032, 'Agility potion(4)', 6, 'Agility'),
-        ],
+        ...AGILITY_CAMP,
+    },
+    {
+        account: 'haggisagile',
+        board: SPECIALIST_BOARDS.haggisagile!.name,
+        category: SPECIALIST_BOARDS.haggisagile!.category,
+        ...AGILITY_CAMP,
     },
     {
         account: 'stickyfinger',
@@ -631,6 +689,31 @@ export const SPECIALIST_SPECS: readonly SpecialistSpec[] = [
         weight: 1.0,
         defaultStagingHolder: null,
         requiredSupplies: MELEE_SCIM_WHIP_SPECIALIST_SUPPLIES('Hitpoints'),
+    },
+    {
+        account: 'haggiswood',
+        board: SPECIALIST_BOARDS.haggiswood!.name,
+        category: SPECIALIST_BOARDS.haggiswood!.category,
+        skill: 'woodcutting',
+        protectedClock: true,
+        status: 'reserved',
+        variant: 'solo',
+        script: 'scripts/woodcutting-specialist.ts',
+        defaultEnv: OAK_BEAT_ENV,
+        planTicks: 2616,
+        weight: 1.0,
+        defaultStagingHolder: null,
+        requiredSupplies: [
+            supply(536, 'Dragon bones', 9, 'Woodcutting'),
+            supply(542, "Monk's robe", 1, 'Woodcutting'),
+            supply(544, "Monk's robe", 1, 'Woodcutting'),
+            supply(946, 'Knife', 1, 'Woodcutting'),
+            supply(1059, 'Leather gloves', 2, 'Woodcutting'),
+            supply(1359, 'Rune axe', 1, 'Woodcutting'),
+            supply(1511, 'Logs', 1, 'Woodcutting'),
+            supply(1712, 'Amulet of glory(4)', 1, 'Woodcutting'),
+            supply(2434, 'Prayer potion(4)', 7, 'Woodcutting'),
+        ],
     },
     {
         account: 'haggisherb',

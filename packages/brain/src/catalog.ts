@@ -48,6 +48,7 @@ export const BLOCKED_AIO_KEYS: ReadonlySet<string> = new Set([
     'skiller:cooking:specialist',
     'skiller:woodcutting:specialist',
     'skiller:firemaking:specialist',
+    'skiller:firemaking:jogre',
     'skiller:fletching:specialist',
     'skiller:mining:specialist',
     'skiller:mining:progressive',
@@ -449,12 +450,13 @@ const SKILLER_SPECS: readonly SkillerSeed[] = [
     // Its Draynor site needs combat 15: the Draynor dark wizards hunt an account of combat 14 or less.
     { skill: 'woodcutting', method: 'fresh45', script: 'scripts/generated/woodcutting.ts', label: 'Fresh woodcutting 1-45 at Draynor', location: HUB_TILES.draynor, spotId: 'draynor-willows', maxConcurrentAccounts: 6, xpPerTick: 140, unitsPerTick: 0.22, gpPerTick: 0, minBatchUnits: 28, requiredLevel: 1, maxSkillLevel: { Woodcutting: 45 }, defaultEnv: { WC_SITE: 'draynor' }, combatSurvivability: { minCombatLevel: 15 } },
     { skill: 'woodcutting', method: 'loop', script: 'scripts/aio-skiller.ts', label: 'Continuous woodcutting loop', location: HUB_TILES.draynor, xpPerTick: 100, unitsPerTick: 0.16, gpPerTick: 0, minBatchUnits: 28, requiredLevel: 1 },
-    { skill: 'woodcutting', method: 'specialist', script: 'scripts/woodcutting-specialist.ts', label: 'Woodcutting 1-99 specialist route', location: HUB_TILES.draynor, xpPerTick: 320, unitsPerTick: 0.3, gpPerTick: 0, minBatchUnits: 28, requiredLevel: 1 },
+    { skill: 'woodcutting', method: 'specialist', script: 'scripts/woodcutting-specialist.ts', label: 'Woodcutting 1-99 specialist route', location: HUB_TILES.draynor, xpPerTick: 370, unitsPerTick: 0.3, gpPerTick: 0, minBatchUnits: 28, requiredLevel: 1 },
     // Firemaking
     { skill: 'firemaking', method: 'order', script: 'scripts/aio-skiller.ts', label: 'Line firemaking from banked logs', location: HUB_TILES.draynor, xpPerTick: 500, unitsPerTick: 0.22, gpPerTick: -2, minBatchUnits: 27, requiredLevel: 1, inputs: [{ itemId: 1511, countPerUnit: 1 }] },
     { skill: 'firemaking', method: 'line', script: 'scripts/aio-skiller.ts', label: 'Runner line firemaking with helpers', location: HUB_TILES.draynor, xpPerTick: 750, unitsPerTick: 0.25, gpPerTick: 0, minBatchUnits: 27, requiredLevel: 1 },
     { skill: 'firemaking', method: 'ge', script: 'scripts/aio-skiller.ts', label: 'GE-supplied firemaking batch', location: HUB_TILES.varrock_west, xpPerTick: 500, unitsPerTick: 0.22, gpPerTick: -2, minBatchUnits: 27, requiredLevel: 1 },
     { skill: 'firemaking', method: 'specialist', script: 'scripts/firemaking-specialist.ts', label: 'Firemaking 1-99 specialist route', location: HUB_TILES.lumbridge, xpPerTick: 1200, unitsPerTick: 0.25, gpPerTick: 0, minBatchUnits: 27, requiredLevel: 1 },
+    { skill: 'firemaking', method: 'jogre', script: 'scripts/firemaking-jogre.ts', label: 'Firemaking 1-99 specialist route with Jogre bones', location: HUB_TILES.lumbridge, xpPerTick: 1650, unitsPerTick: 0.25, gpPerTick: 0, minBatchUnits: 27, requiredLevel: 1 },
     // Fletching
     // The arrows route makes headless arrows (MODE=headless, fletching.ts runHeadless). The worker keeps 100 shafts
     // and 100 feathers in the bank, so each input names that reserve and the plan stages the batch plus the reserve.

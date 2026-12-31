@@ -128,7 +128,7 @@ steel axe, HP 40, Defence 20), 300 ticks:
 In every run only one barbarian kept attacking, every 5 ticks, so the bot rolled every 5 ticks: the click on hit
 tick + 1 rolled (clicks about equal to hit ticks). Cost: 25-41 HP lost per 300 ticks, 4 lobsters, 49-128 setup ticks.
 Knife 3-tick on the same oak and preset (`wc-3tick.ts 3tick`): 62.1 / 64.1 / 62.1 XP/tick (`RESULT ok mode=3tick xp0=1860 gained=17812 ticks=278 perTick=64.1 cycles=68 ...`). One-attacker flinch is slower than the knife (5 ticks per roll
-against 3) and costs food. Verdict: FAILS for every board. The two-rat form cannot start here, so no two-rat rate exists to compare with the knife.
+against 3) and costs food. Verdict: the flinch alone FAILS for every board. One attacker and the knife together give 2 rolls in 5 ticks and beat the knife: [the Woodcutting run](aio-bench.md#the-swings-of-a-guard-and-a-knight-on-the-draynor-trees). The two-rat form cannot start here, so no two-rat rate exists to compare with the knife.
 
 ## Best method per gathering board
 
@@ -138,7 +138,7 @@ ESTIMATE built on MEASURED practice rates, not a fresh-account run.
 | Board | #1 (ticks) | Best measured method | Measured XP/tick | Ticks to 99 (floor / realistic) | Wins? |
 |---|---|---|---|---|---|
 | Fishing | 3,425 | Fly 3-tick 20-40; delayed lobster 40-55; delayed harpoon 55-70; 70-99 fly 3-tick (182.5) or delayed lobster (191.2 with clean timing) | 121.4 / 137.7 / 168.7 / 182.5 (means) | 4,532 / 5,614 | **No**. 70-99 alone is 865,228 XP: 3,782 ticks even at the best run (228.8). #1 averages 291 XP/tick from level 1 |
-| Woodcutting | 3,329 | Knife 3-tick (flinch does not help) | 62.8 on oaks with a steel axe (only oaks measured here) | not measured past oaks; model row stays 2,900 / 3,400 (ESTIMATE) | Not shown. #1 averages 300 XP/tick; needs willow/yew/magic rates measured |
+| Woodcutting | 2,848 | Knife and the swings of one 5-tick attacker (2.5 ticks a roll), oaks to 42, then willows | the whole board run takes 2,698 ticks (mean of 12 seeds) | 2,698 (practice) | Yes in practice, by 5%; [evidence](aio-bench.md#the-swings-of-a-guard-and-a-knight-on-the-draynor-trees) |
 | Mining | 3,964 | Power-mine iron, rune pickaxe (unchanged); flinch FAILS (no aggressive 4-tick attacker in a multiway zone near ore); delayed-click does not apply (a rune pickaxe already rolls every 3 ticks on fails, `mining.rs2:118-124`) | 97 (board-ranking-honest.md) | unchanged | No (board-ranking-honest.md) |
 | Thieving | 2,935 | not a gathering roll; no change | - | - | - |
 | Lava Maze Runite | counts ores | Flinch FAILS: no runite rock in a multiway zone, so one attacker at most; one 4-tick attacker gives a roll every 4 ticks, slower than the rune pickaxe's 3 | - | - | no change |

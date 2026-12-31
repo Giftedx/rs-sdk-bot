@@ -30,6 +30,7 @@ export {
 } from './rehearse/validate';
 
 export {
+    checkPassed,
     isolatedStackOptions,
     pointBotAt,
     rehearsalChildEnv,

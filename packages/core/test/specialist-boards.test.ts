@@ -24,12 +24,12 @@ test('each skill board has a specialist, and each specialist a name from the nam
 test('the reserved list is the main account and every specialist that has never logged in', () => {
     expect([...RESERVED_ACCOUNTS].sort()).toEqual([
         'bigboner', 'bigswinger', 'castmyload', 'cutmyjewels', 'fullblooded',
-        'grindmyherb', 'haggis', 'haggisherb', 'haggismage', 'haggismining', 'haggissmith', 'haggisthief', 'lightmylog',
+        'grindmyherb', 'haggis', 'haggisagile', 'haggiscraft', 'haggisfire', 'haggisflame', 'haggisherb', 'haggismage', 'haggisminer', 'haggissmith', 'haggisthief', 'haggiswood',
         'morningwood', 'polevaulter', 'pouchstuffed', 'rocksolid',
         'saltysausage', 'steelrod', 'stickyfinger', 'tipmyshaft',
     ]);
     // A recycled specialist (it has logged in) keeps its board row but is a normal fleet account; retired clocks too.
-    expect([...RECYCLED_SPECIALISTS].sort()).toEqual(['haggisattack', 'haggisdef', 'haggismagic', 'haggismelee', 'haggisrange', 'haggisstr', 'hiltsdeep', 'lochnessrod', 'mineshafted', 'shaftshooter']);
+    expect([...RECYCLED_SPECIALISTS].sort()).toEqual(['haggisattack', 'haggisdef', 'haggismagic', 'haggismelee', 'haggismining', 'haggisrange', 'haggisstr', 'hiltsdeep', 'lochnessrod', 'mineshafted', 'shaftshooter']);
     for (const name of [...RECYCLED_SPECIALISTS, 'justthetip', 'dipyourwick', 'nockandload', 'halfinch']) {
         expect(RESERVED_ACCOUNTS).not.toContain(name);
         expect(isActiveSpecialist(name)).toBe(false);
@@ -39,7 +39,7 @@ test('the reserved list is the main account and every specialist that has never 
     expect(SPECIALIST_BOARDS.stickyfinger).toEqual({ name: 'Thieving', category: 18 });
     expect(SPECIALIST_BOARDS.tipmyshaft).toEqual({ name: 'Fletching', category: 10 });
     expect(SPECIALIST_BOARDS.morningwood).toEqual({ name: 'Woodcutting', category: 9 });
-    expect(SPECIALIST_BOARDS.lightmylog).toEqual({ name: 'Firemaking', category: 12 });
+    expect(SPECIALIST_BOARDS.haggisflame).toEqual({ name: 'Firemaking', category: 12 });
     expect(SPECIALIST_BOARDS.saltysausage).toEqual({ name: 'Cooking', category: 8 });
 });
 
