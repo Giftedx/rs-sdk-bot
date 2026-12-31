@@ -66,6 +66,13 @@ export async function runFmOps(s: Session, ops: readonly FmOp[], opt: { stop?: (
     };
     const skip = (o: FmOp, why: string) => { skipped++; trace(`SKIP ${o.op} t=${s.tick()} ${why} me=${JSON.stringify(pos())}`); };
     const done = (ok: boolean, reason: string): FmRunResult => ({ ok, reason, fires, rearms, skipped });
+    // The first click on a log starts a 3-tick attempt. A pickup in these ticks does not stop its clock.
+    const firstLog = ops.find(o => o.op === 'ground-log');
+    if (ops[0]?.op === 'take' && firstLog?.op === 'ground-log' && on(firstLog)) {
+        void s.direct({ type: 'interactGroundItem', x: firstLog.x, z: firstLog.z, itemId: firstLog.id, optionIndex: 4, reason: 'SDK' });
+        logDue = s.tick() + 1 + 3;
+        await beat();
+    }
     for (const o of ops) {
         if (stop()) return done(false, 'stopped');
         // A Jogre fire can come one tick after a log fire, so its wait starts at once.

@@ -19,18 +19,18 @@ export const JOGRE_FM_HELPERS = 8;
 // Rows of the line: z, first x, last x. Each fire pushes the player one tile west. A row starts at most 4 steps from
 // the end of the row before it.
 const ROWS: readonly (readonly [number, number, number])[] = [
-    [3217, 3228, 3225], [3218, 3228, 3227], [3219, 3230, 3230], [3220, 3233, 3233], [3224, 3233, 3232], [3228, 3231, 3230],
-    [3232, 3231, 3228], [3234, 3231, 3224], [3237, 3227, 3215], [3240, 3218, 3215], [3243, 3217, 3216], [3245, 3219, 3216],
-    [3249, 3219, 3216], [3253, 3219, 3195], [3254, 3198, 3190], [3257, 3190, 3190], [3261, 3191, 3184], [3263, 3187, 3150],
-    [3264, 3150, 3089],
+    [3218, 3230, 3230], [3220, 3233, 3233], [3224, 3233, 3232], [3228, 3231, 3230], [3232, 3231, 3228],
+    [3234, 3231, 3224], [3237, 3227, 3215], [3240, 3218, 3215], [3243, 3217, 3216], [3245, 3219, 3216],
+    [3249, 3219, 3216], [3253, 3219, 3195], [3254, 3198, 3190], [3257, 3190, 3190], [3261, 3191, 3184],
+    [3263, 3187, 3150], [3264, 3153, 3089],
 ];
 export const JOGRE_FM_PATH: readonly { x: number; z: number }[] = ROWS.flatMap(([z, a, b]) => Array.from({ length: a - b + 1 }, (_, i) => ({ x: a - i, z })));
 
 // One letter for each act: G ground log, P pack log, J Jogre fire, a start of the Jogre timer, l take a log, b take a bone.
-// From a search over the tiles, the pack and the XP curve: 139 logs and 50 Jogre fires from an empty pack.
-export const JOGRE_PLAN = 'GGbbGbbGGbbGGGGbbGGlbGGaPJbGGlbGaPJlGaPJlGGaPJlGaPJlGaPJlGaPJlGGaPJbGGllGGaPJlGGaPJlGGaPJaPJGGGbGbbGbbGbbGbbGbbGb'
-    + 'bGbbGbbGbbGlbGaPJlGaPJbGGbbGlbGaPJlGaPJbGGGlbGaPJlGaPJbGGbbGbbGlbGaPJlGaPJbGlbGaPJlGaPJbGllGaPJlGaPJlGaPJlGaPJlGa'
-    + 'PJlGaPJlGaPJGaPJlGaPJlGaPJlGaPJlGaPJlGaPJlGaPJlGaPJlGaPJlGaPJlGaPJlGaPJlGaPJlGaPJlGaPJlGaPJlGaPJlGaPJG';
+// From a search over the tiles, the pack and the XP curve: 139 logs and 48 Jogre fires from an empty pack.
+export const JOGRE_PLAN = 'bbGGGbbGGbbGGbbGbbGbbGGlaPJGlbGlaPJGGllGlaPJGaPJaPJGaPJlGGaPJlGGllGGaPJlGGaPJlGGaPJaPJGaPJlGaPJGGGbbGbbGbbGbbGbbG'
+    + 'bbGbbGbbGbbGbbGbbGGbbGlbGaPJlGaPJbGGGlbGaPJlGaPJbGGlbGaPJbGlbGaPJlGaPJbGlbGaPJlGaPJbGlbGaPJlGaPJlGaPJlGaPJlGaPJlG'
+    + 'aPJlGGaPJlGaPJlGaPJlGaPJlGaPJlGaPJlGaPJlGaPJlGaPJlGaPJlGaPJlGaPJlGaPJlGaPJlGaPJlGaPJlGaPJlGaPJlGaPJlGaPJG';
 
 export interface JogreRoute {
     ops: FmOp[];
