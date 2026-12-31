@@ -2208,6 +2208,8 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
                 quester('runemysteries', 'Rune Mysteries Quest'),
                 ...(PLAN_ROWS['sheep-shearer'] as StepRow).steps,
                 sweep('druid', 'Druidic Ritual'),
+                // The course takes a start west of White Wolf Mountain only (agility/entry.ts gnomeEntry).
+                { text: 'scripts/aio-logistics.ts walk-to 2461 3382 0', skipAtLevel: AGILITY_36_STEP.trains },
                 AGILITY_36_STEP,
                 ...(PLAN_ROWS['shilo-village'] as StepRow).steps.filter(s => s !== SHILO_VIAL_STEP),
                 { text: FAVOUR_SMITHING_STEP, trains: { skill: 'Smithing', level: 99 }, needsQuests: FAVOUR_QUESTS, tries: 2, mustPass: true, coins: LAMP_COINS },
