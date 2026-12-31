@@ -38,8 +38,6 @@ export const OAK_TREES: readonly OakTree[] = [
         .map(([x, z]) => ({ x, z, size: 2, oak: false })),
 ];
 export const OAK_START: Tile = { x: 3010, z: 3537 };
-/** The first tile on the way from Edgeville: it touches two normal trees. */
-export const OAK_ENTRY: Tile = { x: 3019, z: 3532 };
 /** The range of a thrown knife (bronze_knife attackrange). */
 export const THROW_RANGE = 4;
 const MAX_RESPAWN = 60;
@@ -71,6 +69,8 @@ export function oakSteps(from: Tile): Map<string, number> {
     stepCache.set(key, dist);
     return dist;
 }
+/** True on a tile from which the planner knows the way to the oaks. */
+export const onOakGround = (at: Tile): boolean => free(at.x, at.z) && stepsTo(at, OAK_START) < 99;
 export const stepsTo = (from: Tile, to: Tile): number => oakSteps(from).get(id(to.x, to.z)) ?? 99;
 
 /** The line of sight of the server (routefinder/LineValidator.ts). Trees and fences count as closed, also a stump, to be safe. */

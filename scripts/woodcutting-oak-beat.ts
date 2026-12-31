@@ -7,12 +7,15 @@ import { existsSync } from 'node:fs';
 import { finish, openBot } from '../packages/core/src/bot';
 import type { Session } from '../packages/core/src/inprocess';
 import { waitTicks } from '../packages/core/src/ticks';
+import { expandPath, type PathTile } from '../packages/core/src/walk';
 import { xpForLevel } from '../packages/planner/src/curve';
 import { KnifeThrower, PRAYER_GEAR, readyChopper, readyThrower, runOakBeat, stopThrower } from '../packages/workers/src/gather/oak-beat';
-import { OAK_ENTRY } from '../packages/workers/src/gather/oak-plan';
-import { externalSupplierName, openHelperAndMain, receiveTradeFast, rubTeleport, settleHelper, skipTutorialFast, startHelperTradeArm, walkWaypointsSafe } from './gathering-specialist-lib';
+import { OAK_START, onOakGround } from '../packages/workers/src/gather/oak-plan';
+import { findLongPath, initPathfinding } from '../vendor/rs-sdk/sdk/pathfinding';
+import { externalSupplierName, openHelperAndMain, receiveTradeFast, rubTeleport, settleHelper, skipTutorialFast, startHelperTradeArm } from './gathering-specialist-lib';
 
 const GLORY_IDS = [1712, 1710, 1708, 1706] as const;
+const EDGEVILLE: PathTile = { x: 3087, z: 3496 };
 const SHORTBOW = 841, GLOVES = 1059;
 
 /** 24 slots in 11 kinds. The shortbow comes from the tutorial. 9 dragon bones give Prayer 40. */
@@ -26,23 +29,53 @@ export function throwerName(env: Readonly<Record<string, string | undefined>> = 
     return env.THROWER?.trim() || named.at(-1);
 }
 
-/** Puts the gear on while the player walks. An item click does not stop the steps that the server has. */
-function dressOnTheWay(s: Session): () => void {
-    const sentAt = new Map<number, number>();
-    let last: { x: number; z: number } | undefined;
-    const off = s.onTick(() => {
-        const p = s.sdk.getState()?.player, n = s.tick();
-        if (!p) return;
-        const moved = !!last && (last.x !== p.worldX || last.z !== p.worldZ);
-        last = { x: p.worldX, z: p.worldZ };
-        if (!moved) return;
-        const wear = s.sdk.getInventory().filter(i => [SHORTBOW, GLOVES, ...PRAYER_GEAR].includes(i.id) && n - (sentAt.get(i.id) ?? -9) >= 3).slice(0, 2);
-        for (const i of wear) {
-            sentAt.set(i.id, n);
-            void s.direct({ type: 'useInventoryItem', slot: i.slot, optionIndex: i.optionsWithIndex?.find(q => /^(wear|wield)$/i.test(q.text))?.opIndex ?? 2, reason: 'SDK' });
+const d8 = (a: PathTile, b: PathTile) => Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z));
+
+/** The way from the glory's tile in Edgeville to the oaks: 59 ticks at a run. It stays 8 tiles south of the scorpions. */
+export function oakPath(): PathTile[] {
+    initPathfinding();
+    const path = expandPath(EDGEVILLE, findLongPath(0, EDGEVILLE.x, EDGEVILLE.z, OAK_START.x, OAK_START.z, 5000));
+    if (d8(path.at(-1) ?? EDGEVILLE, OAK_START) > 1) throw Error('no path from Edgeville to the oaks');
+    return path;
+}
+
+/** The next click that dresses the woodcutter. An item click or a button does not stop the steps that the server has. */
+function dress(s: Session, sentAt: Map<string, number>): Record<string, unknown>[] {
+    const n = s.tick(), due = (key: string) => { if (n - (sentAt.get(key) ?? -9) < 3) return false; sentAt.set(key, n); return true; };
+    const gear = s.sdk.getInventory().filter(i => [SHORTBOW, GLOVES, ...PRAYER_GEAR].includes(i.id) && due(String(i.id))).slice(0, 3);
+    const acts: Record<string, unknown>[] = gear.map(i => ({
+        type: 'useInventoryItem', slot: i.slot, optionIndex: i.optionsWithIndex?.find(q => /^(wear|wield)$/i.test(q.text))?.opIndex ?? 2,
+    }));
+    const style = s.sdk.getState()?.combatStyle;
+    if (/shortbow/i.test(style?.weaponName ?? '') && style?.currentStyle !== 1 && due('style')) acts.push({ type: 'setCombatStyle', style: 1 });
+    return acts;
+}
+
+/** Runs along `path` until the planner of the oaks knows the way. A click is one tick ahead of the end of the last one, so no step is lost. */
+async function runToOaks(s: Session, path: readonly PathTile[], stop: () => boolean): Promise<void> {
+    const sentAt = new Map<string, number>(), end = path.length - 1;
+    let at = 0, sent = 0, still = 0, last: PathTile | undefined;
+    for (let i = 0; i < 200 && !stop(); i++) {
+        const p = s.sdk.getState()?.player;
+        if (p) {
+            const here = { x: p.worldX, z: p.worldZ };
+            if (onOakGround(here)) return;
+            for (let k = Math.min(end, at + 16); k > at; k--) if (d8(path[k]!, here) <= d8(path[at]!, here)) { at = k; break; }
+            still = last && d8(last, here) === 0 ? still + 1 : 0;
+            last = here;
+            if (sent === 0 || (sent < end && sent - at <= 6) || still >= 3) {
+                still = 0;
+                // The client refuses a target that is not in its loaded area.
+                for (const look of [40, 28, 18, 10]) {
+                    sent = Math.min(end, at + look);
+                    const r = await s.direct({ type: 'walkTo', x: path[sent]!.x, z: path[sent]!.z, running: true, reason: 'SDK' }) as { success?: boolean; data?: { outOfRange?: boolean } } | undefined;
+                    if (r?.success !== false && !r?.data?.outOfRange) break;
+                }
+            } else for (const a of dress(s, sentAt)) void s.direct({ ...a, reason: 'SDK' } as never);
         }
-    });
-    return typeof off === 'function' ? off : () => {};
+        await waitTicks(s, 1);
+    }
+    throw Error(`the way to the oaks ended at ${last?.x},${last?.z}`);
 }
 
 export async function runOakRoute(account: string, helperName: string, cap: number): Promise<void> {
@@ -53,6 +86,7 @@ export async function runOakRoute(account: string, helperName: string, cap: numb
     process.env.STALL_TICKS ??= '3000';
     const helperAccount = throwerName();
     if (!helperAccount) throw Error('the oak route needs a helper that throws: name it in THROWER or TANKS');
+    const path = oakPath();
     let halted = false;
     const second = await openBot(helperAccount, { onStop: async () => { halted = true; } });
     await readyThrower(second);
@@ -74,8 +108,8 @@ export async function runOakRoute(account: string, helperName: string, cap: numb
         const trade = await receiveTradeFast(main, helper, OAK_BEAT_SUPPLIES, isStopped, arm, { [GLORY_IDS[0]]: GLORY_IDS }, helper?.name ?? externalSupplierName()?.split(',')[0]);
         helperDone = settleHelper(helper).catch(e => { console.log(`WARN helper settle: ${String(e)}`); });
         await rubTeleport(main, GLORY_IDS, 1, p => p.worldX >= 3070 && p.worldX <= 3110 && p.worldZ >= 3480 && p.worldZ <= 3515, isStopped);
-        const teleport = main.tick() - t0, dressed = dressOnTheWay(main);
-        try { await walkWaypointsSafe(main, [[OAK_ENTRY.x, OAK_ENTRY.z, 0]], isStopped); } finally { dressed(); }
+        const teleport = main.tick() - t0;
+        await runToOaks(main, path, isStopped);
         await readyChopper(main);
         const start = main.tick() - t0, thrower = new KnifeThrower(second, main.name);
         console.log(`OAK_START ${JSON.stringify({ tut, trade, teleport, start })}`);
