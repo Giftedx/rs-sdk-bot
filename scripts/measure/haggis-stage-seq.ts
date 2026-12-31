@@ -35,6 +35,8 @@ import { resolveBotEnvPath } from '../../packages/core/src/practice-paths';
 import { withdrawItemsBatchFast } from '../../packages/workers/src/bank-artisan/burst';
 import { equipBatchFastOrBot, unequipBatchFastOrBot } from '../../packages/workers/src/combat/tick-combat';
 import { castTeleport } from '../../packages/workers/src/runecraft/teleport-loop';
+import { rechargePrayerNearest } from '../../packages/core/src/altar';
+import { getWorld } from '../../packages/core/src/bot';
 import { openBankOrChest } from '../../packages/core/src/bank-trip';
 import { carrierAltar } from '../../packages/workers/src/runecraft/altars';
 import { enterBody, leaveBody } from '../../packages/workers/src/runecraft/carrier-bank';
@@ -787,6 +789,10 @@ async function chargeFromKnights(name: string) {
         if (stop() || (main.sdk.getSkillXp('Magic') ?? 0) < xpForLevel(99)) throw Error('Charge short of 99');
         console.log(`CHARGE bank=${bank - start} arena=${arena - bank} charge=${main.tick() - arena}`);
         if (!await castTeleport(main, { spell: 'magic:lumbridge_teleport', x: 3222, z: 3218 }, stop)) throw Error('Mage Arena exit');
+        // Kolodion leaves about 22 points. The guard spares them, and the captain of The Tourist Trap wins (hosted run 52912840985).
+        const prayed = main.tick(), altar = await rechargePrayerNearest(main, await getWorld(), { stop });
+        console.log(`CHURCH ok=${altar.ok} ticks=${main.tick() - prayed} ${altar.detail}`);
+        if (!altar.ok) throw Error('Lumbridge altar ' + altar.detail);
         pass = true;
     } finally {
         if (!await settle([main], pass, 'Charge') && pass) throw Error('Charge logout failed');
