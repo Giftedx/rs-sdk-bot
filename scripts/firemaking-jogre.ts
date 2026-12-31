@@ -15,7 +15,12 @@ import { externalSupplierName, skipTutorialFast, slotOfId } from './gathering-sp
 
 /** The level that starts the timer, and the level where each roll of a fire succeeds (stat_random(firemaking, 64, 512)). */
 export const JOGRE_ARM_LEVEL = 30, JOGRE_MIN_LEVEL = 43;
-const PACK_ROOM = 27, LOAD = 28, SPARE_LOGS = 4;
+const PACK_ROOM = 27, LOAD = 28;
+/** Logs after the plan. They burn when fires were lost. */
+const SPARE_LOGS = 14;
+/** The first ground logs of a tier have a log of the tier before beside them, by the level of the new tier. A lost fire leaves
+ * the player below that level. */
+const LOWER_LOGS: Readonly<Record<number, number>> = { 45: 2, 60: 3, 75: 5 };
 export const JOGRE_FM_HELPERS = 8;
 
 // Rows of the line: z, first x, last x. Each fire pushes the player one tile west. A row starts at most 4 steps from
@@ -24,7 +29,7 @@ const ROWS: readonly (readonly [number, number, number])[] = [
     [3218, 3230, 3230], [3220, 3233, 3233], [3224, 3233, 3232], [3228, 3231, 3230], [3232, 3231, 3228],
     [3234, 3231, 3224], [3237, 3227, 3215], [3240, 3218, 3215], [3243, 3217, 3216], [3245, 3219, 3216],
     [3249, 3219, 3216], [3253, 3219, 3195], [3254, 3198, 3190], [3257, 3190, 3190], [3261, 3191, 3184],
-    [3263, 3187, 3150], [3264, 3153, 3089],
+    [3263, 3187, 3150], [3264, 3153, 3089], [3262, 3095, 3093], [3261, 3095, 3093], [3260, 3095, 3089],
 ];
 export const JOGRE_FM_PATH: readonly { x: number; z: number }[] = ROWS.flatMap(([z, a, b]) => Array.from({ length: a - b + 1 }, (_, i) => ({ x: a - i, z })));
 
@@ -54,6 +59,7 @@ export function buildJogreRoute(plan = JOGRE_PLAN): JogreRoute {
     // Pack logs burn in the order of the pack counts, so a taken log gets its kind from the level at its own fire.
     const packFires: { op: number }[] = [], takeOps: { op: number; tile: number }[] = [];
     let packBones = 0, packLogs = 0;
+    const lower = new Map<number, number>();
     const tile = (k = n) => {
         const p = JOGRE_FM_PATH[k];
         if (!p) throw Error('Jogre plan: the line is too short');
@@ -85,7 +91,11 @@ export function buildJogreRoute(plan = JOGRE_PLAN): JogreRoute {
         }
         const k = kind();
         xp += k.xp25x; logs++; tick += 4;
-        if (c === 'G') t.ids.push(k.itemId);
+        if (c === 'G') {
+            t.ids.push(k.itemId);
+            const used = lower.get(k.reqLevel) ?? 0;
+            if (used < (LOWER_LOGS[k.reqLevel] ?? 0)) { t.ids.push(FIREMAKING_TIERS[FIREMAKING_TIERS.indexOf(k) - 1]!.itemId); lower.set(k.reqLevel, used + 1); }
+        }
         else { if (--packLogs < 0) throw Error('Jogre plan: no log in the pack'); packFires.push({ op: ops.length }); }
         ops.push({ op: c === 'G' ? 'ground-log' : 'pack-log', id: k.itemId, x: t.x, z: t.z });
     }
@@ -96,7 +106,6 @@ export function buildJogreRoute(plan = JOGRE_PLAN): JogreRoute {
         tiles[from.tile]!.ids.push(id);
     });
     for (const t of takeOps.slice(packFires.length)) { (ops[t.op] as { id: number }).id = FIREMAKING_TIERS.at(-1)!.itemId; tiles[t.tile]!.ids.push(FIREMAKING_TIERS.at(-1)!.itemId); }
-    // Logs after the plan. They burn only when a fire was lost.
     for (let i = 0; i < SPARE_LOGS; i++) {
         const t = tile(n + i), id = FIREMAKING_TIERS.at(-1)!.itemId;
         t.ids.push(id); t.tick = tick + 4 * i;
@@ -323,14 +332,14 @@ if (import.meta.main) {
         await goTo(main, start, 0, stop);
         const begin = main.tick() - t0;
         const trace: string[] = [];
-        const r = await runFmOps(main, route.ops, { stop, trace: l => { trace.push(l); if (!/^(FIRE|ARM)/.test(l)) console.log(`NOTE ${l}`); } });
+        const r = await runFmOps(main, route.ops, { stop, trace: l => { trace.push(l); if (!/^(FIRE|ARM|TAKE)/.test(l)) console.log(`NOTE ${l}`); } });
         for (let n = 0; n < 4 && level() < 99; n++) await waitTicks(main, 1);
         const ticks = main.tick() - t0, logs = r.fires.filter(f => f.op !== 'jogre');
         ok = level() >= 99;
         const gaps = logs.slice(1).map((f, i) => f.tick - logs[i]!.tick), late = gaps.map((g, i) => ({ g, i: i + 1 })).filter(q => q.g !== 4);
         console.log(`NOTE log gaps over 4: ${late.map(q => `${q.i}:${q.g}`).join(' ') || 'none'}`);
         if (process.env.FM_TRACE === '1') console.log(trace.map(l => `NOTE ${l}`).join('\n'));
-        detail = `level=${level()} xp=${xp()} ticks=${ticks} tut=${tut} start=${begin} logs=${logs.length} jogre=${r.fires.length - logs.length} rearms=${r.rearms} skipped=${r.skipped} end=${r.reason}`;
+        detail = `level=${level()} xp=${xp()} ticks=${ticks} tut=${tut} start=${begin} logs=${logs.length} jogre=${r.fires.length - logs.length} skipped=${r.skipped} end=${r.reason}`;
     } catch (e) { detail = String(e); }
     stopFlag = true;
     await Promise.race([tail, waitTicks(main, 2)]);

@@ -19,121 +19,169 @@ export type FmOp =
     | { op: 'jogre'; x: number; z: number };
 
 export interface FmFire { op: 'pack-log' | 'ground-log' | 'jogre'; tick: number; x: number; z: number }
-export interface FmRunResult { ok: boolean; reason: string; fires: FmFire[]; rearms: number; skipped: number }
+export interface FmRunResult { ok: boolean; reason: string; fires: FmFire[]; skipped: number }
 
 const LOG_CLOCK = 4, TIMER = 3;
+/** From this level each roll of a fire succeeds (stat_random(firemaking, 64, 512)). */
+const SURE_LEVEL = 43;
 
+/**
+ * Plays the acts in order. The log clock decides: a log click that comes one tick late starts a new attempt and costs 4 ticks,
+ * and a lost bone costs about 1 tick. So an act that would delay the next log is left out, and no act waits for the proof of
+ * the act before it.
+ */
 export async function runFmOps(s: Session, ops: readonly FmOp[], opt: { stop?: () => boolean; trace?: (line: string) => void } = {}): Promise<FmRunResult> {
     const fires: FmFire[] = [];
     const trace = opt.trace ?? (() => {});
     const stop = opt.stop ?? (() => false);
+    type Tile = { x: number; z: number };
     const pos = () => { const p = s.sdk.getState()!.player!; return { x: p.worldX, z: p.worldZ }; };
-    const on = (t: { x: number; z: number }) => { const p = pos(); return p.x === t.x && p.z === t.z; };
-    const slot = (id: number) => (s.sdk.getInventory() as { id: number; slot: number }[]).find(i => i.id === id)?.slot;
+    const steps = (t: Tile) => { const p = pos(); return Math.max(Math.abs(p.x - t.x), Math.abs(p.z - t.z)); };
+    const on = (t: Tile) => steps(t) === 0;
+    const pack = () => s.sdk.getInventory() as { id: number; slot: number }[];
+    const slot = (id: number) => pack().find(i => i.id === id)?.slot;
+    const held = (id: number) => pack().filter(i => i.id === id).length;
     const level = () => s.sdk.getSkill('Firemaking')?.baseLevel ?? 1;
-    const useOn = (id: number): boolean => {
+    const usable = (id: number) => level() >= (LOG_LEVELS[id] ?? 100);
+    const KINDS = Object.keys(LOG_LEVELS).map(Number).sort((a, b) => LOG_LEVELS[b]! - LOG_LEVELS[a]!);
+    const packLog = (id: number) => [id, ...KINDS].find(k => usable(k) && slot(k) !== undefined);
+    const useOn = (id: number) => {
         const a = slot(TINDERBOX), b = slot(id);
-        if (a === undefined || b === undefined) return false;
-        void s.direct({ type: 'useItemOnItem', sourceSlot: a, targetSlot: b, reason: 'SDK' });
-        return true;
+        if (a !== undefined && b !== undefined) void s.direct({ type: 'useItemOnItem', sourceSlot: a, targetSlot: b, reason: 'SDK' });
     };
-    const ground = (id: number, t: { x: number; z: number }) => ((s.sdk.getState() as { groundItems?: { id: number; x: number; z: number }[] } | undefined)?.groundItems ?? [])
+    const click = (id: number, t: Tile, optionIndex: 3 | 4) => void s.direct({ type: 'interactGroundItem', x: t.x, z: t.z, itemId: id, optionIndex, reason: 'SDK' });
+    const ground = (id: number, t: Tile) => ((s.sdk.getState() as { groundItems?: { id: number; x: number; z: number }[] } | undefined)?.groundItems ?? [])
         .some(g => g.id === id && g.x === t.x && g.z === t.z);
-    const modal = () => { const st = s.sdk.getState(); return !!(st?.dialog?.isOpen || st?.modalOpen); };
     const beat = async () => {
         await waitTicks(s, 1);
-        if (modal()) void s.direct({ type: 'closeModal', reason: 'SDK' });
+        const st = s.sdk.getState();
+        if (st?.dialog?.isOpen || st?.modalOpen) void s.direct({ type: 'closeModal', reason: 'SDK' });
     };
-    let free = s.tick() + 1, logDue = -Infinity, timerDue = 0, rearms = 0, skipped = 0;
-    // Waits for the push that a fire gives, or for the limit.
-    const pushed = async (at: { x: number; z: number }, until: number): Promise<boolean> => {
-        while (on(at)) {
-            if (s.tick() >= until || stop()) return false;
-            await beat();
-        }
-        return true;
-    };
-    const walk = async (t: { x: number; z: number }) => {
+    const walk = async (t: Tile) => {
         for (let n = 0; !on(t) && n < 40 && !stop(); n++) {
             if (n % 5 === 0) void s.direct({ type: 'walkTo', x: t.x, z: t.z, running: true, reason: 'SDK' });
             await beat();
         }
     };
-    const lit = (op: FmFire['op'], at: { x: number; z: number }) => {
+    // `free`: the first tick whose packets count. `due`: the tick of the next log roll. `boneDue`: the tick of the bone timer, or 0.
+    let free = s.tick() + 1, due = -Infinity, boneDue = 0, skipped = 0;
+    const lit = (op: FmFire['op'], at: Tile) => {
         fires.push({ op, tick: s.tick(), x: at.x, z: at.z });
         free = s.tick() + 2;
-        if (op !== 'jogre') logDue = s.tick() + LOG_CLOCK;
+        if (op !== 'jogre') due = s.tick() + LOG_CLOCK;
+        if (op === 'jogre' || boneDue <= s.tick()) boneDue = 0;
         trace(`FIRE ${op} t=${s.tick()} ${at.x},${at.z}`);
     };
     const skip = (o: FmOp, why: string) => { skipped++; trace(`SKIP ${o.op} t=${s.tick()} ${why} me=${JSON.stringify(pos())}`); };
-    const done = (ok: boolean, reason: string): FmRunResult => ({ ok, reason, fires, rearms, skipped });
+    const done = (ok: boolean, reason: string): FmRunResult => ({ ok, reason, fires, skipped });
+
+    /** Takes items of one tile while the clock leaves a tick for each. Returns the items that stay on the ground. */
+    const take = async (t: Tile, ids: readonly number[]): Promise<number[]> => {
+        const before = new Map(ids.map(id => [id, held(id)] as const));
+        for (;;) {
+            while (s.tick() + 1 < free && !stop()) await beat();
+            const got = new Map([...before].map(([id, n]) => [id, held(id) - n] as const));
+            const rest = ids.filter(id => { const n = got.get(id)!; if (n > 0) got.set(id, n - 1); return n <= 0; });
+            const id = rest.find(k => ground(k, t));
+            const at = s.tick() + 1 + Math.max(0, Math.ceil(steps(t) / 2) - 1);
+            if (id === undefined || stop() || (due !== -Infinity && at >= due)) return rest;
+            click(id, t, 3);
+            await beat();
+            trace(`TAKE ${id} t=${s.tick()} held=${pack().length}`);
+        }
+    };
+
     // The first click on a log starts a 3-tick attempt. A pickup in these ticks does not stop its clock.
     const firstLog = ops.find((o): o is Extract<FmOp, { id: number }> => o.op === 'ground-log');
     if (ops[0]?.op === 'take' && firstLog && on(firstLog)) {
-        void s.direct({ type: 'interactGroundItem', x: firstLog.x, z: firstLog.z, itemId: firstLog.id, optionIndex: 4, reason: 'SDK' });
-        logDue = s.tick() + 1 + 3;
+        click(firstLog.id, firstLog, 4);
+        due = s.tick() + 1 + 3;
         await beat();
     }
-    for (const o of ops) {
+    let owed: number[] = [];
+    for (let k = 0; k < ops.length; k++) {
+        const o = ops[k]!, at = { x: o.x, z: o.z };
         if (stop()) return done(false, 'stopped');
-        // A Jogre fire can come one tick after a log fire, so its wait starts at once.
-        while (o.op !== 'jogre' && s.tick() + 1 < free) await beat();
-        if (o.op === 'arm') {
-            if (!on(o)) await walk(o);
-            if (!useOn(OBJ_JOGRE_BONES)) { skip(o, 'no Jogre bone in the pack'); continue; }
-            timerDue = s.tick() + 1 + TIMER;
-            trace(`ARM t=${s.tick() + 1}`);
-            await beat();
+        if (o.op === 'take') {
+            const ids = [o.id];
+            while (ops[k + 1]?.op === 'take') ids.push((ops[++k] as { id: number }).id);
+            owed = await take(at, ids);
+            if (owed.length) skip(o, `left ${owed.join(',')}`);
             continue;
         }
-        const at = { x: o.x, z: o.z };
-        if (o.op === 'take') {
-            if (!ground(o.id, at)) { skip(o, `no ${o.id} at ${at.x},${at.z}`); continue; }
-            void s.direct({ type: 'interactGroundItem', ...at, itemId: o.id, optionIndex: 3, reason: 'SDK' });
-            const held = s.sdk.getInventory().length;
+        if (o.op === 'arm') {
+            const next = ops.slice(k + 1).find(q => q.op === 'jogre');
+            // The timer must end after the next log fire, and it must not light a bone below the level of sure rolls.
+            if (level() < SURE_LEVEL || slot(OBJ_JOGRE_BONES) === undefined || packLog(0) === undefined || !next || !ground(OBJ_JOGRE_BONES, next)) { skip(o, 'no bone, log or level'); continue; }
+            if (!on(at)) await walk(at);
+            while (s.tick() + 1 < Math.max(free, due - 2) && !stop()) await beat();
+            if (s.tick() + 1 >= due) { skip(o, 'no tick left'); continue; }
+            const n = held(OBJ_JOGRE_BONES);
+            useOn(OBJ_JOGRE_BONES);
             await beat();
-            for (let n = 0; s.sdk.getInventory().length === held && n < 4; n++) await beat();
-            trace(`TAKE ${o.id} t=${s.tick()} held=${s.sdk.getInventory().length}`);
+            boneDue = s.tick() + TIMER + (held(OBJ_JOGRE_BONES) < n ? 0 : 1);
+            trace(`ARM t=${boneDue - TIMER}`);
             continue;
         }
         if (o.op === 'jogre') {
-            if (!on(at) && fires.at(-1)?.tick !== s.tick() && timerDue < s.tick()) await walk(at);
-            // Not on the tile: the fire came already, or an act before it was lost.
-            if (!on(at)) { skip(o, `not on ${at.x},${at.z}`); continue; }
-            let burned = await pushed(at, timerDue + 2);
-            for (let n = 0; !burned && n < 4 && !stop() && level() >= 30 && ground(OBJ_JOGRE_BONES, at); n++) {
-                while (s.tick() + 1 < free) await beat();
-                if (!useOn(OBJ_JOGRE_BONES)) break;
-                rearms++;
-                timerDue = s.tick() + 1 + TIMER;
-                trace(`REARM t=${s.tick() + 1}`);
-                await beat();
-                burned = await pushed(at, timerDue + 1);
-            }
-            if (burned) lit('jogre', at); else skip(o, `at ${at.x},${at.z}`);
+            // After a bone fire the first packet counts 2 ticks later. A click for the next log clears the timer.
+            if (!boneDue || !on(at) || boneDue + 2 > due) { skip(o, `timer ${boneDue}, log ${due}`); boneDue = 0; continue; }
+            while (on(at) && s.tick() <= boneDue && !stop()) await beat();
+            if (on(at)) { skip(o, 'no fire'); boneDue = 0; } else lit('jogre', at);
             continue;
         }
-        const usable = (id: number) => level() >= (LOG_LEVELS[id] ?? 1);
-        const logId: number = o.id;
-        const fromPack = (): number | undefined => [logId, ...Object.keys(LOG_LEVELS).map(Number).reverse()].find(id => usable(id) && slot(id) !== undefined);
-        const lay = o.op === 'ground-log' && usable(logId) && ground(logId, at);
-        if (!lay) {
-            const id = fromPack();
-            if (id === undefined) { skip(o, `no log ${logId}`); continue; }
-            if (!on(at)) await walk(at);
-            while (s.tick() + 1 < logDue) await beat();
-            useOn(id);
-        } else {
-            void s.direct({ type: 'interactGroundItem', ...at, itemId: logId, optionIndex: 4, reason: 'SDK' });
-            for (let n = 0; !on(at) && n < 12; n++) await beat();
+
+        const planned: number = o.id;
+        const id = o.op === 'ground-log' ? [planned, ...KINDS].find(q => usable(q) && ground(q, at)) : undefined;
+        const fromPack = id === undefined;
+        const log = id ?? packLog(planned);
+        if (log === undefined) { skip(o, `no log ${planned}`); owed = []; continue; }
+        const n = held(log);
+        const send = () => { if (fromPack) useOn(log); else { boneDue = 0; click(log, at, 4); } };
+        if (fromPack && !on(at)) await walk(at);
+        while (s.tick() + 1 < (fromPack ? Math.max(free, due) : free) && !stop()) await beat();
+        send();
+        let start = s.tick() + 1, stood = on(at), fire: FmFire['op'] | undefined, misses = 0;
+        // One tick. It says if a fire pushed the player off the tile.
+        const burned = async (): Promise<boolean> => {
+            await beat();
+            if (on(at)) {
+                if (!stood) { stood = true; start = Math.max(start, s.tick()); }
+                return false;
+            }
+            // A roll in the tick of the arrival pushes at once, so the player never shows on the tile.
+            const p = pos();
+            if (!stood && !(s.tick() >= due && p.x === at.x - 1 && p.z === at.z)) return false;
+            // A late click leaves the timer time to light its own bone on this tile. The log stays there, and its clock runs.
+            const bone = fromPack && boneDue > 0 && s.tick() !== due && (s.tick() === boneDue || s.tick() === boneDue + 1);
+            fire = bone ? 'jogre' : fromPack ? 'pack-log' : 'ground-log';
+            return true;
+        };
+        while (misses < 12 && !stop() && !await burned()) {
+            if (!stood) { if (s.tick() - start > 12) break; continue; }
+            if (due < start) due = start + LOG_CLOCK - 1;
+            if (s.tick() < due) continue;
+            // A failed roll or a late click: both give the next roll 4 ticks later.
+            misses++;
+            due += LOG_CLOCK;
+            trace(`MISS t=${s.tick()} ${o.op} level=${level()}`);
+            if (await burned()) break;
+            if (fromPack) {
+                if (await burned()) break;
+                if (held(log) === n) { send(); start = s.tick() + 1; due = start + LOG_CLOCK - 1; }
+                continue;
+            }
+            const extra = owed.find(q => ground(q, at));
+            if (extra !== undefined) {
+                const had = held(extra);
+                click(extra, at, 3);
+                if (await burned()) break;
+                if (held(extra) > had) owed.splice(owed.indexOf(extra), 1);
+            }
+            send();
         }
-        // A failed roll repeats by itself each 4 ticks. A lost click does not, so it goes out again.
-        let burned = false;
-        for (let n = 0; n < 6 && !burned && !stop(); n++) {
-            burned = await pushed(at, s.tick() + 14);
-            if (!burned) { trace(`RECLICK t=${s.tick()} log at ${at.x},${at.z} level=${level()} modal=${!!s.sdk.getState()?.dialog?.isOpen} said=${JSON.stringify((s.sdk.getState()?.gameMessages ?? []).slice(-4).map(m => `${m.tick}:${m.text}`))}`); void s.direct({ type: 'interactGroundItem', ...at, itemId: logId, optionIndex: 4, reason: 'SDK' }); }
-        }
-        if (burned) lit(lay ? 'ground-log' : 'pack-log', at); else skip(o, `log ${logId} did not light`);
+        owed = [];
+        if (fire) lit(fire, at); else skip(o, `log ${log} did not light`);
     }
     while (s.tick() < free - 1) await beat();
     return done(true, 'done');
