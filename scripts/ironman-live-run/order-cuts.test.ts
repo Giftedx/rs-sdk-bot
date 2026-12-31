@@ -931,7 +931,7 @@ describe('the cuts of an account order', () => {
     test('magic-board earns the coins of the runes and casts to Magic 99, for MagicOnly alone', () => {
         const row = loadIronmanAccountOrder('MagicOnly')![0]!, steps = texts(row, loadIronmanAccountCuts('MagicOnly'));
         expect(row).toBe('magic-curse-99');
-        expect(steps.map(t => t.split(' ').slice(0, 3).join(' '))).toEqual(['scripts/aio-skiller.ts thieving bootstrap55', 'scripts/aio-skiller.ts thieving knights', 'scripts/iron-magic-specialist.ts CAP=14795 DONE_TICKS=4500']);
+        expect(steps.map(t => t.split(' ').slice(0, 3).join(' '))).toEqual(['scripts/aio-skiller.ts thieving bootstrap55', 'scripts/aio-skiller.ts thieving knights', 'scripts/iron-magic-specialist.ts CAP=14795 DONE_TICKS=4700']);
         expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('magic-board')).map(([name]) => name)).toEqual(['MagicOnly']);
     });
     test('early-lundail buys the runes of the Smithing rows at Magic 1, and each setting reaches its script', () => {

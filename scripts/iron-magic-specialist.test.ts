@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { xpForLevel } from '../packages/core/src/xp-curve';
-import { GEAR, runePrice, runesShort, SHELF_DEPTH, shelfWait, SPARE_CASTS, UNIT_TICKS, visitBuy, WATER_PER_CAST, XP_PER_CAST } from './iron-magic-specialist';
+import { GEAR, runePrice, runesShort, SHELF_DEPTH, shelfWait, SPARE_CASTS, UNIT_TICKS, visitBuy, WAIT_DEPTH, WATER_PER_CAST, XP_PER_CAST } from './iron-magic-specialist';
 
 test('a rune gets dearer by 1% for each unit that is gone, up to six times the base price', () => {
     expect([1_000, 900, 750, 500, 0].map(stock => runePrice(4, 1_000, stock))).toEqual([4, 8, 14, 24, 24]);
@@ -27,7 +27,7 @@ test('the runes short cover the way to 99 with some casts to spare, and end ther
 });
 
 test('a wait lasts until the shelf holds what is short, and never longer than the depth needs', () => {
-    expect(shelfWait({ water: 2_000, body: 900 })).toBe(SHELF_DEPTH * UNIT_TICKS);
+    expect(shelfWait({ water: 2_000, body: 900 })).toBe(WAIT_DEPTH * UNIT_TICKS);
     expect(shelfWait({ water: 80, body: 30 })).toBe(80 * UNIT_TICKS);
     expect(shelfWait({ water: 1, body: 0 })).toBe(100);
 });

@@ -668,13 +668,23 @@ export interface SplashSite {
     hpFloor?: number;
     /** Takes the second-best debuff on a target that the best one still holds. A site with a bank always does. */
     debuffs?: boolean;
+    /**
+     * The tiles in range, "x,z", that a tree or a wall hides from the casting tile. The collision map of the client does not
+     * hold what stops a spell, so castReaches sees through it, and the server never answers a cast at such a tile. The list
+     * comes from the LOC section of the map file and `blockrange` of each loc config.
+     */
+    hidden?: ReadonlySet<string>;
 }
 
 export const SPLASH_SITES: Readonly<Record<string, SplashSite>> = {
     ardougne: { tile: SPLASH_TILE, target: n => (COWS as readonly number[]).includes(n.id), size: COW_SIZE, bank: true },
     coop: { tile: { x: 3229, z: 3292 }, target: n => /^chicken$/i.test(n.name), size: 1, bank: false, hpFloor: 5 },
-    // Between the cages of the Ardougne zoo. Most of its monkeys only talk.
-    zoo: { tile: { x: 2607, z: 3275 }, target: n => ZOO_CAGED.includes(n.id), size: 1, bank: false, hpFloor: 5, debuffs: true },
+    // Between the cages of the Ardougne zoo: the scorpions, the pit scorpions and the snakes stay in sight. Most of the
+    // monkeys only talk.
+    zoo: {
+        tile: { x: 2610, z: 3271 }, target: n => ZOO_CAGED.includes(n.id), size: 1, bank: false, hpFloor: 5, debuffs: true,
+        hidden: new Set(['2601,3277', '2601,3278', '2601,3279', '2601,3280', '2602,3279', '2602,3280', '2603,3278', '2603,3279', '2603,3280', '2604,3277', '2604,3280']),
+    },
 };
 
 export function splashSite(name = 'ardougne'): SplashSite {
@@ -913,11 +923,12 @@ export function castReaches(from: { x: number; z: number }, sw: { x: number; z: 
  * True when a creature of size 1 stays in reach after each step that it can take. The creature moves before the server
  * handles the click, so a target at the edge can step out of reach, and the player then walks after it.
  */
-export function castHolds(from: { x: number; z: number }, sw: { x: number; z: number }, range: number = CAST_RANGE): boolean {
-    if (!castReaches(from, sw, range, 1)) return false;
+export function castHolds(from: { x: number; z: number }, sw: { x: number; z: number }, range: number = CAST_RANGE, hidden?: ReadonlySet<string>): boolean {
+    const sees = (x: number, z: number) => !hidden?.has(`${x},${z}`) && castReaches(from, { x, z }, range, 1);
+    if (!sees(sw.x, sw.z)) return false;
     const grid = loadRsmod();
     for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
-        if ((dx || dz) && grid.canTravel(0, sw.x, sw.z, dx, dz, 1, 0, grid.CollisionType.NORMAL) && !castReaches(from, { x: sw.x + dx, z: sw.z + dz }, range, 1)) return false;
+        if ((dx || dz) && grid.canTravel(0, sw.x, sw.z, dx, dz, 1, 0, grid.CollisionType.NORMAL) && !sees(sw.x + dx, sw.z + dz)) return false;
     }
     return true;
 }
@@ -1073,7 +1084,7 @@ export async function runSplash(
         return !!p && p.worldX === TILE.x && p.worldZ === TILE.z;
     };
     const reach = (n: { tileX?: number; tileZ?: number; x: number; z: number }) =>
-        castReaches(TILE, { x: n.tileX ?? n.x, z: n.tileZ ?? n.z }, CAST_RANGE, site.size);
+        !site.hidden?.has(`${n.tileX ?? n.x},${n.tileZ ?? n.z}`) && castReaches(TILE, { x: n.tileX ?? n.x, z: n.tileZ ?? n.z }, CAST_RANGE, site.size);
     const refusals = () => Math.max(-1, ...(st()?.gameMessages ?? []).filter(m => isGameText(m) && /already been (weakened|lowered)/i.test(m.text)).map(m => m.tick));
     let skippedBank = false;
     if (site.bank) {
@@ -1250,7 +1261,7 @@ export async function runSplash(
                 throw Error(`splash: fence tile ${TILE.x},${TILE.z} not reached`);
             }
             const inReach = (st()?.nearbyNpcs ?? []).filter(n => site.target(n) && n.hp !== 0 && reach(n));
-            const steady = site.size === 1 ? inReach.filter(n => castHolds(TILE, { x: n.tileX ?? n.x, z: n.tileZ ?? n.z })) : [];
+            const steady = site.size === 1 ? inReach.filter(n => castHolds(TILE, { x: n.tileX ?? n.x, z: n.tileZ ?? n.z }, CAST_RANGE, site.hidden)) : [];
             const sure = pickSplashTarget(steady, spellsNow(), held, s.tick());
             const pick = sure ?? pickSplashTarget(inReach, spellsNow(), held, s.tick());
             if (!pick) {
@@ -1263,7 +1274,7 @@ export async function runSplash(
             const before = xp();
             const runes = runesHeld();
             const said = refusals();
-            const reply = await s.direct({ type: 'spellOnNpc', npcIndex: cow.index, spellComponent: componentId(spell.component), reason: 'SDK' });
+            await s.direct({ type: 'spellOnNpc', npcIndex: cow.index, spellComponent: componentId(spell.component), reason: 'SDK' });
             await waitUntil(s, () => xp() > before || runesHeld() < runes || refusals() > said || ended, { timeoutTicks: CAST_WAIT });
             if (xp() > before || runesHeld() < runes) {
                 casts++;
@@ -1289,10 +1300,6 @@ export async function runSplash(
             } else {
                 missed++;
                 held.missed(cow.index, s.tick());
-                if (missed <= 40) {
-                    const now = (st()?.nearbyNpcs ?? []).find(n => n.index === cow.index), me = st()?.player, said = (st()?.gameMessages ?? []).at(-1);
-                    console.log(`SPLASH_MISS ${JSON.stringify({ reply, tick: s.tick(), sent: castTick, npc: cow.name, id: cow.id, spell: spell.component, from: `${cow.tileX ?? cow.x},${cow.tileZ ?? cow.z}`, to: now ? `${now.tileX ?? now.x},${now.tileZ ?? now.z}` : null, me: `${me?.worldX},${me?.worldZ}`, said: said && said.tick >= castTick ? said.text.slice(0, 60) : '' })}`);
-                }
             }
         }
     } finally {

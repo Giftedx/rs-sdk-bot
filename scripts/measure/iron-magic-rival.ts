@@ -6,8 +6,10 @@
 import { openBot } from '../../packages/core/src/bot';
 import type { Session } from '../../packages/core/src/inprocess';
 import { countById } from '../../packages/core/src/inventory-count';
+import { hasIronmanLossGate } from '../../packages/core/src/ironman-loss-gate';
 import { waitTicks } from '../../packages/core/src/ticks';
 import { openShopNpc } from '../../packages/workers/src/bank-artisan/amulet-trip';
+import { attachIronmanShopGuard } from '../../packages/workers/src/market/ironman-shop-guard';
 import { logoutSession } from '../gathering-specialist-lib';
 import { playIronMagic } from '../iron-magic-specialist';
 
@@ -16,10 +18,12 @@ const WATER = 555, BODY = 559, STAFF_OF_EARTH = 1385;
 if (import.meta.main) {
     const [account, bettyName, zaffName] = process.argv.slice(2);
     if (!account || !bettyName || !zaffName) throw Error('usage: bun scripts/measure/iron-magic-rival.ts <account> <rival at Betty> <rival at Zaff>');
-    // The end of a rival's login is no end of the route.
-    const quiet = { onSessionEnd: async () => {} };
+    // The end of a rival's login is no end of the route. The bench reads the first START line as the account's.
+    const quiet = { onSessionEnd: async () => {}, log: (line: string) => console.log(`MILESTONE rival ${line}`) };
     /** Buys each line down to nothing. Returns the units that this player holds. */
     const empty = async (s: Session, npc: RegExp, ids: readonly number[]): Promise<number[]> => {
+        // The practice has the Iron Man rules, so the loss gate of the rival wants the guard's approval too.
+        if (hasIronmanLossGate(s.client)) attachIronmanShopGuard(s, { account: s.name });
         await openShopNpc(s, npc, 'rival');
         for (let clicks = 0; clicks < 900; clicks++) {
             const row = (s.sdk.getState()?.shop?.shopItems ?? []).find((i: { id: number; count: number }) => ids.includes(i.id) && i.count > 0);

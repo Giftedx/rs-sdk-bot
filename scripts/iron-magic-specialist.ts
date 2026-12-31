@@ -38,8 +38,8 @@ const BRIMHAVEN_DECK: Spot = { x: 2775, z: 3234 }, SARIM_DECK: Spot = { x: 3032,
 const BETTY = { npc: /^betty$/i, name: 'Betty', at: { x: 3013, z: 3258 } }, AUBURY = { npc: /^aubury$/i, name: 'Aubury', at: { x: 3253, z: 3401 } };
 type RuneShop = { npc: RegExp; name: string; at: Spot };
 const ZOO = SPLASH_SITES.zoo!.tile, ZOO_NORTH: Spot = { x: 2608, z: 3296 };
-/** Between the cage of the monkeys and the wolves, then to the casting tile. */
-const ZOO_WALK = [{ x: 2605, z: 3290, tol: 1 }, { x: 2605, z: 3286, tol: 1 }, { x: 2608, z: 3283, tol: 1 }, { x: 2608, z: 3277, tol: 0 }, { ...ZOO, tol: 0 }];
+/** South between the cages of the monkeys and the wolves to the casting tile. */
+const ZOO_WALK = [{ x: 2605, z: 3290, tol: 1 }, { x: 2605, z: 3286, tol: 1 }, { x: 2608, z: 3283, tol: 1 }, { x: 2609, z: 3277, tol: 1 }, { x: 2609, z: 3272, tol: 0 }, { ...ZOO, tol: 0 }];
 /** The full shelf of each shop (port_sarim.inv, varrock.inv). */
 const BASE: Readonly<Record<string, Readonly<Record<number, number>>>> = { Betty: { [ID.water]: 1_000, [ID.body]: 1_000 }, Aubury: { [ID.water]: 2_000, [ID.body]: 1_000 } };
 /** The one-piece purchases of the round trip, in the order of the way. Only the staff is worth a stop of the run. */
@@ -51,10 +51,12 @@ export const GEAR: readonly { npc: RegExp; name: string; at: Spot; ids: readonly
 ];
 /** The units below a full shelf at which a visit stops: the last one costs 3.5 times the base price. */
 export const SHELF_DEPTH = 250;
+/** The same for a visit after a logged-out wait. A visit costs about 14 ticks, and a coin of the knights 0.08 ticks. */
+export const WAIT_DEPTH = 150;
 /** Ticks until a rune shop gets one unit of a rune back (port_sarim.inv). */
 export const UNIT_TICKS = 10;
 /** The Magic XP of a mean cast at the zoo, and its water runes: nearly all casts are Curse, the others Weaken. */
-export const XP_PER_CAST = 715, WATER_PER_CAST = 2.1;
+export const XP_PER_CAST = 700, WATER_PER_CAST = 2.15;
 /** Casts to buy above the mean: a second trip for runes costs about 900 ticks. */
 export const SPARE_CASTS = 25;
 /** The coins that no shelf gets: two ships to the zoo, two back and two more after one more purchase. */
@@ -79,7 +81,7 @@ export function runesShort(xp: number, held: { water: number; body: number }): {
     return { water: Math.max(0, Math.ceil(casts * WATER_PER_CAST) - held.water), body: Math.max(0, casts - held.body) };
 }
 /** The logged-out ticks before the next visit: until the shelf holds what is still short, or its full depth. */
-export const shelfWait = (short: { water: number; body: number }, depth = SHELF_DEPTH): number =>
+export const shelfWait = (short: { water: number; body: number }, depth = WAIT_DEPTH): number =>
     Math.max(100, Math.min(depth, Math.max(short.water, short.body)) * UNIT_TICKS);
 
 /** Opens the account, plays the route to 99 or to the board cap, and ends the login. */
@@ -254,7 +256,7 @@ export async function playIronMagic(account: string, opened: (s: Session) => voi
         await go(BETTY.at, 'Betty');
         for (let visits = 0; ; visits++) {
             const before = held(ID.water) + held(ID.body), patient = waited < maxWait;
-            await visit(BETTY, patient ? SHELF_DEPTH : 1_000);
+            await visit(BETTY, !patient ? 1_000 : visits ? WAIT_DEPTH : SHELF_DEPTH);
             if (enough() || held(ID.coins) < SHIP_COINS + 24) return;
             // The patience is over and this visit bought what the shelf had: cast with it and come back.
             if (!patient && held(ID.body) >= 100 && held(ID.water) >= 200) return;

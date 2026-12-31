@@ -316,7 +316,7 @@ export const SPECIALIST_GATHERING_EXTERNAL_CASES: BenchCase[] = [
         script: 'scripts/chain.ts',
         preset: 'fresh_lumbridge',
         presetConfig: FRESH_TUTORIAL_START,
-        scriptArgs: ['scripts/aio-skiller.ts thieving bootstrap55 TARGET=55 CAP=2500', 'scripts/aio-skiller.ts thieving knights TARGET_COINS=36000 TICKS=4000'],
+        scriptArgs: ['scripts/aio-skiller.ts thieving bootstrap55 TARGET=55 CAP=2500', 'scripts/aio-skiller.ts thieving knights TARGET_COINS=35000 TICKS=4000'],
         solo: true,
         offlineWait: true,
         pass: stdout => /ok=2 failed=0/.test(stdout),
@@ -330,7 +330,7 @@ export const SPECIALIST_GATHERING_EXTERNAL_CASES: BenchCase[] = [
         preset: 'fresh_lumbridge',
         presetConfig: {
             position: { x: 2654, z: 3283, level: 0 }, skills: { Thieving: 99, Hitpoints: 10 },
-            inventory: [{ id: 556, count: 25 }, { id: 558, count: 15 }], bank: [{ id: 995, count: 36_000 }],
+            inventory: [{ id: 556, count: 25 }, { id: 558, count: 15 }], bank: [{ id: 995, count: 35_000 }],
         },
         scriptArgs: [],
         solo: true,
@@ -346,7 +346,7 @@ export const SPECIALIST_GATHERING_EXTERNAL_CASES: BenchCase[] = [
         preset: 'fresh_lumbridge',
         presetConfig: {
             position: { x: 2654, z: 3283, level: 0 }, skills: { Thieving: 99, Hitpoints: 10 },
-            inventory: [{ id: 556, count: 25 }, { id: 558, count: 15 }], bank: [{ id: 995, count: 36_000 }],
+            inventory: [{ id: 556, count: 25 }, { id: 558, count: 15 }], bank: [{ id: 995, count: 35_000 }],
         },
         scriptArgs: ['{bot:b}', '{bot:z}'],
         companions: [

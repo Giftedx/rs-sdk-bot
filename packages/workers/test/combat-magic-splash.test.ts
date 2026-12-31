@@ -330,11 +330,15 @@ test('a target that never answers rests longer each time, and an answer ends tha
 });
 
 test('a target at the edge of the range is in reach, but one step can take it out', () => {
-    const { tile } = SPLASH_SITES.zoo!;
-    const edge = { x: 2607, z: tile.z + 9 };
+    const { tile, hidden } = SPLASH_SITES.zoo!;
+    const edge = { x: tile.x, z: tile.z + 9 };
     expect(castReaches(tile, edge, 9, 1)).toBe(true);
     expect(castHolds(tile, edge)).toBe(false);
     // The snakes, the monkeys and the scorpions near the middle stay in reach after each step.
-    for (const [x, z] of [[2610, 3275], [2604, 3277], [2603, 3270]]) expect(castHolds(tile, { x: x!, z: z! })).toBe(true);
-    expect(castHolds(tile, { x: 2607, z: tile.z + 10 })).toBe(false);
+    for (const [x, z] of [[2610, 3275], [2607, 3269], [2603, 3270]]) expect(castHolds(tile, { x: x!, z: z! })).toBe(true);
+    expect(castHolds(tile, { x: tile.x, z: tile.z + 10 })).toBe(false);
+    // A tree hides 2604,3277. The client's map does not know it, so the site names the tile and its neighbours fail too.
+    expect(castReaches(tile, { x: 2604, z: 3277 }, 9, 1)).toBe(true);
+    expect(castHolds(tile, { x: 2604, z: 3277 }, 9, hidden)).toBe(false);
+    expect(castHolds(tile, { x: 2604, z: 3276 }, 9, hidden)).toBe(false);
 });
