@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fallsWayOut, goOnInFalls, runWaterfall, TOMB_COFFIN_STAND, tombGoesOn, waterfallFood, prepareWaterfallPack, waterfallConserved, waterfallDialogue, waterfallResumeAtBookcase, dropWaterfallRunes, needsAlmeraTravel, talkToAlmera, waterfallPreRaftMissing, tombBanned, prayerAfterSpiders, waterfallEntryNeedsAltar, crateWayStep, waterfallLoneRat, waterfallShieldRat, waterfallLedgeMissing, WATERFALL_CROSS_PRAYER, WATERFALL_ALMERA_BURST, WATERFALL_HUDON_BURST, WATERFALL_BOLREN_START_PLAN, canUseBolrenMazeExit, sendWaterfallDialogBurst } from './waterfall';
+import { skeletonWalkGoesOn, fallsWayOut, goOnInFalls, runWaterfall, TOMB_COFFIN_STAND, tombGoesOn, waterfallFood, prepareWaterfallPack, waterfallConserved, waterfallDialogue, waterfallResumeAtBookcase, dropWaterfallRunes, needsAlmeraTravel, talkToAlmera, waterfallPreRaftMissing, tombBanned, prayerAfterSpiders, waterfallEntryNeedsAltar, crateWayStep, waterfallLoneRat, waterfallShieldRat, waterfallLedgeMissing, WATERFALL_CROSS_PRAYER, WATERFALL_ALMERA_BURST, WATERFALL_HUDON_BURST, WATERFALL_BOLREN_START_PLAN, canUseBolrenMazeExit, sendWaterfallDialogBurst } from './waterfall';
 import type { Session } from '../../packages/core/src/inprocess';
 import { waterfallApproach } from './waterfall';
 import { installHpFloor } from '../../packages/core/src/hp-floor';
@@ -403,7 +403,7 @@ test('without WATERFALL_QUIET=1 the falls are played as before, and with it by t
     expect(shield).toContain('s.tick() - from < RAT_WAIT');
     expect(shield).not.toContain('QUIET');
     expect(src.slice(src.indexOf('const quietShield = async'))).toContain('s.tick() - start < QUIET_RAT_WAIT');
-    expect(src).toContain('const QUIET_RAT_WAIT = 75;');
+    expect(src).toContain('const QUIET_RAT_WAIT = 110;');
     // The level pages: the old player opens the raised door with one step.
     expect(off.js).not.toContain('LOC.raisedDoor),');
     expect(src).toContain('QUIET && i < 24 && inBox(...WATERFALL_RAISED_ROOM)');
@@ -543,4 +543,13 @@ test('the way with the skeleton goes from the crate to the hall by the tiles of 
     while ((at.x !== 2579 || at.z !== 9876) && steps++ < 30) { at = crateWayStep(at.x, at.z); seen.add(`${at.x},${at.z}`); }
     expect(steps).toBe(16);
     for (const tile of ['2589,9885', '2589,9881', '2585,9877', '2584,9876', '2582,9876']) expect(seen.has(tile)).toBe(true);
+});
+
+test('the walk with the skeleton ends, also when each hit starts the cover again', () => {
+    // Hosted run 52963521649, seed 12: 153 ticks on one tile, a fresh hit every 4 ticks, until the points and the Hitpoints were gone.
+    let points = 25, ticks = 0;
+    while (skeletonWalkGoesOn({ ticks, points, age: ticks % 4, there: false }) && ticks < 200) if (++ticks % 5 === 0) points--;
+    expect([ticks, points]).toEqual([24, 21]);
+    expect(skeletonWalkGoesOn({ ticks: 3, points: 7, age: 1, there: false })).toBe(false);
+    expect([0, 1, 2, 4, 5].map(age => skeletonWalkGoesOn({ ticks: 3, points: 20, age, there: true }))).toEqual([false, false, true, true, false]);
 });

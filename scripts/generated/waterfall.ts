@@ -142,6 +142,8 @@ export const WATERFALL_FALLS_PRAYER = 28;
 const WATERFALL_REWARD_MIN = 300_000;
 /** The points of about 75 ticks with Protect from Melee, a fifth of a point each, and a reserve. */
 const TOMB_STEADY_PRAYER = 20;
+/** The walk from the crate with a skeleton takes 13 to 20 ticks, and a point goes every 5. */
+const SKELETON_WALK = 24;
 // The prayer points that the crossing keeps in reserve: below this the fire giant room is not entered.
 export const WATERFALL_CROSS_PRAYER = 8;
 // Each shadow spider attack takes half the prayer points, hit or miss (shadow_spider.rs2 shadow_spider_drain:
@@ -167,6 +169,10 @@ export function waterfallLoneRat<T extends { name: string }>(npcs: readonly T[],
     const gap = (a: any, b: any): number => Math.max(Math.abs(x(a) - x(b)), Math.abs(z(a) - z(b)));
     const spiders = npcs.filter(n => /^shadow spider$/i.test(n.name));
     return waterfallShieldRat(npcs.filter(n => !/^rat$/i.test(n.name) || !spiders.some(p => gap(p, n) <= 2 || gap(p, at) < gap(n, at))), at);
+}
+/** Whether the walk with the skeleton goes on: to its end tile, there until a fresh hit, and never past its ticks or its floor of points. */
+export function skeletonWalkGoesOn({ ticks, points, age, there }: { ticks: number; points: number; age: number; there: boolean }): boolean {
+    return ticks < SKELETON_WALK && points >= WATERFALL_CROSS_PRAYER && (there ? age > 1 && age < 5 : age < 6);
 }
 /** One step on the way from the crate in the east to the hall, for a walk with a skeleton beside the player. */
 export function crateWayStep(x: number, z: number): { x: number; z: number } {
@@ -1326,10 +1332,10 @@ try {
     // The rat is away for more than 50 ticks in 11 of 100 plays and for more than 150 in 3 (its walk on the hall map), and half of the
     // plays with no rat paid for the altar trip of 310 ticks. The skeleton now covers the way back, so a play without the rat has the
     // points for one spider, and a longer wait costs more than it saves.
-    const QUIET_RAT_WAIT = 75;
+    const QUIET_RAT_WAIT = 110;
     /** The attacks to expect on the way in with which the account starts without the rat. An attack there costs the altar trip in about half of
      * the plays, so the first ticks take only a clear hall, and later a longer wait costs more than the risk. */
-    const quietStart = (waited: number): number => (waited < 40 ? 0.06 : waited < 60 ? 0.15 : 0.25);
+    const quietStart = (waited: number): number => (waited < 40 ? 0.1 : waited < 75 ? 0.3 : 0.5);
     // Any attack is a shield. A blocked hit of a rat that walks behind the player often names no attacker.
     const hitSince = (from: number) => (): number => Math.max(-1, ...((st()?.combatEvents ?? []) as any[])
         .filter(e => e.type === 'damage_taken' && e.sourceType === 'npc' && e.tick >= from).map(e => e.tick));
@@ -1579,12 +1585,18 @@ try {
         // It walks a tile a tick, and each hit costs it one: two tiles behind it still comes up for the next hit in time. Another one often
         // takes its place, so any skeleton counts. The account never goes back for one: with an old hit it runs on.
         const led = age() <= 4;
-        while (led && !died) {
+        // A tile off the line has no way on by single steps, and each hit starts the 8 ticks again: a play of hosted run 52963521649 stood
+        // there for 153 ticks until its points and its Hitpoints were gone. So the walk has an end, a floor of points, and a way back to the line.
+        let was = '', still = 0;
+        for (const start = s.tick(); led && !died;) {
             await guard('hall from the east');
             noteDrain('hall from the east');
             const there = near(2579, 9876, 0), next = skeletons()[0];
-            if (there ? age() <= 1 || age() >= 5 : age() >= 6) break;
-            if (!there && next && gapTo(next) <= 2) { const to = crateWayStep(pos()!.worldX, pos()!.worldZ); await s.direct({ type: 'walkTo', x: to.x, z: to.z, running: true, reason: 'SDK' }); }
+            if (!skeletonWalkGoesOn({ ticks: s.tick() - start, points: prayerPoints(), age: age(), there })) break;
+            const here = `${pos()!.worldX},${pos()!.worldZ}`;
+            still = here === was ? still + 1 : 0;
+            was = here;
+            if (!there && next && gapTo(next) <= 2) { const to = still >= 2 ? { x: 2584, z: 9876 } : crateWayStep(pos()!.worldX, pos()!.worldZ); await s.direct({ type: 'walkTo', x: to.x, z: to.z, running: true, reason: 'SDK' }); }
             await waitTicks(s, 1);
         }
         console.log(`WATERFALL_SKELETON_LEAD ${led ? 'led' : 'none'} ticks=${s.tick() - from} hit=${hit() - from} points=${points}->${prayerPoints()} at=${pos()?.worldX},${pos()?.worldZ} hp=${hp()}`);
