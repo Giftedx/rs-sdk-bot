@@ -216,6 +216,8 @@ export const KIT_BY_BOARD: Readonly<Record<'hitpoints' | 'strength' | 'defence',
 
 export const SPELLS = {
     windStrike: componentId('magic:wind_strike'),
+    waterStrike: componentId('magic:water_strike'),
+    earthStrike: componentId('magic:earth_strike'),
     fireStrike: componentId('magic:fire_strike'),
     enchantLvl1: componentId('magic:enchant_lvl1'),
     enchantLvl2: componentId('magic:enchant_lvl2'),
@@ -3009,7 +3011,11 @@ export async function runMeleePvpSpecialist(
     milestone('kit', `slots=${s.sdk.getInventory().length}`);
 
     // Magic 7 opens the ring spells. The runes are in the kit of the Slayer opening only.
-    if (kit.some(k => k.id === 558)) await steps.once('wind strikes', () => trainMagicToLevel(s, 7, opts.stop));
+    if (kit.some(k => k.id === 558)) await steps.once('wind strikes', async () => {
+        const at = elapsed();
+        await trainMagicToLevel(s, 7, opts.stop, TOMB_SAFE_HITPOINTS);
+        milestone('strikes', `magic=${skillInfo(s, 'Magic').baseLevel} hitpoints=${skillInfo(s, 'Hitpoints').baseLevel} ticks=${elapsed() - at}`);
+    });
     if (kit.some(k => k.id === 1725)) await steps.once('amulet', () => equipFirstAvailableId(s, [1725, 1731], opts.stop, 'Amulet of strength/power'));
     await steps.once('ring to castle wars', () => rubRingOfDueling(s, /castle wars/i, { x: 2440, z: 3090 }, opts.stop));
     let lastBoneBuryTick = -10;
@@ -3163,15 +3169,27 @@ export async function runMeleePvpSpecialist(
     }
 }
 
-async function trainMagicToLevel(s: Session, targetLevel: number, stop: StopFn): Promise<void> {
+/** One hit of a guardian of Glarial's tomb takes up to 14 (visitGlarialTomb). */
+const TOMB_SAFE_HITPOINTS = 15;
+/** The runes that the pillars of the Waterfall take stay in the pack. */
+const PILLAR_RUNES = 6;
+
+/** `hitpoints`: goes on with the strongest strike of the pack until this level. */
+async function trainMagicToLevel(s: Session, targetLevel: number, stop: StopFn, hitpoints = 0): Promise<void> {
+    const done = () => skillInfo(s, 'Magic').baseLevel >= targetLevel && skillInfo(s, 'Hitpoints').baseLevel >= hitpoints;
+    const strike = () => {
+        const magic = skillInfo(s, 'Magic').baseLevel, held = (id: number) => countById(s.sdk.getInventory(), id);
+        if (hitpoints > 0 && magic >= 9 && held(557) >= PILLAR_RUNES + 2) return SPELLS.earthStrike;
+        return hitpoints > 0 && magic >= 5 && held(555) > PILLAR_RUNES ? SPELLS.waterStrike : SPELLS.windStrike;
+    };
     await setAutoRetaliate(s, false);
     const inCourtyard = (x: number, z: number) => x >= 3217 && x <= 3225 && z >= 3210 && z <= 3229;
-    const deadline = s.tick() + 180;
+    const deadline = s.tick() + (hitpoints > 0 ? 400 : 180);
     const avoid = new Map<number, number>();
     let activeTarget: number | null = null;
     let lastCastTick = -10;
-    while (!stop() && skillInfo(s, 'Magic').baseLevel < targetLevel) {
-        if (s.tick() >= deadline) throw Error(`Magic 1->${targetLevel} timed out at ${skillInfo(s, 'Magic').baseLevel}`);
+    while (!stop() && !done()) {
+        if (s.tick() >= deadline) throw Error(`Magic 1->${targetLevel} timed out at ${skillInfo(s, 'Magic').baseLevel}, Hitpoints ${skillInfo(s, 'Hitpoints').baseLevel}`);
         for (const [idx, exp] of avoid) if (s.tick() >= exp) avoid.delete(idx);
         const st = s.sdk.getState();
         const engaged = st?.player?.combat?.inCombat && st.player.combat.targetType === 'npc' ? st.player.combat.targetIndex : null;
@@ -3188,21 +3206,21 @@ async function trainMagicToLevel(s: Session, targetLevel: number, stop: StopFn):
             continue;
         }
         await dismissContinueDialogs(s, stop, 2);
-        if (stop() || skillInfo(s, 'Magic').baseLevel >= targetLevel) break;
+        if (stop() || done()) break;
         const xp0 = skillInfo(s, 'Magic').experience;
         const castAt = s.tick();
         activeTarget = target.index;
         lastCastTick = castAt;
-        await s.direct({ type: 'spellOnNpc', npcIndex: target.index, spellComponent: SPELLS.windStrike, reason: 'SDK' });
-        const gotXp = await waitUntil(s, () => stop() || skillInfo(s, 'Magic').baseLevel >= targetLevel || skillInfo(s, 'Magic').experience > xp0, { timeoutTicks: 6 });
-        if (skillInfo(s, 'Magic').baseLevel >= targetLevel) break;
+        await s.direct({ type: 'spellOnNpc', npcIndex: target.index, spellComponent: strike(), reason: 'SDK' });
+        const gotXp = await waitUntil(s, () => stop() || done() || skillInfo(s, 'Magic').experience > xp0, { timeoutTicks: 6 });
+        if (done()) break;
         if (!gotXp || skillInfo(s, 'Magic').experience <= xp0) {
             avoid.set(target.index, s.tick() + 25);
             activeTarget = null;
             lastCastTick = -10;
             continue;
         }
-        while (!stop() && skillInfo(s, 'Magic').baseLevel < targetLevel && s.tick() - castAt < 5) {
+        while (!stop() && !done() && s.tick() - castAt < 5) {
             if (activeContinueDialog(s)) await s.sdk.sendClickDialog(0);
             await waitTicks(s, 1);
         }

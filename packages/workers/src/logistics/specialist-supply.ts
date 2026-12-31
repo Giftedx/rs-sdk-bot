@@ -380,10 +380,12 @@ export const MELEE_PVP_WHIP_KIT: readonly KitSpecItem[] = [
     { id: 2440, name: 'Super strength(4)', count: 4, stackable: false },
 ];
 
-/** The Slayer opening: the whip kit with two super strength potions, and the runes for Magic 7 at Lumbridge. */
+const SLAYER_OPENING_COUNTS: Readonly<Record<number, number>> = { 555: 30, 556: 100, 557: 100, 2440: 2 };
+
+/** The Slayer opening: the whip kit with two super strength potions, and the runes for Magic 7 and Hitpoints 15 at Lumbridge. */
 export const SLAYER_MELEE_KIT: readonly KitSpecItem[] = [
-    ...MELEE_PVP_WHIP_KIT.map(item => (item.id === 556 ? { ...item, count: 40 } : item.id === 2440 ? { ...item, count: 2 } : item)),
-    { id: 558, name: 'Mind rune', count: 25, stackable: true },
+    ...MELEE_PVP_WHIP_KIT.map(item => ({ ...item, count: SLAYER_OPENING_COUNTS[item.id] ?? item.count })),
+    { id: 558, name: 'Mind rune', count: 80, stackable: true },
 ];
 
 /** Both weapons, two sharks and five super strength potions: 28 slots (MELEE_PVP_SCIM_WHIP_KIT of combat-quest-specialists.ts). */
