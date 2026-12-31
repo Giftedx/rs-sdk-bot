@@ -52,11 +52,16 @@ const weakened = (c: BenchCase): BenchCase => ({ ...c, presetConfig: { ...c.pres
 const moneyless = (c: BenchCase): BenchCase => ({ ...c, presetConfig: { ...c.presetConfig, inventory: c.presetConfig!.inventory!.filter(i => i.id !== FEUD_ITEM.coins) } } as BenchCase);
 const armedPass = (s: string) => /^RESULT ok .*The Feud 9 blackjack=true/m.test(s);
 const FIGHTER_PACK = [{ id: FEUD_ITEM.coins, count: 2000 }, ...one(385, 385, 385, 385, 385)];
+const THIEF_PACK = [{ id: FEUD_ITEM.coins, count: 1000 }, ...one(F.pass, F.beer, F.beer, F.beer, 1823, 1823, 385, 385, 385, 385, 385, 385)];
 const FEUD_CASES: BenchCase[] = [
   // UNTIL=blackjack for an account with 99 Thieving and Hitpoints and no other level, with its kit in the pack: from Lumbridge, and
   // after the second pocket with the blackjack still in the pack.
   { key: 'extra:feud-until-blackjack', script: 'scripts/generated/quest-feud.ts', scriptArgs: ['UNTIL=blackjack'], preset: 'fresh_lumbridge', timeoutMs: 900_000, pass: armedPass,
     presetConfig: { position: { x: 3222, z: 3218, level: 0 }, skills: { Thieving: 99, Hitpoints: 99 }, inventory: FIGHTER_PACK } },
+  // UNTIL=pockets for a thief of level 45 with 10 hitpoints, from the Duel Arena where its ring brings it.
+  { key: 'extra:feud-until-pockets', script: 'scripts/generated/quest-feud.ts', scriptArgs: ['UNTIL=pockets'], preset: 'fresh_lumbridge', timeoutMs: 600_000,
+    pass: (s: string) => /^RESULT ok .*The Feud 9 /m.test(s),
+    presetConfig: { position: { x: 3315, z: 3235, level: 0 }, skills: { Thieving: 45, Hitpoints: 10 }, varps: { 173: 1 }, inventory: THIEF_PACK } },
   lateCase('extra:feud-until-blackjack-resume', 'scripts/generated/quest-feud.ts', ['UNTIL=blackjack'], [3336, 2952, 0], feudVarps({ stage: 9, asked: 3, paid: 3 }), one(F.oakBlackjack), armedPass),
   lateCase('extra:feud-full', 'scripts/aio-quester.ts', ['feud'], [2926, 3046, 0], {}, LATE_IRONMAN.pack, feudPass('start')),
   // By the camels with both receipts paid: the Operator, the pockets, the villa, the hag and the fights follow.
