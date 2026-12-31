@@ -221,7 +221,16 @@ if (import.meta.main) {
             }
             phase('warriors');
             if (buy) {
-                await walkCorners(main, [[3291, 3180], [3288, 3189]], 2, stopped);
+                // The quest after this stage starts with full hitpoints, because its guards do not count a kebab as food.
+                const full = main.sdk.getState()?.player?.maxHp ?? 10;
+                leaving = true;
+                if (hp() < full - 2 && mealsLeft(main) < 2) { await toKarim(); await buyKebabs(main, 3, check); }
+                else await walkCorners(main, [[3291, 3180]], 2, stopped);
+                const plate = new Table(main), offPlate = main.onTick(() => plate.keep(full - 1));
+                await walkCorners(main, [[3288, 3189]], 2, stopped);
+                await waitUntil(main, () => hp() >= full || !mealsLeft(main), { timeoutTicks: 24 });
+                offPlate();
+                leaving = false;
                 if (!await buyScimitar(main, check)) console.log('WARN Zeke sold no scimitar, so the starter sword stays');
                 phase('scimitar');
             }
