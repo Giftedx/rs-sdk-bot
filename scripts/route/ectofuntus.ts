@@ -136,7 +136,7 @@ async function collectTokens(q: QuestPrepHandle): Promise<void> {
     if (!ghost) return;
     await q.talkTo(ghost);
     await q.waitUntil(() => q.dialogOpen(), 12);
-    await (q as unknown as Pick<Awaited<ReturnType<typeof openQuest>>, 'converse'>).converse([], () => q.cnt(ECTOTOKEN) > had, 12);
+    await (q as unknown as Pick<Awaited<ReturnType<typeof openQuest>>, 'converse'>).converse([], () => q.cnt(ECTOTOKEN) > had && !q.dialogOpen(), 12);
     console.log(`ECTO_TOKENS ${q.cnt(ECTOTOKEN)}`);
 }
 
@@ -153,9 +153,10 @@ export async function ectoAct(q: QuestPrepHandle, move: EctoMove): Promise<boole
         const loc = q.findLoc((l: any) => l.id === ECTOFUNTUS), had = q.cnt(SLIME);
         if (!loc) return false;
         await q.opLoc(loc, 1);
-        await q.waitUntil(() => q.cnt(SLIME) !== had || q.dialogOpen(), 12);
+        const full = () => /isn't room/i.test(JSON.stringify(q.st()?.dialog ?? ''));
+        await q.waitUntil(() => q.cnt(SLIME) !== had || full(), 12);
         if (q.cnt(SLIME) !== had) return true;
-        if (q.dialogOpen()) await collectTokens(q);
+        if (full()) await collectTokens(q);
         return false;
     }
     return true;
