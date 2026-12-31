@@ -78,6 +78,7 @@ export interface ItemSpell { slot: number; component: number; hold: number }
 
 /** The item spell with the most XP at this level: a held ring, else alchemy on the sapphire ring notes. */
 export function bestItemSpell(inv: readonly { id: number; slot: number }[], level: number, maxHold = HIGH_ALCH.hold): ItemSpell | undefined {
+ if (maxHold < HOLD) return undefined;
  for (const tier of [...ENCHANT_TIERS].reverse()) {
   const ring = level >= tier.level ? inv.find(i => i.id === tier.ringId) : undefined;
   if (ring) return { slot: ring.slot, component: tier.component, hold: HOLD };
