@@ -1,0 +1,66 @@
+import { beforeAll, describe, expect, test } from 'bun:test';
+import { initPathfinding } from '../../../vendor/rs-sdk/sdk/pathfinding';
+import { longbowsFor, storePays, treeSteps } from '../src/gather/bow-money';
+import { FARM_TREES, idOf, keepsRat, NO_RAT, OPEN_LEAVES, planLure, planRatBeat, ratStep, ratTick, RAT_SPAWN, SHOT_STAND, steelWorth, tileOf, type Gate, type RatBeat, type Tile } from '../src/gather/rat-oaks';
+
+beforeAll(() => { initPathfinding(); });
+const steps = (path: readonly Tile[]) => path.slice(1).map((p, i) => Math.max(Math.abs(p[0] - path[i]![0]), Math.abs(p[1] - path[i]![1])));
+
+describe('the lure of the rat', () => {
+    const follow = (path: readonly Tile[], rat: Tile, gate: Gate): Tile => tileOf(path.slice(0, -1).reduce((r, p) => ratStep(r, idOf(...p), gate), idOf(...rat)));
+
+    test('a walk brings the rat through the open gate, and with the gate shut to the oaks', () => {
+        const out = planLure(SHOT_STAND, RAT_SPAWN, 'open')!;
+        expect(Math.max(...steps(out))).toBe(1);
+        expect(out.at(-1)).toEqual(OPEN_LEAVES[0]!);
+        expect(out.every(p => keepsRat(...p))).toBe(true);
+        const rat = follow(out, RAT_SPAWN, 'open');
+        expect(rat[1]).toBeGreaterThanOrEqual(3314);
+        const west = planLure(OPEN_LEAVES[0]!, rat, 'shut')!;
+        expect(west.every(p => keepsRat(...p))).toBe(true);
+        const end = follow(west, rat, 'shut');
+        expect(Math.max(Math.abs(end[0] - 3003), Math.abs(end[1] - 3312))).toBeLessThanOrEqual(2);
+        expect(out.length + west.length).toBeLessThan(80);
+    });
+    test('the open leaf stops a step to the west', () => {
+        expect(tileOf(ratStep(idOf(3031, 3314), idOf(3026, 3314), 'open'))).toEqual([3031, 3314]);
+        expect(tileOf(ratStep(idOf(3031, 3314), idOf(3026, 3314), 'shut'))).toEqual([3030, 3314]);
+    });
+});
+
+describe('the beat of the rolls', () => {
+    const worth = FARM_TREES.map(t => (t.oak ? steelWorth(true, 60) : 0));
+    const rate = (start: RatBeat, runs: boolean, ticks = 160): number => {
+        let s = start, rolls = 0;
+        for (let i = 0; i < ticks; i++) { const n = ratTick(s, planRatBeat(s, worth, runs)); s = n; if (n.roll) rolls++; }
+        return ticks / rolls;
+    };
+    const stand = { me: idOf(3003, 3312), delay: -1, chop: -1 };
+    test('one rat gives 2 rolls in 5 ticks with run energy, 3 in 8 without, and the knife alone 1 in 3', () => {
+        expect(rate({ ...stand, rat: idOf(3004, 3312), due: 0 }, true)).toBeLessThan(2.56);
+        expect(rate({ ...stand, rat: idOf(3004, 3312), due: 0 }, false)).toBeLessThan(2.75);
+        expect(rate({ ...stand, rat: idOf(3003, 3312), due: NO_RAT }, true)).toBeCloseTo(3, 0);
+    });
+    test('a hit sets the timer only for a player with no open interaction and no path', () => {
+        const b: RatBeat = { me: idOf(3003, 3312), rat: idOf(3004, 3312), due: 0, delay: -1, chop: -1 };
+        expect(ratTick(b, {})).toMatchObject({ hit: true, delay: 0, roll: false });
+        expect(ratTick({ ...b, chop: 1 }, {})).toMatchObject({ hit: true, delay: 2 });
+        expect(ratTick(b, { move: idOf(3003, 3311) })).toMatchObject({ hit: true, delay: -1 });
+        expect(ratTick({ ...b, delay: 0 }, { click: 1 })).toMatchObject({ roll: true });
+    });
+});
+
+describe('the money for the axe', () => {
+    test('the store pays 3% less for each unit on the shelf and never less than 10%', () => {
+        expect(storePays(60, 6)).toBe(115);
+        expect(storePays(23, 5)).toBe(37);
+        expect(storePays(60, 1, 30)).toBe(6);
+        expect(longbowsFor(115, 0)).toBe(6);
+        expect(longbowsFor(0, 0)).toBe(0);
+    });
+    test('the steps to a tree end beside it', () => {
+        const open = (x: number) => x !== 5;
+        expect(treeSteps({ x: 0, z: 0 }, [{ x: 3, z: 0 }], open)).toEqual([{ x: 3, z: 0, steps: 2 }]);
+        expect(treeSteps({ x: 0, z: 0 }, [{ x: 9, z: 0 }], open, 8)).toEqual([]);
+    });
+});
