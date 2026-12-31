@@ -279,7 +279,7 @@ function soloCases(): BenchCase[] {
                 equipment: [{ id: 1329, count: 1, slot: 3 }, ...(Object.keys(worn).length ? [{ id: 1540, count: 1, slot: 5 }] : [])],
                 inventory: [{ id: 1590, count: 1 }, ...Array.from({ length: food }, () => ({ id: 379, count: 1 }))], bank: items({ [COINS]: 2000 }) })),
         // Prayer: Holy Grail pays 275,000 XP, and the bones that respawn in the Wilderness bone yard pay the rest.
-        chain('extra:solo-prayer-yard', [men(6), 'scripts/generated/quest-priest.ts', 'scripts/route/sell-goods.ts betty', 'scripts/route/stall-cakes.ts 20 BANK_PACK=1 KEEP_BREAD=1', sweep('waterfall'), 'scripts/route/sell-goods.ts aemad', sweep('merlin'), sweep('grail'), 'scripts/route/bone-yard.ts 99 CAP=26000 YARD_DEFENCE=40 FOOD_PACK=26 MAX_TRIPS=15 YARD_DEATHS=1'], start),
+        chain('extra:solo-prayer-yard', [men(6), 'scripts/generated/quest-priest.ts', 'scripts/route/sell-goods.ts betty', sweep('waterfall'), 'scripts/route/sell-goods.ts aemad', 'scripts/route/stall-cakes.ts 27 BANK_PACK=1 KEEP_BREAD=1', sweep('merlin'), sweep('grail'), 'scripts/route/bone-yard.ts 99 CAP=26000 YARD_DEFENCE=40 FOOD_PACK=27'], start),
         // The yard alone, 3,000 ticks, with the levels after those quests: Agility 1, so the run energy ends.
         chain('extra:solo-prayer-yard-young', ['scripts/route/bone-yard.ts 99 CAP=5000 YARD_DEFENCE=30 FOOD_PACK=26'],
             { position: { x: 3253, z: 3420, level: 0 }, skills: { Attack: 83, Strength: 83, Hitpoints: 30, Prayer: 81 }, bank: items({ [COINS]: 3000, 329: 200 }), inventory: items({ 1329: 1 }) }),
