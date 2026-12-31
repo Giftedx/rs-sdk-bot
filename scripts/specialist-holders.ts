@@ -78,8 +78,9 @@ export function holderPlans(o: {
     const plans = suppliers.map((s, i): HolderPlan => {
         const name = o.holders[i]!, save = isPlainRecord(s.save) ? s.save : {};
         const owned = partOf(s);
-        // The Maxed runners bring spare essence. A script supplier of another board brings the exact count.
-        const spare = s.openedBy === 'worker' || isMaxed(o.board);
+        // The Maxed runners bring spare essence, and the Firemaking helpers lay most of their load on the ground, where no
+        // receipt counts it. A script supplier of another board brings the exact count.
+        const spare = s.openedBy === 'worker' || isMaxed(o.board) || o.board.toLowerCase() === 'firemaking';
         const lines: SupplyRequirement[] = [];
         for (const [itemId, count] of owned) {
             const take = spare ? Math.min(count, left.get(itemId) ?? 0) : lineOf.has(itemId) ? count : 0;

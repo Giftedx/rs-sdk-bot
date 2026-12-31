@@ -18,7 +18,7 @@ test('Slayer banks from the monkey camp only through open gates', () => {
     expect(slayerBank(here, () => ({ ...actor, unlocks: ['complete:zombiequeen'] }))).toMatchObject({ x: 2852, z: 2955 });
     expect(slayerBank({ worldX: 2840, worldZ: 2960, level: 0 }, () => actor)).toMatchObject({ x: 2852, z: 2955 });
 });
-import { prayerDoses, slayerPotionStopDue, planAhead, startPlanAhead, slayerPrayerDrinkDue, SHIELD_TRIP_XP, regainDragonShield, shieldTripDue, fareHeld, SHELF_RESTOCK_TICKS, SHELF_WAITS, shelfEnd, SlayerShelfEmpty, chaseEnded, crawlerTripDue, killWalkDue, crawlerFoodNeed, mealCoinsShort, trollGuardDue, purseTripDue, slayerCoinDrop, crawlersOnFood, buySlayerMeals, HOUND_PRAYER, houndTripPrayer, refillForHounds, buySlayerGem, trollheimRunes, FIRE_GIANT_ROOMS, planGamesNecklace, slayerCoinReserve, dagannothEatAt, dagannothExitWatch, dagannothFoodEnough, inBlackDemonRoom, slayerHandOver, slayerHpSpent, slayerSiteBox, slayerAltarDue, lostUnhitVictim, daggerCoins, lighthouseGuardDue, slayerLawOrder, canCastCamelot, affordableBottles, antidoteWithdrawals, spareForTask, taskKitBanked, dagannothSpare, daggerPoisonSlots, wantsDroppedScimitar, aggressiveFallbackStyle, ALL_SLAYER_CAMPS, dagannothFood, dagannothRestockDue, inLighthouseCavern, slayerFoodHeal, slayerCamp, STRONG_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, amuletPackOver, chooseSlayerAmulet, chooseSlayerWeaponUpgrade, crawlerPrayer, HELLHOUND_CHAMBERS, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, nextSlayerPatrolPoint, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, pickSlayerBoostPotion, readSlayerDialogue, readSlayerTask, rechargeSlayerPrayer, runSlayerTraining, runSlayerTrainingCli, sawPoisonMessage, sawTargetRefusalMessage, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldDropStalledSlayerTarget, shouldFireSlayerSpec, shouldLootSlayerLawRunes, shouldSkipSlayerTask, slayerPulses, SLAYER_CAMPS, slayerCreditStalled, slayerHuntEnded, slayerGoal, slayerMinCoinReserve, slayerSpecBar, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, taverleyAntipoisonBudget, VANNAKA_CAMPS, wantsAmuletParts, dagannothFoodShort, maybeCurePoison } from '../src/combat/slayer-training';
+import { keepsVials, antifireDoses, antifireDue, grownDragonsPay, GROWN_DRAGON_CAMP, prayerDoses, slayerPotionStopDue, planAhead, startPlanAhead, slayerPrayerDrinkDue, SHIELD_TRIP_XP, regainDragonShield, shieldTripDue, fareHeld, SHELF_RESTOCK_TICKS, SHELF_WAITS, shelfEnd, SlayerShelfEmpty, chaseEnded, crawlerTripDue, killWalkDue, crawlerFoodNeed, mealCoinsShort, trollGuardDue, purseTripDue, slayerCoinDrop, crawlersOnFood, buySlayerMeals, HOUND_PRAYER, houndTripPrayer, refillForHounds, buySlayerGem, trollheimRunes, FIRE_GIANT_ROOMS, planGamesNecklace, slayerCoinReserve, dagannothEatAt, dagannothExitWatch, dagannothFoodEnough, inBlackDemonRoom, slayerHandOver, slayerHpSpent, slayerSiteBox, slayerAltarDue, lostUnhitVictim, daggerCoins, lighthouseGuardDue, slayerLawOrder, canCastCamelot, affordableBottles, antidoteWithdrawals, spareForTask, taskKitBanked, dagannothSpare, daggerPoisonSlots, wantsDroppedScimitar, aggressiveFallbackStyle, ALL_SLAYER_CAMPS, dagannothFood, dagannothRestockDue, inLighthouseCavern, slayerFoodHeal, slayerCamp, STRONG_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, amuletPackOver, chooseSlayerAmulet, chooseSlayerWeaponUpgrade, crawlerPrayer, HELLHOUND_CHAMBERS, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, nextSlayerPatrolPoint, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, pickSlayerBoostPotion, readSlayerDialogue, readSlayerTask, rechargeSlayerPrayer, runSlayerTraining, runSlayerTrainingCli, sawPoisonMessage, sawTargetRefusalMessage, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldDropStalledSlayerTarget, shouldFireSlayerSpec, shouldLootSlayerLawRunes, shouldSkipSlayerTask, slayerPulses, SLAYER_CAMPS, slayerCreditStalled, slayerHuntEnded, slayerGoal, slayerMinCoinReserve, slayerSpecBar, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, taverleyAntipoisonBudget, VANNAKA_CAMPS, wantsAmuletParts, dagannothFoodShort, maybeCurePoison } from '../src/combat/slayer-training';
 import { pickBestAltar } from '../../core/src/altar-catalog';
 import { createWorld, type PathLength } from '../../core/src/world';
 import { amuletMenu } from '../src/bank-artisan/amulet-trip';
@@ -2343,4 +2343,37 @@ test('only a run with SLAYER_PLAN_AHEAD=1 plans the walks after Turael early', a
     } finally {
         if (before === undefined) delete process.env.SLAYER_PLAN_AHEAD; else process.env.SLAYER_PLAN_AHEAD = before;
     }
+});
+
+test('the blue dragon tasks go to the grown dragons only with the switch, a whip and Antifire protection', () => {
+    expect(antifireDoses([{ id: 2452, count: 1 }, { id: 2454, count: 2 }, { id: 2458, count: 1 }])).toBe(11);
+    expect(grownDragonsPay({ on: true, whip: true, doses: 1 })).toBe(true);
+    expect(grownDragonsPay({ on: true, whip: true, doses: 0, proofTicks: 5 })).toBe(true);
+    // The last dose is over and the bank is empty: the babies take the rest of the task.
+    expect(grownDragonsPay({ on: true, whip: true, doses: 0, proofTicks: 0 })).toBe(false);
+    expect(grownDragonsPay({ on: true, whip: false, doses: 6 })).toBe(false);
+    // Without the switch no other account changes its play.
+    expect(process.env.SLAYER_GROWN_DRAGONS).toBeUndefined();
+    expect(grownDragonsPay({ whip: true, doses: 6 })).toBe(false);
+    // A lost click costs 6 ticks and 2 of the wait, so two clicks fit before a dose of 600 ticks ends.
+    expect([antifireDue(201, 'gate'), antifireDue(200, 'gate'), antifireDue(41, 'idle'), antifireDue(40, 'idle'), antifireDue(15, 'fight'), antifireDue(14, 'fight')])
+        .toEqual([false, true, false, true, false, true]);
+    expect(GROWN_DRAGON_CAMP.first).toEqual([55]);
+});
+
+test('a stop for antipoison keeps the Prayer and boost vials when the other spare items make the room', () => {
+    const rows = (ids: number[]) => ids.map(id => ({ id, count: 1 }));
+    // The pack before the slow hellhound task of seed 7: 26 slots, two of them the rope and the amulet of the fire giants.
+    const kit = [995, 4155, 1590, 554, 555, 556, 557, 563, 385, 385, 385, 772, 1755, 2, 3, 4], vials = [2434, 2434, 2434, 2434, 139, 2440, 157, 145];
+    const pack = rows([...kit, ...vials, 954, 295]);
+    expect(pack.length).toBe(26);
+    expect(keepsVials('hellhounds', pack, 3)).toBe(false);
+    process.env.SLAYER_VIALS_FIRST = '1';
+    try {
+        expect(keepsVials('hellhounds', pack, 3)).toBe(true);
+        expect(keepsVials('hellhounds', pack, 5)).toBe(false);
+        expect(slayerPotionStopDue([], rows([2434, 2434]), 20_000)).toBe(true);
+        expect(slayerPotionStopDue([], rows([2434, 2434]), 10_000)).toBe(false);
+    } finally { delete process.env.SLAYER_VIALS_FIRST; }
+    expect(slayerPotionStopDue([], rows([2434, 2434]), 20_000)).toBe(false);
 });
