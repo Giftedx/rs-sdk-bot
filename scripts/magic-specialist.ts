@@ -3,7 +3,10 @@ import type { Session } from '../packages/core/src/inprocess';
 import { releasePrayerGuard } from '../packages/core/src/bot';
 import { componentId } from '../packages/core/src/logout';
 import { questFlags } from '../packages/core/src/quest-status';
+import { CASTLE_WARS_CHEST_ID, ownTileWalk } from '../packages/core/src/bank-trip';
 import { sessionWalker, walkPath } from '../packages/core/src/walk';
+import { MAGIC_BANK_GIVE, MAGIC_BANK_RINGS } from '../packages/workers/src/logistics/specialist-supply';
+import { rubRingOfDueling } from './combat-quest-specialists';
 import {
  assertCatalogItems,
  burstTradeHost,
@@ -561,14 +564,7 @@ export async function spamChargeTo99(spec: Session, target: number, deadline: nu
  }
 }
 
-async function executeMagicLoop(
- spec: Session,
- target: number,
- start: number,
- deadline: number,
- receiveBatch: (batch: MagicBatchPlan, index: number) => Promise<void>,
- useSafeFoyer = false,
-): Promise<{ ok: boolean; detail: string; ticks: number; level: number; xp: number }> {
+async function leaveTutorialForMagic(spec: Session, deadline: number): Promise<void> {
  // Mage Arena fight sends spellOnNpc/spellOnItem every tick under explicit Protect from Magic; stop auto-PrayerGuard holds.
  await releasePrayerGuard(spec);
  await skipTutorialFast(spec, deadline);
@@ -576,6 +572,145 @@ async function executeMagicLoop(
  if (((spec.client as { var?: number[] } | undefined)?.var?.[173] ?? 0) !== 1) {
   await spec.direct({ type: 'clickComponent', componentId: 153, reason: 'SDK' });
  }
+}
+
+interface MagicPhaseTicks {
+ wind: number;
+ enchant: number;
+ trade: number;
+}
+
+const CASTLE_WARS_CHEST = { x: 2444, z: 3083 } as const;
+const ENCHANT_RUNES: ReadonlySet<number> = new Set([ITEM_IDS.cosmicrune, ITEM_IDS.airrune, ITEM_IDS.waterrune, ITEM_IDS.earthrune]);
+const ARENA_RINGS = 18;
+const ARENA_KIT: readonly number[] = [
+ ITEM_IDS.bloodrune,
+ ITEM_IDS.lawrune,
+ ITEM_IDS.knife,
+ ITEM_IDS.prayer_potion_4,
+ ITEM_IDS.magic_potion_4,
+ ITEM_IDS.amulet_of_magic,
+ ITEM_IDS.shark,
+];
+
+async function openCastleWarsChest(spec: Session, deadline: number): Promise<void> {
+ while (spec.tick() < deadline && !spec.sdk.getState()?.bank?.isOpen) {
+  const chest = findLocBy(spec, l => l.id === CASTLE_WARS_CHEST_ID);
+  const { x, z } = chest ?? CASTLE_WARS_CHEST;
+  await spec.direct({ type: 'interactLoc', x, z, locId: CASTLE_WARS_CHEST_ID, optionIndex: 1, reason: 'SDK' });
+  await waitTicks(spec, 1);
+ }
+}
+
+type BankClick = { type: 'bankDeposit' | 'bankWithdraw'; slot: number; amount: number; reason: string };
+
+// Sends the clicks in ticks of 5 (the packet limit of a tick) and closes the bank with a step on the own tile.
+async function sendBankClicks(spec: Session, clicks: readonly BankClick[], close: boolean): Promise<void> {
+ for (let i = 0; i < clicks.length; i += 5) {
+  await Promise.all(clicks.slice(i, i + 5).map(c => spec.direct(c)));
+  await waitTicks(spec, 1);
+ }
+ if (!close) return;
+ await ownTileWalk(spec);
+ await waitTicks(spec, 1);
+}
+
+function depositClicks(spec: Session, keep: ReadonlySet<number>): BankClick[] {
+ const seen = new Set<number>();
+ const clicks: BankClick[] = [];
+ for (const item of spec.sdk.getInventory()) {
+  if (keep.has(item.id) || seen.has(item.id)) continue;
+  seen.add(item.id);
+  clicks.push({ type: 'bankDeposit', slot: item.slot, amount: -1, reason: 'SDK' });
+ }
+ return clicks;
+}
+
+/** Which rings the next round takes: the lowest tiers first, and never the diamond rings that the arena fight enchants. */
+export function ringRound(bank: ReadonlyMap<number, number>, free: number): { id: number; count: number; all: boolean }[] {
+ const out: { id: number; count: number; all: boolean }[] = [];
+ for (const ring of MAGIC_BANK_RINGS) {
+  const have = bank.get(ring.id) ?? 0;
+  const spare = ring.id === ITEM_IDS.diamond_ring ? have - ARENA_RINGS : have;
+  const count = Math.min(spare, free);
+  if (count <= 0) continue;
+  // Withdraw-All stops at the free slots, so it is exact when it empties the row or fills the pack.
+  out.push({ id: ring.id, count, all: count === have || count === free });
+  free -= count;
+ }
+ return out;
+}
+
+function withdrawClicks(slot: number, count: number, all: boolean): BankClick[] {
+ if (all) return [{ type: 'bankWithdraw', slot, amount: -1, reason: 'SDK' }];
+ const clicks: BankClick[] = [];
+ for (const step of [10, 5, 1]) for (; count >= step; count -= step) clicks.push({ type: 'bankWithdraw', slot, amount: step, reason: 'SDK' });
+ return clicks;
+}
+
+const bankSlots = (spec: Session): { id: number; slot: number; count: number }[] => spec.sdk.getState()?.bank?.items ?? [];
+
+/** Enchants every ring from the Castle Wars chest, then takes the arena goods. */
+async function enchantAtCastleWars(spec: Session, target: number, start: number, deadline: number): Promise<number> {
+ const stop = () => spec.tick() >= deadline;
+ await rubRingOfDueling(spec, /castle wars/i, { x: 2440, z: 3090 }, stop);
+ await openCastleWarsChest(spec, deadline);
+ logPhase(spec, start, 'magic_cw_chest');
+ let enchantTicks = 0;
+ for (let round = 0; !stop(); round++) {
+  await openCastleWarsChest(spec, deadline);
+  await sendBankClicks(spec, depositClicks(spec, ENCHANT_RUNES), false);
+  const rows = bankSlots(spec);
+  const free = 28 - spec.sdk.getInventory().length;
+  const take = ringRound(new Map(rows.map(r => [r.id, r.count])), free);
+  if (!take.length) break;
+  await sendBankClicks(spec, take.flatMap(t => withdrawClicks(rows.find(r => r.id === t.id)!.slot, t.count, t.all)), true);
+  const e0 = spec.tick();
+  const xp0 = skillXp(spec, 'Magic');
+  await enchantHeldRings(spec, target, deadline, `round${round}`);
+  enchantTicks += spec.tick() - e0;
+  if (skillXp(spec, 'Magic') === xp0) throw Error(`no ring was enchanted in round ${round} at Magic ${skillLevel(spec, 'Magic')}`);
+ }
+ const rows = bankSlots(spec);
+ const kit = ARENA_KIT.flatMap(id => rows.filter(r => r.id === id)).map((r): BankClick => ({ type: 'bankWithdraw', slot: r.slot, amount: -1, reason: 'SDK' }));
+ const rings = rows.find(r => r.id === ITEM_IDS.diamond_ring);
+ if (rings) kit.push({ type: 'bankWithdraw', slot: rings.slot, amount: -1, reason: 'SDK' });
+ await sendBankClicks(spec, kit, true);
+ return enchantTicks;
+}
+
+/** One trade at Lumbridge with notes, then the Castle Wars chest: one supplier in place of one for each batch. */
+async function executeMagicBank(spec: Session, target: number, start: number, deadline: number, receiveKit: () => Promise<void>): Promise<MagicResult> {
+ await leaveTutorialForMagic(spec, deadline);
+ const t0 = spec.tick();
+ await receiveKit();
+ const trade = spec.tick() - t0;
+ const staff = spec.sdk.getInventory().find(x => x.id === ITEM_IDS.staff_of_fire);
+ if (staff) await spec.bot.equipItem(staff);
+ const w0 = spec.tick();
+ await castWindStrikeToLevel7(spec, deadline);
+ const wind = spec.tick() - w0;
+ const enchant = await enchantAtCastleWars(spec, target, start, deadline);
+ return finishAtMageArena(spec, target, start, deadline, { wind, enchant, trade });
+}
+
+interface MagicResult {
+ ok: boolean;
+ detail: string;
+ ticks: number;
+ level: number;
+ xp: number;
+}
+
+async function executeMagicLoop(
+ spec: Session,
+ target: number,
+ start: number,
+ deadline: number,
+ receiveBatch: (batch: MagicBatchPlan, index: number) => Promise<void>,
+ useSafeFoyer = false,
+): Promise<MagicResult> {
+ await leaveTutorialForMagic(spec, deadline);
 
  let windTicks = 0;
  let tradeTicks = 0;
@@ -623,6 +758,11 @@ async function executeMagicLoop(
   }
  }
 
+ return finishAtMageArena(spec, target, start, deadline, { wind: windTicks, enchant: enchantTicks, trade: tradeTicks });
+}
+
+async function finishAtMageArena(spec: Session, target: number, start: number, deadline: number, phase: MagicPhaseTicks): Promise<MagicResult> {
+ let enchantTicks = phase.enchant;
  const amulet = spec.sdk.getInventory().find(x => x.id === ITEM_IDS.amulet_of_magic);
  if (amulet) await spec.bot.equipItem(amulet);
  await buryBones(spec, deadline);
@@ -663,7 +803,7 @@ async function executeMagicLoop(
  const ticks = spec.tick() - start;
  return {
   ok,
-  detail: `skill=magic level=${level} xp=${xp} ticks=${ticks} pre=${preArenaTicks} arena=${arenaDoneTicks} wind=${windTicks} ench=${enchantTicks} tr=${tradeTicks} at=${playerPos(spec)?.worldX},${playerPos(spec)?.worldZ}`,
+  detail: `skill=magic level=${level} xp=${xp} ticks=${ticks} pre=${preArenaTicks} arena=${arenaDoneTicks} wind=${phase.wind} ench=${enchantTicks} tr=${phase.trade} at=${playerPos(spec)?.worldX},${playerPos(spec)?.worldZ}`,
   ticks,
   level,
   xp,
@@ -724,6 +864,15 @@ export async function runMagicExternal(
  const target = opts.target ?? 99;
  const start = spec.tick();
  const deadline = start + opts.cap;
+ if (process.env.MAGIC_KIT === 'bank') {
+  const give = [...MAGIC_BANK_GIVE, ...MAGIC_BANK_RINGS.map(r => ({ id: r.certId, count: r.count }))];
+  return executeMagicBank(spec, target, start, deadline, async () => {
+   await fastTradeExternalReceive(spec, supplierNames, {
+    acceptOffer: offer => give.every(g => countItem(offer, g.id) >= g.count),
+    deadlineTick: deadline,
+   });
+  });
+ }
  return executeMagicLoop(spec, target, start, deadline, async (batch, index) => {
   const targets = supplierNames.length >= MAGIC_BATCHES.length ? [supplierNames[index]!] : supplierNames;
   await fastTradeExternalReceive(spec, targets, {

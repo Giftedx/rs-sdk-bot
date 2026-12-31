@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { createRequire } from 'node:module';
 import { join, relative, resolve } from 'node:path';
 import { SPECIALIST_BOARDS } from '../../packages/core/src/specialist-boards';
-import { DUEL_DEFENCE_ENV, DUEL_MELEE_ENV, DUEL_RANGED_ENV } from '../../packages/planner/src/specialists';
+import { DUEL_DEFENCE_ENV, DUEL_MELEE_ENV, DUEL_RANGED_ENV, MAGIC_BANK_ENV } from '../../packages/planner/src/specialists';
 import { checkSpecialistSegment, type RehearsalReport, type Segment, type SupplierSpec } from '../../packages/practice/src/rehearse';
 import type { SaveConfig } from '../../packages/practice/src/presets';
 import { playerSavePath } from '../../packages/practice/src/save-library';
@@ -43,6 +43,7 @@ export const READY_SPECIALIST_ACCOUNTS = [
     'HaggisMelee',
     'HaggisDef',
     'HaggisRange',
+    'HaggisMagic',
 ] as const;
 
 export type ReadySpecialistAccount = (typeof READY_SPECIALIST_ACCOUNTS)[number];
@@ -633,6 +634,23 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
         planTicks: 4195,
         planSource: 'hosted-bench extra:specialist-duel-ranged 4241/4219/4211t (<=4391t vs #1 4481t)',
         targetCap: 4391,
+    },
+    {
+        account: 'HaggisMagic',
+        id: 'haggismagic-magic',
+        script: 'scripts/magic-specialist.ts',
+        env: MAGIC_BANK_ENV,
+        suppliers: () => [{
+            script: 'scripts/aio-logistics.ts',
+            args: ['specialist-supplier', '{ACTOR}', '--kit=magic-bank', '3000'],
+            save: () => ({
+                position: { x: 3223, z: 3222, level: 0 },
+                inventory: expandKitToSave(getLogisticsKits().resolveSupplierKitPlan('magic-bank').legs[0]!.kit),
+            }),
+        }],
+        planTicks: 1130,
+        planSource: 'hosted-bench skiller:magic:specialist 1122/1112/1090t with seven suppliers (<=1297t vs #1 1324t)',
+        targetCap: 1297,
     },
 ];
 

@@ -111,6 +111,8 @@ export const MELEE_SCIM_SPECIALIST_SUPPLIES = (stage: string): readonly Speciali
 const DUEL_ENV = { WEAPON_ID: '1333', SWING_MODE: 'normal', SWING_PLACE: 'duel', SWING_POTIONS: '0' } as const;
 export const DUEL_MELEE_ENV = { ...DUEL_ENV, FIRST_BOARDS: 'strength', CAP: '15500' } as const;
 export const DUEL_DEFENCE_ENV = { ...DUEL_ENV, CAP: '7500' } as const;
+/** One supplier with notes and the Castle Wars chest (scripts/magic-specialist.ts). */
+export const MAGIC_BANK_ENV = { MAGIC_KIT: 'bank', CAP: '1600' } as const;
 export const DUEL_RANGED_ENV = { VARIANT: 'duel', SWING_MODE: 'normal', SWING_PLACE: 'duel', SWING_POTIONS: '0', CAP: '5000' } as const;
 
 export const SPECIALIST_SPECS: readonly SpecialistSpec[] = [
@@ -580,6 +582,41 @@ export const SPECIALIST_SPECS: readonly SpecialistSpec[] = [
             supply(1731, 'Amulet of power', 1, 'Ranged'),
             supply(2552, 'Ring of dueling(8)', 1, 'Ranged'),
             supply(2444, 'Ranging potion(4)', 4, 'Ranged'),
+        ],
+    },
+    {
+        account: 'haggismagic',
+        board: SPECIALIST_BOARDS.haggismagic!.name,
+        category: SPECIALIST_BOARDS.haggismagic!.category,
+        skill: 'magic',
+        protectedClock: true,
+        status: 'reserved',
+        variant: 'solo',
+        script: 'scripts/magic-specialist.ts',
+        defaultEnv: MAGIC_BANK_ENV,
+        planTicks: 1130,
+        weight: 1.0,
+        defaultStagingHolder: null,
+        requiredSupplies: [
+            supply(385, 'Shark', 1, 'Magic'),
+            supply(536, 'Dragon bones', 8, 'Magic'),
+            supply(555, 'Water rune', 20, 'Magic'),
+            supply(556, 'Air rune', 1200, 'Magic'),
+            supply(557, 'Earth rune', 850, 'Magic'),
+            supply(558, 'Mind rune', 25, 'Magic'),
+            supply(563, 'Law rune', 3, 'Magic'),
+            supply(564, 'Cosmic rune', 150, 'Magic'),
+            supply(565, 'Blood rune', 800, 'Magic'),
+            supply(946, 'Knife', 1, 'Magic'),
+            supply(1387, 'Staff of fire', 1, 'Magic'),
+            supply(1637, 'Sapphire ring', 12, 'Magic'),
+            supply(1639, 'Emerald ring', 27, 'Magic'),
+            supply(1641, 'Ruby ring', 16, 'Magic'),
+            supply(1643, 'Diamond ring', 79, 'Magic'),
+            supply(1727, 'Amulet of magic', 1, 'Magic'),
+            supply(2434, 'Prayer potion(4)', 1, 'Magic'),
+            supply(2552, 'Ring of dueling(8)', 1, 'Magic'),
+            supply(3040, 'Magic potion(4)', 1, 'Magic'),
         ],
     },
 ];
