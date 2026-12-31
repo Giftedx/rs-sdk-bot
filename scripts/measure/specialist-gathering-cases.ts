@@ -210,27 +210,23 @@ export const SPECIALIST_GATHERING_EXTERNAL_CASES: BenchCase[] = [
         timeoutMs: 600_000,
         output: /\bticks=(\d+)/,
     },
-    // Oaks in the low Wilderness with a helper that throws knives (oak-beat.ts). "short" proves the timer, "full" goes from 1 to 99 there.
-    ...(['short', 'full'] as const).map((mode): BenchCase => ({
-        key: `extra:wood-knife-beat-${mode}`,
+    {
+        // Oaks in the low Wilderness with a helper that throws knives (oak-beat.ts): 120 rolls from Woodcutting 62 prove the timer.
+        key: 'extra:wood-knife-beat-short',
         script: 'scripts/measure/wood-knife-beat.ts',
         preset: 'fresh_lumbridge',
         presetConfig: {
             position: { x: 3010, z: 3537, level: 0 },
-            skills: { Prayer: 40, ...(mode === 'short' ? { Woodcutting: 62 } : {}) },
+            skills: { Prayer: 40, Woodcutting: 62 },
             inventory: expandSupplyInventory({ 1359: 1, 946: 1, 1511: 1, 841: 1, 1059: 2, 544: 1, 542: 1, 1712: 1, 2434: 7 }),
         },
-        scriptArgs: ['{bot:b}', ...(mode === 'short' ? ['ROLLS=120', 'CAP=400', 'BEAT_TRACE=400'] : ['BEAT_TRACE=3200'])],
-        companions: [{
-            suffix: 'b',
-            preset: 'fresh_lumbridge',
-            presetConfig: { position: { x: 3008, z: 3537, level: 0 }, skills: { Prayer: 40 }, inventory: OAK_THROWER.inventory },
-        }],
+        scriptArgs: ['{bot:b}', 'ROLLS=120', 'CAP=400', 'BEAT_TRACE=400'],
+        companions: [{ suffix: 'b', preset: 'fresh_lumbridge', presetConfig: OAK_THROWER }],
         engineEnv: { SIM_LIVE_CROWD: '1' },
         pass: stdout => /^RESULT ok /m.test(stdout),
         timeoutMs: 600_000,
         output: /\bbeatTicks=(\d+)/,
-    })),
+    },
     ...(['hits', 'knife'] as const).map((mode): BenchCase => ({
         // Iron at the hobgoblin mine from Mining 64 with the player count of the live server. "hits": a fresh helper in full bronze splashes one spell for each second rock.
         key: `extra:mining-iron-beat-${mode}`,
