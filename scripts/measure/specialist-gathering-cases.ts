@@ -3,14 +3,18 @@ import type { BenchCase } from './bench-case-types';
 import type { SaveConfig } from '../../packages/practice/src/presets';
 import { COOKING_SPECIALIST_SUPPLIES } from '../cooking-specialist';
 import { buildFiremakingSupplierConfigs } from '../firemaking-specialist';
+import { buildJogreHelperSaves } from '../firemaking-jogre';
 import { FLETCHING_SPECIALIST_SUPPLIES } from '../fletching-specialist';
 import { FISHING_SPECIALIST_SUPPLIES } from '../fishing-specialist';
 import { MINING_BEAT_SUPPLIES, MINING_SPECIALIST_SUPPLIES, MINING_SPECIALIST_LIVE_SUPPLIES } from '../mining-specialist';
 import { THIEVING_SPECIALIST_SUPPLIES, THIEVING_SPECIALIST_LIVE_SUPPLIES } from '../thieving-specialist';
 import { WOODCUTTING_SPECIALIST_SUPPLIES } from '../woodcutting-specialist';
+import { OAK_BEAT_SUPPLIES } from '../woodcutting-oak-beat';
+import { OAK_THROWER_POST } from '../../packages/workers/src/gather/oak-plan';
+import { OAK_THROWER_KIT } from '../../packages/workers/src/logistics/specialist-supply';
 import { CASTER_KIT } from '../../packages/workers/src/gather/iron-beat-run';
 
-const STACKABLE_SUPPLY_IDS = new Set([53, 39, 40, 41, 42, 43, 44, 313, 314, 556, 558, 995, 1996]);
+const STACKABLE_SUPPLY_IDS = new Set([53, 39, 40, 41, 42, 43, 44, 313, 314, 556, 558, 864, 995, 1996]);
 
 export function expandSupplyInventory(counts: Readonly<Record<number, number>>): { id: number; count: number }[] {
     const items: { id: number; count: number }[] = [];
@@ -39,6 +43,35 @@ const specialistPass = (stdout: string): boolean =>
     /^LOGOUT (?:logged-out\s*)+$/m.test(stdout)
     && /^RESULT ok .*?\blevel=99\b/m.test(stdout)
     && !/^RESULT fail\b/m.test(stdout);
+
+/** The Jogre bone route of Firemaking, and its timer on 12 logs without helpers. */
+export const FIREMAKING_JOGRE_CASES: BenchCase[] = [
+    {
+        key: 'skiller:firemaking:jogre',
+        script: 'scripts/firemaking-jogre.ts',
+        preset: 'fresh_lumbridge',
+        presetConfig: FRESH_TUTORIAL_START,
+        scriptArgs: [[...'bcdefghi'].map(x => `{bot:${x}}`).join(',')],
+        companions: buildJogreHelperSaves().map((presetConfig, i) => ({ suffix: 'bcdefghi'[i]!, preset: 'fresh_lumbridge', presetConfig })),
+        pass: specialistPass,
+        timeoutMs: 600_000,
+        output: /\bticks=(\d+)/,
+    },
+    {
+        key: 'extra:fm-jogre-cadence',
+        script: 'scripts/measure/fm-jogre-cadence.ts',
+        preset: 'fresh_lumbridge',
+        presetConfig: {
+            position: { x: 3228, z: 3254, level: 0 },
+            skills: { Firemaking: 75 },
+            inventory: expandSupplyInventory({ 590: 1, 1513: 12, 3125: 14 }),
+        },
+        scriptArgs: [],
+        pass: stdout => /^RESULT ok done logs=12 jogre=7\b/m.test(stdout),
+        timeoutMs: 180_000,
+        output: /\bticks=(\d+)/,
+    },
+];
 
 export const SPECIALIST_GATHERING_CASES: BenchCase[] = [
     {
@@ -124,6 +157,12 @@ export const SPECIALIST_GATHERING_CASES: BenchCase[] = [
     },
 ];
 
+/** The helper of the oaks as `companion-thrower.ts --prepare` leaves it. */
+export const OAK_THROWER: SaveConfig = {
+    position: { ...OAK_THROWER_POST, level: 0 }, skills: { Prayer: 40 },
+    inventory: [{ id: 864, count: 1_400 }, { id: 1059, count: 1 }, { id: 1059, count: 1 }],
+};
+
 // The same routes (plus live-stockable variants) with the kit held by a separate supplier process (scripts/aio-logistics.ts gathering-supplier).
 const externalCase = (skill: string, supplies: Readonly<Record<number, number>>, output: RegExp, live = false): BenchCase => ({
     key: `extra:specialist-${skill}${live ? '-live' : ''}`,
@@ -173,6 +212,51 @@ export const SPECIALIST_GATHERING_EXTERNAL_CASES: BenchCase[] = [
     externalCase('cooking', COOKING_SPECIALIST_SUPPLIES, /\bticks=(\d+)/, true),
     externalCase('woodcutting', WOODCUTTING_SPECIALIST_SUPPLIES, /\bticks=(\d+)/),
     externalCase('woodcutting', WOODCUTTING_SPECIALIST_SUPPLIES, /\bticks=(\d+)/, true),
+    // The whole route of a new account: OAK_BEAT=1 of woodcutting-specialist.ts. "late" plays it with the late clicks of the live line.
+    ...['', '-late'].map((late): BenchCase => ({
+        key: `extra:specialist-woodcutting-oaks${late}`,
+        script: 'scripts/woodcutting-specialist.ts',
+        preset: 'fresh_lumbridge',
+        presetConfig: FRESH_TUTORIAL_START,
+        scriptArgs: ['{bot:b}', 'OAK_BEAT=1', 'CAP=3200', 'THROWER={bot:c}', 'BEAT_TRACE=3200'],
+        companions: [
+            { suffix: 'b', preset: 'fresh_lumbridge', presetConfig: helperBesideLumbridge(OAK_BEAT_SUPPLIES) },
+            { suffix: 'c', preset: 'fresh_lumbridge', presetConfig: OAK_THROWER },
+        ],
+        engineEnv: { SIM_LIVE_CROWD: '1', ...(late ? { SIM_LATE_CLICKS: 'live' } : {}) },
+        pass: specialistPass,
+        timeoutMs: 900_000,
+        output: /\bticks=(\d+)/,
+    })),
+    {
+        key: 'extra:oak-thrower-prepare',
+        script: 'scripts/measure/specialist-bench.ts',
+        preset: 'fresh_lumbridge',
+        presetConfig: FRESH_TUTORIAL_START,
+        companions: [{ suffix: 's', preset: 'fresh_lumbridge', presetConfig: helperBesideLumbridge(Object.fromEntries(OAK_THROWER_KIT.map(i => [i.id, i.count]))) }],
+        scriptArgs: ['{bot:s}', 'scripts/companion-thrower.ts', '--prepare', 'SUPPLIER_KIT=oak-thrower'],
+        engineEnv: { SIM_LIVE_CROWD: '1' },
+        pass: stdout => /^RESULT ok helper ready/m.test(stdout),
+        timeoutMs: 600_000,
+        output: /\bticks=(\d+)/,
+    },
+    {
+        // Oaks in the low Wilderness with a helper that throws knives (oak-beat.ts): 120 rolls from Woodcutting 62 prove the timer.
+        key: 'extra:wood-knife-beat-short',
+        script: 'scripts/measure/wood-knife-beat.ts',
+        preset: 'fresh_lumbridge',
+        presetConfig: {
+            position: { x: 3010, z: 3537, level: 0 },
+            skills: { Prayer: 40, Woodcutting: 62 },
+            inventory: expandSupplyInventory({ 1359: 1, 946: 1, 1511: 1, 841: 1, 1059: 2, 544: 1, 542: 1, 1712: 1, 2434: 7 }),
+        },
+        scriptArgs: ['{bot:b}', 'ROLLS=120', 'CAP=400', 'BEAT_TRACE=400'],
+        companions: [{ suffix: 'b', preset: 'fresh_lumbridge', presetConfig: OAK_THROWER }],
+        engineEnv: { SIM_LIVE_CROWD: '1' },
+        pass: stdout => /^RESULT ok /m.test(stdout),
+        timeoutMs: 600_000,
+        output: /\bbeatTicks=(\d+)/,
+    },
     ...(['hits', 'knife'] as const).map((mode): BenchCase => ({
         // Iron at the hobgoblin mine from Mining 64 with the player count of the live server. "hits": a fresh helper in full bronze splashes one spell for each second rock.
         key: `extra:mining-iron-beat-${mode}`,
@@ -221,9 +305,36 @@ export const SPECIALIST_GATHERING_EXTERNAL_CASES: BenchCase[] = [
             { suffix: 'b', preset: 'fresh_lumbridge', presetConfig: helperBesideLumbridge(MINING_BEAT_SUPPLIES) },
             { suffix: 'c', preset: 'fresh_lumbridge', presetConfig: QUIET_CASTER },
         ],
-        engineEnv: { SIM_LIVE_CROWD: '1', SIM_LATE_CLICKS: '1' },
+        engineEnv: { SIM_LIVE_CROWD: '1', SIM_LATE_CLICKS: 'live' },
         pass: specialistPass,
         timeoutMs: 600_000,
+        output: /\bticks=(\d+)/,
+    },
+    {
+        // Fishing 99 of a new Iron Man account from the tutorial, without any helper.
+        key: 'extra:specialist-iron-fishing',
+        script: 'scripts/iron-fishing-specialist.ts',
+        preset: 'fresh_lumbridge',
+        presetConfig: FRESH_TUTORIAL_START,
+        scriptArgs: [],
+        solo: true,
+        pass: specialistPass,
+        timeoutMs: 900_000,
+        output: /\bticks=(\d+)/,
+    },
+    {
+        // The same route when other players hold the nearest swamp tar and the knife.
+        key: 'extra:specialist-iron-fishing-rival',
+        script: 'scripts/measure/iron-fishing-rival.ts',
+        preset: 'fresh_lumbridge',
+        presetConfig: FRESH_TUTORIAL_START,
+        scriptArgs: ['{bot:t}', '{bot:k}'],
+        companions: [
+            { suffix: 't', preset: 'fresh_lumbridge', presetConfig: { position: { x: 3164, z: 3188, level: 0 } } },
+            { suffix: 'k', preset: 'fresh_lumbridge', presetConfig: { position: { x: 2904, z: 3150, level: 0 } } },
+        ],
+        pass: stdout => specialistPass(stdout) && /IRON_FISH_RIVAL tar=[1-9]/.test(stdout) && /IRON_FISH_RIVAL knife=1/.test(stdout),
+        timeoutMs: 900_000,
         output: /\bticks=(\d+)/,
     },
     {

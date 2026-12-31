@@ -2111,7 +2111,7 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
         s, st, pos, engaged, fighting, inv, hp, xp, cnt, has, slot, cheb, near, nearer, lvl, dialogOpen, sawText, msgCount, T, stats, milestone, dispose, strengthStyle, styleOnly,
         prayerGuardOn, protectPrayer, holdPrayer, holdStop: stopHolds.start,
         blockDoor, guard, planLowHp, fail, end, gains, detail, opLoc, locs, findLoc, locAt, opIndex, npc, ownNpc, talkTo, refusal, attack, useOnLoc, useOnNpc, useOnItem, useOnObj,
-        step, sendUntil, converse, planFor, walk, travel, keepForQuest, keptForQuest, talk, overflow, takeOverflow, climb, teleport, spareCast, canCast, openDoor, shutAt, dash, exitManor, wieldBow, attackNpc, fireBlow, fightReady,
+        step, sendUntil, converse, sendPlan, planFor, walk, travel, keepForQuest, keptForQuest, talk, overflow, takeOverflow, climb, teleport, spareCast, canCast, openDoor, shutAt, dash, exitManor, wieldBow, attackNpc, fireBlow, fightReady,
         castsWith, staffRunes, wieldCastStaff, wieldWeaponBack, meal, food: FOOD as readonly number[],
         waitTicks: async (n: number) => { const until=s.tick()+n;if(n>0)await waitUntil(s,()=>s.tick()>=until||stats.died||retreating||T()>CAP,{timeoutTicks:n,signal:sustain.aborted});await guard('wait'); },
         feedTo,

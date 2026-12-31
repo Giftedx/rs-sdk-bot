@@ -8,7 +8,7 @@ import { killTree, safeKill } from '../../core/src/proc';
 import { isReady, type Service } from './ready';
 import { DROP_EVERY_ENV, dropEvery, ENGINE_DROP_ENV } from './drop-actions';
 import { CROWD_ENV, crowdOn, ENGINE_CROWD_ENV } from './live-crowd';
-import { ENGINE_LATE_ENV, LATE_ENV, lateShare } from './late-clicks';
+import { ENGINE_LATE_ENV, LATE_ENV, LATE_LIVE, lateShare } from './late-clicks';
 import { DOORS_ENV, doorOdds, ENGINE_DOORS_ENV } from './live-doors';
 import { EVENTS_ENV } from './world-events';
 import { ENGINE_SHELVES_ENV, SHELVES_ENV, shelvesOn } from './live-shelves';
@@ -109,7 +109,7 @@ export function engineCommand(
     }
     // SIM_LATE_CLICKS=1: some ticks of clicks reach the server one tick late, as on the live line (late-clicks.ts).
     // A bench case names it in its engineEnv.
-    const lateOdds = lateShare(opts.engineEnv?.[LATE_ENV] ?? late);
+    const lateSet = opts.engineEnv?.[LATE_ENV] ?? late, lateOdds = lateSet === LATE_LIVE ? LATE_LIVE : lateShare(lateSet);
     if (opts.lockstep && lateOdds) {
         timers.push('--preload', LATE_CLICKS);
         env[ENGINE_LATE_ENV] = String(lateOdds);

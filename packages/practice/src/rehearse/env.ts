@@ -64,19 +64,27 @@ export function isolatedStackOptions(
     };
 }
 
+/** A helper that only makes a check (`--check`) can end before the others are online. Its log says if the check passed. */
+export const checkPassed = (args: readonly string[], log: string): boolean =>
+    args.includes('--check') && /^RESULT ok\b/m.test(log) && !/^RESULT fail\b/m.test(log);
+
+/** `finished` says if a helper that ended with exit code 0 did its whole job. Each other end before the start of the worker is a failure. */
 export async function waitForSuppliersOnline(
     helpers: readonly string[],
     helperProcs: readonly HelperProcHandle[],
     isOnline: (helper: string) => Promise<boolean>,
     timeoutMs = SUPPLIER_ONLINE_TIMEOUT_MS,
     pollMs = 50,
+    finished: (index: number) => boolean = () => false,
 ): Promise<void> {
     const readyDeadline = Date.now() + timeoutMs;
     const pendingOnline = new Set(helpers);
     while (Date.now() < readyDeadline && pendingOnline.size > 0) {
         for (let i = 0; i < helperProcs.length; i++) {
             const hp = helperProcs[i]!;
-            if (hp.exitCode !== null) throw new Error(`practice supplier ${helpers[i]} exited early (${hp.exitCode})`);
+            if (hp.exitCode === null) continue;
+            if (hp.exitCode !== 0 || !finished(i)) throw new Error(`practice supplier ${helpers[i]} exited early (${hp.exitCode})`);
+            pendingOnline.delete(helpers[i]!);
         }
         const checked = await Promise.all([...pendingOnline].map(async h => ({h, ok: await isOnline(h).catch(() => false)})));
         for (const {h, ok} of checked) {
@@ -85,7 +93,7 @@ export async function waitForSuppliersOnline(
         if (pendingOnline.size === 0) break;
         let readyTimer: ReturnType<typeof setTimeout> | undefined;
         await Promise.race([
-            ...helperProcs.map(p => p.exited),
+            ...helperProcs.filter(p => p.exitCode === null).map(p => p.exited),
             new Promise<void>(r => { readyTimer = setTimeout(r, pollMs); }),
         ]).finally(() => clearTimeout(readyTimer));
     }
