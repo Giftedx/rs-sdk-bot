@@ -2045,8 +2045,8 @@ const LATE_FREE_QUESTS: readonly RowStep[] = [sweep('hunt', "Pirate's Treasure")
 const BODY_TALISMAN = 1446;
 /** The pickaxe costs 32,000 coins. The rod, the feathers, the staff of water and the supplies of the lamp quest take the rest. */
 const RUNE_BOARD_COINS = 38_000;
-/** Death Plateau takes 10 trout that no shop sells. The other fish feed the fights. */
-const RUNE_RIVER_STEP: RowStep = { text: 'scripts/route/river-trout.ts 10 14', skipIfOwnedIds: [333], skipIfOwnedMin: 10 };
+/** The fish for the fight of Shilo Village: 24, of which few must be trout, because a fire burns trout below Cooking 49. */
+const RUNE_RIVER_STEP: RowStep = { text: 'scripts/route/river-trout.ts 4 20', skipIfOwnedIds: [333], skipIfOwnedMin: 4 };
 const BODY_TALISMAN_CAKES: readonly RowStep[] = [
     { text: 'scripts/route/stall-cakes.ts 10', skipIfOwnedIds: [BODY_TALISMAN] }, { text: 'scripts/eat-to-full.ts AT=45', skipIfOwnedIds: [BODY_TALISMAN] },
 ];
@@ -2412,9 +2412,11 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
     // trains the Agility 25 that it needs, and laps of the Wilderness course on the way from Lundail give the rest of the pick.
     // An account for the Slayer board alone (ORDER_CUTS slay-board): Lost City opens Chaeldar, whose tasks are the longest.
     // An account for the Runecraft board alone (ORDER_CUTS rune-board). Plague City, 51 Magic and the body talisman open the
-    // teleport loop, the two troll quests give the law talisman for its laws, and both lamps of One Small Favour replace half of the trips.
+    // teleport loop, and both lamps of One Small Favour replace half of the trips. When the laws of one Lundail trip end, bank
+    // batches at the Body altar give the rest. The law talisman of the troll quests would save some ticks, but the Troll General killed
+    // seed 9 of hosted run 52920206479 there.
     'rune-board': {
-        // Plague City ends beside the knights. One farm pays the rune pickaxe, the rod, the talks of the troll quests and the staff.
+        // Plague City ends beside the knights. One farm pays the rune pickaxe, the rod, the staff and the lamp quest.
         'plague-city': spec => ({ ...spec, steps: [...spec.steps, { text: `scripts/aio-skiller.ts thieving knights TARGET_COINS=${RUNE_BOARD_COINS} TICKS=6000`, skipIfOwnedIds: [1275], skipIfCoins: RUNE_BOARD_COINS }] }),
         // Each try steals cakes, eats to full and fights until the Hitpoints are low, 12 to 85 kills. 3 kills of 128 drop the
         // talisman, and seed 9 of hosted run 52919535799 had none in 240 kills. Ten tries miss it once in some 10,000 rows.
@@ -2434,11 +2436,9 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
         'rc-fire-yanille': spec => ({ ...spec, fundingBank: 'nearest', steps: [
             { text: 'scripts/aio-skiller.ts magic teleport varrock 40 900 MEMBERS=1 TELEPORT_TO_LEVEL=37', skipAtLevel: { skill: 'Magic', level: 37 } },
             { text: 'scripts/aio-skiller.ts magic teleport falador 80 900 MEMBERS=1 TELEPORT_TO_LEVEL=51', skipAtLevel: { skill: 'Magic', level: 51 } },
-            { ...RUNE_RIVER_STEP, quest: 'Death Plateau' },
-            sweep('death', 'Death Plateau'), sweep('troll', 'Troll Stronghold'),
             { text: 'scripts/aio-market.ts ITEMS=^Staff.of.water$ STOCK_TARGET=1 STOP_AT_TARGET=1 MAX_ITEMS=1 MAX_SPEND=2000 FLOAT=2100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy zaff 1500', skipIfOwnedIds: [1383, 1395, 1403] },
-            // No later row of this account needs laws: the batch makes those of the trips and of the quest alone.
-            ...spec.steps.filter(s => !s.text.includes('guild-runes.ts')).map(s => ({ ...s, text: s.text.replace(/KEEP_LAWS=\d+/, `KEEP_LAWS=${FAVOUR_LAWS}`) })),
+            // No later row of this account needs laws: the bank keeps those of the lamp quest alone.
+            ...spec.steps.filter(s => !s.text.includes('guild-runes.ts')).map(s => ({ ...s, text: s.text.replace(/KEEP_LAWS=\d+/, `KEEP_LAWS=${FAVOUR_LAWS} BODY_BATCH=1`) })),
         ] }),
     },
     'slay-board': {

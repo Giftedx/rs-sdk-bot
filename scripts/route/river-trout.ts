@@ -47,11 +47,11 @@ export async function runRiverTrout(account: string, want = 10, meals = 0): Prom
     try {
         const h = prepHandle(q);
         const bank = await openBankChecked(h, 'river trout kit');
-        // A fire at Cooking 15 burned 2 of 10 trout (hosted run 52919535799, seed 8).
-        const spare = (q.s.sdk.getSkill('Cooking')?.baseLevel ?? 1) < 30 ? 6 : 0;
+        // A fire burns trout below Cooking 49 (cooking_generic.dbrow successchance 88,432): 2 of 10 on seed 8 of hosted run 52919535799.
+        const spare = (q.s.sdk.getSkill('Cooking')?.baseLevel ?? 1) < 49 ? 6 : 0;
         const owned = () => (bank[TROUT] ?? 0) + q.cnt(TROUT);
         const short = () => (owned() >= want ? 0 : Math.max(0, want + spare - owned() - q.cnt(RAW_TROUT)));
-        const more = () => fishShort((id) => q.cnt(id) + (id === RAW_TROUT || id === RAW_SALMON ? 0 : bank[id] ?? 0), want, meals);
+        const more = () => Math.max(short(), fishShort((id) => q.cnt(id) + (id === RAW_TROUT || id === RAW_SALMON ? 0 : bank[id] ?? 0), want, meals));
         const tools = [ROD, TINDERBOX, LOGS].every((id) => q.has(id) || (bank[id] ?? 0) > 0);
         if (!short() && more() && !tools) console.log('RIVER_TROUT no tools for the meals');
         if (short() || (more() && tools)) {

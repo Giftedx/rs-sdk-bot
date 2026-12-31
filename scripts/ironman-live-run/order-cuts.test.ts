@@ -893,7 +893,8 @@ describe('the cuts of an account order', () => {
         const shilo = texts('shilo-village', cuts);
         expect(shilo.findIndex(t => t.includes('river-trout.ts'))).toBeLessThan(shilo.findIndex(t => t.includes('sweep zombiequeen')));
         const loop = texts('rc-fire-yanille', cuts);
-        expect(loop.findIndex(t => t.includes('sweep death'))).toBeLessThan(loop.findIndex(t => t.includes('sweep troll')));
+        expect(loop.filter(t => t.includes('rc-body-loop.ts')).every(t => t.includes('BODY_BATCH=1'))).toBe(true);
+        expect(loop.some(t => /sweep (death|troll)/.test(t))).toBe(false);
         expect(loop.some(t => t.includes('LAMP_SKILL=runecraft'))).toBe(true);
         expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('rune-board')).map(([name]) => name)).toEqual(['RuneOnly']);
     });
