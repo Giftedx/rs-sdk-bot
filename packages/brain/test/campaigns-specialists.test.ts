@@ -73,9 +73,9 @@ describe('Declarative specialist Campaign specs & manifest loading', () => {
         const boardKeys = Object.keys(SPECIALIST_BOARDS).sort();
         const specKeys = SPECIALIST_CAMPAIGN_SPECS.map((s) => s.account).sort();
         expect(specKeys).toEqual(boardKeys);
-        expect(SPECIALIST_CAMPAIGN_SPECS).toHaveLength(29);
+        expect(SPECIALIST_CAMPAIGN_SPECS).toHaveLength(30);
         expect(RETIRED_SPECIALIST_CAMPAIGN_SPECS).toHaveLength(4);
-        expect(ALL_SPECIALIST_CAMPAIGN_SPECS).toHaveLength(33);
+        expect(ALL_SPECIALIST_CAMPAIGN_SPECS).toHaveLength(34);
 
         for (const name of RESERVED_ACCOUNTS) {
             expect(isReservedSpecialistAccount(name)).toBe(true);
@@ -180,7 +180,7 @@ describe('Declarative specialist Campaign specs & manifest loading', () => {
         expect(saltysausage.defaultEnv).toEqual({ CAP: '100' });
 
         const morningwood = SPECIALIST_CAMPAIGN_BY_ACCOUNT.get('morningwood')!;
-        expect(morningwood.planTicks).toBe(3240);
+        expect(morningwood.planTicks).toBe(2700);
         expect(morningwood.defaultEnv).toEqual({ CAP: '3500' });
 
         const bigboner = SPECIALIST_CAMPAIGN_BY_ACCOUNT.get('bigboner')!;
@@ -220,7 +220,7 @@ describe('Declarative specialist Campaign specs & manifest loading', () => {
         const manifests = loadCampaignManifests({ root: tempRoot, now: NOW });
         // Haggis plus the active specialists: a recycled specialist (it has logged in) gets no specialist campaign.
         expect(manifests).toHaveLength(1 + Object.keys(SPECIALIST_BOARDS).length - RECYCLED_SPECIALISTS.length);
-        expect(manifests).toHaveLength(20);
+        expect(manifests).toHaveLength(21);
         for (const name of RECYCLED_SPECIALISTS) expect(manifests.some((c) => c.account === name)).toBe(false);
 
         const blood = manifests.find((c) => c.account === 'fullblooded')!;
@@ -231,7 +231,7 @@ describe('Declarative specialist Campaign specs & manifest loading', () => {
         expect(blood.state).toBe('staging');
 
         const withRetired = loadCampaignManifests({ root: tempRoot, now: NOW, includeRetiredSpecialists: true });
-        expect(withRetired).toHaveLength(24);
+        expect(withRetired).toHaveLength(25);
         expect(withRetired.some((c) => c.account === 'justthetip' && c.protectedClock)).toBe(true);
         expect(withRetired.some((c) => c.account === 'nockandload' && c.stagingHolder === 'NabTheKnob')).toBe(true);
     });
@@ -249,7 +249,7 @@ describe('Declarative specialist Campaign specs & manifest loading', () => {
                 {
                     board: 'Woodcutting',
                     category: 9,
-                    rows: [{ rank: 1, name: 'RivalFish', level: 99, ticks: 2950 }],
+                    rows: [{ rank: 1, name: 'RivalFish', level: 99, ticks: 2740 }],
                 },
                 {
                     board: 'Smithing',
@@ -281,13 +281,13 @@ describe('Declarative specialist Campaign specs & manifest loading', () => {
         });
         writeJson(join(launchDir, 'fullblooded.go.json'), { version: 2, account: 'fullblooded' });
 
-        // morningwood planTicks=2915 vs rival=2950 fails 2% margin (ceil(2950*0.02)=59, diff=35 < 59)
+        // morningwood planTicks=2705 vs rival=2740 fails 2% margin (ceil(2740*0.02)=55, diff=35 < 55)
         writeJson(join(launchDir, 'rehearsal-woodcutting', 'morningwood-woodcutting-99.receipt.json'), {
             ok: true,
             died: false,
             logout: 'logged-out',
             at: NOW - 20_000,
-            boardTicks: { Woodcutting: 2915 },
+            boardTicks: { Woodcutting: 2705 },
         });
 
         // rocksolid paused via owner stop file

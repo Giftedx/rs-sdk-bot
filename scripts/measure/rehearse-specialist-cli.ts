@@ -48,6 +48,7 @@ export const READY_SPECIALIST_ACCOUNTS = [
     'HaggisAttack',
     'HaggisMage',
     'HaggisMining',
+    'HaggisWood',
     'HaggisHerb',
     'HaggisSmith',
 ] as const;
@@ -314,9 +315,10 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
                 inventory: expandKitToSave(getLogisticsKits().WOODCUTTING_SPECIALIST_LIVE_KIT),
             }),
         },
-        planTicks: 3240,
-        planSource: '400ms rehearsal empirical Draynor Jail 3-oak flinch ~3230-3260t (1062 rolls / 987187xp Lv98 at 3200t; targetCap 2818 vs #1 2876t below 2.50t/roll guard floor, stays offline)',
-        targetCap: 2818,
+        crowd: true,
+        planTicks: 2700,
+        planSource: 'hosted-bench skiller:woodcutting:specialist mean 2697t, 2606-2757t at seeds 7 to 15 with 1,163 players online (<=2791t vs #1 2848t)',
+        targetCap: 2791,
     },
     {
         account: 'Shaftshooter',
@@ -688,6 +690,24 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
         planTicks: 3500,
         planSource: 'hosted rehearse-specialist-cli HaggisMining 3497/3516t, extra:specialist-mining-beat 3489-3518t at six seeds with 1,163 players online (<=3557t vs #1 3630t)',
         targetCap: 3557,
+    },
+    {
+        account: 'HaggisWood',
+        id: 'haggiswood-woodcutting',
+        script: 'scripts/woodcutting-specialist.ts',
+        env: { CAP: '3500' },
+        suppliers: () => [{
+            script: 'scripts/aio-logistics.ts',
+            args: ['specialist-supplier', '{ACTOR}', '--kit=woodcutting-live', '3000'],
+            save: () => ({
+                position: { x: 3223, z: 3222, level: 0 },
+                inventory: expandKitToSave(getLogisticsKits().WOODCUTTING_SPECIALIST_LIVE_KIT),
+            }),
+        }],
+        crowd: true,
+        planTicks: 2700,
+        planSource: 'hosted-bench skiller:woodcutting:specialist mean 2697t, 2606-2757t at seeds 7 to 15 with 1,163 players online (<=2791t vs #1 2848t)',
+        targetCap: 2791,
     },
     {
         account: 'HaggisHerb',
