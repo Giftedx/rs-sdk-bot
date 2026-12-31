@@ -311,6 +311,33 @@ export const SPECIALIST_GATHERING_EXTERNAL_CASES: BenchCase[] = [
         output: /\bticks=(\d+)/,
     },
     {
+        // Fishing 99 of a new Iron Man account from the tutorial, without any helper.
+        key: 'extra:specialist-iron-fishing',
+        script: 'scripts/iron-fishing-specialist.ts',
+        preset: 'fresh_lumbridge',
+        presetConfig: FRESH_TUTORIAL_START,
+        scriptArgs: [],
+        solo: true,
+        pass: specialistPass,
+        timeoutMs: 900_000,
+        output: /\bticks=(\d+)/,
+    },
+    {
+        // The same route when other players hold the nearest swamp tar and the knife.
+        key: 'extra:specialist-iron-fishing-rival',
+        script: 'scripts/measure/iron-fishing-rival.ts',
+        preset: 'fresh_lumbridge',
+        presetConfig: FRESH_TUTORIAL_START,
+        scriptArgs: ['{bot:t}', '{bot:k}'],
+        companions: [
+            { suffix: 't', preset: 'fresh_lumbridge', presetConfig: { position: { x: 3164, z: 3188, level: 0 } } },
+            { suffix: 'k', preset: 'fresh_lumbridge', presetConfig: { position: { x: 2904, z: 3150, level: 0 } } },
+        ],
+        pass: stdout => specialistPass(stdout) && /IRON_FISH_RIVAL tar=[1-9]/.test(stdout) && /IRON_FISH_RIVAL knife=1/.test(stdout),
+        timeoutMs: 900_000,
+        output: /\bticks=(\d+)/,
+    },
+    {
         key: 'extra:iron-caster-prepare',
         script: 'scripts/measure/specialist-bench.ts',
         preset: 'fresh_lumbridge',
