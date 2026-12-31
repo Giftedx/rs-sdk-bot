@@ -12,7 +12,7 @@ import { questFlags } from '../../packages/core/src/quest-status';
 import { pendingQuestPrayerXp } from '../../packages/core/src/prayer-bones';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { atEctofuntus, ectoKit, BUCKET, ECTO_BONES, ECTO_LOADS, ECTO_POTS, ectoMove, ectoPlace, POT, SLIME, worshipMove, type EctoMove } from '../../packages/workers/src/gather/ectofuntus';
-import { bankCounts, buyFromNpcShop, depositAllExcept, fromBank, openBankChecked, prepHandle, withdrawIdsChecked, type QuestPrepHandle } from '../../packages/workers/src/quest/prep-utils';
+import { bankCounts, buyFromNpcShop, depositAllExcept, findNearestNpc, fromBank, openBankChecked, prepHandle, withdrawIdsChecked, type QuestPrepHandle } from '../../packages/workers/src/quest/prep-utils';
 import { CANIFIS_BANK, crossMortMyreGateNorth, inMorytania, reachCanifisBank, reachStart } from '../../packages/workers/src/quest/sweep-travel';
 import { openQuest } from '../generated/quest-lib';
 
@@ -28,6 +28,9 @@ const TOWER_UP = 5280, TOWER_DOWN = 5281, ECTOFUNTUS = 5282, GRINDER = 5284;
 /** bone_grinder.rs2: the wind holds the player for its animation. */
 const WIND_TICKS = 3;
 const TRIES = 6;
+const GHOSTSPEAK = 552, GHOSTSPEAK_NAME = /^(ghostspeak amulet|amulet of ghostspeak)$/i, ECTOTOKEN = 4278;
+/** Worships until the disciples must pay out their tokens. */
+const TOKEN_WORSHIPS = 12;
 /** The tiles beside the stairs of each cellar floor (knowledge/shortcuts.json ahoy_cavern_stairs). */
 const DOWN_STANDS: Readonly<Record<number, { x: number; z: number }>> = { 3: { x: 3691, z: 9886 }, 2: { x: 3672, z: 9886 }, 1: { x: 3686, z: 9886 } };
 const UP_STANDS: Readonly<Record<number, { x: number; z: number }>> = { 0: { x: 3683, z: 9888 }, 1: { x: 3675, z: 9888 }, 2: { x: 3688, z: 9888 } };
@@ -62,7 +65,8 @@ async function kitAtCanifis(q: QuestPrepHandle, shortXp: number): Promise<boolea
     const shop = kit.shop && count(COINS) >= SHOP_COINS;
     console.log(`ECTO_KIT ${JSON.stringify({ shortXp, take, worships, shop, ready: kit.ready, teleport: runes.length > 0 })}`);
     if (!kit.ready && !shop) return false;
-    await withdrawIdsChecked(q, [...take, ...runes, ...(shop ? [{ id: COINS, amount: SHOP_COINS }] : [])]);
+    const amulet = count(GHOSTSPEAK) > 0 && shortXp > TOKEN_WORSHIPS * ECTO_BONES[0]!.xp ? [{ id: GHOSTSPEAK, amount: 1 }] : [];
+    await withdrawIdsChecked(q, [...take, ...runes, ...amulet, ...(shop ? [{ id: COINS, amount: SHOP_COINS }] : [])]);
     if (shop) await fromBank(q, () => buyAtFidelio(q));
     await fromBank(q, () => q.travel('to the Ectofuntus', TEMPLE));
     return true;
@@ -123,6 +127,19 @@ async function change(q: QuestPrepHandle, id: number, act: () => Promise<unknown
     return q.waitUntil(() => q.cnt(id) !== had, ticks);
 }
 
+/** Ectofuntus.rs2 takes no more bones while 60 tokens (12 worships) wait. A ghost disciple beside it pays them out to a player
+ *  with the amulet of ghostspeak. */
+async function collectTokens(q: QuestPrepHandle): Promise<void> {
+    await q.s.direct({ type: 'closeModal', reason: 'SDK' });
+    if (q.has(GHOSTSPEAK)) await q.s.bot.equipItem(GHOSTSPEAK_NAME);
+    const had = q.cnt(ECTOTOKEN), ghost = findNearestNpc(q, (n: any) => /^ghost disciple$/i.test(n.name ?? ''));
+    if (!ghost) return;
+    await q.talkTo(ghost);
+    await q.waitUntil(() => q.dialogOpen(), 12);
+    await (q as unknown as Pick<Awaited<ReturnType<typeof openQuest>>, 'converse'>).converse([], () => q.cnt(ECTOTOKEN) > had, 12);
+    console.log(`ECTO_TOKENS ${q.cnt(ECTOTOKEN)}`);
+}
+
 /** Plays one move of ectoMove or worshipMove. False: it had no effect. */
 export async function ectoAct(q: QuestPrepHandle, move: EctoMove): Promise<boolean> {
     if (move === 'to-cellar') await toCellar(q);
@@ -133,8 +150,13 @@ export async function ectoAct(q: QuestPrepHandle, move: EctoMove): Promise<boole
         return !!pool && change(q, SLIME, () => q.useOnLoc(BUCKET, pool), 6);
     } else if (move === 'grind') return grind(q);
     else if (move === 'worship') {
-        const loc = q.findLoc((l: any) => l.id === ECTOFUNTUS);
-        return !!loc && change(q, SLIME, () => q.opLoc(loc, 1), 12);
+        const loc = q.findLoc((l: any) => l.id === ECTOFUNTUS), had = q.cnt(SLIME);
+        if (!loc) return false;
+        await q.opLoc(loc, 1);
+        await q.waitUntil(() => q.cnt(SLIME) !== had || q.dialogOpen(), 12);
+        if (q.cnt(SLIME) !== had) return true;
+        if (q.dialogOpen()) await collectTokens(q);
+        return false;
     }
     return true;
 }
