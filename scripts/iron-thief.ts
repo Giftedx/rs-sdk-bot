@@ -49,18 +49,25 @@ const WARRIOR_DAMAGE = 2, PALACE_SPARE = 6;
  */
 const LOGIN_CHAINS = [{ most: 12, gapMs: 15_500 }];
 
-export interface IronThiefArgs { account: string; cap: number; from: 'start' | 'quest' | 'bandits' | 'thugs'; goal: number; ticks: number; clock: string; buy: boolean }
+/** The starter sword, the bow and its arrows. */
+const STARTER_WEAPONS: readonly number[] = [1277, 841, 882];
+/** More kebabs than this fill the pack before the reward of Waterfall Quest, which needs 5 free places. */
+const QUEST_MEALS = 6;
+/** The kebabs for the picks that still pay `coins`: a pick pays 18, about one in three fails and costs 2 hitpoints, and a kebab heals 3 or 7. */
+export const mealsToGo = (coins: number): number => Math.max(4, Math.ceil(coins / 18 * 0.35) + 3);
+
+export interface IronThiefArgs { account: string; cap: number; from: 'start' | 'quest' | 'bandits' | 'thugs'; goal: number; ticks: number; clock: string; buy: boolean; meals: number }
 export function parseIronThiefArgs(argv: readonly string[]): IronThiefArgs {
     const opt = (key: string) => argv.find(a => a.startsWith(`${key}=`))?.slice(key.length + 1);
     const account = argv.find(a => !a.includes('=') && !a.startsWith('-')) ?? '';
     const from = (opt('FROM') ?? 'start') as IronThiefArgs['from'];
     if (!account || !['start', 'quest', 'bandits', 'thugs'].includes(from)) throw Error('usage: bun scripts/iron-thief.ts <account> [CAP=2700] [FROM=quest|bandits|thugs]');
-    return { account, cap: Number(opt('CAP') ?? 2700), from, goal: Number(opt('GOAL') ?? 99), ticks: Number(opt('TICKS') ?? Infinity), clock: opt('CLOCK') ?? '', buy: opt('BUY') === 'scimitar' };
+    return { account, cap: Number(opt('CAP') ?? 2700), from, goal: Number(opt('GOAL') ?? 99), ticks: Number(opt('TICKS') ?? Infinity), clock: opt('CLOCK') ?? '', buy: opt('BUY') === 'scimitar', meals: Number(opt('MEALS') ?? KEBABS) };
 }
 
 if (import.meta.main) {
     gateSoloWorker();
-    const { account, cap, from, goal, ticks, clock: clockName, buy } = parseIronThiefArgs(process.argv.slice(2));
+    const { account, cap, from, goal, ticks, clock: clockName, buy, meals } = parseIronThiefArgs(process.argv.slice(2));
     let stopFlag = false, over = false, relogging = false, relogs = 0, past = 0, sessStart = 0, lowest = 99, planned = false, leaving = false, paused = 0, failedAt = -Infinity, offlineTicks = 0, enough = Infinity;
     let main!: Session, clock: Session | undefined;
     const elapsed = () => past + Math.max(0, main.tick() - sessStart);
@@ -112,6 +119,7 @@ if (import.meta.main) {
         chains.forEach((c, i) => { c.n = now() - c.last >= LOGIN_CHAINS[i]!.gapMs - 100 ? 1 : c.n + 1; c.last = now(); });
     };
     const owner: ThiefOwner = {
+        lateMeals: buy,
         session: () => main, check, level,
         failed: () => { failedAt = main.tick(); },
         relog: async (away = 0) => {
@@ -173,7 +181,7 @@ if (import.meta.main) {
             const starved = () => !mealsLeft(main) && hp() <= 2;
             phase('tutorial');
             planned = true; enough = MEN_LINE;
-            await pickAwake(owner, /^(man|woman)$/i, 1, () => (level() >= LEVEL_WARRIORS && coins() >= GATE_COINS + KEBABS) || (starved() && coins() >= GATE_COINS + 8), stats.men);
+            await pickAwake(owner, /^(man|woman)$/i, 1, () => (level() >= LEVEL_WARRIORS && coins() >= GATE_COINS + meals) || (starved() && coins() >= GATE_COINS + 8), stats.men);
             if (coins() < GATE_COINS) throw Error('no meal left, and no coins for the gate');
             planned = false; enough = Infinity;
             // Out of meals after many failures: nobody of Lumbridge attacks him, and the kebabs stand 80 tiles away.
@@ -187,8 +195,11 @@ if (import.meta.main) {
             }
             await walkCorners(main, TO_GATE, 2, stopped);
             await passTollGate(main, check);
+            // With a full pack of kebabs most plays need no second walk to Karim. So the bread and the shrimps go first and leave their places.
+            const snack = new Table(main), offSnack = meals > KEBABS ? main.onTick(() => { snack.keep(6); }) : () => {};
             await walkCorners(main, TO_KARIM, 2, stopped);
-            await buyKebabs(main, Math.min(KEBABS, coins()), check);
+            offSnack();
+            await buyKebabs(main, Math.min(meals, coins(), 28 - main.sdk.getInventory().length), check);
             leaving = false;
             // Bad luck with the first men: those of Al Kharid give the rest, beside the kebabs.
             if (level() < LEVEL_WARRIORS) {
@@ -209,7 +220,7 @@ if (import.meta.main) {
                 // Nobody attacks him on the way to the kebabs, and without them he cannot go on.
                 leaving = true;
                 await toKarim();
-                await buyKebabs(main, Math.min(TOWN_MEALS, coins()), check);
+                await buyKebabs(main, Math.min(TOWN_MEALS, coins(), meals > KEBABS ? mealsToGo(SCIMITAR_COINS - coins()) : TOWN_MEALS), check);
                 leaving = false;
                 if (!mealsLeft(main)) throw Error('no coins for a meal');
                 await walkCorners(main, TO_PALACE, 2, stopped);
@@ -234,6 +245,14 @@ if (import.meta.main) {
                 offPlate();
                 leaving = false;
                 if (!await buyScimitar(main, check)) console.log('WARN Zeke sold no scimitar, so the starter sword stays');
+                else if (meals > KEBABS) {
+                    // The scimitar takes the place of the starter weapons, and each of them costs a drop and a take at the tomb of Glarial.
+                    const pack = main.sdk.getInventory(), spare = [...pack.filter(i => STARTER_WEAPONS.includes(i.id)), ...pack.filter(i => i.id === KEBAB).slice(QUEST_MEALS)];
+                    for (let i = 0; i < spare.length; i += 5) {
+                        await Promise.all(spare.slice(i, i + 5).map(x => main.direct({ type: 'dropItem', slot: x.slot, reason: 'SDK' })));
+                        if (i + 5 < spare.length) await waitTicks(main, 1);
+                    }
+                }
                 phase('scimitar');
             }
         }

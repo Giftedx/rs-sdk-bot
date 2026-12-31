@@ -14,6 +14,14 @@ import { outsideWorker } from '../worker-execution';
 type TravelLeg = Extract<Leg, { kind: 'travel' }>;
 type TravelEdge = TravelLeg['travel'];
 type DirectBoat = BoatSession & { direct(a: unknown): Promise<unknown> };
+/**
+ * The whole talk of a boat for WALK_TALK_PLANS=1: R goes to the next page, a number is the component of a choice (multi2:com_1 2461,
+ * multi3:com_2 2472). The server takes five of these inputs a tick, and page by page each of them takes a tick.
+ */
+export const TALK_PLANS: Readonly<Record<string, readonly ('R' | number)[]>> = {
+    'npc:captain_tobias:karamja-musa-point@3028,3216': ['R', 'R', 2461, 'R'],
+    'npc:customs_officer:ardougne@2772,3231': ['R', 2461, 'R', 'R', 2472, 'R', 'R', 2461, 'R'],
+};
 type FailFn = (reason: 'rejected' | 'timeout' | 'precondition' | 'aborted', detail: string) => Outcome;
 
 // Off a ship's deck by its gangplank: 'ground' when the account stood on a deck and now stands on level 0, 'none'
@@ -406,6 +414,8 @@ export async function travelLeg(s: Walker, leg: TravelLeg, opts: WalkOptions): P
         const npc = travelNpc<any>(st()?.nearbyNpcs ?? [], run, t.from);
         if (!npc) return fail('precondition', `no ${run.npc} in sight`);
         if (run.button) return travelNpcButtonLeg(s, b, t, run, npc, start, stop, st, here, fail);
+        const plan = process.env.WALK_TALK_PLANS === '1' ? TALK_PLANS[t.id] : undefined;
+        let quietUntil = plan ? Infinity : -1;
         const norm = (x: string) => x.toLowerCase().replace(/^[^a-z0-9]+|[^a-z0-9]+$/g, '');
         // From the NPC's own tile the server cannot start the talk. Each tick it tries one step in a random direction
         // (engine Player.ts pathToPathingTarget), and a wall can refuse it. A prayer click in that time cancels the talk
@@ -429,7 +439,8 @@ export async function travelLeg(s: Walker, leg: TravelLeg, opts: WalkOptions): P
             const d = b.sdk.getDialog();
             if (d?.isOpen) {
                 sawDialog = true;
-                if (!d.isWaiting) {
+                if (plan && quietUntil === Infinity) quietUntil = s.tick() + (await import('../boat')).sendTalkPlan((s as unknown as { client?: unknown }).client, plan) + 2;
+                if (!d.isWaiting && s.tick() >= quietUntil) {
                     const opt = d.options.find(o => choices.some(c => norm(o.text) === norm(c)));
                     const idx = opt ? opt.index : (d.options[0]?.index ?? 0);
                     await b.sdk.sendClickDialog(idx);

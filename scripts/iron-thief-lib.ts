@@ -32,6 +32,8 @@ export interface ThiefOwner {
     /** Throws when the run has to stop. */
     check(): void;
     level(): number;
+    /** Eats between two good picks and not in the stun, where a meal makes the stun 3 ticks longer (consume.rs2: action_delay). */
+    lateMeals?: boolean;
 }
 export interface ThiefStats { picks: number; fails: number; blows: number; glances: number; seen: number; lures: number; combat: number; busy: number }
 export const thiefStats = (): ThiefStats => ({ picks: 0, fails: 0, blows: 0, glances: 0, seen: 0, lures: 0, combat: 0, busy: 0 });
@@ -60,19 +62,28 @@ export const BREAD = 2309, SHRIMPS = 315, KEBAB = 1971, WINE = 1993;
 /** The meals of the way, the smallest first. */
 const MEALS = [SHRIMPS, BREAD, KEBAB, WINE], KEBAB_LINE = 4;
 export const mealsLeft = (s: Session): number => s.sdk.getInventory().filter(i => MEALS.includes(i.id)).length;
+/** The kebabs in the pack when the last one was clicked. All tables of a session share it. */
+const eating = new WeakMap<Session, { at: number; left: number }>();
+const kebabs = (s: Session): number => s.sdk.getInventory().filter(i => i.id === KEBAB).length;
+/** One kebab in 32 takes up to 4 hitpoints and leaves 2, and one in 32 takes 3 (kebab.rs2). */
+const afterBadKebab = (hp: number): number => hp > 2 ? Math.max(2, hp - 4) : hp;
 /** Eats when the next failure could leave no hitpoints. The meal and a click fit in one tick. False: no meal is left. */
 export class Table {
     private last = -99;
     constructor(private readonly s: Session) {}
-    /** True when the next failure cannot take the last hitpoint. A kebab can take some itself, so a meal on its way does not count. */
-    safe(damage: number): boolean { return (this.s.sdk.getState()?.player?.hp ?? 99) > damage; }
+    /** True when the next failure cannot take the last hitpoint, also after a bad kebab that is still on its way. */
+    safe(damage: number): boolean {
+        const hp = this.s.sdk.getState()?.player?.hp ?? 99, bite = eating.get(this.s);
+        const coming = bite && this.s.tick() - bite.at < 3 && kebabs(this.s) >= bite.left;
+        return (coming ? afterBadKebab(hp) : hp) > damage;
+    }
     keep(over: number): boolean {
         const hp = this.s.sdk.getState()?.player?.hp ?? 99;
         if (hp > over) return true;
         const pack = this.s.sdk.getInventory();
         const meal = MEALS.map(id => pack.find(i => i.id === id)).find(i => !!i);
         if (!meal) return false;
-        if (this.s.tick() - this.last >= 3) { this.last = this.s.tick(); void this.s.direct({ type: 'useInventoryItem', slot: meal.slot, optionIndex: 1, reason: 'SDK' }); }
+        if (this.s.tick() - this.last >= 3) { this.last = this.s.tick(); if (meal.id === KEBAB) eating.set(this.s, { at: this.last, left: kebabs(this.s) }); void this.s.direct({ type: 'useInventoryItem', slot: meal.slot, optionIndex: 1, reason: 'SDK' }); }
         return true;
     }
 }
@@ -196,6 +207,10 @@ export async function buyTownKebabs(s: Session, den: Den | undefined, count: num
 
 /** The ticks from "You've been stunned!" to the first click that the server takes. */
 const STUN_TICKS = 6;
+/** A pick has its answer within this many ticks of the click, or the server refused it. */
+const PICK_TICKS = 4;
+/** From here on the 3 ticks of a meal end before the next click counts. */
+const MEAL_FREE_TICKS = 10;
 /**
  * Picks the pockets of people who are awake until `done`. A failed pick costs `damage` hitpoints and 8 ticks. A relog costs as much, so
  * the thief stays and eats. False: he is out of meals, and has no more than `leaveAt` hitpoints, or the next
@@ -213,16 +228,20 @@ export async function pickAwake(owner: ThiefOwner, name: RegExp, damage: number,
         // A kebab hurts only a thief with more than 4 hitpoints, and it heals 3 to 7: nothing is wasted at 4.
         // Without a meal more hitpoints stay, because the one he robbed can hit back, and the next meal is a walk away.
         const spare = mealsLeft(s) ? damage : leaveAt ?? damage + 1;
-        const fed = table.keep(still ? Math.max(damage, KEBAB_LINE) : damage);
+        // A bad kebab and the damage of a failure are together the death of a thief with 3 to 6 hitpoints. So he eats at that line only
+        // when no pick is without an answer and the damage of the last failure has come, and no new pick goes out before the meal.
+        const picked = msgs.some(m => /^you pick the/i.test(m)), open = t - sent < PICK_TICKS && !(picked && t - sent >= 2);
+        const free = owner.lateMeals ? t - stunned >= MEAL_FREE_TICKS : still && t >= stunned;
+        const hungry = free && !still && mealsLeft(s) > 0 && !table.safe(KEBAB_LINE);
+        const fed = table.keep(free && (still || !open) ? Math.max(damage, KEBAB_LINE) : damage);
         // With a limit he goes at once: to stand here until the hitpoints grow back costs 100 ticks for each.
         if ((!fed || (leaveAt !== undefined && !mealsLeft(s))) && !table.safe(spare)) return false;
-        const picked = msgs.some(m => /^you pick the/i.test(m));
         if (picked) stats.picks++;
         // Somebody attacks: the server refuses each pick for 8 ticks after a hit, and a logout ends the attack.
         if (msgs.some(m => /during combat/i.test(m)) && ++blocked >= 2) { stats.combat++; s = await owner.relog(); return pickAwake(owner, name, damage, done, stats, leaveAt); }
         const near = people(s, name).filter(n => n.reachable !== false);
         const npc = near.find(n => n.index === target && n.distance <= 1) ?? near[0];
-        if (!npc || still || !table.safe(spare)) stats.busy++;
+        if (!npc || still || hungry || !table.safe(spare)) stats.busy++;
         else if (picked || ending || t - sent >= wait || npc.index !== target) {
             if (click(s, npc, /^pickpocket$/i)) { sent = t; target = npc.index; wait = npc.distance <= 1 ? 2 : Math.max(3, Math.ceil(npc.distance / 2) + 1); }
         }

@@ -9,6 +9,7 @@ import type { Session } from '../packages/core/src/inprocess';
 import { accountOf, finish, getWorld, openBot } from '../packages/core/src/bot';
 import { KEBAB } from './iron-thief-lib';
 import { goTo } from '../packages/core/src/walk';
+import { holdSessionPrayer } from '../packages/core/src/prayer-guard';
 import { gateSoloWorker } from '../packages/core/src/ironman-ground';
 import { holdSessionEater } from '../packages/core/src/sustain';
 import { hpFloorOf } from '../packages/core/src/hp-floor';
@@ -16,9 +17,9 @@ import { mealIds } from '../packages/core/src/meals';
 import { setCombatStyleSeen } from '../packages/core/src/open-board-style';
 import { waitTicks, waitUntil } from '../packages/core/src/ticks';
 import { prayAtAltar } from '../packages/workers/src/logistics/recover';
-import { equipBatchFastOrBot } from '../packages/workers/src/combat/tick-combat';
+import { createCombatSwingTracker, equipBatchFastOrBot } from '../packages/workers/src/combat/tick-combat';
 import { giantStyle } from '../packages/workers/src/combat/melee-gather';
-import { AREA_SPOTS, Areas, attackOp, bestWeapon, cameIntoNewArea, CRAB_EDGE, REST_SPOT, CRAB_FIELD, eatLine, inField, pickCrab, wakeTile, type CrabNpc } from './iron-crabs-lib';
+import { AREA_SPOTS, Areas, attackOp, bestWeapon, cameIntoNewArea, STRENGTH_PRAYERS, swingPrayer, weaponStrength, CRAB_EDGE, REST_SPOT, CRAB_FIELD, eatLine, inField, pickCrab, wakeTile, type CrabNpc } from './iron-crabs-lib';
 
 /** The walk to a new area starts here at the first gap between two crabs, and here in any case (the rule: 1,000). */
 const AREA_TICKS = 880, AREA_LAST = 960;
@@ -63,8 +64,10 @@ if (import.meta.main) {
         hpFloorOf(s)?.configure({ plannedLowHp: () => meals().length > 0 || hp() > 5 });
         const weapon = bestWeapon([...s.sdk.getInventory(), ...s.sdk.getEquipment()].map(i => i.id));
         if (weapon && !s.sdk.getEquipment().some(i => i.id === weapon)) await equipBatchFastOrBot(s, [weapon], { timeoutTicks: 6, stop: over });
+        // For Strength the altar pays for its short stop: each point is 1 to 5 stronger swings.
+        const roadPrayer = skill === 'Strength' ? (st()?.prayers?.prayerLevel ?? 1) - 10 : ROAD_PRAYER;
         if (!inField(at())) {
-            if (!inField(at(), 60) && (st()?.prayers?.prayerPoints ?? 0) < ROAD_PRAYER) console.log(`CRAB_ALTAR ${JSON.stringify(await prayAtAltar(s, SEERS_ALTAR))} tick=${elapsed()}`);
+            if (!inField(at(), 60) && (st()?.prayers?.prayerPoints ?? 0) < roadPrayer) console.log(`CRAB_ALTAR ${JSON.stringify(await prayAtAltar(s, SEERS_ALTAR))} tick=${elapsed()}`);
             const there = await goTo(s, await getWorld(), { ...CRAB_EDGE, level: 0 }, accountOf(s));
             if (!there.ok && !inField(at(), 12)) throw Error(`no way to the crabs: ${JSON.stringify(there).slice(0, 200)}`);
         }
@@ -80,7 +83,41 @@ if (import.meta.main) {
         stageStart = elapsed(); stageXp = xp();
         let target = -1, clickedAt = -99, struckAt = s.tick(), lastXp = xp(), nextLog = 500;
         const areas = new Areas(), offAreas = s.onTick(() => { areas.age(at(), s.tick()); });
-        let moves = 0, movedAt = s.tick(), stalls = 0;
+        // The points left from the road buy a Strength prayer that is on for the tick of a swing. Crabs hit 1, so no prayer protects him here.
+        const bonus = weaponStrength(bestWeapon(s.sdk.getEquipment().map(i => i.id)));
+        const swings = createCombatSwingTracker(s);
+        let prayed = 0, said = -2, sentAt = -99, sentOn: number | undefined;
+        // The prayer guard answers each button with its own and spent 36 points in 170 ticks (hosted run 52936670224). So it stands back
+        // while only crabs attack, and it is back at once for any other attacker.
+        let hold: { release(): void } | undefined;
+        const stranger = () => (st()?.nearbyNpcs ?? []).some(n => n.targetIndex === 32768 + ((s.client as unknown as { selfSlot?: number }).selfSlot ?? -1) && n.name !== 'Rock Crab');
+        const pray = async (now: number, current: CrabNpc | undefined): Promise<void> => {
+            const close = !!current && current.distance <= 2;
+            if (skill !== 'Strength') return;
+            if (stranger()) { hold?.release(); hold = undefined; return; }
+            const prayers = st()?.prayers, points = prayers?.prayerPoints ?? 0;
+            const on = STRENGTH_PRAYERS.find(p => prayers?.activePrayers?.[p.index])?.index;
+            // A hit shows one tick after its swing (player_melee.rs2: npc_queue), and an input counts in the next tick. So the button for the
+            // swing goes out 2 ticks before the tracker calls the weapon ready.
+            const due = close && !shielding && points > 0 && swings.lastSwingTick() >= 0 && swings.cooldownRemaining(now) === 2;
+            const want = due ? swingPrayer(level(), goal, points, prayers?.prayerLevel ?? 1, bonus) : undefined;
+            if (due && (want ?? -1) !== said) { said = want ?? -1; console.log(`CRAB_PRAYER ${said} tick=${elapsed()} level=${level()} points=${points} swings=${prayed}`); }
+            // The guard sends no button while this script sends its own.
+            hold ??= holdSessionPrayer(s.sdk);
+            const send = on ?? want;
+            if (send === undefined || (on !== undefined && on === want)) return;
+            // The state can be a tick late, and a second input for the same prayer would undo the first.
+            if (now - sentAt < 2 && on === sentOn) return;
+            sentAt = now; sentOn = on;
+            if (on === undefined) prayed++;
+            // A prayer button ends the attack. Without auto retaliate the account then stood still up to 9 ticks (hosted run 52939593749), so the
+            // attack click goes with the button.
+            await Promise.all([
+                s.direct({ type: 'togglePrayer', prayerIndex: send, reason: 'SDK' }),
+                ...(current ? [s.direct({ type: 'interactNpc', npcIndex: current.index, optionIndex: attackOp(current)!, reason: 'SDK' })] : []),
+            ]);
+        };
+        let moves = 0, movedAt = s.tick(), stalls = 0, lost = 0;
         const done = () => level() >= goal || elapsed() - stageStart >= limit;
         while (!over() && !done()) {
             if (shielding && guarded()) { shielding = false; await train(skill); phase('guarded'); }
@@ -89,6 +126,7 @@ if (import.meta.main) {
             if (xp() > lastXp) { lastXp = xp(); struckAt = now; }
             const age = areas.age(me, now);
             const current = npcs.find(n => n.index === target && attackOp(n) !== undefined && n.hp !== 0);
+            await pray(now, current);
             if (target >= 0 && !current) { kills++; target = -1; }
             const near = npcs.filter(n => attackOp(n) !== undefined && n.hp !== 0 && n.distance <= 3).length;
             const food = hp() <= eatLine(near, maxHp()) ? meals()[0] : undefined;
@@ -108,13 +146,15 @@ if (import.meta.main) {
             // The count can be a tile off that of the server, so a stand-still ends the same way, at the next spot in turn.
             const stalled = !current && now - Math.max(struckAt, movedAt) >= STALL_TICKS;
             if (stalled || (age >= AREA_TICKS && (!current || age >= AREA_LAST))) {
-                const spot = stalled ? AREA_SPOTS[stalls++ % AREA_SPOTS.length]! : areas.fresh(me);
+                const spot = stalled || lost > 0 ? AREA_SPOTS[stalls++ % AREA_SPOTS.length]! : areas.fresh(me);
                 moves++; target = -1;
                 await goTo(s, await getWorld(), { ...spot, level: 0 }, accountOf(s));
                 const fresh = stalled || await cameIntoNewArea(areas, at, () => s.tick(), () => waitTicks(s, 1), AREA_TICKS);
                 clickedAt = -99; movedAt = s.tick();
                 console.log(`CRAB_MOVE ${moves}${stalled ? ' stalled' : ''} at=${at().x},${at().z} age=${areas.age(at(), s.tick())} ticks=${s.tick() - now} hp=${hp()}`);
-                if (!fresh) throw Error('the walk to a new area went nowhere');
+                // The spot can lie in one of the two last areas. Then the next one follows, and only a full round without a new area is an error.
+                lost = !fresh ? lost + 1 : 0;
+                if (lost > AREA_SPOTS.length) throw Error('the walk to a new area went nowhere');
                 continue;
             }
             const prey = current ?? pickCrab(npcs);
@@ -133,9 +173,12 @@ if (import.meta.main) {
             if (elapsed() - stageStart >= nextLog) { nextLog += 500; phase('fight'); }
             await waitTicks(s, 1);
         }
-        offAreas();
+        offAreas(); swings.dispose(); hold?.release();
         ok = done();
         phase('end');
+        // A logout beside crabs waits for the fight to end, and with few hitpoints the flee guard then ran for 20 ticks (seed 11 of hosted run
+        // 52944022046). So the walk out of their reach comes first.
+        if (ok && skill === 'Strength') await goTo(s, await getWorld(), { ...REST_SPOT, level: 0 }, accountOf(s));
     } catch (error) { detail = `${String((error as Error)?.stack ?? error).slice(0, 500)} `; }
     const spent = elapsed() - stageStart, gained = xp() - stageXp;
     detail += `${skill} level=${level()} xp=${xp()} ticks=${elapsed()} fightTicks=${spent} xpPerTick=${(gained / Math.max(1, spent)).toFixed(1)} kills=${kills} woken=${woken} clicks=${clicks} eaten=${eaten} rests=${rests} lowestHp=${lowest} hp=${hp()}${ended ? ` ended=${ended}` : ''}`;
