@@ -115,8 +115,8 @@ const SLAYER_SPECIALIST_SUPPLIES: readonly SpecialistSupplyItem[] = ([
 /** What the holder brings to scripts/maxed-specialist.ts (packages/workers/src/logistics/maxed-kit.ts). */
 export const MAXED_SPECIALIST_SUPPLIES: readonly SpecialistSupplyItem[] = ([
     [39, 'Bronze arrowtips', 60], [40, 'Iron arrowtips', 90], [41, 'Steel arrowtips', 135], [42, 'Mithril arrowtips', 240], [43, 'Adamant arrowtips', 1870],
-    [44, 'Rune arrowtips', 1500], [53, 'Headless arrow', 3895], [95, 'Unfinished potion', 295], [101, 'Unfinished potion', 64], [105, 'Unfinished potion', 89],
-    [145, 'Super attack(3)', 14], [221, 'Eye of newt', 64], [225, 'Limpwurt root', 384], [241, 'Dragon scale dust', 50],
+    [44, 'Rune arrowtips', 1500], [53, 'Headless arrow', 3895], [95, 'Unfinished potion', 197], [101, 'Unfinished potion', 190], [105, 'Unfinished potion', 40],
+    [145, 'Super attack(3)', 14], [221, 'Eye of newt', 190], [225, 'Limpwurt root', 237], [241, 'Dragon scale dust', 40],
     [301, 'Lobster pot', 1], [309, 'Fly fishing rod', 1], [311, 'Harpoon', 1], [314, 'Feather', 840], [359, 'Raw tuna', 14],
     [371, 'Raw swordfish', 110], [377, 'Raw lobster', 12], [379, 'Lobster', 94], [383, 'Raw shark', 210], [385, 'Shark', 83], [434, 'Clay', 6],
     [436, 'Copper ore', 16], [438, 'Tin ore', 12], [440, 'Iron ore', 260], [536, 'Dragon bones', 560], [554, 'Fire rune', 2402], [555, 'Water rune', 133],
@@ -126,12 +126,12 @@ export const MAXED_SPECIALIST_SUPPLIES: readonly SpecialistSupplyItem[] = ([
     [1275, 'Rune pickaxe', 1], [1333, 'Rune scimitar', 1], [1351, 'Bronze axe', 1], [1359, 'Rune axe', 1], [1381, 'Staff of air', 1], [1387, 'Staff of fire', 1],
     [1436, 'Rune essence', 25], [1438, 'Air talisman', 1], [1446, 'Body talisman', 1], [1511, 'Logs', 40], [1513, 'Magic logs', 115], [1515, 'Yew logs', 30],
     [1517, 'Maple logs', 15], [1519, 'Willow logs', 12], [1521, 'Oak logs', 10], [1540, 'Anti-dragon shield', 1], [1550, 'Garlic', 1], [1619, 'Uncut ruby', 18],
-    [1621, 'Uncut emerald', 80], [1623, 'Uncut sapphire', 680], [1625, 'Uncut opal', 24], [1637, 'Sapphire ring', 12], [1639, 'Emerald ring', 16],
+    [1621, 'Uncut emerald', 80], [1623, 'Uncut sapphire', 680], [1625, 'Uncut opal', 17], [1627, 'Uncut jade', 10], [1637, 'Sapphire ring', 12], [1639, 'Emerald ring', 16],
     [1712, 'Amulet of glory(4)', 3], [1725, 'Amulet of strength', 1], [1731, 'Amulet of power', 1],
     [1755, 'Chisel', 1], [1823, 'Waterskin(4)', 2], [1833, 'Desert shirt', 1], [1835, 'Desert robe', 1], [1837, 'Desert boots', 1], [1854, 'Shantay pass', 1],
     [1917, 'Beer', 1], [1927, 'Bucket of milk', 1], [1933, 'Pot of flour', 1], [1941, 'Swamp paste', 1], [1944, 'Egg', 1], [1985, 'Cheese', 1], [2132, 'Raw beef', 1],
     [2134, 'Raw rat meat', 1], [2136, 'Raw bear meat', 1], [2138, 'Raw chicken', 1], [2347, 'Hammer', 2], [2349, 'Bronze bar', 60], [2351, 'Iron bar', 920],
-    [2353, 'Steel bar', 400], [2434, 'Prayer potion(4)', 70], [2440, 'Super strength(4)', 18], [2483, 'Unfinished potion', 50],
+    [2353, 'Steel bar', 400], [2434, 'Prayer potion(4)', 70], [2440, 'Super strength(4)', 18], [2483, 'Unfinished potion', 40],
     [2491, 'Dragon vambraces', 1], [2497, 'Dragonhide chaps', 1], [2503, 'Dragonhide body', 1], [2552, 'Ring of dueling(8)', 2], [3853, 'Games necklace(8)', 8],
     [4151, 'Abyssal whip', 1],
 ] as const).map(([id, name, count]) => supply(id, name, count, 'Maxed'));

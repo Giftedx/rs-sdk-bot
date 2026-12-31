@@ -28,6 +28,9 @@ function rehearsedSuppliers(path: string): Record<string, unknown>[] {
     return isPlainRecord(raw) && Array.isArray(raw.suppliers) ? raw.suppliers.filter(isPlainRecord) : [];
 }
 
+/** A rehearsal lists its duel tanks as suppliers. The live launch names them with --tanks. */
+const isTank = (s: Record<string, unknown>): boolean => Array.isArray(s.args) && s.args[0] === '--companion' && s.args[2] === 'tank';
+
 const skillsOf = (save: Record<string, unknown>): Record<string, number> =>
     isPlainRecord(save.skills) ? Object.fromEntries(Object.entries(save.skills).filter((e): e is [string, number] => typeof e[1] === 'number')) : {};
 
@@ -65,37 +68,33 @@ export function holderPlans(o: {
     readonly requirements: readonly SupplyRequirement[];
     readonly runId: string;
 }): HolderPlan[] {
-    const suppliers = rehearsedSuppliers(segmentPath(o.root, o.account));
+    const suppliers = rehearsedSuppliers(segmentPath(o.root, o.account)).filter((s) => !isTank(s));
     if (suppliers.length !== o.holders.length) {
         throw Error(`the rehearsal of ${o.account} had ${suppliers.length} suppliers, and --holder names ${o.holders.length}`);
     }
     const lineOf = new Map(o.requirements.map((r) => [r.itemId, r.item]));
-    // Suppliers that the worker opens can bring spare items. The first ones bring the supply lines, and what is left is an extra.
+    // Suppliers can bring spare items. The first ones bring the supply lines, and what is left is an extra.
     const left = new Map(o.requirements.map((r) => [r.itemId, r.count]));
     const plans = suppliers.map((s, i): HolderPlan => {
         const name = o.holders[i]!, save = isPlainRecord(s.save) ? s.save : {};
         const owned = partOf(s);
-        if (s.openedBy === 'worker') {
-            const lines: SupplyRequirement[] = [];
-            for (const [itemId, count] of owned) {
-                const take = Math.min(count, left.get(itemId) ?? 0);
-                if (take === 0) continue;
-                left.set(itemId, left.get(itemId)! - take);
-                lines.push({ item: lineOf.get(itemId)!, itemId, count: take });
-            }
-            return {
-                name, lines,
-                // The whole count of an item with a spare part: the lines alone would hide a missing spare.
-                extras: [...owned].filter(([id, count]) => lines.find((l) => l.itemId === id)?.count !== count).map(([id, count]) => ({ id, count })),
-                skills: skillsOf(save),
-            };
+        const lines: SupplyRequirement[] = [];
+        for (const [itemId, count] of owned) {
+            const take = Math.min(count, left.get(itemId) ?? 0);
+            if (take === 0) continue;
+            left.set(itemId, left.get(itemId)! - take);
+            lines.push({ item: lineOf.get(itemId)!, itemId, count: take });
         }
+        const part = {
+            name, lines,
+            // The whole count of an item with a spare part: the lines alone would hide a missing spare.
+            extras: [...owned].filter(([id, count]) => lines.find((l) => l.itemId === id)?.count !== count).map(([id, count]) => ({ id, count })),
+            skills: skillsOf(save),
+        };
+        if (s.openedBy === 'worker') return part;
         if (typeof s.script !== 'string' || !Array.isArray(s.args)) throw Error(`the rehearsed supplier ${i} of ${o.account} has no script or arguments`);
         return {
-            name,
-            lines: [...owned].filter(([id]) => lineOf.has(id)).map(([itemId, count]) => ({ item: lineOf.get(itemId)!, itemId, count })),
-            extras: [...owned].filter(([id]) => !lineOf.has(id)).map(([id, count]) => ({ id, count })),
-            skills: skillsOf(save),
+            ...part,
             job: {
                 account: name,
                 script: s.script,
@@ -105,7 +104,7 @@ export function holderPlans(o: {
                 enabled: true,
                 repeat: false,
                 // The rehearsal turns the stall limit off. A live holder keeps one that is long enough for its waits.
-                env: { ...strings(s.env), FLEET_RUN_ID: o.runId, STALL_TICKS: COMPANION_STALL_TICKS },
+                env: { ...strings(s.env), FLEET_RUN_ID: o.runId, STALL_TICKS: stallTicksOf(o.board) },
             },
         };
     });
