@@ -1215,9 +1215,9 @@ try {
         if (MIGHTY || prayerMax() < 43 || prayerPoints() >= WATERFALL_TOMB_PRAYER) return;
         const from = s.tick();
         let sent = -99, target = -1;
-        const rats = new Set<number>();
+        // Any attack is a shield. A blocked hit of a rat that walks behind the player often names no attacker.
         const lastHit = (): number => Math.max(-1, ...((st()?.combatEvents ?? []) as any[])
-            .filter(e => e.type === 'damage_taken' && e.sourceType === 'npc' && rats.has(e.sourceIndex) && e.tick >= from).map(e => e.tick));
+            .filter(e => e.type === 'damage_taken' && e.sourceType === 'npc' && e.tick >= from).map(e => e.tick));
         while (s.tick() - from < 14 && lastHit() < 0 && !died) {
             await guard('rat shield');
             const rat: any = waterfallShieldRat(st()?.nearbyNpcs ?? [], { x: pos()!.worldX, z: pos()!.worldZ });
@@ -1225,7 +1225,6 @@ try {
             if (rat.index !== target || s.tick() - sent >= 5) {
                 target = rat.index;
                 sent = s.tick();
-                rats.add(rat.index);
                 await s.direct({ type: 'interactNpc', npcIndex: rat.index, optionIndex: rat.optionsWithIndex?.find((o: any) => /^attack$/i.test(o.text))?.opIndex ?? 2, reason: 'SDK' });
             }
             await waitTicks(s, 1);
