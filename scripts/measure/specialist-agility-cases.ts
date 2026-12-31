@@ -134,7 +134,7 @@ export const SPECIALIST_AGILITY_CASES: BenchCase[] = [
         preset: 'fresh_lumbridge',
         presetConfig: CAMP_PLAYER,
         scriptArgs: ['{bot:c}', '{bot:g}'],
-        companions: [campHelper('c', 3268, 3034), campHelper('g', 3295, 3020)],
+        companions: [campHelper('c', 3268, 3034), campHelper('g', 3295, 3024)],
         pass: (out: string) => /^RESULT ok keyTicks=/m.test(out),
         timeoutMs: 600_000,
     },

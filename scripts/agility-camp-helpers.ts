@@ -145,8 +145,15 @@ export class CaptainHelper extends CampHelper {
     }
 }
 
-/** The mercenaries that can come within 10 tiles of the slave at (3302,3016) (m51_47.jm2); each wanders 3 tiles. */
-const SLAVE_GUARDS = [{ x: 3288, z: 3018 }, { x: 3296, z: 3018 }, { x: 3301, z: 3022 }];
+/** The mercenaries that can come within 10 tiles of the slave at (3302,3016) (m51_47.jm2); each wanders 3 tiles.
+ *  In the order of the kills: the first one is the nearest to the slave most of the time. */
+const SLAVE_GUARDS = [{ x: 3301, z: 3022 }, { x: 3296, z: 3018 }, { x: 3288, z: 3018 }];
+
+/**
+ * From this tile the helper sees every tile of the three squares within 10 tiles, and no mercenary can come next to it. A
+ * helper that a mercenary fights cannot attack another one ("I'm already under attack!").
+ */
+export const GUARDS_POST = { x: 3295, z: 3024 };
 
 export class MercenaryKiller extends CampHelper {
     private readonly index: (number | null)[] = SLAVE_GUARDS.map(() => null);
@@ -154,7 +161,7 @@ export class MercenaryKiller extends CampHelper {
     private readonly deadAt = SLAVE_GUARDS.map(() => -9999);
     private kill = false;
 
-    constructor(name: string) { super(name, { x: 3295, z: 3020 }); }
+    constructor(name: string) { super(name, GUARDS_POST); }
 
     /** Before this the helper only wounds the three mercenaries, so that the kills are quick. */
     startKills(): void { this.kill = true; }
@@ -183,7 +190,6 @@ export class MercenaryKiller extends CampHelper {
                 }
             });
             if (await this.ready(s) && this.castReady(s)) {
-                // In the single combat area the other mercenary must wait 8 ticks after the last hit, so finish one first.
                 const i = SLAVE_GUARDS.findIndex((_, k) => all.some(m => m.index === this.index[k])
                     && this.hp[k] !== 0 && (this.kill || woundSpell(this.hp[k]!) !== null));
                 if (i >= 0) await this.cast(s, this.index[i]!, this.kill ? 'magic:fire_wave' : woundSpell(this.hp[i]!)!);
