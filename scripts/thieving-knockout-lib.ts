@@ -34,6 +34,8 @@ export interface Den {
     away: Tile;
     /** Where the leader of the first and of the second thug stops. */
     deep: readonly [Tile, Tile];
+    /** Where the leader of the first thug waits for him, straight behind the curtain. From there he leads him aside. */
+    straight: Tile;
     /** Tiles that nobody sees through the open curtain. The first thug lies here while the second one comes in. */
     hidden: readonly Tile[];
     furniture: readonly Tile[];
@@ -46,7 +48,7 @@ export const MENAPHITE_DEN: Den = {
     curtain: at(3350, 2957), inner: at(3350, 2952), within: at(3350, 2956),
     approach: [at(3351, 2958), at(3350, 2958), at(3350, 2957)],
     away: at(3351, 2961),
-    deep: [at(3348, 2955), at(3350, 2953)],
+    deep: [at(3348, 2956), at(3350, 2953)], straight: at(3350, 2955),
     hidden: [at(3348, 2955), at(3348, 2956), at(3349, 2956)],
     furniture: [at(3348, 2953), at(3348, 2954), at(3349, 2953), at(3351, 2954), at(3351, 2955)],
     reach: 16,
@@ -268,7 +270,7 @@ export class KnockoutCrew {
                 say(`leads ${mine.index}`);
             }
             if (slot === 1 && this.go === undefined) { ledAt = s.tick(); return; }
-            if (!isShut() || inDen(den, me())) walk(den.deep[slot]);
+            if (!isShut() || inDen(den, me())) walk(slot === 0 ? den.straight : den.deep[1]);
         };
 
         return () => {
