@@ -19,6 +19,7 @@ import {
     OBJ_GLORY_4,
     OBJ_KNIFE,
     OBJ_LOGS,
+    OBJ_SHARK,
     SKILL_MULTI3_MAKE1_A,
 } from './gathering-specialist-lib';
 
@@ -40,7 +41,8 @@ const PROTECT_LEVEL = 43;
 const GLORY_IDS = [1712, 1710, 1708, 1706] as const;
 
 // 25 items fit after 4-tick tutorial junk drop (keeping Shortbow + 25 supply slots = 26 occupied slots).
-// 11 dragon bones give Prayer 43. The robes and the symbol slow the drain, so 20 doses hold Protect from Melee to 99.
+// 11 dragon bones give Prayer 43. The robes and the symbol slow the drain, and the prayer is on only for the swings, so 6 doses hold it to 99.
+// The sharks are for a swing that a late click leaves open: the HP floor ends a run that has no food.
 export const WOODCUTTING_SPECIALIST_SUPPLIES: Readonly<Record<number, number>> = {
     [OBJ_RUNE_AXE]: 1,
     [OBJ_KNIFE]: 1,
@@ -52,7 +54,8 @@ export const WOODCUTTING_SPECIALIST_SUPPLIES: Readonly<Record<number, number>> =
     [OBJ_AIR_RUNE]: 150,
     [OBJ_MIND_RUNE]: 150,
     [OBJ_DRAGON_BONES]: 11,
-    [OBJ_PRAYER_POTION_4]: 5,
+    [OBJ_PRAYER_POTION_4]: 3,
+    [OBJ_SHARK]: 2,
 };
 
 const WC_KEEP_IDS = new Set<number>([...Object.keys(WOODCUTTING_SPECIALIST_SUPPLIES).map(Number), ...GLORY_IDS, ...PRAYER_POTION_IDS, OBJ_SHORTBOW]);
@@ -377,7 +380,12 @@ async function chopTo99(s: Session, stop: () => boolean, stats: ChopStats): Prom
             beat = { delay: t + 5, chopping: false };
         } else if (!target || !tree) {
             stats.noTree++;
-            if (attacked || beat.chopping) clear();
+            const far = wood === WILLOW_WOOD && Math.max(Math.abs(KNIGHT_VIEW.x - pos.x), Math.abs(KNIGHT_VIEW.z - pos.z)) > 5 && pos.x > KNIGHT_VIEW.x;
+            if (far && now - walkSent > 4) {
+                walkSent = now;
+                acts.push({ type: 'walkTo', x: KNIGHT_VIEW.x, z: KNIGHT_VIEW.z, running: true, reason: 'SDK' });
+                input = 'clear';
+            } else if (attacked || beat.chopping) clear();
         } else if (!isBesideTree(pos.x, pos.z, tree) && (!clickable || (now - clickedAt > 1 && now - clickedAt < 8))) {
             busy = true;
             if (beat.delay === t) { click(); input = 'click'; } else if (now - walkSent > 6 || (hits.size > 0 && now > walkSent)) {
@@ -401,7 +409,7 @@ async function chopTo99(s: Session, stop: () => boolean, stats: ChopStats): Prom
             stats.buried++;
         } else {
             const prey = !attacked && guarded && now - lastTag > 14 && beat.delay < t && itemQty(s, OBJ_MIND_RUNE) > 0
-                ? st.nearbyNpcs.filter(n => /^(black knight|jail guard)$/i.test(n.name) && n.hp !== 0 && n.distance <= (wood === WILLOW_WOOD ? 16 : 9) && !(n.index === tagged && now - lastTag < 25) && (n.distance > 9 || inView(pos, n)))
+                ? st.nearbyNpcs.filter(n => /^(black knight|jail guard)$/i.test(n.name) && n.hp !== 0 && n.distance <= (wood === WILLOW_WOOD ? 13 : 9) && !(n.index === tagged && now - lastTag < 25) && (n.distance > 9 || inView(pos, n)))
                     .sort((a, b) => a.distance - b.distance)[0]
                 : undefined;
             if (prey) {
