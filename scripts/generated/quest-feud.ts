@@ -19,6 +19,7 @@ import { errandKit, TELEPORT_RUNES, type Spot } from '../route/errand-kit';
 import { inKharidDesert } from '../../packages/workers/src/quest/sweep-plan';
 import { buyFromNpcShop, coinsMissing } from '../../packages/workers/src/quest/prep-utils';
 import { componentId } from '../../packages/core/src/logout';
+import { sessionWalker, walkPath } from '../../packages/core/src/walk';
 
 const LUMBRIDGE = { x: 3222, z: 3218 };
 /** The pack slots for meals. The goods of the quest need the others. */
@@ -43,6 +44,8 @@ const TABLE = { id: 6246, x: 3356, z: 2957 };
 const FRESH_HEAP = 6257;
 const SAFE = 'the_feud_safe', CODE = ['over_model1', 'over_model1', 'overstate_model2', 'overstate_model3', 'overstate_model5', 'overstate_model8'];
 const HANDS = 9;
+const PASS_GATE = { id: 4031, x: 3302, z: 3116, name: '' };
+const DESERT_WAY = [[3299, 3090], [3299, 3071], [3298, 3060], [3317, 3040], [3335, 3019], [3353, 2999], [3356, 2989], [3354, 2979]] as const;
 const UNTIL_BLACKJACK = process.argv.includes('UNTIL=blackjack'), UNTIL_POCKETS = process.argv.includes('UNTIL=pockets');
 const NPC = {
     ali: /^Ali Morrisane$/i, shantay: /^Shantay$/i, drunk: /^Drunken Ali$/i, barman: /^Ali The barman$/i, thug: /^Menaphite Thug$/i, operator: /^Ali the Operator$/i, bandit: /^Bandit$/i,
@@ -93,6 +96,19 @@ try {
                 ...mealTakes(heal, MEAL_SLOTS, meals, id => stock(id) + (tight ? held(id) : 0)).map(m => [m.id, kept(m.id) + m.amount] as const)], at, tight ? q.food : []);
     };
 
+    /** The gate of Shantay and the way to the town. The route planner knows no way through the desert for an account of combat level 3. */
+    const toTown = async () => {
+        await go('Shantay pass', { x: 3303, z: 3119, tol: 1 });
+        for (let i = 0; i < 4 && !inDesert(); i++) {
+            await shut();
+            await q.opLoc(q.findLoc((l: any) => l.id === PASS_GATE.id) ?? PASS_GATE);
+            await q.converse([/^Yeah, that poster/i], inDesert, 40);
+        }
+        if (!inDesert()) await q.fail('the gate of Shantay stays shut');
+        await walkPath(await sessionWalker(q.s), DESERT_WAY.map(([x, z]) => ({ x, z, tol: 3 })), { maxTicks: 200, reclickAt: 10, look: 22 });
+        q.milestone('town');
+    };
+
     // On the way south: the disguise and a bucket from Ali Morrisane, coins and gloves from the chest of Shantay, one pass.
     const supplies = async () => {
         const n = needs();
@@ -129,6 +145,7 @@ try {
             await buyFromNpcShop(k.p, NPC.shantay, [{ id: I.pass, pattern: /^shantay pass$/i, wantTotal: 1 }]);
         }
         q.milestone('supplies');
+        if (UNTIL_POCKETS) await toTown();
     };
 
     const charmKit = async () => {

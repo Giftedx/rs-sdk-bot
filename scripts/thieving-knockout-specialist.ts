@@ -14,9 +14,9 @@ import { BANDIT_DEN, KnockoutCrew, MENAPHITE_DEN, passCurtain, pickSleepers, typ
 import { runArdougneStunRelogThieving, THIEVING_DIRECT_CWARS_WAYPOINTS, walkDirectNoDetour } from './thieving-specialist';
 
 const BEER = 1917, SHANTAY_PASS = 1854, WATERSKIN_4 = 1823;
-/** The kit of the thief: 14 places. The camels cost 500, the rest of the quest under 60. */
+/** The kit of the thief: 15 places. A drink from a waterskin is the only thing that stops the thirst (up to 10 hitpoints a time). The camels cost 500, the rest of the quest under 60. */
 export const KNOCKOUT_THIEF_KIT: Readonly<Record<number, number>> = {
-    [OBJ_DUELING_8]: 1, [OBJ_COINS]: 1000, [SHANTAY_PASS]: 1, [BEER]: 3, [WATERSKIN_4]: 2, [OBJ_SHARK]: 6,
+    [OBJ_DUELING_8]: 1, [OBJ_COINS]: 1000, [SHANTAY_PASS]: 1, [BEER]: 3, [WATERSKIN_4]: 3, [OBJ_SHARK]: 6,
 };
 const LEVEL_BANDITS = 45, LEVEL_THUGS = 65;
 /** The logged-in ticks that the board adds for one relog. */

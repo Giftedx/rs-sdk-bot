@@ -52,7 +52,7 @@ const weakened = (c: BenchCase): BenchCase => ({ ...c, presetConfig: { ...c.pres
 const moneyless = (c: BenchCase): BenchCase => ({ ...c, presetConfig: { ...c.presetConfig, inventory: c.presetConfig!.inventory!.filter(i => i.id !== FEUD_ITEM.coins) } } as BenchCase);
 const armedPass = (s: string) => /^RESULT ok .*The Feud 9 blackjack=true/m.test(s);
 const FIGHTER_PACK = [{ id: FEUD_ITEM.coins, count: 2000 }, ...one(385, 385, 385, 385, 385)];
-const THIEF_PACK = [{ id: FEUD_ITEM.coins, count: 1000 }, ...one(F.pass, F.beer, F.beer, F.beer, 1823, 1823, 385, 385, 385, 385, 385, 385)];
+const THIEF_PACK = [{ id: FEUD_ITEM.coins, count: 1000 }, ...one(F.pass, F.beer, F.beer, F.beer, 1823, 1823, 1823, 385, 385, 385, 385, 385, 385)];
 const FEUD_CASES: BenchCase[] = [
   // UNTIL=blackjack for an account with 99 Thieving and Hitpoints and no other level, with its kit in the pack: from Lumbridge, and
   // after the second pocket with the blackjack still in the pack.
