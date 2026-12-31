@@ -1,23 +1,29 @@
 // Run the fresh-clock Attack 99 specialist route from Tutorial Island through Waterfall Quest, Tree Gnome Village, Fight Arena, and Vampire Slayer.
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { finish, openBot, serverFromEnv } from '../packages/core/src/bot';
+import { finish, getWorld, openBot, serverFromEnv, warmStaticBotTables } from '../packages/core/src/bot';
 import { protectedFromMelee } from '../packages/core/src/danger';
 import { withDoorPolicy } from '../packages/core/src/door-policy';
 import type { Session } from '../packages/core/src/inprocess';
 import { isLocalServer } from '../packages/core/src/localserver';
 import { componentId } from '../packages/core/src/logout';
 import { simBotsDir } from '../packages/core/src/practice-paths';
+import { holdSessionPrayer } from '../packages/core/src/prayer-guard';
 import { questFlags } from '../packages/core/src/quest-status';
 import { waitTicks, waitUntil } from '../packages/core/src/ticks';
 import { applyKnownDoorBlocks, sessionWalker, walkPath } from '../packages/core/src/walk';
 import { runQuestArena } from './generated/quest-arena';
+import { warmLastPages } from './generated/last-page';
 import { runQuestTree } from './generated/quest-tree';
 import {
     configureSpecialistGuardEnv,
     mazeWalkWaypoints,
+    CASTLE_WARS_LAND,
+    equipItemById,
     MELEE_PVP_CORE_KIT,
     awaitHolderBeforeLogin,
+    rubRingOfDueling,
+    WHIP_MELEE_WEAPON_ID,
     runMeleePvpSpecialist,
     runSpecialistWaterfall,
     type KitSpecItem,
@@ -29,6 +35,7 @@ import {
     weaveCooldownTick,
 } from '../packages/workers/src/combat';
 import {
+    ATTACK_QUESTS_KIT,
     ATTACK_SPECIALIST_KIT,
     countById,
     exactNameRe,
@@ -917,6 +924,82 @@ export function shouldEnableRailingProtectMelee(
     return !!pos && (pos.worldZ ?? 9999) <= RAILING_PROTECT_Z && activePrayers?.[PROTECT_MELEE_INDEX] !== true;
 }
 
+/** One quest stage number for a script that reads it from the environment (quest-lib stageFrom). */
+async function fromStage<T>(env: 'TREE_FROM' | 'ARENA_FROM', stage: number, run: () => Promise<T>): Promise<T> {
+    const before = process.env[env];
+    process.env[env] = String(stage);
+    try {
+        return await run();
+    } finally {
+        if (before === undefined) delete process.env[env];
+        else process.env[env] = before;
+    }
+}
+
+/** 99 Attack (998,458 XP) without the Fight Arena reward (304,375 XP). */
+const ATTACK_BEFORE_ARENA_REWARD = 694_083;
+
+const QUEST_RUN_JUNK = new Set([1601, 2357, 299, 297, 298, 292, 293, 294, 295, 296, 229, 954]);
+
+/**
+ * VARIANT=quests: Attack 99 from three quest rewards (934,375 XP) and the blows of their fights, with one supplier and no
+ * tank. Tree Gnome Village starts beside Golrie's cellar, so the Waterfall trip into the maze serves both quests. Its
+ * warlord waits until the Waterfall reward (Attack 83) lets the account wield the whip.
+ */
+function questRun(s: Session, cap: () => number, stop: StopFn, milestone: (step: string) => void) {
+    const xpNow = () => `attack=${skillInfo(s, 'Attack').baseLevel} xp=${skillInfo(s, 'Attack').experience}`;
+    const quest = { session: s, stop, burst: true, food: [385] };
+    // The quests pray through the prayer guard, and with it the planner lets the account cross the battlefield. The
+    // Waterfall part prays by itself, so the guard keeps its hands off until then.
+    let held = holdSessionPrayer(s.sdk);
+    const guarded = async (run: () => Promise<unknown>): Promise<void> => {
+        await setProtectMelee(s, false, stop);
+        held.release();
+        try {
+            await run();
+        } finally {
+            held = holdSessionPrayer(s.sdk);
+        }
+        await setProtectMelee(s, false, stop);
+    };
+    return {
+        kit: ATTACK_QUESTS_KIT,
+        afterGolrie: async () => {
+            milestone('golrie');
+            await walkGolrieToBolren(s, stop);
+            await topUpPrayer(s, 20, stop);
+            await guarded(() => runQuestTree({ ...quest, cap: cap(), until: 7 }));
+            milestone('tree_orb');
+        },
+        afterWaterfall: async (detail: string) => {
+            const junk = s.sdk.getInventory().filter(i => QUEST_RUN_JUNK.has(i.id));
+            for (const i of junk) void s.direct({ type: 'dropItem', slot: i.slot, reason: 'SDK' });
+            await setProtectMelee(s, false, stop);
+            await rubRingOfDueling(s, /castle wars/i, CASTLE_WARS_LAND, stop);
+            await equipItemById(s, WHIP_MELEE_WEAPON_ID, stop, 'Abyssal whip');
+            await topUpPrayer(s, 26, stop);
+            await guarded(() => fromStage('TREE_FROM', 7, () => runQuestTree({ ...quest, cap: cap() })));
+            milestone(`tree_gnome_village ${xpNow()}`);
+            await exitMazeAndClearArenaGear(s, stop);
+            await topUpPrayer(s, 32, stop);
+            await guarded(() => runQuestArena({ session: s, cap: cap(), stop, burst: true, attackXp: ATTACK_BEFORE_ARENA_REWARD }));
+            // The reward comes a tick after the last page.
+            await waitUntil(s, () => skillInfo(s, 'Attack').baseLevel >= 99 || stop(), { timeoutTicks: 6 });
+            milestone(`fight_arena ${xpNow()}`);
+            const attack = skillInfo(s, 'Attack');
+            if (attack.baseLevel < 99) throw Error(`Attack ended at ${attack.baseLevel}, xp=${attack.experience} ${detail}`);
+            return `${xpNow()} ${detail}`;
+        },
+    };
+}
+
+/** The first quest walk loads the world graph and the talk pages (0.7 s). Before the login that costs no tick. */
+async function warmQuestWalks(): Promise<void> {
+    const [world, { sweepPlan }] = await Promise.all([getWorld(), import('../packages/workers/src/quest/sweep-travel'), warmStaticBotTables()]);
+    warmLastPages();
+    await sweepPlan(world, { x: 2542, z: 3169, level: 0 }, { x: 2504, z: 3192, level: 0 }, { skills: {}, varps: {}, items: [] }, 10_000).catch(() => null);
+}
+
 async function main(): Promise<void> {
     const bot = process.argv[2] ?? '';
     const capArg = process.argv.slice(3).find(a => /^\d+$/.test(a));
@@ -933,15 +1016,18 @@ async function main(): Promise<void> {
         process.env.VARIANT === 'pvp' ||
         process.env.ATTACK_MODE === 'pvp' ||
         tankNames.length > 0;
+    const quests = process.env.VARIANT === 'quests';
 
     const root = resolve(import.meta.dir, '..');
-    if (pvpMode) {
-        if (tankNames.length === 0) throw Error('Attack PvP mode requires TANKS or PRACTICE_TANKS');
+    if (pvpMode || quests) {
+        if (tankNames.length === 0 && !quests) throw Error('Attack PvP mode requires TANKS or PRACTICE_TANKS');
+        if (quests) process.env.PRAYER_GUARD = '1';
         configureSpecialistGuardEnv();
         const retired = new WeakSet<Session>();
         let ended = false;
         let stopRequested = false;
         try {
+            if (quests) await warmQuestWalks();
             await awaitHolderBeforeLogin({ root, bot, supplierName, stop: () => existsSync(join(root, '.practice', `stop-${bot}`)) });
         } catch (e) {
             await finish([], false, String(e));
@@ -981,8 +1067,15 @@ async function main(): Promise<void> {
                 t0,
                 stop,
                 onRetireSession: sess => retired.add(sess),
+                ...(quests ? {
+                    weaponId: WHIP_MELEE_WEAPON_ID,
+                    swingMode: 'normal' as const,
+                    place: 'duel' as const,
+                    boards: ['attack'] as const,
+                    ...questRun(s, () => Math.max(200, CAP - (s.tick() - t0)), stop, step => console.log(`MILESTONE ${step} tick=${s.tick() - t0}`)),
+                } : {}),
             });
-            await finish([res.session], true, res.message);
+            await finish([res.session], true, `${res.message}${quests ? ` ticks=${s.tick() - t0}` : ''}`);
         } catch (e) {
             if (!retired.has(s)) {
                 await finish([s], false, String(e));
