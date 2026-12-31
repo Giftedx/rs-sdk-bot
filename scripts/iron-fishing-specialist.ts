@@ -32,6 +32,9 @@ const ID = {
 } as const;
 const RUNES = [556, 558, 555, 557, 559] as const;
 const TAR = { x: 3164, z: 3187 };
+const ROAD_LOGS = { x: 3089, z: 3266 };
+/** From the swamp to the road logs, clear of the jail guards and the dark wizards of Draynor, who attack a new account. */
+const NORTH_ROAD = [{ x: 3150, z: 3240, tol: 3 }, { x: 3140, z: 3263, tol: 2 }, { x: 3128, z: 3264, tol: 3 }, { x: 3104, z: 3262, tol: 2 }, { x: ROAD_LOGS.x, z: ROAD_LOGS.z, tol: 1 }];
 const BETTY = { x: 3013, z: 3258 }, GERRANT = { x: 3013, z: 3225 }, WYDIN = { x: 3014, z: 3207 };
 const KNIFE_SPAWN = { x: 2903, z: 3148 };
 /** Five coin spawns, 18 coins, south of the Brimhaven dock (maps/m43_49.jm2). */
@@ -49,10 +52,10 @@ export function featherCost(count: number, stock: number, base = 1_500): number 
     for (let i = 0; i < count; i++) sum += Math.floor(2 * Math.max(100, 1000 + 10 * Math.max(-1000, Math.min(5000, base - (stock - i)))) / 1000);
     return sum;
 }
-/** What the guild shop pays for `count` raw fish of one kind (70% of the value, 1% less for each one sold). */
-export function saleValue(count: number, value: number): number {
+/** What the guild shop pays for `count` raw fish of one kind (70% of the value, 1% less for each one on the shelf). */
+export function saleValue(count: number, value: number, shelf = 0): number {
     let sum = 0;
-    for (let i = 0; i < count; i++) sum += Math.floor(value * (700 - 10 * i) / 1000);
+    for (let i = 0; i < count; i++) sum += Math.floor(value * Math.max(100, 700 - 10 * (shelf + i)) / 1000);
     return sum;
 }
 /** The feathers that `coins` buy. */
@@ -132,7 +135,7 @@ export async function runIronFishing(s: Session, stop: () => boolean, cap: numbe
     await dropAll(new Set([ID.axe, ID.tinderbox, ID.bread, ID.net, ...RUNES]));
     mark('start');
     await go(LUMBRIDGE_WEST_TREES, 'trees');
-    await chop(s, BURN_LOGS + KNIFE_LOGS);
+    await chop(s, BURN_LOGS);
     mark('chopped');
     const refused = new Set<string>();
     const fireAt = (x: number, z: number) => (s.sdk.getState()?.nearbyLocs ?? []).find(l => /^fire$/i.test(l.name) && l.x === x && l.z === z);
@@ -158,6 +161,12 @@ export async function runIronFishing(s: Session, stop: () => boolean, cap: numbe
     mark('tar');
 
     // 2. Port Sarim.
+    await via(NORTH_ROAD);
+    for (let n = 0; n < KNIFE_LOGS; n++) await take(ID.logs, ROAD_LOGS, false);
+    // Another player can hold the two logs: one tree of Draynor then gives the log of the knife.
+    if (held(ID.logs) < 2) await chop(s, 2);
+    mark('road logs');
+    await via([{ x: 3060, z: 3265, tol: 3 }]);
     await go(BETTY, 'Betty');
     await openShopNpc(s, /^betty$/i, 'Betty');
     await sell(RUNES);
@@ -205,7 +214,6 @@ export async function runIronFishing(s: Session, stop: () => boolean, cap: numbe
     await go(KNIFE_SPAWN, 'knife');
     await take(ID.knife, KNIFE_SPAWN);
     mark('knife');
-    await via([{ x: 2850, z: 3175, tol: 5 }, { x: 2800, z: 3200, tol: 5 }]);
     if (held(ID.coins) < DRAYNOR_ENTRY.fare) {
         for (const at of BRIMHAVEN_COINS) {
             if (held(ID.coins) >= DRAYNOR_ENTRY.fare) break;
@@ -214,7 +222,7 @@ export async function runIronFishing(s: Session, stop: () => boolean, cap: numbe
         }
         mark('coin spawns');
     }
-    await via([{ x: 2774, z: 3228, tol: 3 }]);
+    await go({ x: 2774, z: 3228 }, 'Brimhaven dock');
     await ship(/^customs officer$/i, [/journey on this ship/i, /search away/i, /^ok\.?$/i], DRAYNOR_ENTRY.ardougneDeck, 'Ardougne');
     await via([{ x: 2716, z: 3302, tol: 2 }]);
     mark('Caroline');
@@ -230,17 +238,16 @@ export async function runIronFishing(s: Session, stop: () => boolean, cap: numbe
     const driver = createFishingDriver(s, stop);
     const fish = [ID.rawSwordfish, ID.rawTuna];
     const left = () => cap - (s.tick() - t0);
+    const shelves = { feathers: 1_500, swordfish: 0, tuna: 0 };
     for (let trip = 1; feathersShort(xp(), held(ID.feather)) > 0; trip++) {
         if (trip > 8) throw Error('eight loads of fish did not pay the feathers');
         await go(DOCK, 'guild dock');
-        // A load ends when it pays the feathers that are short, or when the pack is full.
-        const paid = () => held(ID.coins) + saleValue(held(ID.rawSwordfish), 200) + saleValue(held(ID.rawTuna), 100)
-            >= featherCost(feathersShort(xp(), held(ID.feather)), trip === 1 ? 1_500 : 1_350);
-        while (inv().length < 28 && !paid()) {
-            const short = featherCost(feathersShort(xp(), held(ID.feather)), trip === 1 ? 1_500 : 1_350) - held(ID.coins)
-                - saleValue(held(ID.rawSwordfish), 200) - saleValue(held(ID.rawTuna), 100);
+        // A load ends when it pays the feathers that are short, or when the pack is full. The shelves count as the last visit left them.
+        const short = () => featherCost(feathersShort(xp(), held(ID.feather)), shelves.feathers) - held(ID.coins)
+            - saleValue(held(ID.rawSwordfish), 200, shelves.swordfish) - saleValue(held(ID.rawTuna), 100, shelves.tuna);
+        while (inv().length < 28 && short() > 0) {
             await runStagedFishing(driver, {
-                method: 'harpoon', amount: Math.max(1, Math.min(Math.floor(short / 140), 28 - inv().length)), cap: Math.max(50, left()),
+                method: 'harpoon', amount: Math.max(1, Math.min(Math.floor(short() / 140), 28 - inv().length)), cap: Math.max(50, left()),
                 maxAttempts: 1500, progressTicks: 200, xpRate: 25, knife: { make1: SKILL_MULTI3_MAKE1_A },
             });
         }
@@ -258,19 +265,31 @@ export async function runIronFishing(s: Session, stop: () => boolean, cap: numbe
             await Promise.all(clicks.map(amount => s.direct({ type: 'shopBuy', slot: row.slot, amount, reason: 'SDK' })));
             await waitUntil(s, () => held(ID.feather) > had, { timeoutTicks: 3 });
         }
+        shelves.feathers = shelf(ID.feather)?.count ?? shelves.feathers;
+        shelves.swordfish = shelf(ID.rawSwordfish)?.count ?? 0;
+        shelves.tuna = shelf(ID.rawTuna)?.count ?? 0;
         await s.direct({ type: 'closeShop', reason: 'SDK' });
         mark(`feathers ${held(ID.feather)}`);
     }
 
-    // 5. The river.
-    await dropAll(new Set([ID.coins, ID.knife, ID.logs, ID.rod, ID.feather]));
+    // 5. The river. When the feathers end short of 99, the harpoon does the rest in the guild.
+    await dropAll(new Set([ID.coins, ID.knife, ID.logs, ID.rod, ID.feather, ID.harpoon]));
     await go(RIVER, 'river');
     mark('river');
-    await runStagedFishing(driver, {
-        method: 'fly', amount: 3000, untilLevel: 99, cap: Math.max(200, left()), maxAttempts: 2500, progressTicks: 420, xpRate: 25,
+    const last = (method: 'fly' | 'harpoon') => runStagedFishing(driver, {
+        method, amount: 3000, untilLevel: 99, cap: Math.max(200, left()), maxAttempts: 2500, progressTicks: 420, xpRate: 25,
         knife: { make1: SKILL_MULTI3_MAKE1_A, drop: true },
     });
+    try {
+        await last('fly');
+    } catch (error) {
+        if (!/bait exhausted/.test(String(error))) throw error;
+        mark('no feathers');
+        await go(DOCK, 'guild dock');
+        await last('harpoon');
+    }
     mark('99');
+    console.log(`IRON_FISH_LOGS ${held(ID.logs)}`);
     return `level=${level('Fishing')} xp=${xp()} ticks=${s.tick() - t0} feathersLeft=${held(ID.feather)}`;
 }
 
