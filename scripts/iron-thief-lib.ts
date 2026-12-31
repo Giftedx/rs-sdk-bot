@@ -13,7 +13,7 @@ import { SLEEP_TICKS, inDen, npcTile, type Den, type Tile } from './thieving-kno
 
 const CURTAIN_SHUT = 1528, CURTAIN_OPEN = 1529;
 const LURE_PAGES = 3;
-const BLOW_DAMAGE = 4;
+const BLOW_DAMAGE = 4, TOWN_KEBABS = 6;
 /** The npc attacks 10 ticks after a failed blow, and the logout takes 3 of them. */
 const ANGER_TICKS = 9;
 const TRACE = process.argv.includes('THIEF_TRACE=1');
@@ -126,6 +126,33 @@ export async function buyKebabs(s: Session, count: number, check: () => void): P
     }
 }
 
+/** The reserve in Pollnivneach: kebabs of Ali, three coins each, for a thief whose meals are gone. About 10 ticks a kebab. */
+export async function buyTownKebabs(s: Session, den: Den, count: number, check: () => void): Promise<void> {
+    const have = () => s.sdk.getInventory().filter(i => i.id === KEBAB).length;
+    const seller = { x: 3352, z: 2973 };
+    console.log(`THIEF_MEALS ${JSON.stringify({ want: count, tick: s.tick() })}`);
+    for (let i = 0; i < 40 + 14 * count && have() < count; i++) {
+        check();
+        const p = s.sdk.getState()!.player!, here = { x: p.worldX, z: p.worldZ };
+        const dialog = s.sdk.getDialog() as { isOpen: boolean; isWaiting?: boolean; options?: { index: number; text: string }[] } | undefined;
+        if (dialog?.isOpen) {
+            const option = dialog.options?.find(o => /^(yes, thanks|i want a kebab)/i.test(o.text));
+            if (!dialog.isWaiting) void s.direct({ type: 'clickDialogOption', optionIndex: option?.index ?? 0, reason: 'SDK' });
+        } else if (inDen(den, here)) {
+            const c = s.sdk.getState()!.nearbyLocs.find(l => l.x === den.curtain.x && l.z === den.curtain.z && l.id === CURTAIN_SHUT);
+            const op = c?.optionsWithIndex.find(o => /open/i.test(o.text));
+            if (c && op) { if (i % 3 === 0) void s.direct({ type: 'interactLoc', x: c.x, z: c.z, locId: c.id, optionIndex: op.opIndex, reason: 'SDK' }); }
+            else void s.direct({ type: 'walkTo', x: den.approach[0]!.x, z: den.approach[0]!.z, running: true, reason: 'SDK' });
+        } else {
+            const ali = people(s, /^ali the kebab seller$/i)[0];
+            if (ali && ali.distance <= 8) { if (i % 4 === 0) click(s, ali, /^talk-to$/i); }
+            else if (i % 2 === 0) void s.direct({ type: 'walkTo', ...seller, running: true, reason: 'SDK' });
+        }
+        await waitTicks(s, 1);
+    }
+    if (s.sdk.getDialog()?.isOpen) await s.direct({ type: 'closeModal', reason: 'SDK' });
+}
+
 /** Picks the pockets of people who are awake until `done`. A failed pick costs `damage` hitpoints and a relog. */
 export async function pickAwake(owner: ThiefOwner, name: RegExp, damage: number, done: () => boolean, stats: ThiefStats): Promise<void> {
     let s = owner.session(), log = new Messages(s), table = new Table(s), sent = -99, target = -1, wait = 0;
@@ -195,6 +222,16 @@ export async function knockOutAlone(owner: ThiefOwner, den: Den, done: () => boo
         return false;
     };
 
+    /** Out of the house with a follower, tile by tile: he stops at a wall that stands between him and the leader. */
+    const wayOut = [den.within, ...[...den.approach].reverse(), den.away];
+    const leadOut = (guest: Npc): void => {
+        if (!lured(guest)) return;
+        const spot = wayOut[Math.min(stop, wayOut.length - 1)]!;
+        if (far(me(), spot) > 0) { walk(spot); return; }
+        if (far(npcTile(guest), me()) <= 1) { stopSince = s.tick(); walk(wayOut[Math.min(++stop, wayOut.length - 1)]!); }
+        else if (s.tick() - stopSince > 10) { following = undefined; stop = 0; stopSince = s.tick(); }
+    };
+
     while (!done()) {
         owner.check();
         const t = s.tick(), here = me(), gang = people(s, den.npc);
@@ -207,7 +244,10 @@ export async function knockOutAlone(owner: ThiefOwner, den: Den, done: () => boo
             else if (/^you pick the/i.test(m)) stats.picks++;
         }
         if (relog) { note('relog'); s = await owner.relog(away); reset(); continue; }
-        if (!table.keep(BLOW_DAMAGE)) throw Error('no meal left for the next failed blow');
+        if (!table.keep(BLOW_DAMAGE)) {
+            await buyTownKebabs(s, den, TOWN_KEBABS, () => owner.check());
+            if (!table.keep(BLOW_DAMAGE)) throw Error('no meal left for the next failed blow');
+        }
         const inside = gang.filter(n => inDen(den, npcTile(n)));
         // A click on the curtain is on its way: another walk would take it back.
         const pulling = t - pulled < 3 && !!pulledTo && isOpen(pulledTo.t) !== pulledTo.open;
@@ -226,12 +266,19 @@ export async function knockOutAlone(owner: ThiefOwner, den: Den, done: () => boo
                 }
                 if (isOpen() && pull(den.curtain, 'shut')) break step;
                 if (den.inner && isOpen(den.inner) && phase > SLEEP_TICKS + 2 && pull(den.inner, 'shut')) break step;
+                // The server sends a player off the tile of the npc first, and that takes some ticks.
+                if (phase > SLEEP_TICKS && far(here, npcTile(mine)) === 0) {
+                    const free = [[0, 1], [0, -1], [1, 0], [-1, 0]].map(([x, z]) => ({ x: here.x + x!, z: here.z + z! })).find(n => inDen(den, n) && !den.furniture.some(o => far(o, n) === 0));
+                    if (free) { walk(free); break step; }
+                }
                 if (phase === SLEEP_TICKS - 1 || t - struckAt >= 2) { struckAt = t; click(s, mine, /^knock-out$/i); }
                 break step;
             }
             stats.busy++;
             if (inside.length === 1) {
                 // One waits in the house already: in, and the curtain shut behind.
+                const guest = following === inside[0]!.index ? undefined : gang.find(n => n.index === following);
+                if (guest && far(npcTile(guest), den.curtain) < 3) { leadOut(guest); break step; }
                 if (following !== undefined && following !== inside[0]!.index) { note('leaves a follower'); s = await owner.relog(); reset(); continue; }
                 if (!isOpen()) { if (far(here, den.curtain) > 2) walk(den.approach[1]!); else pull(den.curtain, 'open'); }
                 else walk(den.within);
@@ -241,7 +288,7 @@ export async function knockOutAlone(owner: ThiefOwner, den: Den, done: () => boo
                 // Two of them see each other. One follows out, and the relog in the street leaves him there.
                 const guest = inside.find(n => n.index === following) ?? inside[0]!;
                 if (!isOpen()) { if (far(here, den.curtain) > 2 && !inDen(den, here)) walk(den.approach[1]!); else pull(den.curtain, 'open'); break step; }
-                if (lured(guest)) walk(den.away);
+                leadOut(guest);
                 break step;
             }
             // Nobody inside: lead one in from the street, corner by corner.

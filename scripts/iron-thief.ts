@@ -6,7 +6,7 @@
 import { existsSync } from 'node:fs';
 import type { Session } from '../packages/core/src/inprocess';
 import { closeWithin, finish, logoutSession, OBJ_COINS, openBot, skipTutorialFast } from './gathering-specialist-lib';
-import { BREAD, buyKebabs, KEBAB, knockOutAlone, mealsLeft, passTollGate, pickAwake, SHRIMPS, thiefStats, walkCorners, type ThiefOwner } from './iron-thief-lib';
+import { BREAD, buyKebabs, KEBAB, knockOutAlone, mealsLeft, passTollGate, pickAwake, SHRIMPS, Table, thiefStats, walkCorners, type ThiefOwner } from './iron-thief-lib';
 import { hpFloorOf } from '../packages/core/src/hp-floor';
 import { LIVE_TICK_MS } from '../packages/core/src/websocket-proxy';
 import { waitUntil } from '../packages/core/src/ticks';
@@ -22,7 +22,7 @@ const LEVEL_WARRIORS = 25, LEVEL_BANDITS = 45, LEVEL_THUGS = 65;
 const RELOG_TICKS = 6;
 const TO_GATE = [[3222, 3219], [3235, 3225], [3254, 3226], [3267, 3227]] as const, TO_KARIM = [[3274, 3227], [3277, 3205], [3275, 3190], [3274, 3183]] as const, TO_PALACE = [[3276, 3181], [3291, 3180], [3293, 3174]] as const;
 /** About 20 picks of a warrior fail on the way to level 45, 2 hitpoints each, and a kebab gives 4 or 5. The desert takes some more. */
-const KEBABS = 20;
+const KEBABS = 24;
 /** A warrior whose pocket was missed can hit once more before the logout. */
 const WARRIOR_DAMAGE = 4;
 
@@ -83,6 +83,14 @@ if (import.meta.main) {
             } finally { relogging = false; }
         },
     };
+    /** An idle account ends after 900 ticks without a change, so this one drops an item now and then. */
+    const keepClock = async (c: Session) => {
+        while (!over) {
+            await waitUntil(c, () => over, { timeoutTicks: 400 });
+            const item = c.sdk.getInventory()[0];
+            if (!over && item) await c.direct({ type: 'dropItem', slot: item.slot, reason: 'SDK' });
+        }
+    };
     const wear = async (id: number) => {
         for (let i = 0; i < 6; i++) {
             const item = main.sdk.getInventory().find(x => x.id === id);
@@ -96,7 +104,7 @@ if (import.meta.main) {
     let ok = false, detail = '', stageTicks = 0, stageXp = 0;
     const stats = { men: thiefStats(), warriors: thiefStats(), bandits: thiefStats(), thugs: thiefStats() };
     try {
-        if (clockName) { clock = await openBot(clockName); void waitUntil(clock, () => over, { timeoutTicks: 4 * cap }).catch(() => {}); }
+        if (clockName) { clock = await openBot(clockName); void keepClock(clock).catch(() => {}); }
         main = await openMain();
         sessStart = main.tick();
         if (from === 'start') {
@@ -116,7 +124,10 @@ if (import.meta.main) {
             await passTollGate(main, check);
             await walkCorners(main, TO_KARIM, 2, stopped);
             await buyKebabs(main, KEBABS, check);
+            const table = new Table(main), offTable = main.onTick(() => table.keep(6));
             await walkCorners(main, TO_PALACE, 2, stopped);
+            await waitUntil(main, () => (main.sdk.getState()?.player?.hp ?? 0) > 6 || !mealsLeft(main), { timeoutTicks: 9 });
+            offTable();
             phase('palace');
             planned = true;
             await pickAwake(owner, /^al-kharid warrior$/i, WARRIOR_DAMAGE, () => level() >= LEVEL_BANDITS && coins() >= FEUD_COINS, stats.warriors);
