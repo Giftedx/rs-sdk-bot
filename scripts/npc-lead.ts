@@ -68,3 +68,19 @@ export function leadStep(npc: Tile, leader: Tile, goal: (npc: Tile, leader: Tile
     }
     return undefined;
 }
+
+/** The steps of a walker from each tile within `radius` to `goal`. */
+export function stepsFrom(goal: Tile, can: CanStep, radius: number): (t: Tile) => number {
+    const steps = new Map([[key(goal), 0]]), queue = [goal];
+    for (let i = 0; i < queue.length; i++) {
+        const c = queue[i]!, n = steps.get(key(c))! + 1;
+        for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
+            const t = { x: c.x + dx, z: c.z + dz };
+            // The step goes from `t` to `c`.
+            if (!dx && !dz || Math.max(Math.abs(t.x - goal.x), Math.abs(t.z - goal.z)) > radius || steps.has(key(t)) || !can(t, -dx, -dz)) continue;
+            steps.set(key(t), n);
+            queue.push(t);
+        }
+    }
+    return t => steps.get(key(t)) ?? Infinity;
+}

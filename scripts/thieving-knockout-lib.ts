@@ -9,7 +9,7 @@ import type { Session } from '../packages/core/src/bot';
 import { plannedWait } from '../packages/core/src/session-stand';
 import { waitTicks, waitUntil } from '../packages/core/src/ticks';
 import { initPathfinding } from '../vendor/rs-sdk/sdk/pathfinding';
-import { leadStep, stepMap } from './npc-lead';
+import { leadStep, stepMap, stepsFrom } from './npc-lead';
 
 export const SLEEP_TICKS = 5;
 /** A failed blow costs two delays of one tick, and then ~npc_retaliate(8) wakes a sleeper. */
@@ -148,6 +148,8 @@ const CURTAIN_TICKS = 200;
 const LEAD_TICKS = 10;
 /** The curtain opens this many ticks before the end of a sleep: the next blow then comes while the second thug is still in the street. */
 const ENTRY_LEAD = 3;
+/** The leader of a thug who is caught on a fence brings him on within this many ticks, or takes another one. */
+const GUIDE_TICKS = 30;
 /** The page count of a talk that ends with a thug who follows. A refusal has two pages. */
 const LURE_PAGES = 3;
 
@@ -170,6 +172,10 @@ export class KnockoutCrew {
     private leaving = false;
     /** Helpers who stand in the street while their place is in the house. The curtain stays open for them. */
     private readonly outsiders = new Set<number>();
+    /** The steps of a thug to the curtain. */
+    private toCurtain: (t: Tile) => number = () => Infinity;
+    /** Thugs who cannot be led here, and the tick until then. */
+    private readonly caught = new Map<number, number>();
     /** The tick in which the curtain was last seen going shut. */
     private shutAt: number | undefined;
     private closed = false;
@@ -184,7 +190,8 @@ export class KnockoutCrew {
     constructor(readonly den: Den, readonly helpers: readonly Session[]) {}
 
     start(): void {
-        if (this.den.narrow) initPathfinding();
+        initPathfinding();
+        this.toCurtain = stepsFrom(this.den.approach[0]!, stepMap(undefined), 30);
         this.helpers.forEach((s, i) => {
             const step = this.helper(s, i);
             let failed = false;
@@ -240,7 +247,7 @@ export class KnockoutCrew {
     private helper(s: Session, i: number): () => void {
         const { den, sleep } = this, evictor = this.helpers.length - 1;
         let lastMessage = -1, struck: number | undefined, following: number | undefined, lureAt = -99, pages = 0, lostAt = -1, moved = -99;
-        let stop = 0, waited = 0, ledAt = -99, ate = -99, stunned = -99, followed = -99, shown = '';
+        let stuck = 0, stop = 0, waited = 0, ledAt = -99, ate = -99, stunned = -99, followed = -99, shown = '';
         const st = () => s.sdk.getState() as any;
         const thugsSeen = (): Npc[] => (st()?.nearbyNpcs ?? []).filter((n: Npc) => den.npc.test(n.name));
         const me = (): Tile => ({ x: st().player.worldX, z: st().player.worldZ });
@@ -297,7 +304,7 @@ export class KnockoutCrew {
             const seen = thugsSeen(), other = this.thugs[1 - slot];
             let mine = seen.find(n => n.index === this.thugs[slot] && !inBack(npcTile(n)));
             if (!mine) {
-                mine = seen.filter(n => n.index !== other && n.index !== this.evict && n.reachable !== false && !inBack(npcTile(n)) && this.pairs(n, seen.find(x => x.index === other)) && far(npcTile(n), den.curtain) <= den.reach)
+                mine = seen.filter(n => n.index !== other && n.index !== this.evict && this.now(s) >= (this.caught.get(n.index) ?? 0) && n.reachable !== false && !inBack(npcTile(n)) && this.pairs(n, seen.find(x => x.index === other)) && far(npcTile(n), den.curtain) <= den.reach)
                     .sort((a, b) => far(npcTile(a), me()) - far(npcTile(b), me()))[0];
                 this.leading[slot] = false;
                 if (!mine) { walk(den.approach[0]!); return; }
@@ -314,10 +321,19 @@ export class KnockoutCrew {
             if (this.leaving) { if (!isShut()) walk(den.away); return; }
             if (!lured(mine)) { this.leading[slot] = false; stop = 0; return; }
             if (!this.leading[slot]) {
-                const spot = den.approach[stop]!;
+                const spot = den.approach[stop]!, from = npcTile(mine);
+                // He catches on a fence of the street: the leader comes back and finds the tiles that bring him nearer step by step.
+                if (stuck > 0 && this.toCurtain(from) > 2) {
+                    const others = (st().nearbyNpcs as Npc[]).filter(n => n.index !== mine!.index).map(npcTile), left = this.toCurtain(from);
+                    const to = leadStep(from, me(), n => this.toCurtain(n) <= Math.max(1, left - 2), stepMap(undefined, others), stepMap(undefined), 5)?.to ?? from;
+                    if (--stuck === 0) { this.caught.set(mine.index, this.now(s) + 100); this.thugs[slot] = undefined; following = undefined; say(`${mine.index} stays caught`); }
+                    if (far(me(), to) > 0) { moved = s.tick(); void s.direct({ type: 'walkTo', x: to.x, z: to.z, running: true, reason: 'SDK' }); }
+                    return;
+                }
+                stuck = 0;
                 if (far(me(), spot) > 0) { walk(spot); return; }
                 if (far(npcTile(mine), me()) > 1) {
-                    if (++waited > 5) { waited = 0; stop = stop === 0 ? 1 : 0; }
+                    if (++waited > 5) { waited = 0; stuck = GUIDE_TICKS; say(`${mine.index} is caught at ${npcTile(mine).x},${npcTile(mine).z}`); }
                     return;
                 }
                 waited = 0;
@@ -443,15 +459,21 @@ export class KnockoutCrew {
                 const state = s.sdk.getState() as any, meal = (state?.inventory ?? []).find((x: any) => x?.id === SHARK);
                 if ((state?.player?.hp ?? 99) < EAT_UNDER && meal) void s.direct({ type: 'useInventoryItem', slot: meal.slot, optionIndex: 1, reason: 'SDK' });
             });
-            const gone = { x: this.den.away.x, z: this.den.away.z + (this.den.away.z > this.den.curtain.z ? 14 : -14) };
-            for (let i = 0; i < 14; i++) {
-                const p = s.sdk.getState()?.player;
-                if (!p || far({ x: p.worldX, z: p.worldZ }, gone) <= 2) break;
-                if (i % 3 === 0) void s.direct({ type: 'walkTo', x: gone.x, z: gone.z, running: true, reason: 'SDK' });
+            const { den } = this, gone = { x: den.away.x, z: den.away.z + (den.away.z > den.curtain.z ? 14 : -14) };
+            const tile = (x: Session) => { const p = x.sdk.getState()?.player; return p && at(p.worldX, p.worldZ); };
+            for (let i = 0; i < 30; i++) {
+                const me = tile(s);
+                if (!me || far(me, gone) <= 2) break;
+                const shut = s.sdk.getState()!.nearbyLocs.find(l => l.x === den.curtain.x && l.z === den.curtain.z && l.id === CURTAIN_SHUT);
+                if (shut && inDen(den, me)) {
+                    // One of those within opens the curtain, because a second click shuts it again.
+                    const first = this.helpers.find(x => { const p = tile(x); return !!p && inDen(den, p); });
+                    const open = shut.optionsWithIndex.find(o => /open/i.test(o.text));
+                    if (s === first && open) void s.direct({ type: 'interactLoc', x: shut.x, z: shut.z, locId: shut.id, optionIndex: open.opIndex, reason: 'SDK' });
+                } else if (i % 2 === 0) void s.direct({ type: 'walkTo', x: gone.x, z: gone.z, running: true, reason: 'SDK' });
                 await waitUntil(s, () => false, { timeoutTicks: 1 });
             }
-            stopEating();
-            await leave(s);
+            try { await leave(s); } finally { stopEating(); }
         }));
     }
 

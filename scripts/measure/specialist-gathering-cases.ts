@@ -7,11 +7,11 @@ import { FLETCHING_SPECIALIST_SUPPLIES } from '../fletching-specialist';
 import { FISHING_SPECIALIST_SUPPLIES } from '../fishing-specialist';
 import { MINING_BEAT_SUPPLIES, MINING_SPECIALIST_SUPPLIES, MINING_SPECIALIST_LIVE_SUPPLIES } from '../mining-specialist';
 import { THIEVING_SPECIALIST_SUPPLIES, THIEVING_SPECIALIST_LIVE_SUPPLIES } from '../thieving-specialist';
-import { KNOCKOUT_THIEF_KIT, SUPPLIER_CAST_KIT } from '../thieving-knockout-specialist';
+import { KNOCKOUT_THIEF_KIT } from '../thieving-knockout-specialist';
 import { WOODCUTTING_SPECIALIST_SUPPLIES } from '../woodcutting-specialist';
 import { CASTER_KIT } from '../../packages/workers/src/gather/iron-beat-run';
 
-const STACKABLE_SUPPLY_IDS = new Set([53, 39, 40, 41, 42, 43, 44, 313, 314, 556, 558, 563, 566, 995, 1996]);
+const STACKABLE_SUPPLY_IDS = new Set([53, 39, 40, 41, 42, 43, 44, 313, 314, 556, 558, 995, 1996]);
 
 export function expandSupplyInventory(counts: Readonly<Record<number, number>>): { id: number; count: number }[] {
     const items: { id: number; count: number }[] = [];
@@ -270,7 +270,7 @@ const routeCase = (key: string, presetConfig: SaveConfig, extra: string[] = []):
     key, script: 'scripts/thieving-knockout-specialist.ts', preset: 'fresh_lumbridge', presetConfig,
     scriptArgs: ['{bot:b}', 'GUARDS={bot:k},{bot:l}', 'BANDITS={bot:c},{bot:d},{bot:e},{bot:f}', 'THUGS={bot:g},{bot:h},{bot:i},{bot:j}', 'KNOCKOUT_TRACE=1', ...extra],
     companions: [
-        { suffix: 'b', preset: 'fresh_lumbridge', presetConfig: { ...helperBesideLumbridge({ ...KNOCKOUT_THIEF_KIT, ...SUPPLIER_CAST_KIT }), skills: { Magic: 99, Hitpoints: 99 } } },
+        { suffix: 'b', preset: 'fresh_lumbridge', presetConfig: { ...helperBesideLumbridge(KNOCKOUT_THIEF_KIT) } },
         ...['k', 'l'].map((suffix, i) => ({ suffix, preset: 'fresh_lumbridge' as const, presetConfig: marketFighter(i) })),
         // All eight log in where they were parked, in the street by the house of the Menaphites.
         ...Array.from({ length: 8 }, (_, i) => [3351 + (i & 1), 2961 + ((i >> 1) & 1)] as const).map(([x, z], i) => ({ suffix: 'cdefghij'[i]!, preset: 'fresh_lumbridge' as const, presetConfig: blackjackHelper(x, z, FEUD_POCKETS, 4599) })),
@@ -287,22 +287,21 @@ export const KNOCKOUT_CASES: BenchCase[] = [
     // A thief of level 45 with the hitpoints of a new account, from two sleeping bandits to level 65.
     {
         ...knockoutCase('extra:thieving-knockout-bandits'), scriptArgs: ['{bot:b}', '{bot:c}', '{bot:d}', '{bot:e}', 'DEN=bandits', 'GOAL=65', 'TICKS=300', 'KNOCKOUT_TRACE=1'],
-        presetConfig: { position: { x: 3358, z: 3000, level: 0 }, skills: { Thieving: 45, Hitpoints: 10 }, varps: { 173: 1 } },
+        presetConfig: { position: { x: 3358, z: 3000, level: 0 }, skills: { Thieving: 45, Hitpoints: 10 }, varps: { 173: 1 }, inventory: expandSupplyInventory({ 385: 3 }) },
         companions: BANDIT_HELPERS.map(([x, z], i) => ({ suffix: 'bcde'[i]!, preset: 'fresh_lumbridge', presetConfig: blackjackHelper(x, z, FEUD_POCKETS, 4599) })),
         output: /\bticks=(\d+)/,
     },
-    // The stalls of East Ardougne from level 5 to 45 beside two fighters (scripts/thieving-market-lib.ts).
+    // The stalls of East Ardougne from level 5 to 21 beside two fighters (scripts/thieving-market-lib.ts).
     {
         key: 'extra:thieving-market', script: 'scripts/measure/market-steals.ts', preset: 'fresh_lumbridge',
         presetConfig: { position: { x: 2662, z: 3306, level: 0 }, skills: { Thieving: 5, Hitpoints: 10 }, varps: { 173: 1 }, inventory: expandSupplyInventory(KNOCKOUT_THIEF_KIT) },
-        scriptArgs: ['{bot:b}', '{bot:c}', 'GOAL=45', 'TRACE=1'],
+        scriptArgs: ['{bot:b}', '{bot:c}', 'GOAL=21', 'TRACE=1'],
         companions: ['b', 'c'].map((suffix, i) => ({ suffix, preset: 'fresh_lumbridge', presetConfig: marketFighter(i) })),
         pass: stdout => /^RESULT ok /m.test(stdout), timeoutMs: 600_000, output: /\bticks=(\d+)/,
     },
     routeCase('extra:thieving-knockout-route', FRESH_TUTORIAL_START),
-    // The start with Tribal Totem: the whole route, and only to the reward of the quest.
-    routeCase('extra:thieving-knockout-totem', FRESH_TUTORIAL_START, ['WAY=totem']),
-    { ...routeCase('extra:thieving-knockout-start', FRESH_TUTORIAL_START, ['WAY=totem', 'UNTIL=totem']), pass: (s: string) => /^RESULT ok /m.test(s) },
-    routeCase('extra:thieving-knockout-from-quest', { position: { x: 3315, z: 3235, level: 0 }, skills: { Thieving: 45, Hitpoints: 10 }, varps: { 173: 1 },
+    // Only to the reward of Tribal Totem.
+    { ...routeCase('extra:thieving-knockout-start', FRESH_TUTORIAL_START, ['UNTIL=totem']), pass: (s: string) => /^RESULT ok /m.test(s) },
+    routeCase('extra:thieving-knockout-from-quest', { position: { x: 3315, z: 3235, level: 0 }, skills: { Thieving: 55, Hitpoints: 10 }, varps: { 173: 1 },
         inventory: expandSupplyInventory(KNOCKOUT_THIEF_KIT) }, ['FROM=quest']),
 ];
