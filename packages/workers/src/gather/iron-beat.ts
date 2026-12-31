@@ -21,12 +21,13 @@ export const CAST_TICKS = 5;
 /** A monster can attack 8 ticks after the last cast (npc_combat.rs2). A guard cast after 6 ticks holds it off also when it comes one tick late. */
 export const LOCK_TICKS = 7, GUARD_TICKS = 6;
 const KNIFE_TICKS = 3, HIT_TICKS = 2;
-interface Line { readonly t: number; readonly at: Spot; readonly back: readonly number[]; readonly cast: number; readonly first?: NextRoll }
+interface Line { readonly t: number; readonly at: Spot; readonly back: readonly number[]; readonly cast: number; readonly wait: number; readonly far: readonly (number | undefined)[]; readonly first?: NextRoll }
 const id = (x: number, z: number) => `${x},${z}`;
 
 export class IronBeatPlan {
     readonly stands: readonly { readonly at: Spot; readonly rocks: readonly number[] }[];
     private readonly steps = new Map<string, Map<string, number>>();
+    private readonly fars = new Map<number, readonly (number | undefined)[]>();
 
     constructor(readonly rocks: readonly Spot[], readonly respawn: number, private readonly blocked: ReadonlySet<string> = new Set()) {
         const stands = new Map<string, { at: Spot; rocks: number[] }>();
@@ -64,45 +65,65 @@ export class IronBeatPlan {
         return dist;
     }
 
+    /** The steps from a tile to each stand, in the order of `stands`. */
+    private farFrom(at: Spot): readonly (number | undefined)[] {
+        const key = at.x * 65_536 + at.z, old = this.fars.get(key);
+        if (old) return old;
+        const steps = this.stepsFrom(at), far = this.stands.map(s => steps.get(id(s.at.x, s.at.z)));
+        this.fars.set(key, far);
+        return far;
+    }
+
     /**
      * The next roll after a roll (or an idle tick) at `last`. `back[i]` is the first tick on which rock i shows its ore again, or
      * -Infinity when it shows it now. A click goes out on a tick that shows the ore and rolls one tick later. Without `clock` only the
      * knife sets the rolls. The search keeps the `width` best lines over `depth` rolls.
      */
     next(last: number, at: Spot, back: readonly number[], clock?: CastClock, depth = 14, width = 100): NextRoll | undefined {
-        const lead = clock?.lead ?? 1;
-        let lines: Line[] = [{ t: last, at, back, cast: clock?.last ?? 0 }];
+        const lead = clock?.lead ?? 1, begin = clock?.last ?? 0;
+        // One number for the state of a line: a live tick does not wait for this search, and text keys take most of its time.
+        const base = Math.max(this.respawn, ...back.map(b => b - last)) + 2, many = this.stands.length;
+        let lines: Line[] = [{ t: last, at, back, cast: begin, wait: 0, far: this.farFrom(at) }];
         for (let k = 0; k < depth; k++) {
-            const found = new Map<string, Line>();
-            const put = (from: Line, stand: Spot, rock: number, roll: number, hit: boolean, casts: number | undefined) => {
-                const back = from.back.map((b, i) => (i === rock ? roll + this.respawn : b)), cast = casts ?? from.cast;
+            const found = new Map<number, Line>();
+            const put = (from: Line, stand: number, rock: number, roll: number, hit: boolean, casts: number | undefined) => {
+                const cast = casts ?? from.cast;
+                let key = roll - cast + 64, wait = 0;
+                for (let i = 0; i < back.length; i++) {
+                    const left = i === rock ? this.respawn : Math.max(0, from.back[i]! - roll);
+                    key = key * base + left;
+                    wait += left;
+                }
+                key = key * many + stand;
+                const old = found.get(key);
+                if (old && roll >= old.t) return;
+                const s = this.stands[stand]!, next = from.back.slice();
+                next[rock] = roll + this.respawn;
                 const first = from.first ? (from.first.cast === undefined && casts !== undefined ? { ...from.first, cast: casts } : from.first)
-                    : { stand, rock, roll, hit, ...(casts === undefined ? {} : { cast: casts }) };
-                const key = `${stand.x},${stand.z}|${roll - cast}|${back.map(b => Math.max(0, b - roll)).join()}`, old = found.get(key);
-                if (!old || roll < old.t) found.set(key, { t: roll, at: stand, back, cast, first });
+                    : { stand: s.at, rock, roll, hit, ...(casts === undefined ? {} : { cast: casts }) };
+                found.set(key, { t: roll, at: s.at, back: next, cast, wait, far: this.farFrom(s.at), first });
             };
             for (const line of lines) {
-                const steps = this.stepsFrom(line.at), t = line.t;
-                for (const stand of this.stands) {
-                    const far = steps.get(id(stand.at.x, stand.at.z));
+                const t = line.t;
+                for (let n = 0; n < many; n++) {
+                    const far = line.far[n];
                     if (far === undefined) continue;
-                    for (const i of stand.rocks) {
+                    for (const i of this.stands[n]!.rocks) {
                         const ready = Math.max(t + 1 + Math.ceil(far / 2), line.back[i]! + 1), set = t + HIT_TICKS - lead;
                         if (clock && far === 0 && ready <= t + HIT_TICKS && set - line.cast >= CAST_TICKS && (k > 0 || clock.now !== false))
-                            put(line, stand.at, i, t + HIT_TICKS, true, set);
+                            put(line, n, i, t + HIT_TICKS, true, set);
                         const roll = Math.max(t + KNIFE_TICKS, ready);
-                        if (!clock) { put(line, stand.at, i, roll, false, undefined); continue; }
+                        if (!clock) { put(line, n, i, roll, false, undefined); continue; }
                         // A guard cast goes out after the knife. The next cast can come on the tick `end`.
                         const start = t + KNIFE_TICKS - lead, end = roll + HIT_TICKS - lead;
-                        if (end - line.cast <= LOCK_TICKS) put(line, stand.at, i, roll, false, undefined);
+                        if (end - line.cast <= LOCK_TICKS) put(line, n, i, roll, false, undefined);
                         for (let g = Math.max(start, line.cast + CAST_TICKS); g < end && g <= Math.max(start, line.cast + GUARD_TICKS); g++)
-                            if (end - g <= LOCK_TICKS || g === end - 1) put(line, stand.at, i, roll, false, g);
+                            if (end - g <= LOCK_TICKS || g === end - 1) put(line, n, i, roll, false, g);
                     }
                 }
             }
             if (!found.size) break;
-            const wait = (l: Line) => l.back.reduce((sum, b) => sum + Math.max(0, b - l.t), 0);
-            lines = [...found.values()].map(l => [l, wait(l)] as const).sort((a, b) => a[0].t - b[0].t || a[1] - b[1]).slice(0, width).map(l => l[0]);
+            lines = [...found.values()].sort((a, b) => a.t - b.t || a.wait - b.wait).slice(0, width);
         }
         return lines[0]?.first;
     }
