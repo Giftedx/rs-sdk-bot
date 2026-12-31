@@ -8,6 +8,7 @@ import { mealIds } from '../../packages/core/src/meals';
 import { PRAYER_ALTARS } from '../../packages/core/src/altar-catalog';
 import { finish, getWorld, openBot } from '../../packages/core/src/bot';
 import { inWilderness } from '../../packages/core/src/danger';
+import { hpFloorOf } from '../../packages/core/src/hp-floor';
 import { accountServer } from '../../packages/core/src/ironman-status';
 import { censusExclude, playersIn, playersInView, SITE_CLEARED_ENV, siteBox } from '../../packages/core/src/site-census';
 import { objSpawns } from '../../packages/core/src/spawn-index';
@@ -29,6 +30,7 @@ const FOOD_PACK = Number(process.env.FOOD_PACK ?? 10);
 /** A young account fights the skeletons in the defensive style up to this level first: at Defence 1 most of their hits land. */
 const YARD_DEFENCE = Number(process.env.YARD_DEFENCE ?? 0), YARD_WEAPON = Number(process.env.YARD_WEAPON ?? 1329);
 const SKELETON = /^skeleton$/i;
+const YARD_DEATHS = process.env.YARD_DEATHS === '1';
 const VARROCK_RUNES = [{ id: 563, amount: 1 }, { id: 556, amount: 3 }, { id: 554, amount: 1 }];
 const YARD_ENTRY = { x: 3229, z: 3741, tol: 6 };
 /** The altar beside the way from the Varrock Teleport to the Wilderness, about 19 ticks more. */
@@ -161,7 +163,9 @@ export async function runBoneYard(account: string, level = 99, cap = 12_000, kee
     delete process.env[SITE_CLEARED_ENV];
     for (const until = Date.now() + FEED_START_MS; cleared && !radar.fresh() && Date.now() < until;) await Bun.sleep(200);
     const visitors = new YardVisitors(Date.now() - (cleared ? VISITOR_CLEAR_MS : 0), account);
-    const s = await openBot(account);
+    const s = await openBot(account, { plannedDeath: at => YARD_DEATHS && inWilderness(at.x, at.z) });
+    // With no food left the trip goes on: the pack holds nothing, and a death costs the walk back with full Hitpoints and energy.
+    if (YARD_DEATHS) hpFloorOf(s)?.stop();
     const start = s.tick(), targetXp = xpForLevel(level), startXp = s.sdk.getSkillXp('Prayer') ?? 0;
     const result: YardResult = { buried: 0, trips: 0, deaths: 0, stop: startXp >= targetXp ? 'target' : '' };
     // The practice world has no other players and no feed.

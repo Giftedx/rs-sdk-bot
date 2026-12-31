@@ -160,19 +160,23 @@ try {
         await q.climb('keep stairs 2', stairs(/climb-up/i, { x: 2775, z: 3403 }, 15), /climb-up/i, levelIs(2));
         const mordred = () => (q.st()?.nearbyNpcs ?? []).find((n: any) => n.id === NPC.mordred);
         if (!mordred()) await q.waitUntil(() => !!mordred(), 10);
-        for (let t = 0; t < 600 && !q.dialogOpen(); t++) {
-            await q.guard('mordred');
-            const n = mordred();
-            if (n && t % 4 === 0 && !q.engaged(n)) await q.s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: n.optionsWithIndex?.find((o: any) => /attack/i.test(o.text))?.opIndex ?? 2, reason: 'SDK' });
-            await q.waitTicks(1);
+        // A level-up box holds the account for a tick, and Morgan does not come when Mordred falls in that tick
+        // (sir_mordred.rs2 p_finduid): he heals or comes back, and the fight starts again.
+        for (let fight = 0; fight < 5 && !q.sawText(/morgan le faye vanishes/i); fight++) {
+            for (let t = 0; t < 200 && !q.dialogOpen(); t++) {
+                await q.guard('mordred');
+                const n = mordred();
+                if (n && t % 4 === 0 && !q.engaged(n)) await q.s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: n.optionsWithIndex?.find((o: any) => /attack/i.test(o.text))?.opIndex ?? 2, reason: 'SDK' });
+                await q.waitTicks(1);
+            }
+            await q.converse(
+                [/tell me how to untrap merlin/i, /ok i will go do all that/i],
+                () => q.sawText(/morgan le faye vanishes/i) && !q.dialogOpen(),
+                60,
+                true,
+                /spare my son/i.test(dlgText()) ? MERLIN_MORGAN_PLAN : undefined,
+            );
         }
-        await q.converse(
-            [/tell me how to untrap merlin/i, /ok i will go do all that/i],
-            () => q.sawText(/morgan le faye vanishes/i) && !q.dialogOpen(),
-            60,
-            true,
-            /spare my son/i.test(dlgText()) ? MERLIN_MORGAN_PLAN : undefined,
-        );
         if (!q.sawText(/morgan le faye vanishes/i)) await q.fail('morgan le faye');
         await ms(4);
     }
