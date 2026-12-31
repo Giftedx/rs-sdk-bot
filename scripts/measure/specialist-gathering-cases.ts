@@ -244,10 +244,10 @@ export const SPECIALIST_GATHERING_EXTERNAL_CASES: BenchCase[] = [
         script: 'scripts/measure/iron-fishing-rival.ts',
         preset: 'fresh_lumbridge',
         presetConfig: FRESH_TUTORIAL_START,
-        scriptArgs: ['{bot:tar}', '{bot:knife}'],
+        scriptArgs: ['{bot:t}', '{bot:k}'],
         companions: [
-            { suffix: 'tar', preset: 'fresh_lumbridge', presetConfig: { position: { x: 3164, z: 3188, level: 0 } } },
-            { suffix: 'knife', preset: 'fresh_lumbridge', presetConfig: { position: { x: 2904, z: 3150, level: 0 } } },
+            { suffix: 't', preset: 'fresh_lumbridge', presetConfig: { position: { x: 3164, z: 3188, level: 0 } } },
+            { suffix: 'k', preset: 'fresh_lumbridge', presetConfig: { position: { x: 2904, z: 3150, level: 0 } } },
         ],
         pass: stdout => specialistPass(stdout) && /IRON_FISH_RIVAL tar=[1-9]/.test(stdout) && /IRON_FISH_RIVAL knife=1/.test(stdout),
         timeoutMs: 900_000,

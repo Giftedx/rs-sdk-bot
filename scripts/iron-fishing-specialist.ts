@@ -1,5 +1,5 @@
 // Fishing 1 to 99 of a new Iron Man account that nobody helps: no trade, no helper account, no Grand Exchange.
-// 1. Eight normal logs west of Lumbridge give Firemaking 30, and a lump of swamp tar comes from the swamp on the way.
+// 1. Eight normal logs south-west of Lumbridge give Firemaking 30, and a lump of swamp tar comes from the swamp on the way.
 // 2. Port Sarim: the tutorial runes pay for the fly rod, the flour and two ships. The tar and the flour, warmed on the last
 //    fire, are the swamp paste that Sea Slug takes.
 // 3. A knife lies on the way through Karamja. Sea Slug gives 179,375 Fishing XP: level 74, which opens the Fishing Guild.
@@ -29,7 +29,7 @@ import { lightRiverFire } from '../packages/workers/src/gather/river-fire';
 import { attachIronmanShopGuard } from '../packages/workers/src/market/ironman-shop-guard';
 import { runSeaSlugQuest } from './generated/quest-seaslug';
 import { SKILL_MULTI3_MAKE1_A, skipTutorialFast, walkWaypointsSafe } from './gathering-specialist-lib';
-import { chop, LUMBRIDGE_WEST_TREES } from './route/fm-unlock';
+import { chop, LUMBRIDGE_SOUTH_TREES } from './route/fm-unlock';
 import { onStarterIsland } from './rune-starter';
 
 const ID = {
@@ -108,7 +108,16 @@ export async function runIronFishing(s: Session, stop: () => boolean, elapsed: (
     const live = () => { if (stop()) throw Error('stopped'); };
     const go = async (to: { x: number; z: number }, what: string) => {
         live();
-        const r = await goTo(s, await getWorld(), { ...to, level: 0 }, accountOf(s), { legTimeoutTicks: 150 });
+        const walk = async () => goTo(s, await getWorld(), { ...to, level: 0 }, accountOf(s), { legTimeoutTicks: 150 });
+        let r = await walk();
+        // The danger guard closes the roads of Karamja for an account that lost 2 of its 10 hitpoints. The account then rests until
+        // the guard opens the road: a hitpoint comes back each 100 ticks.
+        for (let rests = 0; !r.ok && /no route/.test(String(r.detail)) && pos().hp < 10 && rests < 9; rests++) {
+            const hp = pos().hp;
+            console.log(`WARN IRON_FISH_REST ${what}: hp ${hp}, ${r.detail}`);
+            await waitUntil(s, () => pos().hp > hp, { timeoutTicks: 110 });
+            r = await walk();
+        }
         if (!r.ok) throw Error(`${what}: ${r.detail ?? r.reason}`);
     };
     const via = (points: readonly { x: number; z: number; tol: number }[]) => walkWaypointsSafe(s, points.map(p => [p.x, p.z, p.tol] as [number, number, number]), stop);
@@ -180,8 +189,7 @@ export async function runIronFishing(s: Session, stop: () => boolean, elapsed: (
         // 1. Firemaking 30 and the tar.
         if (!held(ID.tar) && !pasteMade()) {
             if (held(ID.logs) < burnsLeft(fmXp())) {
-                await go(LUMBRIDGE_WEST_TREES, 'trees');
-                await chop(s, burnsLeft(fmXp()));
+                await chop(s, burnsLeft(fmXp()), LUMBRIDGE_SOUTH_TREES);
                 mark('chopped');
             }
             // The last log to burn lights the fire of the paste in Port Sarim.

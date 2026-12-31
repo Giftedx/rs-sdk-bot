@@ -70,7 +70,7 @@ const draynorTreeSafe = (t: { x: number; z: number }) => t.x <= 3095 || (t.x <= 
 const ROUNDS = 3;
 
 export interface ChopZone {
-    name: 'lumbridge-west' | 'draynor';
+    name: 'lumbridge-west' | 'lumbridge-south' | 'draynor';
     stand: { x: number; z: number; level: number };
     allowsTree: (t: { x: number; z: number }) => boolean;
     primaryTree: (t: { x: number; z: number }) => boolean;
@@ -79,6 +79,17 @@ export interface ChopZone {
 
 const cheb = (a: { x: number; z: number }, b: { x: number; z: number }) =>
     Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z));
+
+// Twelve normal trees between the graveyard of Lumbridge and the swamp, for a new account that goes on to the swamp. Each is 15
+// tiles or more from the goblins (3183..3197, 3244..3250), who took 6 of 10 hitpoints at LUMBRIDGE_WEST_TREES (route chain
+// 52923710648 seed 8), 11 or more from the giant spiders, and out of the reach of the bear (x 3182 and lower).
+export const LUMBRIDGE_SOUTH_TREES: ChopZone = {
+    name: 'lumbridge-south',
+    stand: { x: 3194, z: 3225, level: 0 },
+    primaryTree: t => t.x >= 3185 && t.x <= 3196 && t.z >= 3213 && t.z <= 3229,
+    allowsTree: t => t.x >= 3185 && t.x <= 3196 && t.z >= 3213 && t.z <= 3229,
+    scoreTree: t => t.distance,
+};
 
 // When starting east of Draynor (e.g. Lumbridge graveyard after The Restless Ghost), chop on the direct road west
 // instead of walking past Draynor Bank and wandering north of Draynor for 8 sparse trees.
@@ -287,12 +298,11 @@ async function prepare(s: Session, level: number, goalFor: () => number, kit: Fm
 // Chops normal logs until `want` are held. A felled tree stands as a stump a while; the next one takes over.
 // Each early log is a Woodcutting level, and the level-up dialog stops the chop, so the loop closes the dialog in the
 // tick it opens and clicks the tree again (bot.chopTree waits 30 s for a log that the open dialog stops).
-export async function chop(s: Session, want: number) {
+export async function chop(s: Session, want: number, zone = selectChopZone(s.sdk.getState()?.player)) {
     if (held(s, LOGS.normal.id) >= want) return;
     const p0 = s.sdk.getState()?.player;
-    const zone = selectChopZone(p0);
     if (!p0 || p0.level !== zone.stand.level || cheb({ x: p0.worldX, z: p0.worldZ }, zone.stand) > 10) {
-        await walk(s, zone.stand, zone.name === 'lumbridge-west' ? 'Lumbridge west trees' : 'Draynor trees');
+        await walk(s, zone.stand, zone.name === 'lumbridge-west' ? 'Lumbridge west trees' : zone.name === 'lumbridge-south' ? 'Lumbridge south trees' : 'Draynor trees');
     }
     const nextTree = () => pickChopTree(s.sdk.getState()?.nearbyLocs ?? [], zone, s.sdk.getState()?.player);
     let misses = 0;
