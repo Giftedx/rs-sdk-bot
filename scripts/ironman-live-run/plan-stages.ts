@@ -2057,7 +2057,7 @@ const RUNE_RIVER_STEP: RowStep = { text: 'scripts/route/river-trout.ts 4 20', sk
 const RUNE_GUARDS = 'scripts/aio-fighter.ts ardougne_guard BANK_PACK=1 COMBAT_FOOD=12 COMBAT_STYLE=defence';
 /** Ten tries for the talisman: 3 kills of 128 drop it, and a try ends when the food does. Cakes heal the account between two tries. */
 const RUNE_TALISMAN_STEPS: readonly RowStep[] = Array.from({ length: 10 }).flatMap((_, i, all): RowStep[] => [
-    ...(i ? [{ text: 'scripts/route/stall-cakes.ts 6 BANK_PACK=1' }] : []), { text: 'scripts/eat-to-full.ts AT=45' },
+    ...(i ? [{ text: 'scripts/route/stall-cakes.ts 6 BANK_PACK=1', tries: 1 }] : []), { text: 'scripts/eat-to-full.ts AT=45' },
     { text: `${RUNE_GUARDS} MAX_KILLS=500 "UNTIL_ITEM=body talisman"`, ...(i < all.length - 1 && { tries: 1 }) },
 ].map(s => ({ ...s, skipIfOwnedIds: [BODY_TALISMAN] })));
 /** A guard gives about 700 Hitpoints XP and 2,200 Defence XP in 28 ticks. Shilo Village stopped accounts of 49 to 53 Hitpoints. */
@@ -2446,7 +2446,9 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
         'shilo-village': spec => ({ ...spec, steps: [
             // Two of three accounts without food died in the Shilo Village fight. The baker's stall stands beside the guards, and its cakes
             // need no fire. The quest takes the fish first, and the cakes that stay heal the account for the wolf of the lamp quest.
-            { text: 'scripts/route/stall-cakes.ts 20 BANK_PACK=1', skipIfOwnedIds: [1891], skipIfOwnedMin: 20, quest: 'Shilo Village' },
+            // Other accounts share the stall, so the step ends after 1,200 ticks with what it has, and Catherby gives the missing meals.
+            { text: 'scripts/route/stall-cakes.ts 20 BANK_PACK=1', skipIfOwnedIds: [1891], skipIfOwnedMin: 20, quest: 'Shilo Village', tries: 1 },
+            { text: 'scripts/route/morytania-prep.ts meals 12', skipIfOwnedIds: [...PLAIN_FOOD, 1891], skipIfOwnedMin: 8, quest: 'Shilo Village', tries: 1 },
             { text: 'scripts/aio-logistics.ts walk-to 2461 3382 0', skipAtLevel: AGILITY_60_STEP.trains }, AGILITY_60_STEP,
             // Shilo Village fills the prayer points in Ardougne first: two boats.
             ...stepSetting(spec, ' sweep junglepotion ', 'QUEST_SPARE_COINS=60').steps] }),
