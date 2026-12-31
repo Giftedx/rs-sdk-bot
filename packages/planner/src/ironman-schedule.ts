@@ -1810,7 +1810,7 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
     } },
     // An account for the Cooking board alone: one script from the tutorial to Cooking 99 (extra:iron-cooking-full).
     'cooking-board': { rows: {
-        'cook-catherby': ({ coins: _, calibration: _calibration, strict: _strict, setupTicks: _setup, ...row }) => ({ ...row, requires: [], train: { ...row.train!, xpPerTick: { ...row.train!.xpPerTick, floor: 171, realistic: 165 } } }),
+        'cook-catherby': ({ coins: _, calibration: _calibration, strict: _strict, setupTicks: _setup, ...row }) => ({ ...row, requires: [], train: { ...row.train!, xpPerTick: { ...row.train!.xpPerTick, floor: 167, realistic: 160 } } }),
     } },
     // An account for the Smithing board alone: the two lamps of One Small Favour and its weather vane in place of the iron
     // (plan-stages.ts smith-lamps). The rate is the XP that is left after the two desert picks over the ticks of the row.
