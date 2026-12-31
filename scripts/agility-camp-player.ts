@@ -8,7 +8,9 @@ type Quest = Awaited<ReturnType<typeof openQuest>>;
 const METAL_KEY = 1839;
 
 // mercenary_captain.rs2 approach_merc_capt to merc_capt_ownbattle: every page but the last ("The guards gather around").
-const CHALLENGE: readonly PlanToken[] = ['R', 2471, 'R', 'R', 2462, 'R', 'R', 2462, 'R', 'R', 'R', 'R', 2462, 'R', 'R', 2461, 'R', 'R', 'R'];
+export const CHALLENGE: readonly PlanToken[] = ['R', 2471, 'R', 'R', 2462, 'R', 'R', 2462, 'R', 'R', 'R', 'R', 2462, 'R', 'R', 2461, 'R', 'R', 'R'];
+
+export const CHALLENGE_PATS = [/wow! a real captain/i, /love to work for a tough guy/i, /can't i do something for a strong captain/i, /sorry sir, i don't think/i, /funny captain who can't fight/i];
 
 /**
  * Talks to the captain up to the last page of the challenge, lets the helper cast its last spell and ends the talk one
@@ -26,7 +28,7 @@ export async function challengeCaptain(s: Session, q: Quest, helper: CaptainHelp
             if (n && t % 6 === 0) await q.talkTo(n);
             await waitTicks(s, 1);
         }
-        if (!lastPage()) await q.converse([/wow! a real captain/i, /love to work for a tough guy/i, /can't i do something for a strong captain/i, /sorry sir, i don't think/i, /funny captain who can't fight/i], lastPage, 40, true, CHALLENGE);
+        if (!lastPage()) await q.converse(CHALLENGE_PATS, lastPage, 40, true, CHALLENGE);
         if (!lastPage()) continue;
         await waitUntil(s, () => helper.holds(), { timeoutTicks: 30 });
         // The page stays open until the server took the spell. After that click the captain fights the player, not the helper.

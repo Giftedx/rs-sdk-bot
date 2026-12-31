@@ -797,6 +797,31 @@ describe('a launch with several holders', () => {
         expect(() => launch(short.argv)).toThrow(/holder ArrowsNext has 3599 of 3600 of item 53/);
     });
 
+    test('holders that the worker opens get no job, and their part, their spare items and their other jobs are still checked', () => {
+        const opened = () => {
+            const fx = setup();
+            const path = '.practice/hosted-rehearse/tipmyshaft.segment.json';
+            const segment = JSON.parse(readFileSync(join(tempRoot, path), 'utf8')) as { suppliers: Array<Record<string, unknown> & { save: { inventory: unknown[] } }> };
+            const [first, second] = segment.suppliers;
+            // Two headless arrows more than the rehearsal used: a spare part.
+            second!.save.inventory.push({ id: 53, count: 2 });
+            segment.suppliers = [first!, second!].map(({ save }) => ({ script: 'scripts/agility-camp-route.ts', args: [], openedBy: 'worker', save }));
+            writeJsonRel(tempRoot, path, segment);
+            return fx.argv;
+        };
+        expect(() => launch(opened())).toThrow(/holder ArrowsNext has 3600 of 3602 of item 53/);
+        const argv = opened();
+        const file = '.practice/live/status/ArrowsNext.json';
+        const status = JSON.parse(readFileSync(join(tempRoot, file), 'utf8')) as { inventory: unknown[] };
+        status.inventory.push({ id: 53, count: 2 });
+        writeJsonRel(tempRoot, file, status);
+        writeJsonRel(tempRoot, 'swarm.json', { maxBots: 17, minFreeGB: 4, jobs: [{ account: 'ArrowsNext', script: 'scripts/aio-skiller.ts', enabled: true }] });
+        expect(() => launch(argv)).toThrow(/companion ArrowsNext already has an enabled swarm\.json job/);
+        writeJsonRel(tempRoot, 'swarm.json', { maxBots: 17, minFreeGB: 4, jobs: [] });
+        launch(argv);
+        expect(swarmJobs().map((j) => [j.account, j.env.SUPPLIER])).toEqual([['tipmyshaft', 'TipsFirst,ArrowsNext']]);
+    });
+
     test('evidence that changes while the holders start turns their jobs off again', () => {
         const { argv } = setup();
         expect(() => launch(argv, () => {

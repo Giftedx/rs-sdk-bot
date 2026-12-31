@@ -1050,6 +1050,7 @@ export function runSpecialistLaunch(
         ? holderPlans({ root, account, board: board.name, holders, requirements: rehearsal.requirements, runId })
         : undefined;
     if (parts) assertHolders(root, account, parts, now);
+    const holderJobs = parts?.flatMap((p) => p.job ?? []) ?? [];
 
     const staging = buildStagingManifest(
         root,
@@ -1088,7 +1089,8 @@ export function runSpecialistLaunch(
             account,
             board: board.name,
             holder: parsed.holder,
-            holderJobs: parts?.map((p) => p.job),
+            holderJobs,
+            opened: parts?.filter((p) => !p.job).map((p) => p.name),
             tanks: parsed.tanks,
             requirements: rehearsal.requirements,
             env: rehearsal.env,
@@ -1109,17 +1111,17 @@ export function runSpecialistLaunch(
             now,
         );
         const run: LaunchRun = { root, account, rehearsal, runId };
-        if (parsed.launch && parts) {
+        if (parsed.launch && holderJobs.length > 0) {
             // The gate must pass before a holder starts. The ticket is written when all are ready, so its login window starts then.
             evaluate();
-            startHolders(run, parts.map((p) => p.job), now, opts.sleep ?? Bun.sleepSync);
+            startHolders(run, holderJobs, now, opts.sleep ?? Bun.sleepSync);
             now = opts.now ?? Date.now();
         }
         let token: ReturnType<typeof evaluate>;
         try {
             token = evaluate();
         } catch (error) {
-            if (parsed.launch && parts) stopHolders(root, parts.map((p) => p.job));
+            if (parsed.launch && holderJobs.length > 0) stopHolders(root, holderJobs);
             throw error;
         }
         const fullToken = {

@@ -34,7 +34,7 @@ describe('camp helpers', () => {
     test('the names of the helpers come from the bench, a rehearsal or a launch', () => {
         expect(crewNames(['AGI_CREW=a,b,c,g'], { PRACTICE_SUPPLIER: 'x' })).toEqual(['a', 'b', 'c', 'g']);
         expect(crewNames([], { PRACTICE_SUPPLIER: 'a,b,c,g', PRACTICE_TANKS: 'a,b,c,g' })).toEqual(['a', 'b', 'c', 'g']);
-        expect(crewNames([], { SUPPLIER: 'a', TANKS: 'b,c,g' })).toEqual(['a', 'b', 'c', 'g']);
+        expect(crewNames([], { SUPPLIER: 'a,b,c,g' })).toEqual(['a', 'b', 'c', 'g']);
         expect(crewNames([], {})).toEqual([]);
     });
     test('each trade fits the pack', () => {

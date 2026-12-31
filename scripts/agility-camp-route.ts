@@ -46,6 +46,10 @@ export const CAMP_TRADE_2: readonly SupplyEntry[] = [
 export const CAMP_TRADE_3: readonly SupplyEntry[] = [
     entry(3032, 'Agility potion(4)', 6), entry(1897, 'Chocolate cake', 3), entry(2434, 'Prayer potion(4)', 1), entry(3016, 'Super energy(4)', 2),
 ];
+/** What supplier A holds for the first trade: the trade and the glory for its own way to Edgeville. */
+const SUPPLIER_A_PACK: readonly SupplyEntry[] = CAMP_TRADE_1.map(e => e.id === 1712 ? { ...e, count: 2 } : e);
+/** The banks near the first post of supplier A (Draynor) and the post of supplier B (Falador, west). */
+export const SUPPLIER_A_BANK = { x: 3093, z: 3243 }, SUPPLIER_B_BANK = { x: 2946, z: 3368 };
 /** Nine tries more for 1 account of 70 that spoils the nine bars of the second trade. The captain helper brings them to the tent. */
 export const SPARE_BARS: readonly SupplyEntry[] = [entry(ID.bar, 'Bronze bar', 9)];
 export const LUMBRIDGE_POST = { x: 3222, z: 3219 }, ANVIL_POST = { x: 2920, z: 3573 }, EDGEVILLE_POST = { x: 3087, z: 3495 };
@@ -81,9 +85,17 @@ export class CampCrew {
     /** Opens every helper and waits until both targets are wounded. The clock of the new account does not run yet. */
     async start(timeoutTicks = 1200): Promise<void> {
         [this.a, this.b] = await Promise.all([openHelper(this.names.supplierA), openHelper(this.names.supplierB), this.captain.start(), this.guards.start()]) as [Session, Session, void, void];
+        await Promise.all([this.outfit(this.a, SUPPLIER_A_PACK, SUPPLIER_A_BANK, LUMBRIDGE_POST), this.outfit(this.b, CAMP_TRADE_2, SUPPLIER_B_BANK, ANVIL_POST)]);
         if (!await waitUntil(this.a, () => this.captain.holds() && this.guards.wounded(), { timeoutTicks })) {
             throw Error(`camp helpers not ready: captain hp=${this.captain.hp} guards ${this.guards.state()} ${this.captain.lastError()?.message ?? ''} ${this.guards.lastError()?.message ?? ''}`);
         }
+    }
+
+    /** A launch proves the kit in the bank of the supplier. A supplier that already holds its kit only walks to its post. */
+    private async outfit(s: Session, kit: readonly SupplyEntry[], bank: Tile, post: Tile): Promise<void> {
+        const held = (id: number) => (s.sdk.getState()?.inventory ?? []).filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+        if (!kit.every(k => held(k.id) >= k.count)) await this.tools.restockAtBank(s, bank, kit);
+        await this.tools.walkNear(s, post, 0, 500);
     }
 
     sendToEdgeville(): void {

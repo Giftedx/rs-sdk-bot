@@ -11,7 +11,7 @@ import {
     STACKABLE_IDS,
     type SupplyEntry,
 } from '../agility-specialist';
-import { ANVIL_POST, CAMP_TRADE_1, CAMP_TRADE_2, CAMP_TRADE_3, LUMBRIDGE_POST, SPARE_BARS } from '../agility-camp-route';
+import { CAMP_TRADE_1, CAMP_TRADE_2, CAMP_TRADE_3, SPARE_BARS, SUPPLIER_A_BANK, SUPPLIER_B_BANK } from '../agility-camp-route';
 
 const ok = (s: string) => /^RESULT ok\b/m.test(s) && /\bagility=1->99\b/.test(s) && s.includes('LOGOUT logged-out');
 
@@ -58,8 +58,6 @@ const TOURIST_COMPANION = {
     },
 };
 
-// Helpers of the mining camp (scripts/agility-camp-helpers.ts): all have the skills of an old account. The captain helper
-// and the one inside the camp have The Tourist Trap complete (varp 197 = 30).
 const CAMP_PLAYER: SaveConfig = {
     position: { x: 3267, z: 3036, level: 0 },
     skills: { Prayer: 43 },
@@ -67,28 +65,40 @@ const CAMP_PLAYER: SaveConfig = {
     equipment: [{ id: ITEMS.desertShirt, count: 1, slot: 4 }, { id: ITEMS.desertRobe, count: 1, slot: 7 }, { id: ITEMS.desertBoots, count: 1, slot: 10 }],
     inventory: expandInventory([{ id: ITEMS.waterskin4, name: 'Waterskin(4)', count: 4 }, { id: ITEMS.shark, name: 'Shark', count: 6 }]),
 };
-const campHelper = (suffix: string, x: number, z: number, spare: readonly SupplyEntry[] = []) => ({
+const METAL_KEY = 1839;
+/**
+ * A mage at quest stage 4 (the captain is dead) or 5 (in the camp). Before the quest is complete, a guard in the camp
+ * arrests a player with a weapon or armour (quest_desertrescue.rs2:147), so the helpers bring fire runes and no staff.
+ */
+const campHelper = (suffix: string, x: number, z: number, stage: number, spare: readonly SupplyEntry[] = []) => ({
     suffix,
     preset: 'fresh_lumbridge',
     presetConfig: {
         position: { x, z, level: 0 },
-        skills: { Hitpoints: 99, Defence: 99, Prayer: 43, Magic: 99 },
-        varps: { 281: 1000, 197: 30 },
+        skills: { Hitpoints: 99, Defence: 99, Magic: 99 },
+        varps: { 281: 1000, 197: stage },
         inventory: [
-            { id: ITEMS.fireStaff, count: 1 }, { id: ITEMS.airRune, count: 3000 }, { id: 558, count: 1000 }, { id: 565, count: 500 },
+            { id: METAL_KEY, count: 1 }, { id: 554, count: 3500 }, { id: ITEMS.airRune, count: 3000 }, { id: 558, count: 1000 }, { id: 565, count: 500 },
             ...Array.from({ length: 8 }, () => ({ id: ITEMS.waterskin4, count: 1 })),
-            ...expandInventory(spare), ...Array.from({ length: spare.length ? 7 : 12 }, () => ({ id: ITEMS.shark, count: 1 })),
+            ...expandInventory(spare), ...Array.from({ length: spare.length ? 6 : 11 }, () => ({ id: ITEMS.shark, count: 1 })),
         ],
     },
 });
 
 /** The helpers of the camp route in the order of AGI_CREW: supplier A, supplier B, the captain helper and the guard helper. */
 export const CREW_SAVES: readonly [SaveConfig, SaveConfig, SaveConfig, SaveConfig] = [
-    { position: { ...LUMBRIDGE_POST, level: 0 }, inventory: [...expandInventory(CAMP_TRADE_1), { id: ITEMS.glory4, count: 1 }], bank: CAMP_TRADE_3.map(e => ({ id: e.id, count: e.count + 2 })) },
-    { position: { ...ANVIL_POST, level: 0 }, inventory: expandInventory(CAMP_TRADE_2) },
-    campHelper('c', 3268, 3034, SPARE_BARS).presetConfig,
-    campHelper('g', 3295, 3024).presetConfig,
+    // The bank of supplier A holds the first and the third trade and the glory for its own way.
+    { position: { ...SUPPLIER_A_BANK, level: 0 }, bank: [...CAMP_TRADE_1, ...CAMP_TRADE_3].reduce<{ id: number; count: number }[]>((rows, e) => {
+        const row = rows.find(r => r.id === e.id);
+        if (row) row.count += e.count; else rows.push({ id: e.id, count: e.count + (e.id === ITEMS.glory4 ? 1 : 0) });
+        return rows;
+    }, []) },
+    { position: { ...SUPPLIER_B_BANK, level: 0 }, bank: CAMP_TRADE_2.map(e => ({ id: e.id, count: e.count })) },
+    campHelper('c', 3268, 3034, 4, SPARE_BARS).presetConfig,
+    campHelper('g', 3295, 3024, 5).presetConfig,
 ];
+
+const NEW_HELPER = campHelper('p', 3268, 3040, 1).presetConfig;
 
 const LAPS_START: SaveConfig = {
     position: { x: 2998, z: 3933, level: 0 },
@@ -269,8 +279,18 @@ export const AGILITY_PART_CASES: BenchCase[] = [
         preset: 'fresh_lumbridge',
         presetConfig: CAMP_PLAYER,
         scriptArgs: ['{bot:c}', '{bot:g}'],
-        companions: [campHelper('c', 3268, 3034), campHelper('g', 3295, 3024)],
+        companions: [campHelper('c', 3268, 3034, 4), campHelper('g', 3295, 3024, 5)],
         pass: (out: string) => /^RESULT ok keyTicks=/m.test(out),
         timeoutMs: 600_000,
+    },
+    {
+        // An account at quest stage 1 outside the camp becomes the helper inside: it kills the captain, takes the key and goes to its post.
+        key: 'extra:agility-specialist-helper-stage',
+        script: 'scripts/agility-camp-stage.ts',
+        preset: 'fresh_lumbridge',
+        presetConfig: { ...NEW_HELPER, inventory: NEW_HELPER.inventory.filter(i => i.id !== METAL_KEY) },
+        scriptArgs: ['--inside'],
+        pass: (out: string) => /^RESULT ok camp helper ready at=3295,3024\b/m.test(out),
+        timeoutMs: 400_000,
     },
 ];

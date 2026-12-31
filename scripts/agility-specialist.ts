@@ -2221,9 +2221,9 @@ async function agilityBurstTradeHost(
 /** The steps that scripts/agility-camp-route.ts takes from this file; it cannot import a script that still runs. */
 export const AGILITY_TOOLS: CampTools = { agilityBurstTradeHost, ensureRunOn, openQuest, restockAtBank, rubGlory, walkNear };
 
-/** The helpers of the camp route: from AGI_CREW, from a rehearsal, or from a launch with a holder and three more accounts. */
+/** The helpers of the camp route: from AGI_CREW, from a rehearsal, or from a launch with four holders. */
 export function crewNames(argv: readonly string[], env: Readonly<Record<string, string | undefined>> = process.env): string[] {
-    const list = argv.find(a => a.startsWith('AGI_CREW='))?.slice(9) || env.AGI_CREW || env.PRACTICE_SUPPLIER || `${env.SUPPLIER ?? ''},${env.TANKS ?? ''}`;
+    const list = argv.find(a => a.startsWith('AGI_CREW='))?.slice(9) || env.AGI_CREW || env.PRACTICE_SUPPLIER || env.SUPPLIER || '';
     return list.split(',').map(v => v.trim()).filter(Boolean);
 }
 

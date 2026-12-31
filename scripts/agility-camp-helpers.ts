@@ -1,8 +1,9 @@
 // Helper accounts at the desert mining camp of The Tourist Trap, for the Agility specialist.
-//   CaptainHelper: an account with the quest complete. It holds the Mercenary Captain at a few hitpoints, and its last
+//   CaptainHelper: an account at quest stage 4 or more (it killed the captain once). It holds the Mercenary Captain at a few hitpoints, and its last
 //     spell flies when the player ends the challenge, so the captain dies while he fights the player and the player gets
 //     the metal key (mercenary_captain.rs2 ai_queue3).
-//   MercenaryKiller: an account with the quest complete (the camp guards leave it alone) and a metal key, inside the camp.
+//   MercenaryKiller: an account at quest stage 5 or more, inside the camp with a metal key. Before the quest is complete it
+//     must wear no weapon and no armour (quest_desertrescue.rs2:147). scripts/agility-camp-stage.ts prepares both accounts.
 //     It kills two of the mercenaries who jail a player that fails at the slave's lock (mining_slave.rs2:116).
 import { openBot, settle } from '../packages/core/src/bot';
 import type { Session } from '../packages/core/src/inprocess';
@@ -140,7 +141,7 @@ const npcAt = (s: Session, re: RegExp, near: { x: number; z: number }, r: number
     s.sdk.getNearbyNpcs().filter(n => re.test(n.name) && cheb({ x: n.tileX ?? n.x, z: n.tileZ ?? n.z }, near) <= r)
         .sort((a, b) => cheb({ x: a.tileX ?? a.x, z: a.tileZ ?? a.z }, near) - cheb({ x: b.tileX ?? b.x, z: b.tileZ ?? b.z }, near))[0];
 
-export const CAPTAIN_SPAWN = { x: 3270, z: 3029 };
+export const CAPTAIN_SPAWN = { x: 3270, z: 3029 }, CAPTAIN_POST = { x: 3269, z: 3032 };
 
 export class CaptainHelper extends CampHelper {
     private readonly target = new TargetHp();
@@ -148,7 +149,7 @@ export class CaptainHelper extends CampHelper {
     private fireAt: number | null = null;
     private left = false;
 
-    constructor(name: string) { super(name, { x: 3269, z: 3032 }); }
+    constructor(name: string) { super(name, CAPTAIN_POST); }
 
     /** The captain stands next to the helper with 2 hitpoints or fewer, and the helper can cast. */
     holds(): boolean {
