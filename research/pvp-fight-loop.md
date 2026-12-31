@@ -3440,9 +3440,10 @@ auto-retaliates with a dragon dagger (p). Times are ticks from the first tick to
     | Ahrim's robes, Saradomin Strike with Charge | 11, -14.2 | 1, -31.1 | 30, +20.9 | 41, +37.5 |
 
     The duel mode reads the rival's worn armour before each duel and brings the answer (`packages/workers/src/pvp/duel-book.ts`). In the arena, with the bank, the boosts and
-    the change of gear between duels, it won 32 of 32 duels against the four kinds of armour, 53 to 66 ticks (median) from one duel to the next.
-    Conditions: maxed accounts, bench `^extra:spar-duelopt-build-`, seeds 21 to 28, both sides on `scripts/pk-champion.json` with `mainStyle`; `^extra:duel-book-`, seeds 7 and 8;
-    `extra:duel-10` cuts the rival's connection in the tenth duel. Evidence: hosted runs 53037286986, 53037300847, 53037250985, 53036845449. Gap: every rival is this fight loop; no fight against another bot or a person.
+    the change of gear between duels, it won 165 of 172 duels: robes 44 of 44, dragonhide 40 of 40, plate 42 of 44, Verac's set 39 of 44 (one run of four lost three). The median from one duel to the next is 53 to 69 ticks.
+    Verac's set with the longbow special loses to Ice Barrage too, 0 of 48 fights.
+    Conditions: maxed accounts, bench `^extra:spar-duelopt-build-`, seeds 21 to 28, both sides on `scripts/pk-champion.json` with `mainStyle`; `^extra:duel-book-`, seeds 7 to 16;
+    `extra:duel-10` cuts the rival's connection in the tenth duel. Evidence: hosted runs 53037286986, 53037300847, 53038503923, 53037250985, 53038220144, 53038793398, 53036845449. Gap: every rival is this fight loop; no fight against another bot or a person.
 109. **A weapon shown for one tick beat the overhead of this loop at every hit, and `mainStyle` answers it.** Claim: a melee build that shows the bow for the one tick before
     each hit (`fakieLast`) met Protect from Melee at 3% of its hits, because the loop followed the shown weapon and the predictions. With `mainStyle: 10, mainShare: 0.6` the loop prays against
     the weapon that the rival held in six of the last ten ticks. Net damage for each 100 ticks, without and with it: melee only -43.5 and -20.3, a mage -63.8 and -22.7, bow only +27.7 and +30.3, a rival that
