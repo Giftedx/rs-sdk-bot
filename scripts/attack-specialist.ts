@@ -8,6 +8,7 @@ import type { Session } from '../packages/core/src/inprocess';
 import { isLocalServer } from '../packages/core/src/localserver';
 import { componentId } from '../packages/core/src/logout';
 import { simBotsDir } from '../packages/core/src/practice-paths';
+import { holdSessionPrayer } from '../packages/core/src/prayer-guard';
 import { questFlags } from '../packages/core/src/quest-status';
 import { waitTicks, waitUntil } from '../packages/core/src/ticks';
 import { applyKnownDoorBlocks, sessionWalker, walkPath } from '../packages/core/src/walk';
@@ -944,14 +945,26 @@ const QUEST_RUN_JUNK = new Set([1601, 2357, 299, 297, 298, 292, 293, 294, 295, 2
 function questRun(s: Session, cap: () => number, stop: StopFn, milestone: (step: string) => void) {
     const xpNow = () => `attack=${skillInfo(s, 'Attack').baseLevel} xp=${skillInfo(s, 'Attack').experience}`;
     const quest = { session: s, stop, burst: true, food: [385] };
+    // The quests pray through the prayer guard, and with it the planner lets the account cross the battlefield. The
+    // Waterfall part prays by itself, so the guard keeps its hands off until then.
+    let held = holdSessionPrayer(s.sdk);
+    const guarded = async (run: () => Promise<unknown>): Promise<void> => {
+        await setProtectMelee(s, false, stop);
+        held.release();
+        try {
+            await run();
+        } finally {
+            held = holdSessionPrayer(s.sdk);
+        }
+        await setProtectMelee(s, false, stop);
+    };
     return {
         kit: ATTACK_QUESTS_KIT,
         afterGolrie: async () => {
             milestone('golrie');
             await walkGolrieToBolren(s, stop);
             await topUpPrayer(s, 20, stop);
-            await runQuestTree({ ...quest, cap: cap(), until: 7 });
-            await setProtectMelee(s, false, stop);
+            await guarded(() => runQuestTree({ ...quest, cap: cap(), until: 7 }));
             milestone('tree_orb');
         },
         afterWaterfall: async (detail: string) => {
@@ -961,12 +974,11 @@ function questRun(s: Session, cap: () => number, stop: StopFn, milestone: (step:
             await rubRingOfDueling(s, /castle wars/i, CASTLE_WARS_LAND, stop);
             await equipItemById(s, WHIP_MELEE_WEAPON_ID, stop, 'Abyssal whip');
             await topUpPrayer(s, 26, stop);
-            await fromStage('TREE_FROM', 7, () => runQuestTree({ ...quest, cap: cap() }));
+            await guarded(() => fromStage('TREE_FROM', 7, () => runQuestTree({ ...quest, cap: cap() })));
             milestone(`tree_gnome_village ${xpNow()}`);
             await exitMazeAndClearArenaGear(s, stop);
-            await setProtectMelee(s, false, stop);
             await topUpPrayer(s, 32, stop);
-            await runQuestArena({ session: s, cap: cap(), stop, burst: true });
+            await guarded(() => runQuestArena({ session: s, cap: cap(), stop, burst: true }));
             milestone(`fight_arena ${xpNow()}`);
             const attack = skillInfo(s, 'Attack');
             if (attack.baseLevel < 99) throw Error(`Attack ended at ${attack.baseLevel}, xp=${attack.experience} ${detail}`);
@@ -996,6 +1008,7 @@ async function main(): Promise<void> {
     const root = resolve(import.meta.dir, '..');
     if (pvpMode || quests) {
         if (tankNames.length === 0 && !quests) throw Error('Attack PvP mode requires TANKS or PRACTICE_TANKS');
+        if (quests) process.env.PRAYER_GUARD = '1';
         configureSpecialistGuardEnv();
         const retired = new WeakSet<Session>();
         let ended = false;
