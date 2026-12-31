@@ -198,7 +198,7 @@ describe('the cuts of an account order', () => {
         const order = loadIronmanAccountOrder('NextSafe')!, on = loadIronmanAccountCuts('NextSafe'), own = on.filter(cut => cut !== 'quest-herbs');
         const reserves = (row: string, cuts: string[]) => (planRowSpec(row, order, cuts) as { steps: RowStep[] }).steps.map(s => parseStep(s.text).env.HERB_RESERVE);
         const all = '249:3,251:1,255:1,257:2';
-        expect(reserves('heroes-quest', on).filter(Boolean)).toEqual([all, all]);
+        expect(reserves('heroes-quest', on).filter(Boolean)).toEqual([]);
         expect(reserves('qp-frem-ikov-misc', on).filter(Boolean)).toEqual([all]);
         expect(reserves('ranged-dragons', on).filter(Boolean)).toEqual([all]);
         expect(reserves('pray-finish', on).filter(Boolean)).toEqual(['249:2,251:1,255:1']);

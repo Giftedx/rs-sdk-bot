@@ -291,8 +291,9 @@ export function laterQuestHerbs(row: string, order: readonly string[], cuts: rea
     for (const q of HERB_QUESTS) if (texts.some(t => q.step.test(t))) for (const [id, n] of Object.entries(q.herbs)) need[Number(id)] = (need[Number(id)] ?? 0) + n;
     return Object.entries(need).map(([id, n]) => `${id}:${n}`).join(',');
 }
-/** The hunts for another drop whose kills also drop herbs: the druids of Heroes' Quest, the hobgoblins of Temple of Ikov and the blue dragons. */
-const HERB_HUNTS = /^scripts\/(route\/hero-prep\.ts|aio-quester\.ts hero|route\/frem-ikov-misc-prep\.ts ikov|route\/ranged-dragons\.ts)(?= |$)/;
+/** The hunts for another drop whose kills also drop herbs: the hobgoblins of Temple of Ikov and the blue dragons. The druids of Heroes' Quest showed no gain
+ *  in 72 pairs (31 ticks more, standard error 50). */
+const HERB_HUNTS = /^scripts\/(route\/frem-ikov-misc-prep\.ts ikov|route\/ranged-dragons\.ts)(?= |$)/;
 // Alchemy can use the last platebody. Keep all four pieces of the curse kit in addition to the quest reserve.
 const IRON_KIT_BARS = QUEST_IRON_BARS + 2 + 3 + 3 + 5;
 /** The tips that arrows-own puts on its own headless arrows: seven live runs used 40 to 87. Lowe sells the other arrows. */
