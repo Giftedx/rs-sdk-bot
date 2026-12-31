@@ -21,9 +21,10 @@ const HERBS: Array<[string, number, { x: number; z: number }, number, number]> =
 ];
 
 // JP_LOW_COMBAT=1: the quiet walk for an account that the jungle can kill. The way to the snake weed keeps clear of the
-// tribesmen (poison for 11, spawns 2771,3014 and 2773,3017 in maps/m43_47.jm2) and comes to the vine from the south. The
+// tribesmen (poison for 11, spawns 2771,3014 and 2773,3017 in maps/m43_47.jm2) and comes to the vine from the south, round
+// the west side of the village (the houses and fences close the middle). The
 // sito foil lies 7 tiles from a third one, and the purse comes from the wall that no jogre reaches.
-const SNAKE_WEED_WAY = [{ x: 2798, z: 3055 }, { x: 2797, z: 3036 }, { x: 2782, z: 3021 }, { x: 2779, z: 3009 }, { x: 2767, z: 3004 }, { x: 2761, z: 3010 }];
+const SNAKE_WEED_WAY = [{ x: 2772, z: 3060 }, { x: 2789, z: 3042 }, { x: 2782, z: 3021 }, { x: 2779, z: 3009 }, { x: 2767, z: 3004 }, { x: 2761, z: 3010 }];
 const SITO_WAY = [{ x: 2786, z: 3067 }];
 const CAVE_IN = { x: 2831, z: 9521 };
 const LOW_COMBAT = process.env.JP_LOW_COMBAT === '1';
