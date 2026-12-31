@@ -2,8 +2,8 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join, relative, resolve } from 'node:path';
-import { SPECIALIST_BOARDS } from '../../packages/core/src/specialist-boards';
-import { ATTACK_QUESTS_ENV, DUEL_DEFENCE_ENV, SLAYER_RUN_ENV, SLAYER_PLAN_TICKS, DUEL_MELEE_ENV, DUEL_MELEE_WHIP_ENV, DUEL_RANGED_ENV, MAGIC_ARENA_ENV, MAGIC_BANK_ENV, MINING_BEAT_ENV } from '../../packages/planner/src/specialists';
+import { CRAFTING_EDGE_KITS, craftingStones, SPECIALIST_BOARDS } from '../../packages/core/src/specialist-boards';
+import { ATTACK_QUESTS_ENV, DUEL_DEFENCE_ENV, SLAYER_RUN_ENV, SLAYER_PLAN_TICKS, DUEL_MELEE_ENV, DUEL_MELEE_WHIP_ENV, DUEL_RANGED_ENV, MAGIC_ARENA_ENV, MAGIC_BANK_ENV, MINING_BEAT_ENV, OAK_BEAT_ENV } from '../../packages/planner/src/specialists';
 import { checkSpecialistSegment, type RehearsalReport, type Segment, type SupplierSpec } from '../../packages/practice/src/rehearse';
 import type { SaveConfig } from '../../packages/practice/src/presets';
 import { playerSavePath } from '../../packages/practice/src/save-library';
@@ -24,7 +24,7 @@ export const READY_SPECIALIST_ACCOUNTS = [
     'StickyFinger',
     'TipMyShaft',
     'Saltysausage',
-    'Lightmylog',
+    'HaggisFlame',
     'Morningwood',
     'Lochnessrod',
     'Shaftshooter',
@@ -48,9 +48,14 @@ export const READY_SPECIALIST_ACCOUNTS = [
     'HaggisAttack',
     'HaggisMage',
     'HaggisMining',
+    'HaggisMiner',
+    'HaggisFire',
+    'HaggisCraft',
     'HaggisHerb',
     'HaggisSlayer',
     'HaggisSmith',
+    'HaggisWood',
+    'HaggisAgile',
 ] as const;
 
 export type ReadySpecialistAccount = (typeof READY_SPECIALIST_ACCOUNTS)[number];
@@ -126,10 +131,12 @@ export function aggregateKitBank(items: readonly { id: number; count: number }[]
 }
 
 interface SpecialistSupplierDef {
-    readonly script: 'scripts/aio-logistics.ts' | 'scripts/companion-caster.ts' | 'scripts/measure/specialist-combat-quests-cases.ts';
+    readonly script: 'scripts/agility-camp-route.ts' | 'scripts/aio-logistics.ts' | 'scripts/companion-caster.ts' | 'scripts/companion-thrower.ts' | 'scripts/firemaking-jogre.ts' | 'scripts/measure/specialist-combat-quests-cases.ts';
     readonly args: readonly string[];
     readonly env?: Readonly<Record<string, string>>;
     readonly save: () => SaveConfig;
+    /** The worker opens the account itself (packages/practice/src/rehearse/types.ts). */
+    readonly openedBy?: 'worker';
 }
 
 const PVP_COMPANION_GUARD_ENV: Readonly<Record<string, string>> = {
@@ -149,6 +156,29 @@ type CombatPvpMode =
     | 'hp-pvp'
     | 'hp-pvp-scim'
     | 'ranged-pvp-glory';
+
+/** The holder with the Crafting kit that CRAFTING_STONES names. */
+function craftingEdgeSuppliers(env: Readonly<Record<string, string>> = {}): readonly SpecialistSupplierDef[] {
+    const { edgeGems, edgeGive } = loadMod<typeof import('../crafting-edge-route')>('../crafting-edge-route');
+    const { craftingEdgeKitName } = loadMod<typeof import('../../packages/workers/src/logistics/specialist-supply')>('../../packages/workers/src/logistics/specialist-supply');
+    const stones = craftingStones(env.CRAFTING_STONES);
+    return [{
+        script: 'scripts/aio-logistics.ts',
+        args: ['specialist-supplier', '{ACTOR}', `--kit=${craftingEdgeKitName(stones)}`, '3000'],
+        save: () => ({
+            position: { x: 3223, z: 3222, level: 0 },
+            inventory: expandKitToSave(edgeGive(edgeGems(stones))),
+        }),
+    }];
+}
+
+/** The plan of a Crafting kit other than the first one. */
+function craftingEdgePlan(env: Readonly<Record<string, string>>): { planTicks: number; planSource: string } | undefined {
+    const stones = craftingStones(env.CRAFTING_STONES);
+    if (stones === '222') return undefined;
+    const kit = CRAFTING_EDGE_KITS[stones];
+    return { planTicks: kit.planTicks, planSource: `CRAFTING_EDGE_KITS: ${kit.dragonstone} dragonstones and ${kit.diamond} diamonds` };
+}
 
 function combatPvpSuppliers(mode: CombatPvpMode, rangedTank = false): readonly SpecialistSupplierDef[] {
     const {
@@ -223,11 +253,15 @@ interface SpecialistSpecDefinition {
     readonly supplier?: SpecialistSupplierDef;
     readonly suppliers?: (env?: Readonly<Record<string, string>>) => readonly SpecialistSupplierDef[];
     readonly defaultSeed?: number;
+    /** 400 ms ticks by the clock. A lockstep engine does not wait for the helpers while the player starts its process. */
+    readonly realtime?: true;
     /** The practice server counts the players of the live server. That count sets the time in which a rock comes back (player_count.rs2). */
     readonly crowd?: true;
     readonly planTicks: number;
     readonly planSource: string;
     readonly targetCap: number;
+    /** The plan of another kit that the environment names. */
+    readonly planOf?: (env: Readonly<Record<string, string>>) => { planTicks: number; planSource: string } | undefined;
     readonly scimVariant?: {
         readonly mode: CombatPvpMode;
         readonly planTicks: number;
@@ -305,22 +339,34 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
         targetCap: 20,
     },
     {
-        account: 'Lightmylog',
-        id: 'lightmylog-firemaking',
-        script: 'scripts/firemaking-specialist.ts',
+        account: 'HaggisFlame',
+        id: 'haggisflame-firemaking',
+        script: 'scripts/firemaking-jogre.ts',
         env: { CAP: '900' },
-        suppliers: () => loadMod<typeof import('../firemaking-specialist')>('../firemaking-specialist').buildFiremakingSupplierConfigs().map((cfg): SpecialistSupplierDef => ({
-            script: 'scripts/aio-logistics.ts',
-            args: ['specialist-supplier', '{ACTOR}', '--kit=firemaking', `--role=${cfg.role}`, '1200'],
-            save: () => ({
-                position: cfg.position,
-                inventory: cfg.inventory,
-                bank: cfg.bank,
-            }),
+        realtime: true,
+        suppliers: () => loadMod<typeof import('../firemaking-jogre')>('../firemaking-jogre').buildJogreHelperSaves().map((save, n): SpecialistSupplierDef => ({
+            script: 'scripts/firemaking-jogre.ts',
+            args: ['{ACTOR}', '--supplier', `--load=${n}`],
+            save: () => save,
         })),
-        planTicks: 749,
-        planSource: '400ms rehearsals 741-757t (waitLogs=0 across 3 seeds vs 667t zero-setup stat_random floor in supply-floors.md)',
-        targetCap: 646,
+        planTicks: 592,
+        planSource: 'hosted-bench skiller:firemaking:jogre mean 591.5t, median 592t, 568-628t over 48 seeds without late clicks (Jogre bone fires between the log fires)',
+        targetCap: 618,
+    },
+    {
+        account: 'HaggisFire',
+        id: 'haggisfire-firemaking',
+        script: 'scripts/firemaking-jogre.ts',
+        env: { CAP: '900' },
+        realtime: true,
+        suppliers: () => loadMod<typeof import('../firemaking-jogre')>('../firemaking-jogre').buildJogreHelperSaves().map((save, n): SpecialistSupplierDef => ({
+            script: 'scripts/firemaking-jogre.ts',
+            args: ['{ACTOR}', '--supplier', `--load=${n}`],
+            save: () => save,
+        })),
+        planTicks: 592,
+        planSource: 'hosted-bench skiller:firemaking:jogre mean 591.5t, median 592t, 568-628t over 48 seeds without late clicks (Jogre bone fires between the log fires)',
+        targetCap: 618,
     },
     {
         account: 'Morningwood',
@@ -335,9 +381,10 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
                 inventory: expandKitToSave(getLogisticsKits().WOODCUTTING_SPECIALIST_LIVE_KIT),
             }),
         },
-        planTicks: 3240,
-        planSource: '400ms rehearsal empirical Draynor Jail 3-oak flinch ~3230-3260t (1062 rolls / 987187xp Lv98 at 3200t; targetCap 2818 vs #1 2876t below 2.50t/roll guard floor, stays offline)',
-        targetCap: 2818,
+        crowd: true,
+        planTicks: 2740,
+        planSource: 'hosted rehearsals of this route 2752/2727/2749t, skiller:woodcutting:specialist mean 2698t at seeds 7 to 18 with 1,163 players online (<=2791t vs #1 2848t)',
+        targetCap: 2791,
     },
     {
         account: 'Shaftshooter',
@@ -394,21 +441,23 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
         account: 'CutMyJewels',
         id: 'cutmyjewels-crafting',
         script: 'scripts/crafting-specialist.ts',
-        env: { CAP: '2500', CRAFTING_MODE: 'cw' },
-        suppliers: () => {
-            const batch = loadMod<typeof import('../crafting-specialist')>('../crafting-specialist').CRAFTING_CW_BATCH;
-            return [{
-                script: 'scripts/aio-logistics.ts',
-                args: ['specialist-supplier', '{ACTOR}', '--kit=crafting-cw', '3000'],
-                save: () => ({
-                    position: { x: 3223, z: 3222, level: 0 },
-                    inventory: expandKitToSave(batch.give),
-                }),
-            }];
-        },
-        planTicks: 132,
-        planSource: 'hosted rehearsal CutMyJewels 131-134t whole-clock / 130-133t board across seeds 7,8,9 (<=134t vs #1 137t)',
-        targetCap: 134,
+        env: { CAP: '2500', CRAFTING_MODE: 'edge' },
+        suppliers: craftingEdgeSuppliers,
+        planOf: craftingEdgePlan,
+        planTicks: 119,
+        planSource: 'the HaggisCraft row: the same route and kit (<=122t vs #1 126t)',
+        targetCap: 122,
+    },
+    {
+        account: 'HaggisCraft',
+        id: 'haggiscraft-crafting',
+        script: 'scripts/crafting-specialist.ts',
+        env: { CAP: '2500', CRAFTING_MODE: 'edge' },
+        suppliers: craftingEdgeSuppliers,
+        planOf: craftingEdgePlan,
+        planTicks: 119,
+        planSource: 'hosted rehearse-specialist-cli HaggisCraft with 82 diamonds and 222 dragonstones, board 118/120/119/117/119/118/120/118/118t at seeds 7 to 15, mean 119t (<=122t vs #1 126t)',
+        targetCap: 122,
     },
     {
         account: 'GrindMyHerb',
@@ -512,18 +561,25 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
         account: 'Polevaulter',
         id: 'polevaulter-agility',
         script: 'scripts/agility-specialist.ts',
-        env: { CAP: '6500', AGI_ROUTE: 'monkeybars', AGI_POTION: '1', AGI_PRAY: '1', AGI_PIPE_ALIGN: '0' },
-        supplier: {
-            script: 'scripts/aio-logistics.ts',
-            args: ['specialist-supplier', '{ACTOR}', '--kit=agility', '6500'],
-            save: () => ({
-                position: { x: 3223, z: 3222, level: 0 },
-                inventory: expandKitToSave(getLogisticsKits().AGILITY_SPECIALIST_KIT),
-            }),
-        },
-        planTicks: 5913,
-        planSource: '400ms rehearsal Polevaulter 5884t (hosted extra:specialist-agility 5795/5971/5931t; <=6031t vs #1 6155t)',
-        targetCap: 6031,
+        env: { CAP: '6500', AGI_ROUTE: 'camp', AGI_POTION: '1', AGI_PRAY: '1', AGI_PIPE_ALIGN: '1' },
+        suppliers: () => loadMod<typeof import('./specialist-agility-cases')>('./specialist-agility-cases').CREW_SAVES.map((save): SpecialistSupplierDef => ({
+            script: 'scripts/agility-camp-route.ts', args: [], openedBy: 'worker', save: () => save,
+        })),
+        planTicks: 5034,
+        planSource: 'hosted-bench extra:agility-specialist-crew and hosted rehearse-specialist-cli Polevaulter: mean 5034t, 4919-5243t in 13 runs on seeds 7 to 16 (<=5321t vs #1 5430t)',
+        targetCap: 5321,
+    },
+    {
+        account: 'HaggisAgile',
+        id: 'haggisagile-agility',
+        script: 'scripts/agility-specialist.ts',
+        env: { CAP: '6500', AGI_ROUTE: 'camp', AGI_POTION: '1', AGI_PRAY: '1', AGI_PIPE_ALIGN: '1' },
+        suppliers: () => loadMod<typeof import('./specialist-agility-cases')>('./specialist-agility-cases').CREW_SAVES.map((save): SpecialistSupplierDef => ({
+            script: 'scripts/agility-camp-route.ts', args: [], openedBy: 'worker', save: () => save,
+        })),
+        planTicks: 5034,
+        planSource: 'hosted-bench extra:agility-specialist-crew and hosted rehearse-specialist-cli Polevaulter: mean 5034t, 4919-5243t in 13 runs on seeds 7 to 16 (<=5321t vs #1 5430t)',
+        targetCap: 5321,
     },
     {
         account: 'HiltsDeep',
@@ -711,15 +767,67 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
             },
             {
                 script: 'scripts/companion-caster.ts',
-                args: ['{ACTOR}', '0', '6000'],
-                env: { STALL_TICKS: '3000' },
+                args: ['--check'],
+                env: { HOLD_MS: '60000' },
                 save: () => loadMod<typeof import('./specialist-gathering-cases')>('./specialist-gathering-cases').QUIET_CASTER,
             },
         ],
         crowd: true,
-        planTicks: 3500,
-        planSource: 'hosted rehearse-specialist-cli HaggisMining 3497/3516t, extra:specialist-mining-beat 3489-3518t at six seeds with 1,163 players online (<=3557t vs #1 3630t)',
+        planTicks: 3515,
+        planSource: 'hosted rehearse-specialist-cli HaggisMining 3522/3514/3514t; extra:specialist-mining-beat-late 3547-3581t at six seeds with the late clicks of the live server (vs #1 3630t)',
         targetCap: 3557,
+    },
+    {
+        account: 'HaggisMiner',
+        id: 'haggisminer-mining',
+        script: 'scripts/mining-specialist.ts',
+        env: MINING_BEAT_ENV,
+        suppliers: () => [
+            {
+                script: 'scripts/aio-logistics.ts',
+                args: ['specialist-supplier', '{ACTOR}', '--kit=mining-beat', '3000'],
+                save: () => ({
+                    position: { x: 3223, z: 3222, level: 0 },
+                    inventory: expandKitToSave(getLogisticsKits().resolveSupplierKitPlan('mining-beat').legs[0]!.kit),
+                }),
+            },
+            {
+                script: 'scripts/companion-caster.ts',
+                args: ['--check'],
+                env: { HOLD_MS: '60000' },
+                save: () => loadMod<typeof import('./specialist-gathering-cases')>('./specialist-gathering-cases').QUIET_CASTER,
+            },
+        ],
+        crowd: true,
+        planTicks: 3515,
+        planSource: 'hosted rehearse-specialist-cli HaggisMining 3522/3514/3514t; extra:specialist-mining-beat-late 3547-3581t at six seeds with the late clicks of the live server (vs #1 3630t)',
+        targetCap: 3557,
+    },
+    {
+        account: 'HaggisWood',
+        id: 'haggiswood-woodcutting',
+        script: 'scripts/woodcutting-specialist.ts',
+        env: OAK_BEAT_ENV,
+        suppliers: () => [
+            {
+                script: 'scripts/aio-logistics.ts',
+                args: ['specialist-supplier', '{ACTOR}', '--kit=woodcutting-oaks', '3000'],
+                save: () => ({
+                    position: { x: 3223, z: 3222, level: 0 },
+                    inventory: expandKitToSave(getLogisticsKits().resolveSupplierKitPlan('woodcutting-oaks').legs[0]!.kit),
+                }),
+            },
+            {
+                script: 'scripts/companion-thrower.ts',
+                args: ['--check'],
+                env: { HOLD_MS: '60000' },
+                save: () => loadMod<typeof import('./specialist-gathering-cases')>('./specialist-gathering-cases').OAK_THROWER,
+            },
+        ],
+        crowd: true,
+        planTicks: 2616,
+        planSource: 'hosted rehearse-specialist-cli HaggisWood with both accounts read on one tick, board 2661/2610/2618/2627/2562/2572/2630/2628/2634t at seeds 7 to 15, mean 2616t (<=2791t vs #1 2848t)',
+        targetCap: 2791,
     },
     {
         account: 'HaggisHerb',
@@ -774,7 +882,8 @@ export function resolveSpecialistSegment(
         throw Error(`rehearse-specialist-cli: --weapon=1333 is only supported for melee combat specialists (got ${def.account})`);
     }
     const scim = rawWeapon === 1333 ? def.scimVariant! : undefined;
-    const planTicks = opts?.planTicks ?? scim?.planTicks ?? def.planTicks;
+    const other = scim ?? def.planOf?.(opts?.env ?? {});
+    const planTicks = opts?.planTicks ?? other?.planTicks ?? def.planTicks;
     if (!Number.isSafeInteger(planTicks) || planTicks <= 0) {
         throw Error(`rehearse-specialist-cli: invalid planTicks ${planTicks}`);
     }
@@ -782,7 +891,7 @@ export function resolveSpecialistSegment(
         save: s.save(),
         script: s.script,
         args: [...s.args],
-        env: s.env ? { ...SUPPLIER_GUARD_ENV, ...s.env } : { ...SUPPLIER_GUARD_ENV },
+        ...(s.openedBy ? { openedBy: s.openedBy } : { env: s.env ? { ...SUPPLIER_GUARD_ENV, ...s.env } : { ...SUPPLIER_GUARD_ENV } }),
     });
     const supplierDefs = scim
         ? combatPvpSuppliers(scim.mode)
@@ -801,7 +910,7 @@ export function resolveSpecialistSegment(
             : { supplier: buildSupplier(def.supplier!) }),
         plan: {
             ticks: planTicks,
-            source: scim?.planSource ?? def.planSource,
+            source: other?.planSource ?? def.planSource,
         },
         expect: {
             skills: { [board]: 99 },
@@ -998,11 +1107,17 @@ async function runSingleSeedRehearsal(
     if (existsSync(outAbs)) {
         throw Error(`rehearse-specialist-cli: output directory already exists: ${normOut}`);
     }
-    const crowd = BY_ACCOUNT.get(seg.specialist.toLowerCase())?.crowd === true;
+    const def = BY_ACCOUNT.get(seg.specialist.toLowerCase());
+    const extraEnv: Record<string, string> = {
+        ...(trace ? { SIM_ACTION_FILE: `${outAbs}.actions` } : {}),
+        ...(def?.crowd ? { SIM_LIVE_CROWD: '1' } : {}),
+        ...(def?.realtime ? { REHEARSE_REALTIME: '1' } : {}),
+        ...(seed !== undefined ? { SIM_SEED: String(seed), SIM_SEED_ANCHOR: '^$' } : {}),
+    };
     const exitCode = await spawn(
         ['bun', 'packages/practice/src/rehearse.ts', '--specialist', segFile, '--start', '--out', normOut],
         root,
-        seed !== undefined || crowd || trace ? { ...(trace ? { SIM_ACTION_FILE: `${outAbs}.actions` } : {}), ...(crowd ? { SIM_LIVE_CROWD: '1' } : {}), ...(seed !== undefined ? { SIM_SEED: String(seed), SIM_SEED_ANCHOR: '^$' } : {}) } : undefined,
+        Object.keys(extraEnv).length ? extraEnv : undefined,
     );
     const summary = collectRehearsalSummary(outAbs, seg);
     const boardKey = Object.keys(seg.expect.skills ?? {})[0] ?? '';

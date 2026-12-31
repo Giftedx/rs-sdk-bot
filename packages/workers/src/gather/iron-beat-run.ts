@@ -1,12 +1,12 @@
 // Iron at the hobgoblin mine (Wilderness level 31) with a helper player that casts on the miner. The rule is in iron-beat.ts.
-// The miner sends a signal for each cast, because both must act on one server tick. The helper runs in the same process (bench) or in its own
-// process on the same PC (scripts/companion-caster.ts).
+// The miner gives a signal for each cast, because both must act on one server tick. One process plays both accounts: a signal between two
+// processes takes a part of the 160 ms that a click has after the tick packet (LIVE_LATE_CURVE of packages/practice/src/late-clicks.ts).
 import { endLoginHold, holdForLogin } from '../../../core/src/login-hold';
-import { createSocket } from 'node:dgram';
 import type { Session } from '../../../core/src/inprocess';
 import { componentId } from '../../../core/src/logout';
 import { RETALIATE_OFF, RETALIATE_ON } from '../../../core/src/retaliate';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
+import { sendClock } from './send-clock';
 import { CAST_TICKS, IronBeatPlan, GUARD_TICKS, LOCK_TICKS, type CastClock, type Spot } from './iron-beat';
 
 /** The tiles beside the rocks are at most 3 tiles north or south of the row of the helper, and it sees each of them. */
@@ -117,8 +117,8 @@ async function eat(s: Session): Promise<void> {
     if (hp && food && hp.level <= Math.min(6, hp.baseLevel - 1)) await s.direct({ type: 'useInventoryItem', slot: food.slot, optionIndex: 1, reason: 'SDK' });
 }
 
-/** How long the helper waits for the signal of a tick. A live tick lasts 400 ms, so its cast still reaches the server in time. */
-const SIGNAL_MS = 150;
+/** How long the helper waits for the signal of a tick. A cast that leaves after that still reaches the server in time. */
+const SIGNAL_MS = 60;
 
 /** The helper: it protects the miner on the way in. In the mine the miner sends a signal on each tick, with or without a cast. When no
  * signal comes, the helper casts before a monster can start a fight. */
@@ -219,37 +219,17 @@ export class IronBeatCaster {
     }
 }
 
-/** The port on this PC for the signals to the helper of one miner. */
-export function casterPort(miner: string): number {
-    let h = 0;
-    for (const c of miner.toLowerCase()) h = (h * 31 + c.charCodeAt(0)) % 3_000;
-    return 42_000 + h;
-}
-export interface CasterLink { signal(tick: number, cast: boolean): void; listen(heard: (tick: number, ago: number) => void): void; close(): void }
+export interface CasterLink { signal(tick: number, cast: boolean): void; listen(heard: (tick: number, ago: number) => void): void }
 export function localCaster(caster: IronBeatCaster): CasterLink {
-    return { signal: (tick, cast) => caster.signal(tick, cast), listen: heard => { caster.tell = heard; }, close: () => {} };
+    return { signal: (tick, cast) => caster.signal(tick, cast), listen: heard => { caster.tell = heard; } };
 }
-const numbers = (m: Buffer): [number, number] | undefined => {
-    const [a, b] = m.toString().split(' ').map(Number);
-    return Number.isSafeInteger(a) && Number.isSafeInteger(b) && a! >= 0 && b! >= 0 ? [a!, b!] : undefined;
-};
-export function dialCaster(miner: string): CasterLink {
-    const socket = createSocket('udp4'), port = casterPort(miner);
-    socket.on('error', () => {});
-    socket.unref();
-    return {
-        signal: (tick, cast) => socket.send(`${tick} ${cast ? 1 : 0}`, port, '127.0.0.1', () => {}),
-        listen: heard => { socket.on('message', m => { const got = numbers(m); if (got) heard(...got); }); },
-        close: () => socket.close(),
-    };
-}
-export async function answerCaster(caster: IronBeatCaster): Promise<() => void> {
-    const socket = createSocket('udp4');
-    let miner = 0;
-    caster.tell = (tick, ago) => { if (miner) socket.send(`${tick} ${ago}`, miner, '127.0.0.1', () => {}); };
-    socket.on('message', (m, from) => { const got = numbers(m); if (got) { miner = from.port; caster.signal(got[0], got[1] === 1); } });
-    await new Promise<void>((ok, bad) => { socket.once('error', bad); socket.bind(casterPort(caster.miner), '127.0.0.1', ok); });
-    return () => socket.close();
+/** After the run the helper goes back to a tile where it can wait for the next one, inside its quiet squares. */
+export async function leaveCaster(s: Session): Promise<void> {
+    const to: Spot = { x: MEET.x + 1, z: MEET.z };
+    for (let i = 0; i < 4 && cheb(pos(s) ?? to, to) > 0; i++) {
+        await go(s, to);
+        await waitUntil(s, () => cheb(pos(s) ?? MEET_FROM, to) === 0, { timeoutTicks: 16 });
+    }
 }
 
 /** After level 99 the miner runs away from the monsters and the helper, because a player in a fight cannot log out. */
@@ -257,6 +237,19 @@ export async function leaveMine(s: Session): Promise<void> {
     for (let i = 0; i < 4 && (pos(s)?.x ?? MEET.x) < MEET.x; i++) {
         await go(s, { x: MEET.x + 8, z: MEET.z });
         await waitUntil(s, () => (pos(s)?.x ?? 0) >= MEET.x, { timeoutTicks: 20 });
+    }
+}
+
+/** The first searches of a process take 5 times longer than the later ones, so they run before the first rock. */
+export function warmPlan(): void {
+    const plan = new IronBeatPlan(IRON_BEAT_ROCKS, 13), back = IRON_BEAT_ROCKS.map(() => 0);
+    let at: Spot = START, last = 0;
+    for (let i = 0; i < 30; i++) {
+        const next = plan.next(last, at, back, { last: last - 5, lead: 1 });
+        if (!next) return;
+        last = next.roll;
+        at = next.stand;
+        back[next.rock] = last + 13;
     }
 }
 
@@ -304,7 +297,7 @@ export interface IronBeatOptions {
     readonly trace?: number;
     readonly respawn?: number;
 }
-export interface IronBeatResult { made: number; ticks: number; rate: number; misses: number; pairs: number; flips: number; damage: number; minHp: number; gaps: Record<number, number>; backs: Record<number, number> }
+export interface IronBeatResult { made: number; ticks: number; rate: number; misses: number; pairs: number; flips: number; damage: number; minHp: number; gaps: Record<number, number>; backs: Record<number, number>; sendMs: string }
 
 export async function runIronBeat(s: Session, o: IronBeatOptions): Promise<IronBeatResult> {
     const ROCKS = IRON_BEAT_ROCKS, begin = s.tick(), makeOne = componentId('skill_multi3:make1_a');
@@ -322,6 +315,7 @@ export async function runIronBeat(s: Session, o: IronBeatOptions): Promise<IronB
     let lastXp = s.sdk.getSkillXp('Mining') ?? 0;
 
     let wanted = -1;
+    const clock = sendClock(s);
     o.link?.listen((tick, ago) => {
         castTick = tick + 1 - ago;
         // The helper refused the cast, so no hit comes.
@@ -392,7 +386,7 @@ export async function runIronBeat(s: Session, o: IronBeatOptions): Promise<IronB
         };
         // Three casts for a roll without a hit: the helper is gone or behind. The knife sets the rolls, and each 60 ticks one cast tries again.
         if (silent >= 3 && n - silentAt >= 60) silent = 2;
-        const clock = (now: boolean): CastClock | undefined => (o.link && silent < 3 ? { last: castTick, lead, now } : undefined);
+        const casts = (now: boolean): CastClock | undefined => (o.link && silent < 3 ? { last: castTick, lead, now } : undefined);
         const cast = () => { castTick = n + 1; wanted = n; };
         const aim = () => { waitTo = n + 2; silent++; silentAt = n; cast(); };
         const beside = (r: Spot) => Math.abs(r.x - at.x) + Math.abs(r.z - at.z) === 1;
@@ -410,14 +404,14 @@ export async function runIronBeat(s: Session, o: IronBeatOptions): Promise<IronB
                     // The helper plays after the miner: its cast goes out with the click, and its hit comes on the tick after the roll.
                     const then = [...back];
                     then[i] = n + 1 + respawn;
-                    const next = plan.next(n + 1, at, then, clock(true));
+                    const next = plan.next(n + 1, at, then, casts(true));
                     castAt = next?.cast;
                     if (next?.hit) { aim(); note += ' cast2'; }
                 }
             }
         } else if (delay <= n) {
             const from = ore ? n : Math.max(last, n - 1);
-            const next = plan.next(from, at, back, clock(lead === 1 && ore));
+            const next = plan.next(from, at, back, casts(lead === 1 && ore));
             castAt = next?.cast;
             if (next?.hit) { aim(); drop(3); note = ' cast1'; }
             else if (waitTo > n) { drop(2); note = ' wait'; }
@@ -443,11 +437,14 @@ export async function runIronBeat(s: Session, o: IronBeatOptions): Promise<IronB
         const gap = n + 1 - castTick;
         if (o.link && wanted !== n && gap >= CAST_TICKS && (gap >= LOCK_TICKS || castAt === n + 1 || (gap >= GUARD_TICKS && (castAt ?? 0) <= n))) { cast(); note += ' guard'; }
         o.link?.signal(n, wanted === n);
+        clock.sent();
         if (n - begin < (o.trace ?? 0)) console.log(`BEAT ${n - begin} p=${at.x},${at.z} ${ore ? 'ORE' : failed ? 'FAIL' : '-'}${hit ? ' HIT' : ''} L${lead} d=${delay - n} up=${locs.map(u => (u ? 1 : 0)).join('')} made=${made}${note} ${(st.gameMessages ?? []).filter(m => m.tick === n).map(m => m.text).join('|')}`);
-        await Promise.all(acts);
+        // An answer can take some ticks, and the next tick cannot wait for it.
+        void Promise.allSettled(acts);
         await waitTicks(s, 1);
     }
-    return { made, ticks: s.tick() - begin, rate: (last - first) / Math.max(1, made - 1), misses, pairs, flips, damage, minHp, gaps, backs };
+    clock.stop();
+    return { made, ticks: s.tick() - begin, rate: (last - first) / Math.max(1, made - 1), misses, pairs, flips, damage, minHp, gaps, backs, sendMs: clock.text() };
 }
 
 /** The pack of the helper: runes for one run, bronze armour (magic attack -65) and food for the wait. */

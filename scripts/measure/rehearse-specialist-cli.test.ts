@@ -1,11 +1,14 @@
 import { expect, test } from 'bun:test';
+import { buildJogreRoute } from '../firemaking-jogre';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { SPECIALIST_BOARDS } from '../../packages/core/src/specialist-boards';
+import { CRAFTING_EDGE_KITS, SPECIALIST_BOARDS, type CraftingStones } from '../../packages/core/src/specialist-boards';
 import { SPECIALIST_SPECS_BY_ACCOUNT } from '../../packages/planner/src/specialists';
 import { checkSpecialistSegment, resolveSegmentSuppliers } from '../../packages/practice/src/rehearse';
-import { CRAFTING_SUPPLY_BILL } from '../crafting-specialist';
+import { supplierKitFor } from '../specialist-companions';
+import { craftingEdgeKitName, resolveSupplierKitPlan } from '../../packages/workers/src/logistics/specialist-supply';
+import { CRAFTING_EDGE_SUPPLY_BILL } from '../crafting-specialist';
 import { HERBLORE_SUPPLY_BILL } from '../herblore-specialist';
 import { MAGIC_SUPPLY_BILL } from '../magic-specialist';
 import { PRAYER_RUNNER_COUNT, PRAYER_SUPPLY_BILL } from '../prayer-specialist';
@@ -13,11 +16,10 @@ import { RANGED_PVP_GLORY_KIT } from '../ranged-specialist';
 import { MELEE_PVP_CORE_KIT } from '../combat-quest-specialists';
 import { BODY_RUNNER_COUNT, RUNECRAFT_SUPPLY_BILL } from '../runecraft-specialist';
 import {
-    AGILITY_SPECIALIST_KIT,
     ATTACK_QUESTS_KIT,
     MINING_BEAT_KIT,
+    WOODCUTTING_OAK_KIT,
     COOKING_SPECIALIST_LIVE_KIT,
-    FIREMAKING_SPECIALIST_KIT,
     FISHING_SPECIALIST_KIT,
     FLETCHING_SPECIALIST_LIVE_KIT,
     MELEE_PVP_SCIM_KIT,
@@ -44,6 +46,7 @@ import {
     resolveSpecialistTargetCap,
     runHostedRehearsal,
 } from './rehearse-specialist-cli';
+import { CAMP_TRADE_1, CAMP_TRADE_2, CAMP_TRADE_3, SPARE_BARS } from '../agility-camp-route';
 
 function countSupplyMap(items: readonly { id: number; count: number }[]): Record<number, number> {
     const out: Record<number, number> = {};
@@ -59,7 +62,7 @@ test('all ready specialists construct valid --specialist segments matching board
         'StickyFinger',
         'TipMyShaft',
         'Saltysausage',
-        'Lightmylog',
+        'HaggisFlame',
         'Morningwood',
         'Lochnessrod',
         'Shaftshooter',
@@ -83,27 +86,33 @@ test('all ready specialists construct valid --specialist segments matching board
         'HaggisAttack',
         'HaggisMage',
         'HaggisMining',
+        'HaggisMiner',
+        'HaggisFire',
+        'HaggisCraft',
         'HaggisHerb',
         'HaggisSlayer',
         'HaggisSmith',
+        'HaggisWood',
+        'HaggisAgile',
     ]);
 
     const expectedBills: Record<string, readonly { id: number; count: number }[]> = {
         StickyFinger: THIEVING_SPECIALIST_LIVE_KIT.map(k => ({ id: k.id, count: k.count })),
         TipMyShaft: FLETCHING_SPECIALIST_LIVE_KIT.map(k => ({ id: k.id, count: k.count })),
         Saltysausage: COOKING_SPECIALIST_LIVE_KIT.map(k => ({ id: k.id, count: k.count })),
-        Lightmylog: FIREMAKING_SPECIALIST_KIT.map(k => ({ id: k.id, count: k.count })),
+        HaggisFlame: Object.entries(buildJogreRoute().counts).map(([id, count]) => ({ id: Number(id), count })),
         Morningwood: WOODCUTTING_SPECIALIST_LIVE_KIT.map(k => ({ id: k.id, count: k.count })),
         Lochnessrod: FISHING_SPECIALIST_KIT.map(k => ({ id: k.id, count: k.count })),
         Shaftshooter: RANGED_PVP_GLORY_KIT.map(k => ({ id: k.id, count: k.count })),
         PouchStuffed: RUNECRAFT_SUPPLY_BILL.map(b => ({ id: b.itemId, count: b.count })),
-        CutMyJewels: CRAFTING_SUPPLY_BILL.map(b => ({ id: b.itemId, count: b.count })),
+        CutMyJewels: CRAFTING_EDGE_SUPPLY_BILL.map(b => ({ id: b.itemId, count: b.count })),
         GrindMyHerb: HERBLORE_SUPPLY_BILL.map(b => ({ id: b.itemId, count: b.count })),
         CastMyLoad: MAGIC_SUPPLY_BILL.map(b => ({ id: b.itemId, count: b.count })),
         BigBoner: PRAYER_SUPPLY_BILL.map(b => ({ id: b.itemId, count: b.count })),
         SteelRod: SMITHING_SPECIALIST_KIT.map(k => ({ id: k.id, count: k.count })),
         Mineshafted: MINING_SPECIALIST_LIVE_KIT.map(k => ({ id: k.id, count: k.count })),
-        Polevaulter: AGILITY_SPECIALIST_KIT.map(k => ({ id: k.id, count: k.count })),
+        Polevaulter: [...CAMP_TRADE_1, ...CAMP_TRADE_2, ...CAMP_TRADE_3, ...SPARE_BARS].map(k => ({ id: k.id, count: k.count })),
+        HaggisAgile: [...CAMP_TRADE_1, ...CAMP_TRADE_2, ...CAMP_TRADE_3, ...SPARE_BARS].map(k => ({ id: k.id, count: k.count })),
         HiltsDeep: MELEE_PVP_CORE_KIT.map(k => ({ id: k.id, count: k.count })),
         RockSolid: MELEE_PVP_CORE_KIT.map(k => ({ id: k.id, count: k.count })),
         BigSwinger: MELEE_PVP_CORE_KIT.map(k => ({ id: k.id, count: k.count })),
@@ -116,6 +125,10 @@ test('all ready specialists construct valid --specialist segments matching board
         HaggisAttack: ATTACK_QUESTS_KIT.map(k => ({ id: k.id, count: k.count })),
         HaggisMage: MAGIC_ARENA_SPECIALIST_KIT.map(k => ({ id: k.id, count: k.count })),
         HaggisMining: MINING_BEAT_KIT.map(k => ({ id: k.id, count: k.count })),
+        HaggisMiner: MINING_BEAT_KIT.map(k => ({ id: k.id, count: k.count })),
+        HaggisWood: WOODCUTTING_OAK_KIT.map(k => ({ id: k.id, count: k.count })),
+        HaggisFire: Object.entries(buildJogreRoute().counts).map(([id, count]) => ({ id: Number(id), count })),
+        HaggisCraft: CRAFTING_EDGE_SUPPLY_BILL.map(b => ({ id: b.itemId, count: b.count })),
         HaggisHerb: HERBLORE_SUPPLY_BILL.map(b => ({ id: b.itemId, count: b.count })),
         HaggisSlayer: SLAYER_MELEE_KIT.map(k => ({ id: k.id, count: k.count })),
         HaggisSmith: SMITHING_SPECIALIST_KIT.map(k => ({ id: k.id, count: k.count })),
@@ -125,18 +138,19 @@ test('all ready specialists construct valid --specialist segments matching board
         StickyFinger: 2221,
         TipMyShaft: 54,
         Saltysausage: 20,
-        Lightmylog: 646,
-        Morningwood: 2818,
+        HaggisFlame: 618,
+        Morningwood: 2791,
         Lochnessrod: 2924,
         Shaftshooter: 1663,
         PouchStuffed: 1845,
-        CutMyJewels: 134,
+        CutMyJewels: 122,
         GrindMyHerb: 372,
         CastMyLoad: 1236,
         BigBoner: 1143,
         SteelRod: 1056,
         Mineshafted: 3557,
-        Polevaulter: 6031,
+        Polevaulter: 5321,
+        HaggisAgile: 5321,
         HiltsDeep: 2554,
         RockSolid: 3937,
         BigSwinger: 3222,
@@ -149,6 +163,10 @@ test('all ready specialists construct valid --specialist segments matching board
         HaggisAttack: 2607,
         HaggisMage: 862,
         HaggisMining: 3557,
+        HaggisMiner: 3557,
+        HaggisWood: 2791,
+        HaggisFire: 618,
+        HaggisCraft: 122,
         HaggisHerb: 372,
         HaggisSlayer: 78_645,
         HaggisSmith: 1056,
@@ -167,7 +185,7 @@ test('all ready specialists construct valid --specialist segments matching board
         expect(seg.expect.skills).toEqual({ [expectedBoard]: 99 });
         expect(seg.plan!.ticks).toBeGreaterThan(0);
         // Empirical whole-clock baselines above strict targetCap stay offline while targetCap tracks the 2% record margin.
-        const maxPlanTicks = ({ Lightmylog: 760, Morningwood: 3300, PouchStuffed: 2200, BigBoner: 1250, Mineshafted: 3850 } as Record<string, number>)[account] ?? expectedTargets[account]!;
+        const maxPlanTicks = ({ PouchStuffed: 2200, BigBoner: 1250, Mineshafted: 3850 } as Record<string, number>)[account] ?? expectedTargets[account]!;
         expect(seg.plan!.ticks).toBeLessThanOrEqual(maxPlanTicks);
         expect(resolveSpecialistTargetCap(account)).toBe(expectedTargets[account]!);
         expect(seg.timeoutMs).toBeGreaterThanOrEqual(seg.plan!.ticks * 400 + 120_000);
@@ -186,8 +204,15 @@ test('all ready specialists construct valid --specialist segments matching board
                 expect(sup.args).toEqual(['--companion', '{ACTOR}', 'tank', 'slayer-melee', sup === sups[1] ? '1' : '0']);
                 expect(sup.env?.FLEE_GUARD).toBe('0');
                 expect(sup.env?.DEATH_RECOVERY).toBe('0');
-            } else if (account === 'HaggisMining' && sup === sups[1]) {
-                expect([sup.script, sup.args]).toEqual(['scripts/companion-caster.ts', ['{ACTOR}', '0', '6000']]);
+            } else if (account === 'HaggisWood' && sup === sups[1]) {
+                expect([sup.script, sup.args]).toEqual(['scripts/companion-thrower.ts', ['--check']]);
+            } else if (account === 'HaggisFlame' || account === 'HaggisFire') {
+                expect(sup.script).toBe('scripts/firemaking-jogre.ts');
+                expect(sup.args).toEqual(['{ACTOR}', '--supplier', `--load=${sups.indexOf(sup)}`]);
+            } else if (['HaggisMining', 'HaggisMiner'].includes(account) && sup === sups[1]) {
+                expect([sup.script, sup.args]).toEqual(['scripts/companion-caster.ts', ['--check']]);
+            } else if (['Polevaulter', 'HaggisAgile'].includes(account)) {
+                expect(sup).toEqual({ script: 'scripts/agility-camp-route.ts', args: [], openedBy: 'worker', save: sup.save });
             } else {
                 expect(sup.script).toBe('scripts/aio-logistics.ts');
                 expect(['specialist-supplier', 'gathering-supplier']).toContain(sup.args?.[0] ?? '');
@@ -224,7 +249,17 @@ test('all ready specialists construct valid --specialist segments matching board
 
     const crafting = resolveSpecialistSegment('CutMyJewels');
     expect(crafting.suppliers).toHaveLength(1);
-    expect(crafting.suppliers![0]!.args).toContain('--kit=crafting-cw');
+    expect(crafting.suppliers![0]!.args).toContain('--kit=crafting-edge');
+    for (const [stones, kit] of Object.entries(CRAFTING_EDGE_KITS)) {
+        const seg = resolveSpecialistSegment('HaggisCraft', { env: { CRAFTING_STONES: stones } });
+        const name = craftingEdgeKitName(stones as CraftingStones), sup = seg.suppliers![0]!;
+        expect([seg.plan!.ticks, seg.env!.CRAFTING_STONES, sup.args]).toEqual([kit.planTicks, stones, ['specialist-supplier', '{ACTOR}', `--kit=${name}`, '3000']]);
+        expect(sup.save.inventory!.filter(i => i.count > 20).map(i => i.count)).toEqual([kit.diamond, kit.dragonstone]);
+        // The launch finds the holder's kit from the counts of the receipt.
+        const supplies = resolveSupplierKitPlan(name).combined.map(k => ({ item: k.name, itemId: k.id, count: k.count }));
+        expect(supplierKitFor('Crafting', supplies)).toBe(name);
+    }
+    expect(() => resolveSpecialistSegment('HaggisCraft', { env: { CRAFTING_STONES: '205' } })).toThrow(/no kit of the Crafting run/);
 
     for (const account of ['GrindMyHerb', 'HaggisHerb']) {
         const herb = resolveSpecialistSegment(account);
@@ -275,7 +310,7 @@ test('account lookup is case-insensitive and rejects unknown accounts or invalid
     expect(resolveSpecialistSegment('FullBlooded').suppliers).toHaveLength(3);
 
     const byId = (rows: readonly (readonly number[])[]) => [...rows].sort((a, b) => a[0]! - b[0]!);
-    for (const [name, kit] of [['HaggisMelee', MELEE_PVP_SCIM_KIT], ['HaggisStr', MELEE_PVP_SCIM_WHIP_KIT], ['HaggisDef', MELEE_PVP_WHIP_KIT], ['HaggisRange', RANGED_DUEL_KIT], ['HaggisMagic', MAGIC_BANK_SPECIALIST_KIT], ['HaggisAttack', ATTACK_QUESTS_KIT], ['HaggisMage', MAGIC_ARENA_SPECIALIST_KIT], ['HaggisMining', MINING_BEAT_KIT]] as const) {
+    for (const [name, kit] of [['HaggisMelee', MELEE_PVP_SCIM_KIT], ['HaggisStr', MELEE_PVP_SCIM_WHIP_KIT], ['HaggisDef', MELEE_PVP_WHIP_KIT], ['HaggisRange', RANGED_DUEL_KIT], ['HaggisMagic', MAGIC_BANK_SPECIALIST_KIT], ['HaggisAttack', ATTACK_QUESTS_KIT], ['HaggisMage', MAGIC_ARENA_SPECIALIST_KIT], ['HaggisMining', MINING_BEAT_KIT], ['HaggisMiner', MINING_BEAT_KIT], ['HaggisWood', WOODCUTTING_OAK_KIT]] as const) {
         const duel = resolveSpecialistSegment(name);
         const spec = SPECIALIST_SPECS_BY_ACCOUNT.get(name.toLowerCase())!;
         expect(duel.suppliers).toHaveLength(['HaggisMagic', 'HaggisAttack', 'HaggisMage'].includes(name) ? 1 : 2);
