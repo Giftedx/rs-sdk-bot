@@ -446,7 +446,7 @@ describe('Relog-resumable solo phase machine and Wilderness resume step', () => 
         expect(pickWildernessResumeStep({ worldX: 2994, worldZ: 3945, level: 0 })).toBe(4);
         expect(pickWildernessResumeStep({ worldX: 3004, worldZ: 10357, level: 0 })).toBe(3);
         expect(DESERTED_KEEP_TO_WILDY_WAY.at(-1)).toEqual({ x: 2998, z: 3916, tol: 1 });
-        expect(SOLO_WILDY_FOOD_TARGET_HP).toBeGreaterThanOrEqual(112);
+        expect(SOLO_WILDY_FOOD_TARGET_HP).toBeGreaterThanOrEqual(88);
     });
 });
 

@@ -853,7 +853,9 @@ export const SOLO_FOOD_STATS: Readonly<Record<number, { readonly bite: number; r
  */
 /** Bananas to pick beside the road from Musa Point to Brimhaven: 2 Hitpoints each, free, and no detour to Ardougne. */
 export const SOLO_BANANAS = 21;
-export const SOLO_WILDY_FOOD_TARGET_HP = 112;
+export const SOLO_WILDY_FOOD_TARGET_HP = 88;
+/** The amount to steal while no guard watches the stall. */
+export const SOLO_WILDY_FOOD_FULL_HP = 112;
 /**
  * Target carried HP stolen at East Ardougne Baker's Stall BEFORE entering Brimhaven Agility Arena.
  * Covers worst-case arena damage (~72 HP across 200 seeds, mean ~34 HP) while retaining >= 150 HP for Wilderness

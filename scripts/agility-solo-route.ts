@@ -34,6 +34,7 @@ import {
     SOLO_PRE_ARENA_MAX_SLOTS,
     SOLO_STARTER_RUNES,
     SOLO_TILES,
+    SOLO_WILDY_FOOD_FULL_HP,
     SOLO_WILDY_FOOD_TARGET_HP,
     WILDY_ENTRY_LEVEL,
     brimhavenEdgeKey,
@@ -671,7 +672,7 @@ async function runBrimhavenTo52(s: Session, tools: SoloTools, stop: () => boolea
             idleMode: 'low_wall',
             chaseAllPillarsFromLevel: 20,
             opportunisticMaxTicks: 35,
-            damageWeightOverride: 1.5,
+            damageWeightOverride: foodHpInPack(inv) > 30 ? 1.5 : 5,
         });
 
         if (decision.kind === 'leave_for_food') {
@@ -832,8 +833,8 @@ async function pickMenPockets(s: Session, tools: SoloTools, at: { x: number; z: 
         }
         const xp0 = s.sdk.getSkillXp('Thieving') ?? 0;
         const op = target.optionsWithIndex.find(o => /^pickpocket$/i.test(o.text))!.opIndex;
-        const reply = await s.direct({ type: 'interactNpc', npcIndex: target.index, optionIndex: op, reason: 'SDK' });
-        if (reply?.success === false || (reply?.data as { routed?: boolean } | undefined)?.routed === false) {
+        const reply = await s.direct({ type: 'interactNpc', npcIndex: target.index, optionIndex: op, reason: 'SDK' }) as { success?: boolean; data?: { routed?: boolean } } | undefined;
+        if (reply?.success === false || reply?.data?.routed === false) {
             leaveUntil.set(target.index, s.tick() + 15);
             await waitTicks(s, 1);
             continue;
@@ -852,21 +853,30 @@ async function stockCakesAtArdougne(s: Session, tools: SoloTools, stop: () => bo
         await tools.wearItem(s, SOLO_ITEMS.bronzeSword);
     }
     const preArena = (s.sdk.getSkill('Agility')?.baseLevel ?? 1) < WILDY_ENTRY_LEVEL;
-    const targetHp = preArena ? SOLO_PRE_ARENA_FOOD_TARGET_HP : SOLO_WILDY_FOOD_TARGET_HP;
+    const leaveHp = preArena ? SOLO_PRE_ARENA_FOOD_TARGET_HP : SOLO_WILDY_FOOD_TARGET_HP;
+    const targetHp = preArena ? SOLO_PRE_ARENA_FOOD_TARGET_HP : SOLO_WILDY_FOOD_FULL_HP;
+    const deadline = s.tick() + 550;
+    const foodHp = () => foodHpInPack(s.sdk.getInventory());
     const maxSlots = preArena ? SOLO_PRE_ARENA_MAX_SLOTS : 28;
     const hasSwapFood = () => s.sdk.getInventory().some(i => i.id === SOLO_ITEMS.bread || i.id === SOLO_ITEMS.chocSlice);
     await tools.walkNear(s, SOLO_TILES.bakerTuck, 2, 60, { stop });
-    await stealAtBakerTuck(s, {
+    const steal = () => stealAtBakerTuck(s, {
         done: () => stop()
-            || foodHpInPack(s.sdk.getInventory()) >= targetHp
+            || foodHp() >= targetHp
             || (s.sdk.getInventory().length >= maxSlots && !hasSwapFood()),
         // Swap 5-HP bread/chocolate slices for 12-HP cakes during the 8t respawn if pack nears the slot cap.
         keep: id => id === SOLO_ITEMS.cake || s.sdk.getInventory().length < maxSlots - 2,
-        deadline: s.tick() + 550,
+        deadline,
+        maxWatched: 12,
         hpLow: () => (s.sdk.getSkill('Hitpoints')?.level ?? 10) <= 5,
         eat: () => maybeEatSolo(s),
         walkTo: async dest => tools.walkNear(s, dest, 1, 60, { stop }),
     });
+    // A guard can stand at the stall for hundreds of ticks. With enough food for the course, go; without it, look again.
+    for (let look = 0; look < 40 && !stop() && s.tick() < deadline; look++) {
+        const r = await steal();
+        if (r.why !== 'guard' || foodHp() >= leaveHp) break;
+    }
 }
 
 async function pullArdyLeverAndEnterWildy(s: Session, tools: SoloTools, watch: WildWatch | undefined, stop: () => boolean): Promise<string[]> {
