@@ -207,7 +207,7 @@ export const WATCHTOWER_DRAGON_BONE_STEP = 'scripts/route/ranged-dragons.ts 99 D
 export const BONE_YARD_STEP = 'scripts/route/bone-yard.ts 99 CAP=12000';
 /** The cakes of a 30 Hitpoints account for one stay in the bone yard to Prayer 99 (the order cut prayer-board), those that stay in the
  *  bank for the way back after a death, and the fewest that it goes back with. */
-const YARD_CAKES = 15, YARD_SPARE = 7, YARD_CAKES_LEAST = 6;
+const YARD_CAKES = 15, YARD_SPARE = 10, YARD_CAKES_LEAST = 9;
 /** The bones of Traiborn's key in Demon Slayer (qp-free-late). */
 export const DEMON_BONES = 25;
 /** The dragon camp of ranged-dragons and pray-finish: Ranged 99, then the bones that Prayer 99 needs beside the quest XP
