@@ -741,6 +741,14 @@ async function craftAtCastleWarsBank(
  start: number,
  deadline: number,
 ): Promise<{ ok: boolean; detail: string; ticks: number; level: number; xp: number }> {
+ const trace: string[] = [`t${spec.tick() - start}`];
+ let lastXp = skillXp(spec, 'Crafting');
+ const offTrace = spec.onTick(() => {
+  const st = spec.sdk.getState();
+  const xpNow = skillXp(spec, 'Crafting');
+  trace.push(`${spec.tick() - start}:${st?.bank?.isOpen ? 'B' : st?.dialog?.isOpen ? 'D' : st?.modalOpen ? 'M' : '-'}${skillLevel(spec, 'Crafting')}+${Math.round((xpNow - lastXp) / 100)}g${spec.sdk.getInventory().filter(i => GEM_TIER_IDS.has(i.id)).length}`);
+  lastXp = xpNow;
+ });
  const initialInv = spec.sdk.getInventory();
  const hasUnnotedEarly = countItem(initialInv, ITEM_IDS.uncut_opal) > 0;
  const hasUnnotedSapphire = countItem(initialInv, ITEM_IDS.uncut_sapphire) > 0 && countItem(initialInv, 1624) === 0;
@@ -1092,10 +1100,11 @@ async function craftAtCastleWarsBank(
  const level = skillLevel(spec, 'Crafting');
  const xp = skillXp(spec, 'Crafting');
  const ok = level >= target && xp >= (target === 99 ? goalXp() : 0);
+ if (typeof offTrace === 'function') (offTrace as () => void)();
  const ticks = spec.tick() - start;
  return {
   ok,
-  detail: `skill=crafting mode=${cwModeLabel} level=${level} xp=${xp} ticks=${ticks}`,
+  detail: `skill=crafting mode=${cwModeLabel} level=${level} xp=${xp} ticks=${ticks} cycles=${JSON.stringify(cycles.map(c => c.map(g => `${g.id}x${g.count}`).join('+')))} trace=${trace.join(' ')}`,
   ticks,
   level,
   xp,
