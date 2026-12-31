@@ -134,7 +134,15 @@ async function castWalk(spec: Session, caster: Caster, points: readonly PathTile
  const from = here();
  if (!from) throw Error('castWalk has no position');
  const tiles: PathTile[] = [from];
- for (const to of points) tiles.push(...expandPath(tiles.at(-1)!, walker.plan(0, tiles.at(-1)!, to)));
+ // One plan stops after some 100 tiles, so a long walk needs a chain of plans.
+ for (const to of points) {
+  for (let part = 0; part < 12 && d8(tiles.at(-1)!, to) > 0; part++) {
+   const next = expandPath(tiles.at(-1)!, walker.plan(0, tiles.at(-1)!, to));
+   if (!next.length) break;
+   tiles.push(...next);
+  }
+  if (d8(tiles.at(-1)!, to) > 1) throw Error(`no path to ${to.x},${to.z}`);
+ }
  const end = tiles.length - 1;
  let at = 0;
  let sent = 0;
@@ -169,32 +177,38 @@ async function castWalk(spec: Session, caster: Caster, points: readonly PathTile
  await walkPath(walker, [{ ...goal, tol: 1 }], { maxTicks: Math.max(10, deadline - spec.tick()) });
 }
 
-/** Wind Strike to Magic 3, with a bone buried on each tick between two casts, then the other bones. */
-async function strikeAndBury(spec: Session, deadline: number): Promise<void> {
+/** Wind Strike to Magic 3 on the farthest target in range, so that it does not reach the player before the teleport. */
+async function strikeToLevel3(spec: Session, deadline: number): Promise<void> {
  const windStrike = componentId('magic:wind_strike');
  let minds = countItem(pack(spec), ITEM_IDS.mindrune);
  let lastCast = -99;
- let lastBury = -99;
  while (spec.tick() < deadline) {
-  if (spec.tick() - lastBury < 2) { await waitTicks(spec, 1); continue; }
-  const inv = pack(spec);
-  const left = countItem(inv, ITEM_IDS.mindrune);
+  if (skillLevel(spec, 'Magic') >= 3) return;
+  const left = countItem(pack(spec), ITEM_IDS.mindrune);
   if (left < minds) { minds = left; lastCast = spec.tick() - 1; }
-  const bone = inv.find(i => i.id === ITEM_IDS.dragon_bones);
-  const ready = skillLevel(spec, 'Magic') >= 3;
-  if (ready && !bone) return;
-  const acts: Promise<unknown>[] = [];
-  if (spec.sdk.getState()?.dialog?.isOpen) acts.push(spec.direct({ type: 'closeModal', reason: 'SDK' }));
-  const npc = ready || spec.tick() - lastCast < 4 ? undefined : spec.sdk.getNearbyNpcs()
+  const near = spec.sdk.getNearbyNpcs()
    .filter(n => n.reachable !== false && n.optionsWithIndex.some(o => /^attack$/i.test(o.text)) && /^(chicken|rat|giant rat|spider|giant spider|goblin|imp|man|woman)$/i.test(n.name))
-   .sort((a, b) => a.distance - b.distance)[0];
-  if (npc && npc.distance <= 9) acts.push(spec.direct({ type: 'spellOnNpc', npcIndex: npc.index, spellComponent: windStrike, reason: 'SDK' }));
-  else if (bone) { lastBury = spec.tick(); acts.push(spec.direct({ type: 'useInventoryItem', slot: bone.slot, optionIndex: 1, reason: 'SDK' })); }
-  else if (npc) acts.push(spec.direct({ type: 'spellOnNpc', npcIndex: npc.index, spellComponent: windStrike, reason: 'SDK' }));
-  await Promise.all(acts);
+   .sort((a, b) => a.distance - b.distance);
+  const npc = near.filter(n => n.distance <= 8).at(-1) ?? near[0];
+  if (npc && spec.tick() - lastCast >= 4) {
+   await spec.direct({ type: 'spellOnNpc', npcIndex: npc.index, spellComponent: windStrike, reason: 'SDK' });
+  }
   await waitTicks(spec, 1);
  }
- throw Error('strikeAndBury exceeded cap');
+ throw Error('strikeToLevel3 exceeded cap');
+}
+
+/** Buries every bone. A bone holds the player for 1 tick (bury_bone.rs2). */
+async function buryBones(spec: Session, deadline: number): Promise<void> {
+ while (spec.tick() < deadline) {
+  const bone = pack(spec).find(i => i.id === ITEM_IDS.dragon_bones);
+  if (!bone) return;
+  const acts: Promise<unknown>[] = [];
+  if (spec.sdk.getState()?.dialog?.isOpen) acts.push(spec.direct({ type: 'closeModal', reason: 'SDK' }));
+  acts.push(spec.direct({ type: 'useInventoryItem', slot: bone.slot, optionIndex: 1, reason: 'SDK' }));
+  await Promise.all(acts);
+  await waitTicks(spec, 2);
+ }
 }
 
 const bankRows = (spec: Session): Item[] => (spec.sdk.getState()?.bank?.items ?? []) as Item[];
@@ -351,15 +365,18 @@ export async function runMageExternal(
   const gear = [ITEM_IDS.staff_of_fire, ITEM_IDS.amulet_of_magic, ITEM_IDS.boots_wizard, 577, 579];
   await Promise.all(pack(spec).filter(i => gear.includes(i.id)).map(i => spec.direct({ type: 'useInventoryItem', slot: i.slot, optionIndex: 2, reason: 'SDK' })));
   await waitTicks(spec, 1);
-  await strikeAndBury(spec, deadline);
+  await strikeToLevel3(spec, deadline);
   logPhase(spec, start, `mage_bones lvl=${skillLevel(spec, 'Magic')} pray=${skillLevel(spec, 'Prayer')} worn=${spec.sdk.getState()?.equipment?.length}`);
   await rubRingOfDueling(spec, /castle wars/i, { x: 2440, z: 3090 }, stop);
+  await buryBones(spec, deadline);
   await loadForWalk(spec, deadline);
   logPhase(spec, start, 'mage_cw_loaded');
 
   const caster = new Caster(spec);
-  await castWalk(spec, caster, [{ x: 2443, z: 3090 }, { x: 2448, z: 3090 }, { x: 2562, z: 3299 }], deadline, ARENA_BASE);
   const walker = await sessionWalker(spec, { noFareFloat: true });
+  // The door of the chest room is shut, and walkPath opens it.
+  await walkPath(walker, [{ x: 2447, z: 3089, tol: 1 }], { maxTicks: 30 });
+  await castWalk(spec, caster, [{ x: 2562, z: 3299 }], deadline, ARENA_BASE);
   await walkPath(walker, [{ x: ARDOUGNE_LEVER.x, z: ARDOUGNE_LEVER.z, tol: 1 }], { maxTicks: Math.max(10, deadline - spec.tick()) });
   logPhase(spec, start, `mage_lever lvl=${skillLevel(spec, 'Magic')}`);
   await pullArdougneLever(spec, deadline);
