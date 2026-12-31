@@ -20,8 +20,9 @@ export const MEET: Spot = { x: 3126, z: 3767 }, START: Spot = { x: 3100, z: 3767
 export const MEET_FROM: Spot = { x: 3117, z: 3767 }, CAST_FROM: Spot = { x: 3107, z: 3767 };
 const KNIFE = 946, LOG = 1511, IRON_ORE = 440, IRON_ROCKS = [2092, 2093], AIR_RUNE = 556, MIND_RUNE = 558, FOOD = [385, 379, 361];
 /** npc_check_notcombat and the hunt: a monster may start a fight on the 8th tick after the last cast. */
-// A monster can attack 8 ticks after the last hit (npc_combat.rs2). At 6 ticks a cast that reaches the server one tick late still holds it off.
-const LOCK_TICKS = 6;
+const LOCK_TICKS = 7;
+/** A guard cast after 6 ticks holds the monsters off also when it reaches the server one tick late. */
+const GUARD_TICKS = 6;
 const AFK_COUNT = 1_000;
 
 const pos = (s: Session): Spot | undefined => {
@@ -283,6 +284,8 @@ export async function runIronBeat(s: Session, o: IronBeatOptions): Promise<IronB
     let made = 0, damage = 0, misses = 0, pairs = 0, minHp = 99, flips = 0;
     let silent = 0, silentAt = -Infinity;
     let left: { tick: number; at: Spot } | undefined;
+    /** The next roll that the miner goes to or clicked. */
+    let coming: { at: Spot; rock: number } | undefined;
     let lead: 1 | 2 = 1, facing = s.sdk.getState()?.player?.combat?.targetType === 'player', waitTo = -99, castTick = begin - 1;
     let lastXp = s.sdk.getSkillXp('Mining') ?? 0;
 
@@ -369,6 +372,7 @@ export async function runIronBeat(s: Session, o: IronBeatOptions): Promise<IronB
                 if (pack.length >= 26) drop(1);
                 send({ type: 'interactLoc', x: loc.x, z: loc.z, locId: loc.id, optionIndex: loc.optionsWithIndex.find(o => /^mine$/i.test(o.text))?.opIndex ?? 1 });
                 clickAt = n + 1;
+                coming = { at, rock: i };
                 facing = false;
                 note = ` click ${loc.x},${loc.z}`;
                 if (o.link && lead === 2) {
@@ -384,6 +388,7 @@ export async function runIronBeat(s: Session, o: IronBeatOptions): Promise<IronB
             if (next?.hit) { aim(); drop(3); note = ' cast1'; }
             else if (waitTo > n) { drop(2); note = ' wait'; }
             else if (next) {
+                coming = { at: next.stand, rock: next.rock };
                 const steps = plan.stepsFrom(at).get(`${next.stand.x},${next.stand.z}`) ?? 0, cut = next.roll - n <= 3;
                 if (steps > 0) {
                     send({ type: 'walkTo', x: next.stand.x, z: next.stand.z, running: true });
@@ -401,8 +406,15 @@ export async function runIronBeat(s: Session, o: IronBeatOptions): Promise<IronB
                 note = ` go ${next.stand.x},${next.stand.z} r=${next.roll}`;
             }
         } else if (!failed) drop(2);
-        // A cast at least each 7 ticks holds the monsters off the miner.
-        if (o.link && n + 1 >= castTick + LOCK_TICKS) { cast(); note += ' guard'; }
+        // A cast at least each 7 ticks holds the monsters off the miner. The guard goes out one tick early, but not in place of a cast for a roll.
+        const gap = n + 1 - castTick, useful = () => {
+            const roll = lead === 1 ? n + 1 : n + 2;
+            if (!coming || silent >= 3 || (lead === 1 ? clickAt : delay) !== roll) return false;
+            const then = [...back];
+            then[coming.rock] = roll + respawn;
+            return !!plan.next(roll, coming.at, then, 4, castTick + CAST_TICKS, lead)?.hit;
+        };
+        if (o.link && (gap >= LOCK_TICKS || (gap === GUARD_TICKS && !useful()))) { cast(); note += ' guard'; }
         o.link?.signal(n, wanted === n);
         if (n - begin < (o.trace ?? 0)) console.log(`BEAT ${n - begin} p=${at.x},${at.z} ${ore ? 'ORE' : failed ? 'FAIL' : '-'}${hit ? ' HIT' : ''} L${lead} d=${delay - n} up=${locs.map(u => (u ? 1 : 0)).join('')} made=${made}${note} ${(st.gameMessages ?? []).filter(m => m.tick === n).map(m => m.text).join('|')}`);
         await Promise.all(acts);
