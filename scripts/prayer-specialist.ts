@@ -1,6 +1,7 @@
 // Fresh-account 1-to-99 Prayer specialist using Amulet of Glory -> Edgeville Bank,
 // 1-tick bank reloads sent ahead (InvButton4 + own-tile MoveClick + OpHeld1), 1-tick look-ahead
 // tick-first packet dispatch, instant late-click resync, and a safe bank fallback path to 99.
+import { openBot, settle } from '../packages/core/src/bot';
 import type { Session } from '../packages/core/src/inprocess';
 import { componentId } from '../packages/core/src/logout';
 import {
@@ -684,6 +685,29 @@ export async function runPrayerExternal(
     return { ok: res.ok, detail: res.detail, ticks: res.ticks, level: res.level, xp: res.xp };
 }
 
+/**
+ * Plays both sides of the trade in one program. The worker log holds the START, LOGOUT and RESULT of the account alone
+ * (successfulWorkerLog reads them), and the account logs out before its supplier, which costs it no tick.
+ */
+async function runPrayerWithSupplier(account: string, supplier: string, opts: { cap: number; target?: number }): Promise<never> {
+    const supplierLog = (line: string): void => { if (!/^START |^RELEASE |^LOGOUT |^RESULT /.test(line)) console.log(`SUPPLIER ${line}`); };
+    const helper = await openBot(supplier, { log: supplierLog, onStop: async () => {}, onSessionEnd: async () => {} });
+    let spec: Session | null = null, ok = false, detail = 'the account did not log in', final = false;
+    try {
+        spec = await openBot(account);
+        ({ ok, detail } = await runPrayerSpecialist(spec, [helper], opts));
+    } catch (error) {
+        ok = false;
+        detail = error instanceof Error ? error.message : String(error);
+        console.log(`SPECIALIST_ERROR ${detail}`);
+    } finally {
+        if (spec) final = await settle([spec], ok, detail);
+        else console.log(`RESULT fail ${detail}`);
+        await settle([helper], true, 'supplier complete', { log: supplierLog });
+    }
+    process.exit(final ? 0 : 1);
+}
+
 if (import.meta.main) {
     // The account drops used glories. The pick-up helper of the bot ran after them and cost 15 ticks (hosted run 53026841389).
     process.env.LOOT_WATCH ??= '0';
@@ -695,9 +719,7 @@ if (import.meta.main) {
     const externalSuppliers = parseExternalSuppliers(cfg.env);
     // A live launch names its helper in SUPPLIER. This program plays both sides of the trade: a separate supplier costs ticks.
     if (externalSuppliers.length > 0 && cfg.env.SUPPLIER_EXTERNAL !== '1') {
-        await withSpecialistFleet(cfg.account, externalSuppliers.slice(0, PRAYER_HELPER_COUNT), (spec, helpers) =>
-            runPrayerSpecialist(spec, helpers, { cap: cfg.cap, target: cfg.target }),
-        );
+        await runPrayerWithSupplier(cfg.account, externalSuppliers[0]!, { cap: cfg.cap, target: cfg.target });
     } else if (externalSuppliers.length > 0) {
         await withSingleSpecialist(cfg.account, spec =>
             runPrayerExternal(spec, externalSuppliers, { cap: cfg.cap, target: cfg.target }),
