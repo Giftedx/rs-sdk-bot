@@ -256,7 +256,7 @@ function maxedSuppliers(): readonly SpecialistSupplierDef[] {
     const ITEM_IDS = getItemIds();
     return [{
         script: 'scripts/aio-logistics.ts',
-        args: ['specialist-supplier', '{ACTOR}', '--kit=maxed', '90000'],
+        args: ['specialist-supplier', '{ACTOR}', '--kit=maxed', '50000'],
         save: () => ({
             position: { ...MAXED_CHICKEN_PEN },
             inventory: MAXED_START_KIT.map(k => ({ id: k.id, count: k.count })),
@@ -264,7 +264,7 @@ function maxedSuppliers(): readonly SpecialistSupplierDef[] {
         }),
     }, ...Array.from({ length: MAXED_RUNNERS }, (): SpecialistSupplierDef => ({
         script: 'scripts/aio-logistics.ts',
-        args: ['specialist-supplier', '{ACTOR}', '--kit=runecraft', '--role=runner', '--bank-x=3094', '--bank-z=3491', '90000'],
+        args: ['specialist-supplier', '{ACTOR}', '--kit=runecraft', '--role=runner', '--bank-x=3094', '--bank-z=3491', '50000'],
         save: () => ({
             position: { x: 3050, z: 3442, level: 0 },
             inventory: expandKitToSave([{ id: ITEM_IDS.body_talisman, count: 1 }, { id: ITEM_IDS.blankrune, count: 26 }]),
