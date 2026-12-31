@@ -8,7 +8,7 @@ import {capabilityRevision, workerEntries} from '../../core/src/worker-release';
 import {missionSignature} from '../../core/src/session-admission';
 import {RELOG_SAVE_BYTES, RELOG_SAVE_TAG, withIronmanBlock} from '../../core/src/player-save';
 import {xpForLevel} from '../../planner/src/curve';
-import {checkExpect, checkSpecialistSegment, ISOLATED_ENGINE_ENV, isolatedStackOptions, rehearsalChildEnv, rehearseLockstep, resolveSegmentSuppliers, stopHelperProcs, SUPPLIER_ONLINE_TIMEOUT_MS, TickWindow, waitForSuppliersOnline, type HelperProcHandle, type Segment} from '../src/rehearse';
+import {checkExpect, checkPassed, checkSpecialistSegment, ISOLATED_ENGINE_ENV, isolatedStackOptions, rehearsalChildEnv, rehearseLockstep, resolveSegmentSuppliers, stopHelperProcs, SUPPLIER_ONLINE_TIMEOUT_MS, TickWindow, waitForSuppliersOnline, type HelperProcHandle, type Segment} from '../src/rehearse';
 import {computeSuppliersDigest, confirmLivingSession, observedSupplies, parseAckEvidence, scoredClock, SPECIALIST_TICK_MS, successfulWorkerLog} from '../src/specialist-rehearsal';
 
 function engineSave(playtime = 305, levelTick = 300, tickMs = 400, level = 99) {
@@ -272,6 +272,19 @@ test('waitForSuppliersOnline waits for all helpers, fails on early exit or timeo
 
     await expect(waitForSuppliersOnline(['sp1', 'sp2'], [alive(10), alive(11)], async h => h === 'sp1', 25, 2))
         .rejects.toThrow(/did not reach world.*: sp2/);
+
+    // A check that passed can end before the other helper is online. Without the word of `finished`, or with a bad exit code, it fails.
+    const ended = (exitCode: number): HelperProcHandle => ({pid: 12, exitCode, exited: Promise.resolve(exitCode)});
+    let asked = 0;
+    const late = async (h: string) => h === 'sp1' && ++asked > 3;
+    await waitForSuppliersOnline(['sp1', 'sp2'], [alive(10), ended(0)], late, 1000, 1, i => i === 1);
+    expect(asked).toBe(4);
+    await expect(waitForSuppliersOnline(['sp1', 'sp2'], [alive(10), ended(0)], late, 1000, 1, () => false)).rejects.toThrow(/sp2 exited early \(0\)/);
+    await expect(waitForSuppliersOnline(['sp1', 'sp2'], [alive(10), ended(1)], late, 1000, 1, () => true)).rejects.toThrow(/sp2 exited early \(1\)/);
+    expect(checkPassed(['--check'], 'START 1 2 0\nRESULT ok helper ready at 1,2')).toBe(true);
+    expect(checkPassed(['--check'], 'RESULT fail no runes')).toBe(false);
+    expect(checkPassed(['--check'], 'LOGOUT logged-out')).toBe(false);
+    expect(checkPassed(['specialist-supplier'], 'RESULT ok supplied')).toBe(false);
 
     const killed: number[] = [];
     let markExited!: () => void;

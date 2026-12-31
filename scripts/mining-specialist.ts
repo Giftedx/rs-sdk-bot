@@ -2,13 +2,15 @@ import { existsSync } from 'node:fs';
 import type { BotAction } from '../vendor/rs-sdk/sdk/types';
 import { waitTicks, waitUntil } from '../packages/core/src/ticks';
 import { xpForLevel } from '../packages/planner/src/curve';
-import { finish, openBot } from '../packages/core/src/bot';
+import { finish, settle } from '../packages/core/src/bot';
 import type { Session } from '../packages/core/src/inprocess';
 import { miningProfiles, MINING_SITES, incidentalMiningGems, runRotationMining, siteTiles } from '../packages/workers/src/gather';
-import { dialCaster, enterMine, IronBeatCaster, leaveMine, localCaster, MEET, readyMiner, runIronBeat, watchTurn, type CasterLink } from '../packages/workers/src/gather/iron-beat-run';
-import { wearCasterArmour } from './companion-caster';
+import { enterMine, IronBeatCaster, leaveCaster, leaveMine, localCaster, MEET, readyMiner, runIronBeat, warmPlan, watchTurn, type CasterLink } from '../packages/workers/src/gather/iron-beat-run';
+import { casterFault, wearCasterArmour } from './companion-caster';
 import {
+    companionName,
     externalSupplierName,
+    openCompanion,
     openHelperAndMain,
     skipTutorialFast,
     dropTutorialJunk,
@@ -80,6 +82,7 @@ export const MINING_SPECIALIST_LIVE_SUPPLIES: Readonly<Record<number, number>> =
 
 /** IRON_BEAT=1: the hobgoblin mine with a helper that casts (packages/workers/src/gather/iron-beat-run.ts). The bow makes the hit set a delay of 1 tick. */
 export const OBJ_SHORTBOW = 841;
+const OBJ_SHARK = 385;
 export const MINING_BEAT_SUPPLIES: Readonly<Record<number, number>> = {
     [OBJ_RUNE_PICKAXE]: 1,
     [OBJ_KNIFE]: 1,
@@ -89,12 +92,14 @@ export const MINING_BEAT_SUPPLIES: Readonly<Record<number, number>> = {
     [OBJ_IRON_ORE]: 2,
     [OBJ_GLORY_4]: 1,
     [OBJ_SHORTBOW]: 1,
+    [OBJ_SHARK]: 3,
 };
 export const isIronBeat = (): boolean => process.env.IRON_BEAT === '1';
 
 async function mineWithCaster(main: Session, link: CasterLink, isStopped: () => boolean): Promise<{ made: number; note: string }> {
     await rubTeleport(main, MINING_GLORY_IDS, 1, p => p.worldX >= 3070 && p.worldX <= 3110 && p.worldZ >= 3480 && p.worldZ <= 3515, isStopped);
     await readyMiner(main);
+    warmPlan();
     const turned = watchTurn(main);
     await walkWaypointsSafe(main, [[3112, 3560, 4], [3126, 3650, 4], [MEET.x, 3745, 1], [MEET.x, MEET.z, 0]], isStopped);
     const from = main.tick(), hit = await enterMine(main, isStopped, turned);
@@ -195,16 +200,18 @@ if (import.meta.main) {
     const cap = Number(process.env.CAP ?? 4400);
     if (!account) throw Error('usage: bun scripts/mining-specialist.ts <account> [helperAccount]');
 
-    // CASTER=<account>: the bench plays the helper in this process. A live run has it in its own process (scripts/companion-caster.ts).
-    let caster: Session | undefined;
-    if (isIronBeat() && process.env.CASTER) {
+    // This process also plays the helper that casts (CASTER or TANKS), because both accounts must send in one server tick.
+    // scripts/companion-caster.ts prepares the helper.
+    let caster: Session | undefined, halted = false;
+    if (isIronBeat()) {
+        const casterName = companionName('CASTER');
+        if (!casterName) throw Error('the iron mine needs a helper that casts: name it in CASTER or TANKS');
         process.env.STALL_TICKS ??= '3000';
-        caster = await openBot(process.env.CASTER, {});
-        await wearCasterArmour(caster);
+        caster = await openCompanion(casterName, () => { halted = true; }, async s => { await wearCasterArmour(s); return casterFault(s); });
     }
     const { main, helper, stopped } = await openHelperAndMain(account, helperName);
     const t0 = main.tick();
-    const isStopped = () => stopped() || existsSync(`.practice/stop-${account}`) || existsSync('.practice/stop-all') || main.tick() - t0 >= cap;
+    const isStopped = () => halted || stopped() || existsSync(`.practice/stop-${account}`) || existsSync('.practice/stop-all') || main.tick() - t0 >= cap;
     let helperDone: Promise<void> | undefined;
     let ok = false;
     let detail = '';
@@ -254,16 +261,15 @@ if (import.meta.main) {
         const doricTicks = main.tick() - t0;
 
         if (isIronBeat()) {
-            const local = caster && new IronBeatCaster(caster, main.name);
-            if (local) caster!.onTick(() => void local.step());
-            const link = local ? localCaster(local) : dialCaster(main.name);
-            const res = await mineWithCaster(main, link, isStopped);
+            const local = new IronBeatCaster(caster!, main.name);
+            const off = caster!.onTick(() => void local.step());
+            const res = await mineWithCaster(main, localCaster(local), isStopped);
+            if (typeof off === 'function') off();
             const lvl = main.sdk.getSkill('Mining')?.baseLevel ?? 0;
             ok = lvl >= 99;
-            detail = `level=${lvl} xp=${main.sdk.getSkillXp('Mining') ?? 0} ticks=${main.tick() - t0} tut=${tutTicks} trade=${tradeTicks} doric=${doricTicks} ores=${res.made}${res.note}${local ? ` casts=${local.casts} casterMagic=${caster!.sdk.getSkill('Magic')?.baseLevel}` : ''}`;
+            detail = `level=${lvl} xp=${main.sdk.getSkillXp('Mining') ?? 0} ticks=${main.tick() - t0} tut=${tutTicks} trade=${tradeTicks} doric=${doricTicks} ores=${res.made}${res.note} casts=${local.casts} casterMagic=${caster!.sdk.getSkill('Magic')?.baseLevel}`;
             console.log(`MINING_DONE ${detail}`);
-            link.close();
-            await leaveMine(main);
+            await Promise.all([leaveMine(main), leaveCaster(caster!)]);
         } else {
         const useDueling = RING_OF_DUELING_IDS.some(id => itemQty(main, id) > 0);
         if (useDueling) {
@@ -353,5 +359,7 @@ if (import.meta.main) {
     }
 
     await helperDone;
-    await finish([main, ...(helper ? [helper] : []), ...(caster ? [caster] : [])], ok, detail);
+    // The run of the miner has one LOGOUT line and one RESULT line of its own.
+    if (caster) await settle([caster], true, 'the helper is out', { log: l => console.log(`HELPER ${l}`) });
+    await finish([main, ...(helper ? [helper] : [])], ok, detail);
 }

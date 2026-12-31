@@ -429,6 +429,32 @@ export const sailBrimhavenToArdougne = async (s: Session, stop: () => boolean): 
     if (s.sdk.getState()?.player?.level !== 0) throw Error('Brimhaven->Ardougne gangplank failed');
 };
 
+/** The account that this process plays beside the specialist: the setting `key`, or the last name of the companions. */
+export function companionName(key: 'THROWER' | 'CASTER', env: Readonly<Record<string, string | undefined>> = process.env): string | undefined {
+    const named = (env.PRACTICE_TANKS ?? env.TANKS ?? '').split(',').map(n => n.trim()).filter(Boolean);
+    return env[key]?.trim() || named.at(-1);
+}
+
+/**
+ * Logs the companion in and asks `faultOf` what it lacks. With a fault the run ends here, before the specialist logs in and starts its clock:
+ * the launch gate reads a status file, and another job can move the companion after that.
+ * In a rehearsal the companion shows itself first (--check of its own script), so its last logout can still run.
+ */
+export async function openCompanion(name: string, halt: () => void, faultOf: (s: Session) => string | undefined | Promise<string | undefined>, io = { open: openBot, end: finish }): Promise<Session> {
+    let s: Session | undefined;
+    for (let tries = 0; !s; tries++) {
+        try { s = await io.open(name, { onStop: async () => halt() }); } catch (e) {
+            if (tries >= 5) throw e;
+            console.log(`WARN helper login ${tries + 1}: ${String(e)}`);
+            await Bun.sleep(3_000);
+        }
+    }
+    let fault: string | undefined;
+    try { fault = await faultOf(s); } catch (e) { fault = String(e); }
+    if (fault) return io.end([s], false, `the helper ${name} is not ready: ${fault}. The specialist did not log in`);
+    return s;
+}
+
 /** Name of the external supplier account (live or rehearsal), or undefined when the helper runs in this process. */
 export function externalSupplierName(env: Record<string, string | undefined> = process.env): string | undefined {
     const name = (env.PRACTICE_SUPPLIER ?? env.SUPPLIER ?? '').trim();
