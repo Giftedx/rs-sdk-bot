@@ -15,6 +15,7 @@ import {
     crestPrepStageNeeds,
     crestFireFloor,
     crestShopJunk,
+    goldRoomDrops,
     leaveGoldRooms,
     openGoldRoom,
     crestPrepTeleRunes,
@@ -1770,4 +1771,25 @@ test('a thin shelf of Jiminua names the antipoison, and too few coins name the c
     expect(await buy(10, 2000)).toBe('bought');
     expect(await buy(1, 2000)).toBe('crest-prep Jiminua sold 1 antipoison too few');
     expect(await buy(10, 200)).toContain('missing 995:966');
+});
+
+test('a full pack makes room for the perfect gold ore and keeps the fish of the quest', () => {
+    const I = CREST_PREP_ITEMS, SALMON = 329, KNIFE = 946, LOGS = 1511, PICK = 1265;
+    // The pack of the hosted play that mined nothing: 28 of 28 slots at the rocks.
+    const ids = [I.smallNet, I.chisel, I.law, I.fire, KNIFE, LOGS, I.tuna, I.tuna, I.tuna, PICK, SALMON, SALMON, SALMON, SALMON, SALMON, SALMON,
+        I.water, I.ruby, I.ruby, I.bigNet, I.harpoon, I.shrimp, I.rawTuna, I.bass, I.coins, I.rawTuna, I.swordfish, I.air];
+    const pack = ids.map((id, slot) => ({ id, slot }));
+    expect(pack.length).toBe(28);
+    expect(goldRoomDrops(pack, 2)).toEqual([22, 25]);
+    expect(goldRoomDrops(pack.slice(0, 27), 2)).toEqual([22]);
+    expect(goldRoomDrops(pack.slice(0, 26), 2)).toEqual([]);
+    // No raw fish: a second tuna goes and one of each fish stays. The gear goes last.
+    const eaten = pack.map(i => i.id === I.rawTuna ? { ...i, id: 1 } : i);
+    expect(goldRoomDrops(eaten, 2)).toEqual([7, 8]);
+    const last = goldRoomDrops(eaten, 28);
+    expect(last.slice(-3).sort((a, b) => a - b)).toEqual([0, 19, 20]);
+    expect(new Set(eaten.filter(i => !last.includes(i.slot)).map(i => i.id)).has(I.swordfish)).toBe(true);
+    for (const id of [I.shrimp, I.bass, I.tuna, I.swordfish, I.ruby, PICK]) expect(eaten.some(i => i.id === id && !last.includes(i.slot))).toBe(true);
+    // A raw tuna with no cooked one stays.
+    expect(goldRoomDrops(ids.map((id, slot) => ({ id: id === I.tuna ? 1 : id, slot })), 2)).toEqual([11, 12]);
 });
