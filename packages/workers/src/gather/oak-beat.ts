@@ -15,6 +15,8 @@ import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { besideTree, chooseTree, logChance, OAK_TREES, stepsTo, throwTile, type Tile } from './oak-plan';
 
 const KNIFE = 946, LOG = 1511, OAK_LOG = 1521, HANDS = [1059, 1063], THROWN = [864, 863], POTIONS = [2434, 139, 141, 143];
+/** Monk's robes and a holy symbol: +19 Prayer, so a dose lasts 1.6 times as long. */
+export const PRAYER_GEAR: readonly number[] = [544, 542, 1718];
 const MISSILES = 13;
 const pos = (s: Session): Tile | undefined => {
     const p = s.sdk.getState()?.player;
@@ -40,6 +42,9 @@ export const missilesOn = (s: Session) => Boolean((s.sdk.getState() as { prayers
 
 /** The bow sets the length of the retaliation, and the prayer takes the damage. */
 export async function readyChopper(s: Session): Promise<void> {
+    for (const i of s.sdk.getInventory().filter(q => PRAYER_GEAR.includes(q.id))) {
+        await s.direct({ type: 'useInventoryItem', slot: i.slot, optionIndex: i.optionsWithIndex?.find(q => /^wear$/i.test(q.text))?.opIndex ?? 2, reason: 'SDK' });
+    }
     await wieldRapid(s, [841]);
     await retaliate(s, true);
     if (!missilesOn(s)) await s.direct({ type: 'togglePrayer', prayerIndex: MISSILES, reason: 'SDK' });
@@ -117,12 +122,12 @@ export class KnifeThrower {
             if (this.post && !sameTile(this.post, at)) walk(this.post);
             else if (this.attacking) send(swapHands(this.s));
             this.attacking = false;
-            this.attackAt = plan.roll + 1 - this.lead;
         }
+        if (plan.knife && !this.attacking) this.attackAt = plan.roll + 1 - this.lead;
         if (count && !this.attacking && n >= this.attackAt) {
             const t = st?.nearbyPlayers.find(p => p.name.toLowerCase() === this.target.toLowerCase());
             if (!t) return acts;
-            send({ type: 'interactPlayer', playerIndex: t.index, optionIndex: 2 });
+            send({ type: 'interactPlayer', playerIndex: t.index, optionIndex: 2, approach: false });
             this.attacking = true;
             this.attackAt = this.clickAt = n;
         }
@@ -140,7 +145,7 @@ export interface OakBeatOptions {
 export interface OakBeatResult {
     rolls: number; logs: number; ticks: number; hitRolls: number; knifeRolls: number; moves: number; damage: number;
     /** Clicks that gave no roll, and hits that did not come in time. */
-    lost: number; noHit: number; expected: number;
+    lost: number; noHit: number; drinks: number; expected: number;
     gaps: Record<number, number>; backs: Record<number, number>;
 }
 
@@ -149,7 +154,7 @@ export async function runOakBeat(s: Session, o: OakBeatOptions): Promise<OakBeat
     let respawn = o.respawn ?? 20;
     const up = OAK_TREES.map(() => true), fell = OAK_TREES.map(() => 0), back = OAK_TREES.map(() => 0);
     const gaps: Record<number, number> = {}, backs: Record<number, number> = {};
-    const res = { rolls: 0, logs: 0, hitRolls: 0, knifeRolls: 0, moves: 0, damage: 0, lost: 0, noHit: 0 };
+    const res = { rolls: 0, logs: 0, hitRolls: 0, knifeRolls: 0, moves: 0, damage: 0, lost: 0, noHit: 0, drinks: 0 };
     let expected = 0, last = begin, plan: Plan | undefined, xp = s.sdk.getSkillXp('Woodcutting') ?? 0;
     const seen = new Set<string>(), refused: string[] = [];
     while (!o.stop()) {
@@ -182,6 +187,8 @@ export async function runOakBeat(s: Session, o: OakBeatOptions): Promise<OakBeat
             plan = { tree: next.tree, stand: next.stand, roll, knife };
             fresh = true;
             if (!sameTile(at, next.stand)) {
+                // The window of a new level stops the walk.
+                send({ type: 'closeModal' });
                 send({ type: 'walkTo', x: next.stand.x, z: next.stand.z, running: true });
                 res.moves++;
             }
@@ -219,6 +226,18 @@ export async function runOakBeat(s: Session, o: OakBeatOptions): Promise<OakBeat
         }
         xp = nowXp;
         if (!plan) { await waitTicks(s, 1); continue; }
+        const low = (s.sdk.getSkill('Prayer')?.level ?? 0) <= 12, drink = low ? pack.find(i => POTIONS.includes(i.id)) : undefined;
+        if (plan.knife && plan.roll - n >= 3) {
+            // The walk is behind, so the roll waits for it.
+            const need = Math.ceil(stepsTo(at, plan.stand) / 2) + 1;
+            if (need > plan.roll - n) { plan = { ...plan, roll: n + need }; note += ` slow ${need}`; }
+        } else if (!plan.knife && plan.roll === n + 2 && drink) {
+            // A potion holds the player for 2 ticks. The hits wait in the queue, and the roll comes 2 ticks later.
+            plan = { ...plan, roll: n + 4 };
+            res.drinks++;
+            note += ' DRINK';
+            send({ type: 'useInventoryItem', slot: drink.slot, optionIndex: drink.optionsWithIndex?.find(q => /^drink$/i.test(q.text))?.opIndex ?? 1 });
+        }
         const facing = st.player?.combat?.targetType === 'player';
         if (!plan.knife && n === plan.roll - 1 && !facing) {
             res.noHit++;
@@ -242,7 +261,8 @@ export async function runOakBeat(s: Session, o: OakBeatOptions): Promise<OakBeat
             } else {
                 note += ` LATE ${stepsTo(at, plan.stand)}`;
                 res.lost++;
-                choose(n, n + 3);
+                // The timer of this roll ends in the next tick, and the knife sets it only after that (cut_logs.rs2).
+                choose(n, n + 4);
             }
         }
         if (plan.knife && plan.roll - n === 3) {
@@ -254,9 +274,7 @@ export async function runOakBeat(s: Session, o: OakBeatOptions): Promise<OakBeat
             }
         } else if (left === 2) {
             // A clear input ends the interaction with the tree, so the hit of the next tick counts.
-            const low = (s.sdk.getSkill('Prayer')?.level ?? 0) <= 12, drink = low ? pack.find(i => POTIONS.includes(i.id)) : undefined;
-            if (drink) send({ type: 'useInventoryItem', slot: drink.slot, optionIndex: drink.optionsWithIndex?.find(q => /^drink$/i.test(q.text))?.opIndex ?? 1 });
-            if (!drops(2) && !drink && !plan.knife) send(swapHands(s));
+            if (!drops(2) && !plan.knife) send(swapHands(s));
         }
         acts.push(...o.thrower.step(n, plan, fresh, missilesOn(s), facing));
         if (n - begin < (o.trace ?? 0)) {
