@@ -17,6 +17,16 @@ export const NOTHING_STAKED = 'Absolutely nothing!';
 const RETURN_AREA = { x1: 3355, x2: 3379, z1: 3267, z2: 3279 } as const;
 export const inReturnArea = (p: { x: number; z: number }): boolean =>
     p.x >= RETURN_AREA.x1 && p.x <= RETURN_AREA.x2 && p.z >= RETURN_AREA.z1 && p.z <= RETURN_AREA.z2;
+/** The south-west corners of the six fight pits (duel_arena.dbrow), each 25 by 15 tiles. */
+const PITS = [[3333, 3244], [3364, 3225], [3333, 3206], [3364, 3244], [3333, 3225], [3364, 3206]] as const;
+/**
+ * The middle of the pit that `p` stands in, or null outside the pits. The arena puts each player on a random tile, and a
+ * player sees 15 tiles far. Two players who see nobody meet when both walk to the middle.
+ */
+export const pitMiddle = (p: { x: number; z: number }): { x: number; z: number } | null => {
+    const pit = PITS.find(([x, z]) => p.x >= x && p.x < x + 25 && p.z >= z && p.z < z + 15);
+    return pit ? { x: pit[0] + 12, z: pit[1] + 7 } : null;
+};
 /** The one tile that the bank chest at (3381, 3269) opens from: its other sides are shut. */
 export const DUEL_POST = { x: 3381, z: 3268 } as const;
 

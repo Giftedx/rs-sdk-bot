@@ -24,7 +24,7 @@ import { PLANNED_WAIT_MAX_TICKS } from '../../../core/src/planned-wait';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { declarePlannedWait } from '../../../core/src/status';
 import { isStopFilePresent } from '../stop';
-import { CHALLENGE_OP, DUEL_OPTIONS_VARP, DUEL_POST, DUEL_UI, duelEnd, duelRefusal, duelScore, inReturnArea, type DuelScreen, type DuelVerdict } from './duel-rules';
+import { CHALLENGE_OP, DUEL_OPTIONS_VARP, DUEL_POST, DUEL_UI, duelEnd, duelRefusal, duelScore, inReturnArea, pitMiddle, type DuelScreen, type DuelVerdict } from './duel-rules';
 import { fightPlayer, ITEMS, nextTick, type FightResult } from './fight';
 import { countRoll, sparOptions, type Rolls } from './pk-spar';
 import { REPO_ROOT } from './types';
@@ -125,6 +125,8 @@ export type DuelRecord = {
     foodLeft: number;
     /** Ticks from the end of the last duel to "FIGHT!"; null for the first. */
     gap: number | null;
+    /** Ticks of the walk to the bank, the drinks and the refill before this duel. */
+    refit: number;
 };
 export type DuelRun = { records: DuelRecord[]; stop: string | null };
 export type DuelConfig = {
@@ -262,10 +264,18 @@ async function agree(s: Session, cfg: DuelConfig): Promise<string | null> {
 }
 
 /** Waits for "FIGHT!", fights to the end of the duel and returns to the challenge area. */
-async function fightDuel(s: Session, cfg: DuelConfig, profile: DuelProfile, duel: number): Promise<(Omit<DuelRecord, 'gap'> & { from: number; to: number }) | string> {
+async function fightDuel(s: Session, cfg: DuelConfig, profile: DuelProfile, duel: number): Promise<(Omit<DuelRecord, 'gap' | 'refit'> & { from: number; to: number }) | string> {
     const agreed = s.tick();
+    let walkAt = 0;
+    /** Walks to the middle of the pit while the rival is out of view. Returns true when the rival is in view. */
+    const meet = (): boolean => {
+        const state = s.sdk.getState(), at = state?.player && pitMiddle({ x: state.player.worldX, z: state.player.worldZ });
+        if (state?.nearbyPlayers.some(p => nameKey(p.name) === nameKey(cfg.rival))) return true;
+        if (at && s.tick() >= walkAt) { void s.sdk.sendWalk(at.x, at.z, true); walkAt = s.tick() + 5; }
+        return false;
+    };
     // The countdown is 8 ticks after the jump into the arena (duel_arena_start.rs2). A missed text starts the fight late, not never.
-    if (!await waitUntil(s, () => /^fight!$/i.test(viewOf(s).localPlayer?.chatMessage ?? ''), { timeoutTicks: 14 })) cfg.log(`DUEL no "FIGHT!" seen by tick ${s.tick() - agreed}`);
+    if (!await waitUntil(s, () => { meet(); return /^fight!$/i.test(viewOf(s).localPlayer?.chatMessage ?? ''); }, { timeoutTicks: 14 })) cfg.log(`DUEL no "FIGHT!" seen by tick ${s.tick() - agreed}`);
     const from = s.tick(), rolls: Rolls = { n: 0, met: 0 };
     let verdict: DuelVerdict | undefined, seen = 0, taken = 0, hp = s.sdk.getState()?.player?.hp ?? 0;
     cfg.onFight?.(duel);
@@ -290,6 +300,7 @@ async function fightDuel(s: Session, cfg: DuelConfig, profile: DuelProfile, duel
     let foodLeft = 0;
     try {
         while (!verdict && s.tick() - from < FIGHT_CAP + 50) {
+            if (!meet()) { if (!await nextTick(s)) return 'session ended'; continue; }
             const options = sparOptions('champion', profile.json, kitSwitches(cfg.kit), FIGHT_CAP, kitOptions(cfg.kit));
             const r = await fightPlayer(s, cfg.rival, { ...options, arena: true, stop: () => verdict !== undefined, log: cfg.log });
             sum.dealt += r.dealt; sum.eaten += r.eaten; sum.specs += r.specs; sum.freezes += r.freezes;
@@ -314,7 +325,7 @@ export async function runDuels(s: Session, cfg: DuelConfig): Promise<DuelRun> {
     const done = (stop: string | null): DuelRun => ({ records, stop });
     while (records.length < cfg.duels) {
         if (cfg.halt()) return done('stop requested');
-        const short = await refit(s, plan, cfg.log);
+        const refitFrom = s.tick(), short = await refit(s, plan, cfg.log), refitTicks = s.tick() - refitFrom;
         if (short) return done(short);
         let text: string | null = null;
         try { text = readFileSync(file, 'utf8'); } catch { /* no file: the champion */ }
@@ -326,7 +337,7 @@ export async function runDuels(s: Session, cfg: DuelConfig): Promise<DuelRun> {
         if (refused) return done(refused);
         const fought = await fightDuel(s, cfg, profile, records.length + 1);
         if (typeof fought === 'string') return done(fought);
-        const { from, to, ...row } = fought, record: DuelRecord = { ...row, gap: lastEnd === null ? null : from - lastEnd };
+        const { from, to, ...row } = fought, record: DuelRecord = { ...row, gap: lastEnd === null ? null : from - lastEnd, refit: refitTicks };
         lastEnd = to;
         records.push(record);
         cfg.log(`DUEL ${JSON.stringify(record)}`);

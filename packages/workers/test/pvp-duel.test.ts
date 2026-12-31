@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { itemId } from '../../core/src/pk-kits/model';
 import { objPackIds } from '../../core/src/obj-pack';
 import { CHAMPION_PROFILE, duelGearLost, duelNeeds, duelPlan, readDuelProfile, readDuelScreen } from '../src/pvp/duel';
-import { arenaOptions, DUEL_OPTIONS_VARP, DUEL_UI, duelEnd, duelRefusal, duelScore, inReturnArea, NOTHING_STAKED } from '../src/pvp/duel-rules';
+import { arenaOptions, DUEL_OPTIONS_VARP, DUEL_UI, duelEnd, duelRefusal, duelScore, inReturnArea, NOTHING_STAKED, pitMiddle } from '../src/pvp/duel-rules';
 import { bestFood, fightPlayer, type FightOptions } from '../src/pvp/fight';
 
 test('the end of a duel comes from the arena texts about this rival', () => {
@@ -92,6 +92,13 @@ test('a win scores over a draw and a draw over a loss', () => {
     expect(duelScore('draw', 0, 500)).toBeGreaterThan(duelScore('loss', 500, 0));
     expect(inReturnArea({ x: 3360, z: 3270 })).toBe(true);
     expect(inReturnArea({ x: 3340, z: 3250 })).toBe(false);
+});
+
+test('two players of one pit walk to the same middle, and it is in view of each corner', () => {
+    expect(pitMiddle({ x: 3333, z: 3244 })).toEqual({ x: 3345, z: 3251 });
+    expect(pitMiddle({ x: 3357, z: 3258 })).toEqual({ x: 3345, z: 3251 });
+    expect(pitMiddle({ x: 3388, z: 3206 })).toEqual({ x: 3376, z: 3213 });
+    expect(pitMiddle({ x: 3360, z: 3270 })).toBeNull();
 });
 
 test('manta ray is eaten before shark', () => {
