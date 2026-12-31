@@ -704,7 +704,7 @@ export const SPECIALIST_SPECS: readonly SpecialistSpec[] = [
         variant: 'solo',
         script: 'scripts/mage-specialist.ts',
         defaultEnv: MAGIC_ARENA_ENV,
-        planTicks: 844,
+        planTicks: 810,
         weight: 1.0,
         defaultStagingHolder: null,
         requiredSupplies: [
@@ -723,6 +723,7 @@ export const SPECIALIST_SPECS: readonly SpecialistSpec[] = [
             supply(1641, 'Ruby ring', 34, 'Magic'),
             supply(1643, 'Diamond ring', 60, 'Magic'),
             supply(1712, 'Amulet of glory(4)', 1, 'Magic'),
+            supply(579, 'Wizards hat', 1, 'Magic'),
             supply(1907, "Wizard's mind bomb", 11, 'Magic'),
             supply(2434, 'Prayer potion(4)', 2, 'Magic'),
             supply(2552, 'Ring of dueling(8)', 1, 'Magic'),

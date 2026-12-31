@@ -685,8 +685,8 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
                 inventory: expandKitToSave(getLogisticsKits().resolveSupplierKitPlan('magic-arena').legs[0]!.kit),
             }),
         }],
-        planTicks: 844,
-        planSource: 'hosted-bench skiller:magic:specialist-arena 829-863t on seeds 7 to 30 (<=862t vs #1 880t)',
+        planTicks: 810,
+        planSource: 'hosted-bench skiller:magic:specialist-arena mean 810t, 771-911t in 48 runs on seeds 7 to 30, 47 of 48 <=862t (vs #1 880t)',
         targetCap: 862,
     },
     {

@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { MAGIC_ARENA_GIVE, MAGIC_ARENA_NOTED, MAGIC_ARENA_SPECIALIST_KIT, resolveSupplierKitPlan } from '../packages/workers/src/logistics/specialist-supply';
 import { ITEM_IDS } from './fast-skills-lib';
-import { bestItemSpell, bestWave, CHARGE_BASE, doseOpens } from './mage-specialist';
+import { bestItemSpell, bestWave, CHARGE_BASE, doseOpens, shortOfCharge } from './mage-specialist';
 import { ENCHANT_TIERS, magicDrink } from './magic-specialist';
 
 const NATURE = { id: 561, slot: 0, count: 100 };
@@ -32,6 +32,13 @@ test('high alchemy goes out from level 55, but not where its hold of 5 ticks del
  expect(bestItemSpell([NATURE, NOTES], 54)?.hold).toBe(3);
  expect(bestItemSpell([NATURE, NOTES], 55)?.hold).toBe(5);
  expect(bestItemSpell([NATURE, NOTES], 55, 3)?.hold).toBe(3);
+ expect(bestItemSpell([NATURE, NOTES, DIAMOND], 70, 2)).toBeUndefined();
+});
+
+test('only a fight with too little XP for Charge at its end pays for high alchemy', () => {
+ expect(shortOfCharge(66_193, 0)).toBe(false);
+ expect(shortOfCharge(120_000, 3)).toBe(true);
+ expect(shortOfCharge(165_000, 4)).toBe(false);
 });
 
 test('a drink goes down only when it lifts the level over the one that is needed', () => {
