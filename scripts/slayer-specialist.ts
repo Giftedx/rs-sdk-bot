@@ -194,6 +194,8 @@ async function runLegs(account: string): Promise<void> {
     const turael = { x: 2931, z: 3536, level: 0 }, starts = [WARM_HUBS[0]!, { x: 3201, z: 3169, level: 0 }, CHAELDAR_TILE, WARM_HUBS[2]!, turael];
     await warmRoutePlans(starts.map(from => [from, turael] as const).slice(0, -1));
     await warmRoutePlans([...Object.values(ALL_SLAYER_CAMPS), ...Object.values(STRONG_SLAYER_CAMPS)].flatMap(c => starts.map(from => [from, { x: c.x, z: c.z, level: c.level }] as const)));
+    // The fares of the ships and gliders that a small purse pays make other ways out of Turael's village.
+    for (const coins of [0, 100, 1_000, 5_000]) await warmRoutePlans(Object.values(ALL_SLAYER_CAMPS).map(c => [turael, { x: c.x, z: c.z, level: c.level }] as const), [], coins);
     for (const leg of nextLegs(done)) {
         if (hasStopFile(account, ROOT)) return held.end(false, 'stop file');
         const { args, env } = childOf(leg, account);
