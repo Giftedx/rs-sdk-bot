@@ -103,6 +103,7 @@ const DUEL_OPTIONS: Readonly<Record<string, object>> = {
 const MELEE = { rotation: ['melee'] }, MAGIC = { rotation: ['magic'] }, BOW = { rotation: ['ranged'] };
 const longbow = (below: number) => ({ specReserve: 0, spec: { kit: [itemId('magic_longbow')], bar: 'combat_bow:specbar', cost: 350, below, style: 'ranged' } });
 const whipSpec = { spec: { kit: [itemId('abyssal_whip')], bar: 'combat_whip:specbar', cost: 500, below: 0.65, style: 'melee' } };
+const PRAY = { mainStyle: 10, mainShare: 0.6 };
 /** name -> [kit, fight options] of a whole duel build. */
 const DUEL_BUILDS: Readonly<Record<string, readonly [string, object]>> = {
   same: ['duel-verac-food', {}], 'verac-melee': ['duel-verac-food', MELEE], 'verac-nospec': ['duel-verac-food-nospec', MELEE], 'verac-recoil': ['duel-verac-recoil', MELEE],
@@ -1010,7 +1011,7 @@ export function buildPvpCases(sparEngine: Record<string, string>): BenchCase[] {
     // Whole builds, the kit with its own turns, against the strongest rivals. Every side prays by the rival's main weapon (mainStyle).
     ...Object.entries(DUEL_RIVALS).flatMap(([rival, [theirKit, theirs]]) => Object.entries(DUEL_BUILDS).map(([name, [kit, o]]) => sparMatrix(`extra:spar-duelopt-build-${name}-vs-${rival}-x8`,
       Array.from({ length: 8 }, (_, i) => ((i >> 1) % 2 ? [theirKit, kit] : [kit, theirKit]) as [string, string]),
-      ['SPAR_A=champion', 'SPAR_B=champion', 'SPAR_SWAP=1', `SPAR_A_OPTS=${JSON.stringify({ mainStyle: 10, ...o })}`, `SPAR_B_OPTS=${JSON.stringify({ mainStyle: 10, ...theirs })}`]))),
+      ['SPAR_A=champion', 'SPAR_B=champion', 'SPAR_SWAP=1', `SPAR_A_OPTS=${JSON.stringify({ ...PRAY, ...o })}`, `SPAR_B_OPTS=${JSON.stringify({ ...PRAY, ...theirs })}`]))),
     // One fight option changed for the duel kit, on both kits the same, and against the plate. The sides change (SPAR_SWAP).
     ...['duel-verac-food', 'duel-plate-nostaff'].flatMap(rival => Object.entries(DUEL_OPTIONS).map(([name, o]) => sparMatrix(`extra:spar-duelopt-${name}-vs-${rival}-x8`,
       Array.from({ length: 8 }, (_, i) => ((i >> 1) % 2 ? [rival, 'duel-verac-food'] : ['duel-verac-food', rival]) as [string, string]), ['SPAR_A=champion', 'SPAR_B=champion', 'SPAR_SWAP=1', `SPAR_A_OPTS=${JSON.stringify(o)}`]))),

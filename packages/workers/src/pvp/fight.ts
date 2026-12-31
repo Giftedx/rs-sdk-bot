@@ -2099,7 +2099,8 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
         // Charge goes out on an attack tick, in place of that attack: a button on a cooldown tick could clear an attack
         // that the server still has in hand. One try each 6 ticks, until the game confirms it or varp 272 > 0.
         const chargeVarp = chargeVarpTicks(s.client);
-        if (chargeVarp !== undefined) charged = chargeVarp > 0;
+        // The server keeps varp 272 to itself (all.varp has no transmit), so a 0 says nothing. The messages say when Charge starts and ends.
+        if (chargeVarp) charged = true;
         if (o.charge && !charged && now - chargeAt >= 6 && canCastChargeNow(magicLevel, inv, chargeVarp)) {
             log('PK cast Charge');
             void sdk.sendClickComponent(SPELLS.charge);
