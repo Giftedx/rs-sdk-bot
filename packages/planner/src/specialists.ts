@@ -656,7 +656,7 @@ export const SPECIALIST_SPECS: readonly SpecialistSpec[] = [
         variant: 'solo',
         script: 'scripts/woodcutting-specialist.ts',
         defaultEnv: OAK_BEAT_ENV,
-        planTicks: 2650,
+        planTicks: 2660,
         weight: 1.0,
         defaultStagingHolder: null,
         requiredSupplies: [

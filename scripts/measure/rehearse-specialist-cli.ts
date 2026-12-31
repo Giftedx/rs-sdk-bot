@@ -776,8 +776,8 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
             },
         ],
         crowd: true,
-        planTicks: 2650,
-        planSource: 'extra:specialist-woodcutting-oaks 2688/2624/2625t with the player count of the live server (<=2791t vs #1 2848t)',
+        planTicks: 2660,
+        planSource: 'hosted rehearse-specialist-cli HaggisWood with the fast sender, board 2667/2699/2702t and 2650/2594/2648t at seeds 7 to 9, mean 2660t (<=2791t vs #1 2848t)',
         targetCap: 2791,
     },
     {
