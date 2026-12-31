@@ -317,6 +317,36 @@ export const SPECIALIST_GATHERING_EXTERNAL_CASES: BenchCase[] = [
         timeoutMs: 600_000,
         output: /\brate=([\d.]+)/,
     })),
+    ...(['', '-start'] as const).map((kind): BenchCase => ({
+        // The whole Mining run of a new Iron Man account alone. "-start" stops at the first iron rock.
+        key: `extra:iron-mining-solo${kind}`,
+        solo: true,
+        script: 'scripts/iron-mining-solo.ts',
+        preset: 'fresh_lumbridge',
+        presetConfig: FRESH_TUTORIAL_START,
+        scriptArgs: ['TRACE=6000', ...(kind === '-start' ? ['UNTIL=iron', 'CAP=1500'] : [])],
+        engineEnv: { SIM_LIVE_CROWD: '1' },
+        pass: stdout => /^RESULT ok /m.test(stdout),
+        timeoutMs: 600_000,
+        output: /\bticks=(\d+)/,
+    })),
+    ...([
+        // The same run after a lost login: on the boat to Karamja, at Brimhaven with the kit, and in the iron mine.
+        ['deck', { x: 2956, z: 3143, level: 1 }, { 1265: 1, 1351: 1, 1511: 1, 995: 41 }, 1],
+        ['brimhaven', { x: 2772, z: 3226, level: 0 }, { 1265: 1, 1511: 1, 946: 1, 995: 41 }, 1],
+        ['mine', { x: 2603, z: 3235, level: 0 }, { 1265: 1, 1511: 1, 946: 1, 440: 9 }, 90],
+    ] as const).map(([place, position, items, mining]): BenchCase => ({
+        key: `extra:iron-mining-again-${place}`,
+        solo: true,
+        script: 'scripts/iron-mining-solo.ts',
+        preset: 'fresh_lumbridge',
+        presetConfig: { position, skills: { Mining: mining }, inventory: expandSupplyInventory(items) },
+        scriptArgs: place === 'mine' ? ['CAP=3000'] : ['UNTIL=iron', 'CAP=1500'],
+        engineEnv: { SIM_LIVE_CROWD: '1' },
+        pass: stdout => /^RESULT ok /m.test(stdout),
+        timeoutMs: 600_000,
+        output: /\bticks=(\d+)/,
+    })),
     {
         // The whole Mining run of a new account with the helper of the hobgoblin mine in the same process.
         key: 'extra:specialist-mining-beat',
