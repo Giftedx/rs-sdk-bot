@@ -41,14 +41,18 @@ export const DUEL_ANSWERS: Readonly<Record<DuelArmour, readonly string[]>> = {
 /** With no view of the rival: the build with the best result over all four armours. */
 export const DUEL_OPENER: readonly string[] = ['ice', 'verac', 'sara', 'whip', 'bow'];
 
-/** True when the account has every piece of the build's gear and the spellbook that it casts from. */
-export function canBring(b: DuelBuild, held: ReadonlySet<number>, ancient: boolean): boolean {
+/** The share of a stack of runes or arrows that is enough for one duel. */
+export const STACK_LOW = 0.5;
+/** True when the account has every piece of the build's gear, the runes and arrows for a duel, and the spellbook that it casts from. */
+export function canBring(b: DuelBuild, held: ReadonlyMap<number, number>, ancient: boolean): boolean {
     if (b.options.damageSpell !== undefined && (kitOf(b.kit).varps?.[439] === 1) !== ancient) return false;
-    const gear = [...kitItems(b.kit).equipment.map(e => e.id), ...Object.values(kitSwitches(b.kit)).flat()];
+    const { equipment, inventory } = kitItems(b.kit);
+    if ([...equipment, ...inventory].some(i => i.count > 10 && (held.get(i.id) ?? 0) < i.count * STACK_LOW)) return false;
+    const gear = [...equipment.map(e => e.id), ...Object.values(kitSwitches(b.kit)).flat()];
     return gear.every(id => wearForms(id).some(form => held.has(form)));
 }
 /** The best build against `armour` that the account can bring, or null. */
-export function chooseBuild(armour: DuelArmour | null, held: ReadonlySet<number>, ancient: boolean): DuelBuild | null {
+export function chooseBuild(armour: DuelArmour | null, held: ReadonlyMap<number, number>, ancient: boolean): DuelBuild | null {
     for (const name of armour ? DUEL_ANSWERS[armour] : DUEL_OPENER) {
         const b = DUEL_BUILDS.find(x => x.name === name);
         if (b && canBring(b, held, ancient)) return b;

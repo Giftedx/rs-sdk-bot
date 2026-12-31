@@ -27,7 +27,7 @@ import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { declarePlannedWait } from '../../../core/src/status';
 import { isStopFilePresent } from '../stop';
 import { CHALLENGE_OP, DUEL_OPTIONS_VARP, DUEL_POST, DUEL_UI, duelEnd, duelRefusal, duelScore, inReturnArea, pitMiddle, type DuelScreen, type DuelVerdict } from './duel-rules';
-import { armourOf, canBring, chooseBuild, DUEL_BUILDS, type DuelArmour, type DuelBuild } from './duel-book';
+import { armourOf, canBring, chooseBuild, DUEL_BUILDS, STACK_LOW, type DuelArmour, type DuelBuild } from './duel-book';
 import { fightPlayer, ITEMS, nextTick, observePlayer, type FightResult } from './fight';
 import { countRoll, sparOptions, type Rolls } from './pk-spar';
 import { REPO_ROOT } from './types';
@@ -69,7 +69,8 @@ export function duelPlan(kit: string): DuelPlan {
     return { worn: equipment, carried: [...carried].map(([id, count]) => ({ id, count })), food: spec.food, foods: [...new Set([first, ...FOODS.map(itemId)])] };
 }
 
-/** What a pack lacks for the next duel. A stack of runes or arrows is refilled when it is under a third. */
+/** What a pack lacks for the next duel. A stack of runes or arrows is refilled when it is
+ * under STACK_LOW: a long duel of barrages uses 90 casts, 360 of the kit's 800 death runes. */
 export function duelNeeds(plan: DuelPlan, pack: readonly Stack[], worn: readonly Stack[], bank: readonly Stack[]): { id: number; amount: number }[] {
     const need: { id: number; amount: number }[] = [];
     const add = (id: number, amount: number) => { if (amount > 0) need.push({ id, amount }); };
@@ -83,11 +84,11 @@ export function duelNeeds(plan: DuelPlan, pack: readonly Stack[], worn: readonly
     for (const w of plan.worn) {
         const forms = wearForms(w.id), have = countAny(pack, forms) + countAny(worn, forms);
         // The most used piece first: the wear stays on one piece.
-        if (w.count > 1 ? have < w.count / 3 : have < 1) take([...forms].reverse(), w.count - have);
+        if (w.count > 1 ? have < w.count * STACK_LOW : have < 1) take([...forms].reverse(), w.count - have);
     }
     for (const c of plan.carried) {
         const have = countOf(pack, c.id) + countOf(worn, c.id);
-        if (c.count > 10 ? have < c.count / 3 : have < c.count) take(bottlesOf(c.id), c.count - have);
+        if (c.count > 10 ? have < c.count * STACK_LOW : have < c.count) take(bottlesOf(c.id), c.count - have);
     }
     take(plan.foods, plan.food - countAny(pack, plan.foods));
     return need;
@@ -218,7 +219,7 @@ async function changeGear(s: Session, plan: DuelPlan): Promise<string | null> {
 }
 
 /** Drinks the boosts from the bank, wears the chosen kit and fills the pack. Returns the build, or why the account cannot fight. */
-async function refit(s: Session, last: DuelPlan | null, choose: (held: ReadonlySet<number>, ancient: boolean) => DuelBuild | null, log: (line: string) => void): Promise<DuelBuild | string> {
+async function refit(s: Session, last: DuelPlan | null, choose: (held: ReadonlyMap<number, number>, ancient: boolean) => DuelBuild | null, log: (line: string) => void): Promise<DuelBuild | string> {
     const bankS = s as unknown as BankFastSession;
     if (modalOf(s) !== -1) { void s.sdk.sendCloseModal(); await waitTicks(s, 1); }
     if (last) await wearKit(s, last);
@@ -226,7 +227,9 @@ async function refit(s: Session, last: DuelPlan | null, choose: (held: ReadonlyS
     if (shut) return shut;
     const state = () => s.sdk.getState()!;
     const bank = () => state().bank?.items ?? [];
-    const build = choose(new Set([...bank(), ...state().inventory, ...state().equipment].map(i => i.id)), viewOf(s).var?.[ANCIENT_BOOK] === 1);
+    const held = new Map<number, number>();
+    for (const i of [...bank(), ...state().inventory, ...state().equipment]) held.set(i.id, (held.get(i.id) ?? 0) + i.count);
+    const build = choose(held, viewOf(s).var?.[ANCIENT_BOOK] === 1);
     if (!build) return 'no build of the book is complete in the bank';
     const plan = duelPlan(build.kit);
     shut = await changeGear(s, plan);

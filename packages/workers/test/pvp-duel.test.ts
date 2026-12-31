@@ -173,11 +173,13 @@ test('the armour of a rival names what it is weak to', () => {
 });
 
 test('the book brings the best build that the account owns, and ancient spells only with the ancient book', () => {
-    const all = new Set(DUEL_BUILDS.flatMap(b => [...kitItems(b.kit).equipment, ...kitItems(b.kit).inventory]).map(i => i.id));
+    const all = new Map(DUEL_BUILDS.flatMap(b => [...kitItems(b.kit).equipment, ...kitItems(b.kit).inventory]).map(i => [i.id, 2000]));
+    const but = (id: number, count: number) => new Map([...all, [id, count]]), flail = itemId('barrows_verac_weapon');
     expect((['robes', 'hide', 'set', 'plate'] as const).map(a => chooseBuild(a, all, true)?.name)).toEqual(['bow', 'verac', 'ice', 'verac']);
     expect(chooseBuild('set', all, false)?.name).toBe('sara');
-    const noFlail = new Set([...all].filter(id => id !== itemId('barrows_verac_weapon')));
+    expect(chooseBuild('set', but(itemId('deathrune'), 300), true)?.name).toBe('verac');
+    const noFlail = new Map(all); noFlail.delete(flail);
     expect(chooseBuild('hide', noFlail, true)?.name).toBe('whip');
-    expect(chooseBuild('hide', new Set([...noFlail, objPackIds().get('barrows_verac_weapon_25')!]), true)?.name).toBe('verac');
-    expect(chooseBuild('robes', new Set(), true)).toBeNull();
+    expect(chooseBuild('hide', noFlail.set(objPackIds().get('barrows_verac_weapon_25')!, 1), true)?.name).toBe('verac');
+    expect(chooseBuild('robes', new Map(), true)).toBeNull();
 });
