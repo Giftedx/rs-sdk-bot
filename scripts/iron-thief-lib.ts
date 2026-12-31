@@ -9,12 +9,12 @@ import type { Session } from '../packages/core/src/bot';
 import { waitTicks, waitUntil } from '../packages/core/src/ticks';
 import { sessionWalker, walkPath } from '../packages/core/src/walk';
 import { ClientProt } from '../vendor/rs-sdk/server/webclient/src/io/ClientProt';
-import { SLEEP_TICKS, inDen, npcTile, type Den, type Tile } from './thieving-knockout-lib';
+import { SLEEP_TICKS, inBox, inDen, npcTile, type Den, type Tile } from './thieving-knockout-lib';
 
 const CURTAIN_SHUT = 1528, CURTAIN_OPEN = 1529;
 const LURE_PAGES = 3;
 /** This long without a blow: a new login ends whatever holds the thief. */
-const STUCK_TICKS = 150;
+const STUCK_TICKS = 90;
 const BLOW_DAMAGE = 4, TOWN_KEBABS = 6;
 /** The npc attacks 10 ticks after a failed blow, and the logout takes 3 of them. */
 const ANGER_TICKS = 9;
@@ -204,6 +204,9 @@ export async function knockOutAlone(owner: ThiefOwner, den: Den, done: () => boo
         moved = s.tick();
         void s.direct({ type: 'walkTo', x: t.x, z: t.z, running: true, reason: 'SDK' });
     };
+    const held = new Set<number>();
+    let misses = 0;
+    const candidates = (gang: Npc[]) => { const near = gang.filter(x => useful(x) && x.reachable !== false && far(npcTile(x), den.curtain) <= den.reach), free = near.filter(x => !held.has(x.index)); return free.length ? free : near; };
     const useful = (n: Npc) => owner.level() >= (den.pocketLevel[n.combatLevel] ?? 1);
 
     /** True while this one follows. Else the talk goes on. */
@@ -216,7 +219,7 @@ export async function knockOutAlone(owner: ThiefOwner, den: Den, done: () => boo
         if (pages > 0) {
             following = pages >= LURE_PAGES ? n.index : undefined;
             note(`lure ${n.index} pages=${pages} ${following === undefined ? 'refused' : 'follows'}`);
-            pages = 0; lureAt = -99; stop = 0; stopSince = s.tick();
+            pages = 0; lureAt = -99; stop = 0; stopSince = s.tick(); misses = 0;
         }
         if (following === n.index) {
             if (far(npcTile(n), me()) <= 7) return true;
@@ -261,6 +264,8 @@ export async function knockOutAlone(owner: ThiefOwner, den: Den, done: () => boo
         if (TRACE && phase > SLEEP_TICKS) note(`at ${here.x},${here.z} inside=${inside.map(n => `${n.index}@${npcTile(n).x},${npcTile(n).z}`)} follows=${following}${followerAt()} open=${isOpen()} stop=${stop} gang=${gang.length}`);
         step: {
             if (pulling) break step;
+            // The click that shuts the inner curtain can leave the thief behind it.
+            if (den.inner && den.back && inBox(here, den.back.min, den.back.max)) { if (!isOpen(den.inner)) pull(den.inner, 'open'); else walk(den.within); break step; }
             // A bandit of level 56 cannot be knocked out before level 55, so he counts as a guest too.
             const mine = inside.length === 1 && useful(inside[0]!) ? inside[0]! : undefined;
             if (mine && inDen(den, here)) {
@@ -299,11 +304,11 @@ export async function knockOutAlone(owner: ThiefOwner, den: Den, done: () => boo
                 break step;
             }
             // Nobody inside: lead one in from the street, corner by corner.
-            const n = gang.find(x => x.index === following) ?? gang.find(x => useful(x) && x.reachable !== false && far(npcTile(x), den.curtain) <= den.reach);
+            const n = gang.find(x => x.index === following) ?? candidates(gang)[0];
             if (!n) { if (inDen(den, here) && !isOpen()) pull(den.curtain, 'open'); else walk(den.approach[0]!); break step; }
             if (n.reachable === false && inDen(den, here) && !isOpen()) { pull(den.curtain, 'open'); break step; }
             // He follows straight at the leader and stops at a wall, so the talk and the way in start in the street.
-            if (following === undefined && pages === 0 && inDen(den, here)) { walk(den.approach[0]!); break step; }
+            if (following === undefined && pages === 0 && inDen(den, here)) { if (!isOpen()) pull(den.curtain, 'open'); else walk(den.approach[0]!); break step; }
             if (!lured(n)) break step;
             if (stop >= den.approach.length || inDen(den, here)) {
                 if (far(here, den.straight) > 0) walk(den.straight);
@@ -313,7 +318,14 @@ export async function knockOutAlone(owner: ThiefOwner, den: Den, done: () => boo
             const spot = den.approach[stop]!;
             if (far(here, spot) > 0) { walk(spot); break step; }
             if (!isOpen()) { pull(den.curtain, 'open'); break step; }
-            if (far(npcTile(n), here) > 1) { if (t - stopSince > 8) { stopSince = t; stop = stop === 0 ? 1 : 0; } break step; }
+            if (far(npcTile(n), here) > 1) {
+                if (t - stopSince > 8) {
+                    stopSince = t; stop = stop === 0 ? 1 : 0;
+                    // A table or a plant holds him: another one takes his place.
+                    if (++misses > 1) { note(`held ${n.index}`); held.add(n.index); s = await owner.relog(); reset(); continue; }
+                }
+                break step;
+            }
             stopSince = t;
             walk(den.approach[++stop] ?? den.straight);
         }

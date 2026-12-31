@@ -75,7 +75,7 @@ export const BANDIT_DEN: Den = {
 
 type Npc = { index: number; name: string; x: number; z: number; tileX?: number; tileZ?: number; distance: number; animId: number; combatLevel: number; reachable?: boolean; optionsWithIndex: { text: string; opIndex: number }[] };
 export const npcTile = (n: Pick<Npc, 'x' | 'z' | 'tileX' | 'tileZ'>): Tile => ({ x: n.tileX ?? n.x, z: n.tileZ ?? n.z });
-const inBox = (t: Tile, min: Tile, max: Tile): boolean => t.x >= min.x && t.x <= max.x && t.z >= min.z && t.z <= max.z;
+export const inBox = (t: Tile, min: Tile, max: Tile): boolean => t.x >= min.x && t.x <= max.x && t.z >= min.z && t.z <= max.z;
 export const inDen = (den: Den, t: Tile): boolean => inBox(t, den.min, den.max);
 const far = (a: Tile, b: Tile) => Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z));
 /** A click reaches an npc from the four tiles around it, and not from its own tile. */
