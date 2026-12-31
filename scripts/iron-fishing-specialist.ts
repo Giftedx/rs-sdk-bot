@@ -1,9 +1,10 @@
 // Fishing 1 to 99 of a new Iron Man account that nobody helps: no trade, no helper account, no Grand Exchange.
-// 1. Nine normal logs west of Lumbridge give Firemaking 30, and a lump of swamp tar comes from the swamp on the way.
+// 1. Eight normal logs west of Lumbridge give Firemaking 30, and a lump of swamp tar comes from the swamp on the way.
 // 2. Port Sarim: the tutorial runes pay for the fly rod, the flour and two ships. The tar and the flour, warmed on the last
 //    fire, are the swamp paste that Sea Slug takes.
 // 3. A knife lies on the way through Karamja. Sea Slug gives 179,375 Fishing XP: level 74, which opens the Fishing Guild.
-// 4. The harpoon of Port Sarim, or the one that lies in the guild, catches tuna and swordfish, which pay for the feathers in the guild shop.
+// 4. The harpoon of Port Sarim, or the one that lies in the guild, catches tuna and swordfish.
+//    They pay for the feathers in the guild shop.
 // 5. Fly fishing with the knife reset at the river beside the guild, one roll each 3 ticks, to 99.
 // Usage: bun scripts/iron-fishing-specialist.ts <account>   Env: CAP (default 4600 ticks)
 import { existsSync } from 'node:fs';
@@ -181,8 +182,8 @@ export async function runIronFishing(s: Session, stop: () => boolean, cap: numbe
     await openShopNpc(s, /^gerrant$/i, 'Gerrant');
     await sell([ID.net]);
     await buy(ID.rod, 1, 'fly rod');
-    // A harpoon of 5 coins saves the walk to the one that lies in the guild. The two ships and the flour take the rest.
-    if (held(ID.coins) >= 2 * DRAYNOR_ENTRY.fare + 15 && (shelf(ID.harpoon)?.count ?? 0) > 0) await buy(ID.harpoon, 1, 'harpoon');
+    // A harpoon of 5 coins saves the walk to the one that lies in the guild. The two ships take 60, and the flour 12 less what the bread brings.
+    if (held(ID.coins) >= 2 * DRAYNOR_ENTRY.fare + 5 + (held(ID.bread) > 0 ? 3 : 12) && (shelf(ID.harpoon)?.count ?? 0) > 0) await buy(ID.harpoon, 1, 'harpoon');
     await s.direct({ type: 'closeShop', reason: 'SDK' });
     await go(WYDIN, 'Wydin');
     await openShopNpc(s, /^wydin$/i, 'Wydin');
