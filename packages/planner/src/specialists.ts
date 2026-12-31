@@ -561,7 +561,7 @@ export const SPECIALIST_SPECS: readonly SpecialistSpec[] = [
         variant: 'solo',
         script: 'scripts/defence-specialist.ts',
         defaultEnv: DUEL_DEFENCE_ENV,
-        planTicks: 4330,
+        planTicks: 4490,
         weight: 1.0,
         defaultStagingHolder: null,
         requiredSupplies: MELEE_WHIP_SPECIALIST_SUPPLIES('Defence'),

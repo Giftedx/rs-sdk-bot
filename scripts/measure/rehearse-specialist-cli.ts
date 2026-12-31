@@ -620,8 +620,8 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
         env: DUEL_DEFENCE_ENV,
         suppliers: () => duelSuppliers('duel-defence'),
         defaultSeed: 7,
-        planTicks: 4330,
-        planSource: '400ms rehearsals with the whip and two tanks with 79 Hitpoints 4198/4323/4470t (<=6855t vs #1 6995t)',
+        planTicks: 4490,
+        planSource: '400ms rehearsals with the whip and two tanks with 79 Hitpoints: board 4346/4347/4406t, logout 4486/4496/4543t (<=6855t vs #1 6995t)',
         targetCap: 6855,
     },
     {
