@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1798712910030,
+ "at": 1798713527707,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -615,7 +615,7 @@
     "FLEET_RUN_ID": "specialist-haggistimber-1798711925",
     "STALL_TICKS": "3000"
    },
-   "enabled": true,
+   "enabled": false,
    "repeat": false,
    "goal": "Woodcutting specialist haggistimber: hand over the woodcutting-oaks kit",
    "role": "specialist-supplier"
