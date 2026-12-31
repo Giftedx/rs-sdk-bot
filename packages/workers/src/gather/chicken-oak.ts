@@ -170,9 +170,16 @@ export function planBeat(grid: Grid, from: Pair, limit = 400_000): Tile[] | unde
 
 const tileOfNpc = (n: { tileX?: number; tileZ?: number; x: number; z: number }): Tile => [n.tileX ?? n.x, n.tileZ ?? n.z];
 
-/** Leads the two chickens to the oak and sets their swings 2 ticks apart. Returns the ticks that it took. */
+/** Tiles to walk to when the chickens stand in each other's way and no hit comes. */
+const SHAKE: readonly Tile[] = [[2649, 3433], [2653, 3438], [2649, 3438], [2650, 3435], [2653, 3433]];
+
+/**
+ * Leads the two chickens to the oak and sets their swings 2 ticks apart. Returns the ticks that it took.
+ * `ready` ends it early (the tree is back and the hits are good).
+ */
 export async function gather(s: Session, grid: Grid, hits: Hits, pair: readonly number[], log: (l: string) => void = () => {}, limit = 150): Promise<number> {
     const begin = s.tick();
+    let still = 0, shaken = 0, was = '';
     for (let t = 0; t < limit; t++) {
         hits.read();
         const now = s.tick(), npcs = pair.map(i => s.sdk.getState()?.nearbyNpcs.find(n => n.index === i));
@@ -181,14 +188,25 @@ export async function gather(s: Session, grid: Grid, hits: Hits, pair: readonly 
         const at = [tileOfNpc(npcs[0]), tileOfNpc(npcs[1])] as const, me = here(s);
         const due = last.map(h => (h === undefined || now - h > 8 ? 0 : Math.max(0, h + 4 - (now + 1)))) as [number, number];
         const path = planBeat(grid, { me, npcs: at, due });
-        if (t % 5 === 0 || (path && path.length === 1)) log(`gather me=${me} npcs=${at.join(' ')} due=${due} target=${npcs.map(n => n!.targetIndex)} last=${last.map(h => h === undefined ? '-' : now - h)} left=${path?.length ?? '-'}`);
-        const gaps = last.every(h => h !== undefined && now - h < 4) && (Math.abs(last[0]! - last[1]!) % 4) === 2;
-        if (path?.length === 1 && gaps) return s.tick() - begin;
+        if (path?.length === 1 && last.every(h => h !== undefined && now - h < 4)) { log(`gathered in ${s.tick() - begin}`); return s.tick() - begin; }
+        // A chicken that does not move and does not hit is held by the other one or by the ground.
+        const spots = at.join(' ');
+        still = spots === was && last.some(h => h === undefined || now - h > 6) ? still + 1 : 0;
+        was = spots;
+        if (still >= 6) {
+            const to = SHAKE[shaken++ % SHAKE.length]!;
+            log(`shake ${spots} to ${to}`);
+            await walk(s, to);
+            await waitTicks(s, 5);
+            still = 0;
+            continue;
+        }
         const to = path?.[1] ?? (path ? me : TAG_STAND);
         if (to[0] !== me[0] || to[1] !== me[1]) await walk(s, to);
         else void clear(s);
         await waitTicks(s, 1);
     }
+    log(`gather gave up after ${limit}`);
     return s.tick() - begin;
 }
 
@@ -206,4 +224,89 @@ export function chopBeat(s: Session, hits: Hits): 'click' | 'clear' | 'none' {
     }
     void clear(s);
     return 'clear';
+}
+
+const LOGS_XP_ITEMS = [OAK_LOGS, 1511];
+const logsHeld = (s: Session) => s.sdk.getInventory().filter(i => LOGS_XP_ITEMS.includes(i.id)).length;
+/** Rows beside the oak on which a line of fires can run west, best first. */
+const ROWS = [3437, 3438, 3436, 3439, 3435, 3434, 3433] as const;
+
+const fireAt = (s: Session, x: number, z: number) => (s.sdk.getState()?.nearbyLocs ?? []).some(l => l.x === x && l.z === z && /^fire$/i.test(l.name));
+
+/**
+ * The east end of the best line for `want` fires: each fire moves the player one tile west. The line stays within 8 tiles of
+ * the spawn of the chickens (x to 2657), and a short walk counts against a far line.
+ */
+export function lineStart(s: Session, grid: Grid, want: number): { from: Tile; length: number } | undefined {
+    const me = here(s);
+    let best: { from: Tile; length: number } | undefined, cost = 1e9;
+    for (const z of ROWS) for (let x = 2649; x <= 2657; x++) {
+        let length = 0;
+        while (x - length >= 2649 && !fireAt(s, x - length, z) && (length === 0 || grid.near[idOf(x - length + 1, z)]!.includes(idOf(x - length, z)))) length++;
+        if (!length || !grid.near.some(n => n.includes(idOf(x, z)))) continue;
+        const c = (want - Math.min(want, length)) * 8 + Math.max(Math.abs(x - me[0]), Math.abs(z - me[1]));
+        if (c < cost) { cost = c; best = { from: [x, z], length: Math.min(want, length) }; }
+    }
+    return best;
+}
+
+/** Burns the logs of the pack in lines that run west. Returns the fires. `enough` ends it between two logs. */
+export async function burnLogs(s: Session, grid: Grid, enough: (burned: number) => boolean, log: (l: string) => void = () => {}): Promise<number> {
+    let burned = 0, fails = 0;
+    while (logsHeld(s) && !enough(burned) && fails < 8) {
+        const line = lineStart(s, grid, logsHeld(s));
+        if (!line) { await waitTicks(s, 3); fails++; continue; }
+        const at = here(s);
+        if (at[0] !== line.from[0] || at[1] !== line.from[1]) {
+            await walk(s, line.from);
+            await waitUntil(s, () => here(s)[0] === line.from[0] && here(s)[1] === line.from[1], { timeoutTicks: 20 });
+        }
+        for (let i = 0; i < line.length && logsHeld(s) && !enough(burned); i++) {
+            const tinder = s.sdk.getInventory().find(x => x.id === TINDERBOX), item = s.sdk.getInventory().find(x => LOGS_XP_ITEMS.includes(x.id));
+            if (!tinder || !item) return burned;
+            const xp = s.sdk.getSkillXp('Firemaking') ?? 0, sent = s.tick();
+            await send(s, { type: 'useItemOnItem', sourceSlot: tinder.slot, targetSlot: item.slot });
+            const lit = await waitUntil(s, () => (s.sdk.getSkillXp('Firemaking') ?? 0) > xp
+                || (s.sdk.getState()?.gameMessages ?? []).some(m => m.tick > sent && /can't light a fire/i.test(m.text)), { timeoutTicks: 40 });
+            if (!lit || (s.sdk.getSkillXp('Firemaking') ?? 0) === xp) { fails++; log(`no fire at ${here(s)}`); break; }
+            burned++;
+        }
+    }
+    return burned;
+}
+
+export interface CycleResult { logs: number; fires: number; chop: number; burn: number; gather: number; wait: number; ticks: number; rolls: number; trips: number }
+
+/** Chops the oak with the two chickens, and burns the logs while it is down, until `done`. */
+export async function chopAndBurn(s: Session, grid: Grid, hits: Hits, pair: readonly number[], done: () => boolean, log: (l: string) => void = () => {}): Promise<CycleResult> {
+    const r: CycleResult = { logs: 0, fires: 0, chop: 0, burn: 0, gather: 0, wait: 0, ticks: 0, rolls: 0, trips: 0 }, begin = s.tick();
+    let since = s.tick(), seen = -1;
+    while (!done()) {
+        const tree = oakTree(s), held = logsHeld(s), free = 28 - s.sdk.getInventory().length;
+        if ((!tree && held) || free <= 0) {
+            const t = s.tick();
+            // Burn on while the tree is down; with a full pack, burn all.
+            const n = await burnLogs(s, grid, burned => done() || (burned >= 6 && !!oakTree(s)), log);
+            r.fires += n; r.burn += s.tick() - t; r.trips++;
+            log(`trip ${r.trips} fires=${n} ticks=${s.tick() - t} left=${logsHeld(s)}`);
+            r.gather += await gather(s, grid, hits, pair, log);
+            since = s.tick();
+            continue;
+        }
+        const now = s.tick();
+        // Both chickens must hit, 2 ticks apart, else the lead-in runs again.
+        const recent = hits.ticks.filter(h => h.tick > now - 9 && h.tick > since);
+        const good = pair.every(i => recent.some(h => h.from === i)) && recent.every((h, i) => !i || h.tick - recent[i - 1]!.tick === 2);
+        if (now - since > 12 && !good) { r.gather += await gather(s, grid, hits, pair, log); since = s.tick(); continue; }
+        chopBeat(s, hits);
+        for (const m of s.sdk.getState()?.gameMessages ?? []) if (m.tick === now && now !== seen) {
+            if (/^You swing your axe/i.test(m.text)) r.rolls++;
+            if (/^You get some/i.test(m.text)) r.logs++;
+        }
+        seen = now;
+        if (tree) r.chop++; else r.wait++;
+        await waitTicks(s, 1);
+    }
+    r.ticks = s.tick() - begin;
+    return r;
 }

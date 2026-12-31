@@ -114,6 +114,22 @@ export const IRON_WOOD_CASES: BenchCase[] = [
 
 export const SPECIALIST_GATHERING_CASES: BenchCase[] = [
     ...(['', '-late'] as const).map((kind): BenchCase => ({
+        // Chop and burn at the Hemenster oak (chicken-oak.ts): 100 oak fires, with what the pack holds at the end.
+        key: `extra:iron-fm-cycle${kind}`,
+        script: 'scripts/measure/chicken-oak-cycle.ts',
+        preset: 'fresh_lumbridge',
+        presetConfig: {
+            position: { x: 2648, z: 3437, level: 0 },
+            skills: { Woodcutting: 60, Firemaking: 60 },
+            inventory: [{ id: 1353, count: 1 }, { id: 590, count: 1 }, { id: 841, count: 1 }, { id: 882, count: 25 }],
+        },
+        scriptArgs: ['FIRES=100', 'CAP=1500'],
+        engineEnv: { SIM_LIVE_CROWD: '1', ...(kind === '-late' ? { SIM_LATE_CLICKS: '1' } : {}) },
+        pass: stdout => /^RESULT ok /m.test(stdout),
+        timeoutMs: 600_000,
+        output: /\bticks=(\d+)/,
+    })),
+    ...(['', '-late'] as const).map((kind): BenchCase => ({
         // The chop beat of two chickens at the Hemenster oak (chicken-oak.ts), 200 ticks of a standing tree.
         key: `extra:iron-fm-chickens${kind}`,
         script: 'scripts/measure/chicken-oak.ts',
