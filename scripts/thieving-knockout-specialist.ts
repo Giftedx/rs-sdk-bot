@@ -15,6 +15,7 @@ import {
 import { BANDIT_DEN, KnockoutCrew, leadBanditSouth, MENAPHITE_DEN, passCurtain, pickSleepers } from './thieving-knockout-lib';
 import { completeTotem } from './generated/quest-totem';
 import { openQuest } from './generated/quest-lib';
+import { warmLastPages } from './generated/last-page';
 import { MarketWatch, stealMarket } from './thieving-market-lib';
 import { runArdougneStunRelogThieving, walkDirectNoDetour } from './thieving-specialist';
 
@@ -160,6 +161,8 @@ if (import.meta.main) {
         phase('reward');
     };
 
+    // The quests need this table, and reading it takes one to two seconds: before the first login.
+    warmLastPages();
     let ok = false, opened = false, detail = '', marketDone = () => {}, stopRunning = () => {}, closeThugs = async () => {};
     const inProcess = fromQuest ? undefined : await openHelper(supplierName, () => opened);
     let supplierDone: Promise<void> | undefined;
