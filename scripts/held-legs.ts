@@ -42,7 +42,7 @@ export function holdAccount(account: string, o: { danger?: (s: Session) => strin
     // The START, LOGOUT and RESULT lines of the run and its tick record are those of the script that holds the login.
     const record = { script: process.argv[1]!, argv: process.argv.slice(2), env: { ...process.env } };
     const log = (line: string) => { process.stdout.write(line + '\n'); };
-    let live: Session | null = null, ended = false, cut = false, legCancel: AbortController | null = null, fled = '', past = 0;
+    let live: Session | null = null, ended = false, cut = false, legCancel: AbortController | null = null, fled = '', past = 0, lastTick: number | null = null;
     const watch = (real: Session): void => {
         let leaving = false;
         const off = real.onTick(() => {
@@ -72,7 +72,8 @@ export function holdAccount(account: string, o: { danger?: (s: Session) => strin
             const real = live && !ended ? live : await openRoutedSession(
                 routed => login(name, routed), options as OpenBotOptions);
             if (live !== real) {
-                past += live?.tick() ?? 0;
+                past += lastTick ?? live?.tick() ?? 0;
+                lastTick = null;
                 live = real;
                 ended = cut = false;
                 fled = '';
@@ -92,7 +93,7 @@ export function holdAccount(account: string, o: { danger?: (s: Session) => strin
             const holds = [process.env.PRAYER_GUARD === '0' ? holdSessionPrayer(real.sdk) : null, process.env.EAT_GUARD === '0' ? holdSessionEater(real.sdk) : null];
             releaseHolds = () => { for (const h of holds.splice(0)) h?.release(); };
             lendRelog(handle, real, { // A lost connection ends the session before the leg asks for its new login.
-                isActive: () => live === real, release, onLoggedOut: () => { ended = true; }, log: line => write(line + '\n') });
+                isActive: () => live === real, release, onLoggedOut: () => { ended = true; lastTick = real.tick(); }, log: line => write(line + '\n') });
             await closeLentDialog(real);
             return handle.session;
         };

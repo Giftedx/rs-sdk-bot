@@ -528,8 +528,9 @@ export async function runRunecraftSpecialist(
   if (!next) return false;
   spec = next;
   breaks++;
-  spent += old.tick();
-  deadline -= old.tick();
+  // The clock of the old session can go on after its logout.
+  spent += at;
+  deadline -= at;
   runnerCooldowns.clear();
   runnerLastTraded.clear();
   trades = 0;
