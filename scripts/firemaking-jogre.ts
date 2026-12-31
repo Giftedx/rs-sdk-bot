@@ -1,0 +1,286 @@
+// Fresh-clock Firemaking 1 to 99 with Jogre bone fires between the log fires (scripts/firemaking-cadence.ts).
+// Helpers lay the logs and the bones of one line of tiles. The player makes no bank trip and no trade.
+// Usage: bun scripts/firemaking-jogre.ts <account> <helper,helper,...>
+//        bun scripts/firemaking-jogre.ts <helper> --supplier <account> --load=<n>   one helper of an external run
+import { existsSync } from 'node:fs';
+import { finish, openBot } from '../packages/core/src/bot';
+import { countById } from '../packages/core/src/inventory-count';
+import type { Session } from '../packages/core/src/inprocess';
+import { waitTicks } from '../packages/core/src/ticks';
+import { levelForXp, xpForLevel } from '../packages/planner/src/curve';
+import { type FmOp, JOGRE_XP, OBJ_JOGRE_BONES, runFmOps, TINDERBOX } from './firemaking-cadence';
+import { FIREMAKING_TIERS } from './firemaking-specialist';
+import { externalSupplierName, skipTutorialFast, slotOfId } from './gathering-specialist-lib';
+
+export const JOGRE_MIN_LEVEL = 43;
+const PACK_ROOM = 27, LOAD = 28, SPARE_LOGS = 4;
+export const JOGRE_FM_HELPERS = 8;
+
+// Rows of the line: z, first x, last x. Each fire pushes the player one tile west. A row starts at most 4 steps from
+// the end of the row before it.
+const ROWS: readonly (readonly [number, number, number])[] = [
+    [3217, 3228, 3225], [3218, 3228, 3227], [3219, 3230, 3230], [3220, 3233, 3233], [3224, 3233, 3232], [3228, 3231, 3230],
+    [3232, 3231, 3228], [3234, 3231, 3224], [3237, 3227, 3215], [3240, 3218, 3215], [3243, 3217, 3216], [3245, 3219, 3216],
+    [3249, 3219, 3216], [3253, 3219, 3195], [3254, 3198, 3190], [3257, 3190, 3190], [3261, 3191, 3184], [3263, 3187, 3150],
+    [3264, 3150, 3089],
+];
+export const JOGRE_FM_PATH: readonly { x: number; z: number }[] = ROWS.flatMap(([z, a, b]) => Array.from({ length: a - b + 1 }, (_, i) => ({ x: a - i, z })));
+
+// One letter for each act: G ground log, P pack log, J Jogre fire, a start of the Jogre timer, l take a log, b take a bone.
+// From a search over the tiles, the pack and the XP curve: 139 logs and 50 Jogre fires from an empty pack.
+export const JOGRE_PLAN = 'GGbbGbbGbGbbGbGbGlGllGlGllGlGllGaPJGaPJaPJGaPJGaPJaPJGaPJaPJGaPJGlbGaPJGbbGbGlbGaPJGllGaPJGaPJlGaPJGGGbGbbGbbGbbG'
+    + 'bbGbbGbbGbbGbbGbbGbbGbbGbbGllGaPJGaPJlGaPJlGaPJGbGbbGlbGaPJlGaPJGbbGlbGaPJlGaPJbGlbGaPJlGaPJbGlbGaPJlGaPJlGaPJlGa'
+    + 'PJlGaPJlGaPJlGaPJlGlaPJGaPJlGaPJlGaPJlGaPJlGaPJlGaPJlGaPJlGaPJlGaPJlGaPJlGaPJlGaPJlGaPJlGaPJlGaPJlGaPJlGaPJlGaPJG';
+
+export interface JogreRoute {
+    ops: FmOp[];
+    /** The items that lie on each tile when the player gets there. */
+    tiles: { x: number; z: number; ids: number[]; tick: number }[];
+    counts: Record<number, number>;
+    logs: number;
+    jogres: number;
+    xp: number;
+    /** Ticks from the first click to the last XP when no roll fails. */
+    ticks: number;
+}
+
+/** Turns the plan letters into acts with tiles and items. It throws when the pack, the level or the XP does not fit. */
+export function buildJogreRoute(plan = JOGRE_PLAN): JogreRoute {
+    const ops: FmOp[] = [], tiles: JogreRoute['tiles'] = [];
+    const goal = xpForLevel(99);
+    let xp = 0, logs = 0, jogres = 0, n = 0, tick = 0;
+    // Pack logs burn in the order of the pack counts, so a taken log gets its kind from the level at its own fire.
+    const packFires: { op: number }[] = [], takeOps: { op: number; tile: number }[] = [];
+    let packBones = 0, packLogs = 0;
+    const tile = (k = n) => {
+        const p = JOGRE_FM_PATH[k];
+        if (!p) throw Error('Jogre plan: the line is too short');
+        return tiles[k] ??= { ...p, ids: [], tick: 0 };
+    };
+    const kind = () => [...FIREMAKING_TIERS].reverse().find(t => levelForXp(xp) >= t.reqLevel)!;
+    for (const c of plan) {
+        if (xp >= goal) throw Error('Jogre plan: acts after level 99');
+        const t = tile();
+        if (c === 'l' || c === 'b') {
+            ops.push({ op: 'take', id: c === 'b' ? OBJ_JOGRE_BONES : 0, x: t.x, z: t.z });
+            if (c === 'b') { t.ids.push(OBJ_JOGRE_BONES); packBones++; } else { takeOps.push({ op: ops.length - 1, tile: n }); packLogs++; }
+            if (packBones + packLogs > PACK_ROOM) throw Error('Jogre plan: the pack is full');
+            continue;
+        }
+        if (c === 'a') {
+            if (--packBones < 0 || levelForXp(xp) < JOGRE_MIN_LEVEL) throw Error('Jogre plan: no bone or level for the timer');
+            ops.push({ op: 'arm' });
+            continue;
+        }
+        t.tick = tick;
+        n++;
+        if (c === 'J') {
+            t.ids.push(OBJ_JOGRE_BONES);
+            ops.push({ op: 'jogre', x: t.x, z: t.z });
+            xp += JOGRE_XP; jogres++;
+            continue;
+        }
+        const k = kind();
+        xp += k.xp25x; logs++; tick += 4;
+        if (c === 'G') t.ids.push(k.itemId);
+        else { if (--packLogs < 0) throw Error('Jogre plan: no log in the pack'); packFires.push({ op: ops.length }); }
+        ops.push({ op: c === 'G' ? 'ground-log' : 'pack-log', id: k.itemId, x: t.x, z: t.z });
+    }
+    if (xp < goal) throw Error(`Jogre plan: ends at ${xp} XP`);
+    packFires.forEach((f, i) => {
+        const id = (ops[f.op] as { id: number }).id, from = takeOps[i]!;
+        (ops[from.op] as { id: number }).id = id;
+        tiles[from.tile]!.ids.push(id);
+    });
+    for (const t of takeOps.slice(packFires.length)) { (ops[t.op] as { id: number }).id = FIREMAKING_TIERS.at(-1)!.itemId; tiles[t.tile]!.ids.push(FIREMAKING_TIERS.at(-1)!.itemId); }
+    // Logs after the plan. They burn only when a fire was lost.
+    for (let i = 0; i < SPARE_LOGS; i++) {
+        const t = tile(n + i), id = FIREMAKING_TIERS.at(-1)!.itemId;
+        t.ids.push(id); t.tick = tick + 4 * i;
+        ops.push({ op: 'ground-log', id, x: t.x, z: t.z });
+    }
+    const counts: Record<number, number> = {};
+    for (const t of tiles) for (const id of t.ids) counts[id] = (counts[id] ?? 0) + 1;
+    return { ops, tiles, counts, logs, jogres, xp, ticks: 3 + (logs - 1) * 4 + 1 };
+}
+
+/** The ticks between a drop and its fire: 100 until other players see it, 300 until it goes. */
+const DROP_AHEAD = 140;
+/** The expected ticks of the failed rolls below level 43. All of them come in the first 12 logs. */
+const EARLY_FAIL_TICKS = 30;
+const useTick = (t: { tick: number }) => t.tick + Math.min(EARLY_FAIL_TICKS, t.tick * 0.6);
+
+export interface JogreLoad { index: number; tiles: { x: number; z: number; ids: number[] }[]; ids: number[]; dropTick: number }
+
+/** Splits the line into helper loads. `dropTick` counts from the first click of the player; it is negative before the login. */
+export function jogreLoads(route = buildJogreRoute()): JogreLoad[] {
+    const loads: JogreLoad[] = [];
+    for (const t of route.tiles) for (const id of t.ids) {
+        let load = loads.at(-1);
+        if (!load || load.ids.length === LOAD) loads.push(load = { index: loads.length, tiles: [], ids: [], dropTick: Math.round(useTick(t) - DROP_AHEAD) });
+        load.ids.push(id);
+        const last = load.tiles.at(-1);
+        if (last && last.x === t.x && last.z === t.z) last.ids.push(id);
+        else load.tiles.push({ x: t.x, z: t.z, ids: [id] });
+    }
+    return loads;
+}
+
+export const JOGRE_WAIT_TILE = { x: 3226, z: 3221 } as const;
+const DRAYNOR_BANK = { x: 3092, z: 3245 } as const;
+
+/** Save files of the helpers: one load each in the pack. The loads after the eighth lie in the bank of the first helpers. */
+export function buildJogreHelperSaves(): { position: { x: number; z: number; level: number }; inventory: { id: number; count: number }[]; bank: { id: number; count: number }[] }[] {
+    const loads = jogreLoads();
+    const rows = (ids: readonly number[]) => [...ids.reduce((m, id) => m.set(id, (m.get(id) ?? 0) + 1), new Map<number, number>())].map(([id, count]) => ({ id, count }));
+    return loads.slice(0, JOGRE_FM_HELPERS).map((l, i) => ({
+        position: { x: JOGRE_WAIT_TILE.x - (i % 4), z: JOGRE_WAIT_TILE.z + (i >> 2), level: 0 },
+        inventory: l.ids.map(id => ({ id, count: 1 })),
+        bank: rows(loads[i + JOGRE_FM_HELPERS]?.ids ?? []),
+    }));
+}
+
+const at = (s: Session, t: { x: number; z: number }, d = 0) => {
+    const p = s.sdk.getState()?.player;
+    return !!p && Math.max(Math.abs(p.worldX - t.x), Math.abs(p.worldZ - t.z)) <= d;
+};
+
+async function goTo(s: Session, t: { x: number; z: number }, d: number, stop: () => boolean): Promise<void> {
+    for (let n = 0; !at(s, t, d) && n < 60 && !stop(); n++) {
+        await s.bot.walkTo(t.x, t.z, d);
+        if (!at(s, t, d)) await waitTicks(s, 1);
+    }
+    if (!at(s, t, d) && !stop()) throw Error(`no way to ${t.x},${t.z}`);
+}
+
+async function layLoad(s: Session, load: JogreLoad, stop: () => boolean): Promise<void> {
+    for (let i = 0; i < load.tiles.length && !stop(); i++) {
+        const t = load.tiles[i]!;
+        for (let n = 0; !at(s, t) && n < 40 && !stop(); n++) {
+            if (n % 6 === 5 || i === 0) await s.bot.walkTo(t.x, t.z, 0);
+            else { if (n % 3 === 0) void s.direct({ type: 'walkTo', x: t.x, z: t.z, running: true, reason: 'SDK' }); await waitTicks(s, 1); }
+        }
+        const left = [...s.sdk.getInventory()], slots: number[] = [];
+        for (const id of t.ids) {
+            const k = left.findIndex(it => it.id === id);
+            if (k < 0) { console.log(`WARN load ${load.index}: no ${id} for ${t.x},${t.z}`); continue; }
+            slots.push(left.splice(k, 1)[0]!.slot);
+        }
+        for (const slot of slots) void s.direct({ type: 'dropItem', slot, reason: 'SDK' });
+        const next = load.tiles[i + 1];
+        if (next) void s.direct({ type: 'walkTo', x: next.x, z: next.z, running: true, reason: 'SDK' });
+        await waitTicks(s, 1);
+    }
+}
+
+/** One helper: lays its load at its drop tick, then a second load from the bank. The clock starts when the player stands on the line. */
+export async function serveJogreLoad(s: Session, mainName: string, n: number, stop: () => boolean, onReady: () => void): Promise<void> {
+    const loads = jogreLoads(), mine = [loads[n], loads[n + JOGRE_FM_HELPERS]].filter((l): l is JogreLoad => !!l);
+    const first = loads[0]!, begin = s.tick();
+    let zero: number | undefined;
+    const seen = () => {
+        const p = (s.sdk.getState()?.nearbyPlayers ?? []).find(q => q.name.toLowerCase() === mainName.toLowerCase());
+        if (zero === undefined && p && p.worldX === JOGRE_FM_PATH[0]!.x && p.worldZ === JOGRE_FM_PATH[0]!.z) zero = s.tick();
+        return zero !== undefined;
+    };
+    const until = async (ok: () => boolean) => { while (!ok() && !stop()) { seen(); await waitTicks(s, 1); } };
+    let k = 0;
+    if (mine[0]!.dropTick < 0) {
+        const l = mine[0]!;
+        await goTo(s, l.tiles[0]!, 1, stop);
+        await until(() => s.tick() - begin >= l.dropTick - first.dropTick);
+        await layLoad(s, l, stop);
+        console.log(`NOTE load ${l.index} down at ${s.tick() - begin}`);
+        k = 1;
+    }
+    await goTo(s, JOGRE_WAIT_TILE, 3, stop);
+    // The player logs in when the first tiles show to it. Its way from the login to the line is about 15 ticks.
+    if (n === 0) await until(() => s.tick() - begin >= -first.dropTick - 15);
+    onReady();
+    await until(seen);
+    for (; k < mine.length && !stop(); k++) {
+        const l = mine[k]!;
+        if (l.index >= JOGRE_FM_HELPERS) {
+            await goTo(s, DRAYNOR_BANK, 2, stop);
+            await s.bot.openBank();
+            for (const id of new Set(l.ids)) {
+                const row = s.sdk.getState()?.bank?.items?.find(b => b.id === id), want = l.ids.filter(q => q === id).length;
+                if (!row || row.count < want) throw Error(`bank short of ${id}`);
+                await s.bot.withdrawItem(row, want, { asNote: false });
+            }
+            await s.bot.closeBank();
+        }
+        await goTo(s, l.tiles[0]!, 1, stop);
+        await until(() => zero !== undefined && s.tick() - zero >= l.dropTick);
+        await layLoad(s, l, stop);
+        console.log(`NOTE load ${l.index} down at ${s.tick() - (zero ?? s.tick())}`);
+    }
+}
+
+async function dropJunk(s: Session, stop: () => boolean): Promise<void> {
+    for (let n = 0; n < 12 && !stop(); n++) {
+        const box = slotOfId(s, TINDERBOX), junk = s.sdk.getInventory().filter(i => i.slot !== box);
+        if (!junk.length) return;
+        for (const it of junk.slice(0, 4)) void s.direct({ type: 'dropItem', slot: it.slot, reason: 'SDK' });
+        await waitTicks(s, 1);
+    }
+}
+
+if (import.meta.main) {
+    const argv = process.argv.slice(2), pos = argv.filter(a => !a.startsWith('-') && !a.includes('='));
+    const cap = Number(process.env.CAP ?? 900);
+    if (argv.includes('--supplier')) {
+        const [name, target] = pos;
+        const load = Number(argv.find(a => a.startsWith('--load='))?.slice(7));
+        if (!name || !target || !Number.isInteger(load)) throw Error('usage: firemaking-jogre.ts <helper> --supplier <account> --load=<n>');
+        const s = await openBot(name), t0 = s.tick();
+        const stop = () => existsSync(`.practice/stop-${name}`) || existsSync('.practice/stop-all') || s.tick() - t0 >= 2 * cap;
+        let ok = true, detail = `load ${load} laid`;
+        try {
+            await serveJogreLoad(s, target, load, stop, () => console.log(`SUPPLIER_READY ${JSON.stringify({ helper: name, target, load })}`));
+        } catch (e) { ok = false; detail = String(e); }
+        await finish([s], ok && !stop(), detail);
+        process.exit(ok ? 0 : 1);
+    }
+    const [account, ...names] = pos;
+    if (!account) throw Error('usage: firemaking-jogre.ts <account> <helper,helper,...>');
+    const route = buildJogreRoute();
+    const helpers: Session[] = [];
+    let stopFlag = false;
+    let tail: Promise<unknown> = Promise.resolve();
+    if (!externalSupplierName()) {
+        for (const h of names.flatMap(t => t.split(',')).filter(Boolean)) helpers.push(await openBot(h, { onStop: async () => { stopFlag = true; } }));
+        if (helpers.length < JOGRE_FM_HELPERS) await finish(helpers, false, `needs ${JOGRE_FM_HELPERS} helpers`);
+        let left = helpers.length, go!: () => void;
+        const ready = new Promise<void>(res => { go = res; });
+        tail = Promise.all(helpers.map((h, n) => serveJogreLoad(h, account, n, () => stopFlag, () => { if (--left === 0) go(); })
+            .catch(e => { if (!stopFlag) console.log(`WARN helper ${n}: ${String(e)}`); if (--left === 0) go(); })));
+        await ready;
+    }
+    const main = await openBot(account, { onStop: async () => { stopFlag = true; } });
+    const t0 = main.tick();
+    const xp = () => main.sdk.getSkillXp('Firemaking') ?? 0, level = () => main.sdk.getSkill('Firemaking')?.baseLevel ?? 1;
+    const stop = () => stopFlag || level() >= 99 || existsSync(`.practice/stop-${account}`) || existsSync('.practice/stop-all') || main.tick() - t0 >= cap;
+    let ok = false, detail = '';
+    try {
+        const tut = await skipTutorialFast(main, stop);
+        const start = JOGRE_FM_PATH[0]!;
+        if ((main.client as { var?: number[] } | undefined)?.var?.[173] !== 1) void main.direct({ type: 'clickComponent', componentId: 153, reason: 'SDK' });
+        void main.direct({ type: 'walkTo', x: start.x, z: start.z, running: true, reason: 'SDK' });
+        await dropJunk(main, stop);
+        await goTo(main, start, 0, stop);
+        const begin = main.tick() - t0;
+        const trace: string[] = [];
+        const r = await runFmOps(main, route.ops, { stop, trace: l => { trace.push(l); if (!/^(FIRE|ARM)/.test(l)) console.log(`NOTE ${l}`); } });
+        for (let n = 0; n < 4 && level() < 99; n++) await waitTicks(main, 1);
+        const ticks = main.tick() - t0, logs = r.fires.filter(f => f.op !== 'jogre');
+        ok = level() >= 99;
+        const gaps = logs.slice(1).map((f, i) => f.tick - logs[i]!.tick), late = gaps.map((g, i) => ({ g, i: i + 1 })).filter(q => q.g !== 4);
+        console.log(`NOTE log gaps over 4: ${late.map(q => `${q.i}:${q.g}`).join(' ') || 'none'}`);
+        if (process.env.FM_TRACE === '1') console.log(trace.map(l => `NOTE ${l}`).join('\n'));
+        detail = `level=${level()} xp=${xp()} ticks=${ticks} tut=${tut} start=${begin} logs=${logs.length} jogre=${r.fires.length - logs.length} rearms=${r.rearms} skipped=${r.skipped} end=${r.reason}`;
+    } catch (e) { detail = String(e); }
+    stopFlag = true;
+    await Promise.race([tail, waitTicks(main, 2)]);
+    await finish([...helpers, main], ok, detail);
+}

@@ -3,6 +3,7 @@ import type { BenchCase } from './bench-case-types';
 import type { SaveConfig } from '../../packages/practice/src/presets';
 import { COOKING_SPECIALIST_SUPPLIES } from '../cooking-specialist';
 import { buildFiremakingSupplierConfigs } from '../firemaking-specialist';
+import { buildJogreHelperSaves } from '../firemaking-jogre';
 import { FLETCHING_SPECIALIST_SUPPLIES } from '../fletching-specialist';
 import { FISHING_SPECIALIST_SUPPLIES } from '../fishing-specialist';
 import { MINING_SPECIALIST_SUPPLIES, MINING_SPECIALIST_LIVE_SUPPLIES } from '../mining-specialist';
@@ -40,6 +41,17 @@ const specialistPass = (stdout: string): boolean =>
     && !/^RESULT fail\b/m.test(stdout);
 
 export const SPECIALIST_GATHERING_CASES: BenchCase[] = [
+    {
+        key: 'extra:fm-jogre-specialist',
+        script: 'scripts/firemaking-jogre.ts',
+        preset: 'fresh_lumbridge',
+        presetConfig: FRESH_TUTORIAL_START,
+        scriptArgs: [[...'bcdefghi'].map(x => `{bot:${x}}`).join(',')],
+        companions: buildJogreHelperSaves().map((presetConfig, i) => ({ suffix: 'bcdefghi'[i]!, preset: 'fresh_lumbridge', presetConfig })),
+        pass: specialistPass,
+        timeoutMs: 600_000,
+        output: /\bticks=(\d+)/,
+    },
     {
         key: 'extra:fm-jogre-cadence',
         script: 'scripts/measure/fm-jogre-cadence.ts',

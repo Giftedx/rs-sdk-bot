@@ -23,7 +23,7 @@ if (import.meta.main) {
             ops.push({ op: 'arm' }); packLog(); jogre();
             groundLog();
         }
-        ops.push({ op: 'take', id: OBJ_JOGRE_BONES }); lay.push({ x, id: OBJ_JOGRE_BONES });
+        ops.push({ op: 'take', id: OBJ_JOGRE_BONES, x, z: Z }); lay.push({ x, id: OBJ_JOGRE_BONES });
         ops.push({ op: 'arm' }); packLog(); jogre();
         groundLog();
         for (const l of [...lay].reverse()) {
