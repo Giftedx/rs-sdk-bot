@@ -1,5 +1,6 @@
 // A new Iron Man account from level 1 to Mining 99, played alone with the bronze pickaxe of the tutorial. The starter items pay the two boats
-// to Ardougne, the knife lies beside the general store of Karamja, and one log is enough: the knife sets each roll, and no cut ends.
+// to Ardougne. A log lies beside the road north of Draynor and the knife in the general store of Karamja. One log is enough: the knife sets each
+// roll, and no cut ends.
 // Nothing comes from another player.
 // Usage: bun scripts/iron-mining-solo.ts <account> [CAP=ticks] [TRACE=ticks] [UNTIL=iron]
 import { existsSync } from 'node:fs';
@@ -14,12 +15,12 @@ import { runIronBeat } from '../packages/workers/src/gather/iron-beat-run';
 import { attachIronmanShopGuard } from '../packages/workers/src/market/ironman-shop-guard';
 import { skipTutorialFast, walkWaypointsSafe } from './gathering-specialist-lib';
 
-const COINS = 995, KNIFE = 946, LOG = 1511, BRONZE_PICKAXE = 1265, BRONZE_AXE = 1351, FARE = 30;
+const COINS = 995, SHORTBOW = 841, KNIFE = 946, LOG = 1511, BRONZE_PICKAXE = 1265, BRONZE_AXE = 1351, FARE = 30;
 /** pickaxes.obj: mining_rate 7. */
 const BRONZE_SWING = 7;
 const IRON_LEVEL = 15;
 type Tile = { readonly x: number; readonly z: number };
-const STORE = { x: 3211, z: 3245 }, SARIM_DOCK = { x: 3028, z: 3218 }, TREES = { x: 2939, z: 3146 }, KNIFE_AT = { x: 2903, z: 3148 };
+const STORE = { x: 3211, z: 3245 }, SARIM_DOCK = { x: 3028, z: 3218 }, LOG_AT = { x: 3089, z: 3266 }, TREES = { x: 2939, z: 3146 }, KNIFE_AT = { x: 2903, z: 3148 };
 const TO_BRIMHAVEN: [number, number, number][] = [[2850, 3175, 5], [2800, 3200, 5], [2774, 3227, 2]];
 const FIRST_ORE = { x: 2630, z: 3149 }, IRON = { x: 2603, z: 3234 };
 const FIRST_ROCKS: readonly Tile[] = [{ x: 2630, z: 3148 }, { x: 2630, z: 3150 }, { x: 2631, z: 3147 }, { x: 2630, z: 3145 }];
@@ -46,6 +47,16 @@ const mark = (name: string) => {
     console.log(`MARK ${name} t=${s.tick() - t0} at=${p?.worldX},${p?.worldZ} mining=${level()} hp=${s.sdk.getSkill('Hitpoints')?.level} minHp=${minHp} coins=${held(COINS)}`);
 };
 const walk = (...points: [number, number, number][]) => walkWaypointsSafe(s, points, over);
+const at = () => { const p = s.sdk.getState()?.player; return { x: p?.worldX ?? 0, z: p?.worldZ ?? 0, level: p?.level ?? 0 }; };
+/** The side of the two boats on which the account stands. */
+const land = (): 'mainland' | 'karamja' | 'ardougne' => { const p = at(); return p.x < 2745 ? 'ardougne' : p.x < 2963 && p.z < 3235 && !(p.x > 2915 && p.z > 3190) ? 'karamja' : 'mainland'; };
+async function take(name: RegExp, id: number, tries: number): Promise<void> {
+    for (let i = 0; i < tries && !held(id) && !over(); i++) {
+        const pile = s.sdk.findGroundItem(name);
+        if (!pile || !(await s.bot.pickupItem(pile)).success) await waitTicks(s, 1);
+    }
+}
+
 /** Run straight, also past the scorpions of Karamja: a way round them swings with their steps and costs 40 to 60 ticks. */
 async function runStraight(...points: [number, number, number][]): Promise<void> {
     const goal = points.at(-1)!;
@@ -116,35 +127,49 @@ try {
     initPathfinding();
     await skipTutorialFast(s, over);
     mark('tutorial');
-    await walk([STORE.x, STORE.z, 2]);
-    await sellKit(2 * FARE);
-    mark('sold');
-    await walk([3089, 3266, 2], [3060, 3265, 3], [SARIM_DOCK.x, SARIM_DOCK.z, 2]);
-    mark('sarim');
-    await boat(/^(seaman|captain tobias)/i, [/^yes please/i], { x: 2956, z: 3143 }, SAILOR);
-    mark('karamja');
-    await walk([TREES.x, TREES.z, 1]);
-    await chopLog();
-    mark('log');
-    await walk([KNIFE_AT.x, KNIFE_AT.z, 1]);
-    for (let i = 0; i < 100 && !held(KNIFE) && !over(); i++) {
-        const knife = s.sdk.findGroundItem(/^knife$/i);
-        if (!knife || !(await s.bot.pickupItem(knife)).success) await waitTicks(s, 1);
+    // A login after a lost connection goes on from the place, the coins and the items of the account.
+    if (at().level === 1) await disembark(s, { stop: over, attempts: 6, missTicks: 1 });
+    if (land() === 'mainland') {
+        if (held(COINS) < 2 * FARE && held(SHORTBOW)) {
+            await walk([STORE.x, STORE.z, 2]);
+            await sellKit(2 * FARE);
+            mark('sold');
+        }
+        await walk([LOG_AT.x, LOG_AT.z, 2]);
+        await take(/^logs$/i, LOG, 2);
+        mark('log');
+        await walk([3060, 3265, 3], [SARIM_DOCK.x, SARIM_DOCK.z, 2]);
+        mark('sarim');
+        await boat(/^(seaman|captain tobias)/i, [/^yes please/i], { x: 2956, z: 3143 }, SAILOR);
+        mark('karamja');
     }
-    if (!held(KNIFE)) throw Error('no knife');
-    // The shelf of the first store can hold the same items of other players, and then it pays less.
-    if (held(COINS) < FARE) await sellKit(FARE);
-    if (held(COINS) < FARE) throw Error(`no fare to Ardougne: ${held(COINS)} coins`);
-    mark('knife');
-    await runStraight(...TO_BRIMHAVEN);
-    mark('brimhaven');
-    await boat(/^customs officer$/i, [/journey on this ship/i, /search away/i, /^ok\.?$/i], { x: 2683, z: 3268 }, CUSTOMS);
-    mark('ardougne');
-    await walk([FIRST_ORE.x, FIRST_ORE.z, 0]);
-    mark('copper');
-    const warm = await runIronBeat(s, { stop: over, done: () => level() >= IRON_LEVEL, rocks: FIRST_ROCKS, rockIds: COPPER_AND_TIN, blocked: blockedNear(FIRST_ROCKS), respawn: 5, swing: BRONZE_SWING, trace: TRACE });
-    if (level() < IRON_LEVEL) throw Error(`Mining ${level()} after the first rocks ${JSON.stringify(warm)}`);
-    mark('level15');
+    if (land() === 'karamja') {
+        if (!held(LOG)) {
+            await walk([TREES.x, TREES.z, 1]);
+            await chopLog();
+            mark('chopped');
+        }
+        if (!held(KNIFE)) {
+            await walk([KNIFE_AT.x, KNIFE_AT.z, 1]);
+            await take(/^knife$/i, KNIFE, 100);
+            if (!held(KNIFE)) throw Error('no knife');
+        }
+        // The shelf of the first store can hold the same items of other players, and then it pays less.
+        if (held(COINS) < FARE) await sellKit(FARE);
+        if (held(COINS) < FARE) throw Error(`no fare to Ardougne: ${held(COINS)} coins`);
+        mark('knife');
+        await runStraight(...TO_BRIMHAVEN);
+        mark('brimhaven');
+        await boat(/^customs officer$/i, [/journey on this ship/i, /search away/i, /^ok\.?$/i], { x: 2683, z: 3268 }, CUSTOMS);
+        mark('ardougne');
+    }
+    if (level() < IRON_LEVEL) {
+        await walk([FIRST_ORE.x, FIRST_ORE.z, 0]);
+        mark('tin');
+        const warm = await runIronBeat(s, { stop: over, done: () => level() >= IRON_LEVEL, rocks: FIRST_ROCKS, rockIds: COPPER_AND_TIN, blocked: blockedNear(FIRST_ROCKS), respawn: 5, swing: BRONZE_SWING, trace: TRACE });
+        if (level() < IRON_LEVEL) throw Error(`Mining ${level()} after the first rocks ${JSON.stringify(warm)}`);
+        mark('level15');
+    }
     await walk([IRON.x, IRON.z, 0]);
     mark('iron');
     if (args.UNTIL === 'iron') ok = true;
