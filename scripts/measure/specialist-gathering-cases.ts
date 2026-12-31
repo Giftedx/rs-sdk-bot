@@ -320,7 +320,7 @@ export const SPECIALIST_GATHERING_EXTERNAL_CASES: BenchCase[] = [
     ...([
         // The same run after a lost login: on the boat to Karamja, at Brimhaven with the kit, and in the iron mine.
         ['deck', { x: 2956, z: 3143, level: 1 }, { 1265: 1, 1351: 1, 1511: 1, 995: 41 }, 1],
-        ['brimhaven', { x: 2774, z: 3227, level: 0 }, { 1265: 1, 1511: 1, 946: 1, 995: 41 }, 1],
+        ['brimhaven', { x: 2772, z: 3226, level: 0 }, { 1265: 1, 1511: 1, 946: 1, 995: 41 }, 1],
         ['mine', { x: 2603, z: 3235, level: 0 }, { 1265: 1, 1511: 1, 946: 1, 440: 9 }, 90],
     ] as const).map(([place, position, items, mining]): BenchCase => ({
         key: `extra:iron-mining-again-${place}`,
