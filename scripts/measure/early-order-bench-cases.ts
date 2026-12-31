@@ -239,7 +239,16 @@ function soloCases(): BenchCase[] {
     const start = { position: { x: 3222, z: 3218, level: 0 }, varps: {}, inventory: items({ [COINS]: 25 }) };
     const men = (picks: number) => `scripts/aio-skiller.ts thieving pickpocket-at-site man ${picks} ${picks * 5} ${300 + picks * 90} MEMBERS=1 WALK=1 HP_FLOOR=3 EAT_AT=3 REST=1`;
     const sweep = (quest: string) => `scripts/aio-quester.ts sweep ${quest} ${STRICT_SWEEP_ENV.join(' ')}`;
+    const wood = (rest: string) => `scripts/aio-skiller.ts woodcutting fresh45 WC_BURY=0 ${rest}`;
+    const shafts = wood('TARGET=1 WC_SITE=lumbridge WC_TREE=tree WC_FLETCH=shafts FLETCH_TARGET=40 CAP=5000');
+    const bows = (site: string) => wood(`TARGET=1 WC_SITE=${site} WC_TREE=willow WC_FLETCH=longbow FLETCH_TARGET=99 CAP=14000`);
+    const burn = wood('TARGET=99 WC_SITE=draynor WC_BURN_TARGET=99 CAP=14000');
     return [
+        chain('extra:solo-fletching', [shafts, bows('draynor')], start),
+        chain('extra:solo-fletching-lumbridge', [shafts, bows('lumbridge')], start),
+        chain('extra:solo-fletching-waterfall', [sweep('waterfall'), shafts, bows('draynor')], start),
+        chain('extra:solo-firemaking', ['scripts/route/fm-unlock.ts 30', burn], start),
+        chain('extra:solo-firemaking-waterfall', [sweep('waterfall'), 'scripts/route/fm-unlock.ts 30', burn], start),
         // Druidic Ritual gives Herblore 3 and level 15. The purse wall opens at its stage of Jungle Potion.
         chain('extra:solo-herblore', [men(20), sweep('druid'), sweep('junglepotion'), 'scripts/route/herb-purse.ts 99 CAP=20000 EXIT=walk'], start),
         chain('extra:solo-herblore-quests', [men(20), sweep('druid'), sweep('junglepotion'), 'scripts/route/herb-purse.ts 25 CAP=2000 EXIT=walk'], start),
