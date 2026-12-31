@@ -1937,6 +1937,8 @@ export function assertStageProfile(expected: ReturnType<typeof stageProfile>, ac
     }
 }
 
+/** The coins for the staff, the set, the runes and the two ships of the Magic board, and what a first visit at the rune shop leaves of them. */
+const MAGIC_BOARD_COINS = 35_000, MAGIC_BOARD_COINS_LEFT = 31_000, STAFF_OF_EARTH = 1385;
 type StepRow = Extract<RowSpec, { steps: RowStep[] }>;
 /** The air runes of the teleports of the Fremennik Trials and Throne of Miscellania after the Slayer row. */
 export const LATE_TRIALS_AIRS = 40;
@@ -2278,6 +2280,15 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
     // connection repeats no part, and its CAP counts the ticks of all tries.
     'fishing-board': {
         'fish-3t-shilo': spec => ({ ...spec, steps: [{ text: 'scripts/iron-fishing-specialist.ts CAP=4067', trains: { skill: 'Fishing', level: 99 }, tries: 4, mustPass: true }], evidence: 'extra:specialist-iron-fishing' }),
+    },
+    // A new account that plays for Magic 99 alone. The knights pay for the runes, and the last script goes on from what the
+    // account holds. DONE_TICKS is the most that the two steps before it take, so that its CAP covers the whole board.
+    'magic-board': {
+        'magic-curse-99': spec => ({ ...spec, steps: [
+            { text: 'scripts/aio-skiller.ts thieving bootstrap55 TARGET=55 CAP=2500 SELL_KIT=1', trains: { skill: 'Thieving', level: 55 } },
+            { text: `scripts/aio-skiller.ts thieving knights TARGET_COINS=${MAGIC_BOARD_COINS} TICKS=4000`, trains: { skill: 'Magic', level: 19 }, skipIfCoins: MAGIC_BOARD_COINS_LEFT, skipIfOwnedIds: [STAFF_OF_EARTH] },
+            { text: 'scripts/iron-magic-specialist.ts CAP=14795 DONE_TICKS=4700', trains: { skill: 'Magic', level: 99 }, tries: 4, mustPass: true },
+        ], evidence: 'extra:iron-magic-coins, then extra:specialist-iron-magic' }),
     },
     // A new account that plays for Mining 99 alone. The script skips the tutorial itself, so the start stage plays the whole run in one login.
     // The row plays the same script for an account that lost its connection: it goes on from the place and the items of the account.

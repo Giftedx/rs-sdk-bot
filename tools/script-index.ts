@@ -43,6 +43,7 @@ export const OUTSIDE_CATALOG: Readonly<Record<string, string>> = {
  'scripts/iron-crabs-lib.ts': 'helper of scripts/iron-crabs.ts: the choices of the rock crab trainer',
  'scripts/ironman-cooking-specialist.ts': 'Iron Man route: the one step of the order CookOnly (scripts/ironman-live-run/plan-stages.ts), a new account to Cooking 99',
  'scripts/iron-mining-solo.ts': 'the Mining board route of a new Iron Man account; the launch order MineOnly plays it',
+ 'scripts/iron-magic-specialist.ts': 'the Magic board route of a new Iron Man account; the launch order MagicOnly plays it',
  'scripts/iron-fishing-specialist.ts': 'the Fishing board route of a new Iron Man account; the launch order FishOnly plays it',
  'scripts/iron-thief.ts': 'Iron Man order SneakOnly: the live-runner starts it as the row thieve-knights, for a new account alone',
  'scripts/iron-woodcutting-solo.ts': 'Iron Man order WoodOnly: the live-runner starts it as the row wc-3t-draynor, for a new account alone',
