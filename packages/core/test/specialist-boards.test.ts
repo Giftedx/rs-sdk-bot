@@ -24,7 +24,7 @@ test('each skill board has a specialist, and each specialist a name from the nam
 test('the reserved list is the main account and every specialist that has never logged in', () => {
     expect([...RESERVED_ACCOUNTS].sort()).toEqual([
         'bigboner', 'bigswinger', 'castmyload', 'cutmyjewels', 'fullblooded',
-        'grindmyherb', 'haggis', 'haggisdef', 'haggismagic', 'haggismelee', 'haggisrange', 'lightmylog',
+        'grindmyherb', 'haggis', 'haggisattack', 'haggisdef', 'haggismagic', 'haggismelee', 'haggisrange', 'lightmylog',
         'morningwood', 'polevaulter', 'pouchstuffed', 'rocksolid',
         'saltysausage', 'steelrod', 'stickyfinger', 'tipmyshaft',
     ]);

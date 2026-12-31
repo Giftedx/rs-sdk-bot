@@ -2870,6 +2870,12 @@ export async function runMeleePvpSpecialist(
         onRetireSession?: (sess: Session) => void;
         /** The steps that an earlier session of this run has done, for the return after a lost connection. */
         memo?: RouteMemo;
+        /** Another kit than meleePvpCoreKit, for a run that takes no duels. */
+        kit?: readonly KitSpecItem[];
+        /** Beside Golrie's cellar, inside the gnome maze, with the ring of dueling still in the pack. */
+        afterGolrie?: () => Promise<void>;
+        /** In the chalice room with the Waterfall reward. It takes the place of the swings and gives the last message. */
+        afterWaterfall?: (setupDetail: string) => Promise<string>;
         runWaterfallFn?: (o: { session: Session; stop: StopFn; cap: number; food: { id: number; heal: number; count: number; eatAt: number; crossAt: number }; mighty: boolean; exitFalls: boolean; keepAlive: boolean; protectMelee?: boolean; tombHoldIds?: readonly number[]; looseRailing?: boolean; superEnergy?: boolean }) => Promise<unknown>;
     },
 ): Promise<{ session: Session; message: string }> {
@@ -2882,7 +2888,7 @@ export async function runMeleePvpSpecialist(
     const place = opts.place ?? resolveSwingPlace();
     if (place === 'duel' && swingMode !== 'normal') throw Error('SWING_PLACE=duel needs normal swings (SWING_MODE=normal)');
     if (boards.length > 1 && swingMode !== 'normal') throw Error('FIRST_BOARDS and NEXT_BOARDS need normal swings (SWING_MODE=normal)');
-    const kit = meleePvpCoreKit(weaponId);
+    const kit = opts.kit ?? meleePvpCoreKit(weaponId);
     const targetTicks = SPECIALIST_TARGETS[opts.board].targetTicks;
     const elapsed = () => s.tick() - opts.t0;
     const milestone = (step: string, extra = '') => {
@@ -2963,7 +2969,7 @@ export async function runMeleePvpSpecialist(
     const tKit = elapsed();
     milestone('kit', `slots=${s.sdk.getInventory().length}`);
 
-    await steps.once('amulet', () => equipFirstAvailableId(s, [1725, 1731], opts.stop, 'Amulet of strength/power'));
+    if (kit.some(k => k.id === 1725)) await steps.once('amulet', () => equipFirstAvailableId(s, [1725, 1731], opts.stop, 'Amulet of strength/power'));
     await steps.once('ring to castle wars', () => rubRingOfDueling(s, /castle wars/i, { x: 2440, z: 3090 }, opts.stop));
     let lastBoneBuryTick = -10;
     await steps.once('castle wars to almera', () => walkCastleWarsNorth(
@@ -3018,10 +3024,15 @@ export async function runMeleePvpSpecialist(
             // goToDuelLobby rubs the ring of dueling, and the server lets it work in the chalice room.
             exitFalls: place !== 'duel',
             ...(weaponId === DEFAULT_MELEE_WEAPON_ID ? {} : { extraTombDropIds: [weaponId] }),
+            ...(opts.afterGolrie ? { afterGolrie: opts.afterGolrie } : {}),
         })).phases;
     }
     const tWaterfall = elapsed();
     milestone('waterfall', `atk=${skillInfo(s, 'Attack').baseLevel} str=${skillInfo(s, 'Strength').baseLevel} at=${posOf(s)?.worldX},${posOf(s)?.worldZ}`);
+
+    if (opts.afterWaterfall) {
+        return { session: s, message: await opts.afterWaterfall(`weapon=${weaponId} alm=${tAlmera} wf=${tWaterfall - tAlmera}`) };
+    }
 
     // Drop Waterfall rewards and equip Keep melee gear while running straight from barrel (2527,3413) to Ardougne lever under Protect from Melee.
     const postWaterfallJunk = new Set<number>([1601, 2357, 299, 297, 298, 292, 293, 294, 295, 296, 229, 954]);
