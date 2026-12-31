@@ -142,6 +142,13 @@ export interface RatBeat { readonly me: number; readonly rat: number; readonly d
 export interface RatInput { readonly knife?: boolean; readonly click?: number; readonly clear?: boolean; readonly move?: number }
 export const NO_RAT = 99;
 
+/** The rat had to step or to swing in the last tick and did neither: another animal stands in its way, so no hit comes. */
+export function ratHeld(was: RatBeat, now: { readonly me: number; readonly rat: number; readonly hit: boolean }): boolean {
+    if (was.due === NO_RAT || now.hit || now.rat !== was.rat) return false;
+    const step = ratStep(was.rat, was.me);
+    return step !== was.rat || (was.due <= 0 && next(step, was.me));
+}
+
 /** Play one tick as the server does: the input, the rat, the hit, then the step or the roll of the player. */
 export function ratTick(s: RatBeat, i: RatInput): RatBeat & { roll: boolean; hit: boolean } {
     const known = s.due !== NO_RAT, rat = known ? ratStep(s.rat, s.me) : s.rat, hit = known && s.due <= 0 && next(rat, s.me);

@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, test } from 'bun:test';
 import { initPathfinding } from '../../../vendor/rs-sdk/sdk/pathfinding';
 import { longbowsFor, storePays, treeSteps } from '../src/gather/bow-money';
-import { FARM_TREES, firstGuess, follow, idOf, keepsRat, nearTree, NO_RAT, oneStep, OPEN_LEAVES, planLure, planRatBeat, planWalk, ratStep, ratTick, RAT_SPAWN, SHOT_STAND, steelChance, steelWorth, tileOf, type Gate, type Guess, type RatBeat, type RatInput, type Tile } from '../src/gather/rat-oaks';
+import { FARM_TREES, firstGuess, follow, idOf, keepsRat, nearTree, NO_RAT, oneStep, OPEN_LEAVES, planLure, planRatBeat, planWalk, ratHeld, ratStep, ratTick, RAT_SPAWN, SHOT_STAND, steelChance, steelWorth, tileOf, type Gate, type Guess, type RatBeat, type RatInput, type Tile } from '../src/gather/rat-oaks';
 
 beforeAll(() => { initPathfinding(); });
 const steps = (path: readonly Tile[]) => path.slice(1).map((p, i) => Math.max(Math.abs(p[0] - path[i]![0]), Math.abs(p[1] - path[i]![1])));
@@ -93,6 +93,13 @@ describe('clicks that arrive one tick late', () => {
         expect(late.wrong).toBeGreaterThan(0);
         expect(late.wrong).toBeLessThan(45);
     });
+});
+
+test('a rat that another animal holds is no hit to wait for', () => {
+    const was: RatBeat = { me: idOf(3002, 3312), rat: idOf(3004, 3312), due: 0, delay: -1, chop: -1 };
+    expect(ratHeld(was, { me: was.me, rat: was.rat, hit: false })).toBe(true);
+    expect(ratHeld(was, { me: was.me, rat: idOf(3003, 3312), hit: false })).toBe(false);
+    expect(ratHeld({ ...was, rat: idOf(3003, 3312), due: 2 }, { me: was.me, rat: idOf(3003, 3312), hit: false })).toBe(false);
 });
 
 describe('the way to the next tree', () => {
