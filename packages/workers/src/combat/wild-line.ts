@@ -9,7 +9,7 @@ import { wildLevel } from './survivability';
 /** The ticks between the look that finds the hunter and the end of the walk: the look, the stop and one late frame. */
 export const LINE_TICKS = 8;
 /** The Prayer points and the part of the Hitpoints that a trip over the line needs. Protect from Melee stops the melee of the
- *  hunter, and the server lets the account log out 10 seconds after the last hit that counts. */
+ *  rival, and the server lets the account log out 10 seconds after the last hit that counts. */
 export const ENTRY_PRAYER = 40, ENTRY_HP = 0.9;
 
 /** The first z on which players whose combat levels differ by `gap` can fight. */
@@ -46,13 +46,13 @@ export const onWatch = (r: Pick<RosterRow, 2 | 3>): boolean => r[2] >= 2940 && r
 
 export const HUNTER_AWAY = { minMs: 90_000, quietMs: 60_000, maxMs: 20 * 60_000, freshMs: 15_000 } as const;
 /**
- * Waits logged out until the feed did not show `hunter` on watch for a minute. Logged-out time costs no board tick. The wait
+ * Waits logged out until the feed did not show `rival` on watch for a minute. Logged-out time costs no board tick. The wait
  * ends after 20 minutes in each case, because the flight also protects a trip while he is there.
  */
-export async function waitHunterAway(hunter: string, o: {
+export async function waitHunterAway(rival: string, o: {
     follow: (accept: (rows: RosterRow[]) => void) => () => void; stop?: () => boolean; now?: () => number; sleep?: (ms: number) => Promise<unknown>;
 }): Promise<'away' | 'time' | 'stopped'> {
-    const now = o.now ?? Date.now, sleep = o.sleep ?? ((ms: number) => Bun.sleep(ms)), key = hunter.toLowerCase();
+    const now = o.now ?? Date.now, sleep = o.sleep ?? ((ms: number) => Bun.sleep(ms)), key = rival.toLowerCase();
     const start = now();
     let looked = -Infinity, seen = start;
     const end = o.follow(rows => {
