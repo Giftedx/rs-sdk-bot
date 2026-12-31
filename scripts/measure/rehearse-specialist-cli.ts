@@ -385,8 +385,8 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
                 }),
             }];
         },
-        planTicks: 119,
-        planSource: 'hosted specialist rehearsals of the Edgeville route: 117-121t on 6 seeds (vs #1 125t)',
+        planTicks: 120,
+        planSource: 'hosted specialist rehearsals of the Edgeville route: 117-123t, mean 120t, in 15 runs (vs #1 125t)',
         targetCap: 122,
     },
     {

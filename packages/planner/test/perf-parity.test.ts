@@ -204,7 +204,7 @@ test('tool planners keep their exact recommendations and a squad key finds its i
     expect(squadItemId('magic_shortbow')).toBe(861);
 
     expect(SPECIALIST_SPECS).toHaveLength(27);
-    expect(SPECIALIST_SPECS_BY_ACCOUNT.get('cutmyjewels')?.planTicks).toBe(119);
+    expect(SPECIALIST_SPECS_BY_ACCOUNT.get('cutmyjewels')?.planTicks).toBe(120);
     expect(SPECIALIST_SPECS_BY_ACCOUNT.get('grindmyherb')?.planTicks).toBe(367);
     const cmp = compareSoloVsOverall(join(root, 'research', 'hiscores-live.json'), 'realistic');
     expect(cmp).toHaveLength(27);
