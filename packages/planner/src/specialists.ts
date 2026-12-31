@@ -467,7 +467,7 @@ export const SPECIALIST_SPECS: readonly SpecialistSpec[] = [
         variant: 'solo',
         script: 'scripts/mining-specialist.ts',
         defaultEnv: MINING_BEAT_ENV,
-        planTicks: 3490,
+        planTicks: 3500,
         weight: 1.0,
         defaultStagingHolder: null,
         requiredSupplies: [

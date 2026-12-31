@@ -73,7 +73,8 @@ export async function settleCaster(s: Session, stop: () => boolean, log: (line: 
     try {
         await retaliate(s, false);
         for (let tries = 0; tries < 12 && !stop(); tries++) {
-            await reach({ x: 3160 - tries, z: 3748 }, true);
+            // Far enough east to leave both old squares.
+            await reach({ x: 3172 - tries, z: 3748 }, true);
             await reach({ x: 3136, z: 3760 }, true);
             // Walk on until the newest square starts at a tile from which the next two fall right.
             let steps = afk.last && squareSteps(afk.last);

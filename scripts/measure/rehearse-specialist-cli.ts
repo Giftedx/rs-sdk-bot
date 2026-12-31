@@ -707,8 +707,8 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = [
             },
         ],
         crowd: true,
-        planTicks: 3490,
-        planSource: 'hosted extra:specialist-mining-beat 3480/3486/3477t with 1,163 players online (<=3557t vs #1 3630t)',
+        planTicks: 3500,
+        planSource: 'hosted extra:specialist-mining-beat 3493-3527t at six seeds with 1,163 players online (<=3557t vs #1 3630t)',
         targetCap: 3557,
     },
 ];
