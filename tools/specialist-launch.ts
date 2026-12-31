@@ -25,7 +25,7 @@ import {
 import { capabilityRevision, releaseFiles, workerEntries } from '../packages/core/src/worker-release';
 import { FLEET } from '../scripts/fleet';
 import { isPlainRecord, toRepoRel, type ItemEntry, normalizeItemRows, sumItemId, loadHolderBankSnapshot, type CompanionJob, planLaunchCompanions } from '../scripts/specialist-companions';
-import { assertHolders, assertHoldersNamed, holderPlans, logMarks, waitForHolders, type HolderPlan } from '../scripts/specialist-holders';
+import { assertHolders, assertHoldersNamed, holderPlans, logMarks, waitForHolders, workerOpensHolder, type HolderPlan } from '../scripts/specialist-holders';
 
 const HOUR_MS = 3_600_000;
 const REHEARSAL_MAX_AGE_MS = 7 * 86_400_000;
@@ -1099,7 +1099,7 @@ export function runSpecialistLaunch(
             board: board.name,
             holder: parsed.holder,
             holderJobs,
-            opened: parts?.filter((p) => !p.job).map((p) => p.name),
+            opened: parts?.filter((p) => !p.job).map((p) => p.name) ?? (holders.length === 1 && workerOpensHolder(root, account) ? holders : undefined),
             tanks: parsed.tanks,
             requirements: rehearsal.requirements,
             env: rehearsal.env,
