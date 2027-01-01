@@ -360,11 +360,12 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { position: { x: 2727, z: 3492, level: 0 }, skills: { Woodcutting: 32, Fletching: 17 }, inventory: [{ id: 1353, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }] },
       pass: s => ok(s) && / died=false /.test(s),
     }),
-    skiller('crafting', 'bowstrings', 'wc_fresh', ['15000', 'PICK_FLAX=1', 'PRODUCT_TARGET=476', 'RAW_RESERVE=0', 'DEPOSIT_CLUTTER=1'], {
-      key: 'extra:iron-bows-strings', timeoutMs: 900_000, output: /^RESULT ok .*?ticks=(\d+)/m,
+    ...(['', '-menu'] as const).map(kind =>
+    skiller('crafting', 'bowstrings', 'wc_fresh', ['15000', 'PICK_FLAX=1', 'PRODUCT_TARGET=476', 'RAW_RESERVE=0', 'DEPOSIT_CLUTTER=1', ...(kind ? ['SPIN_MENU=1'] : [])], {
+      key: `extra:iron-bows-strings${kind}`, timeoutMs: 900_000, output: /^RESULT ok .*?ticks=(\d+)/m,
       presetConfig: { position: { x: 2727, z: 3492, level: 0 }, skills: { Crafting: 10 }, inventory: [{ id: 1353, count: 1 }, { id: 946, count: 1 }] },
       pass: s => ok(s),
-    }),
+    })),
     skiller('woodcutting', 'fresh45', 'wc_fresh', ['TARGET=1', 'WC_SITE=seers-willow', 'WC_TREE=willow', 'WC_BURY=0', 'WC_FLETCH=longbow', 'WC_FLETCH_BANK=1', 'FLETCH_USE_BANK_STRINGS=1', 'FLETCH_TARGET=99', 'CAP=12000'], {
       key: 'extra:iron-bows-willow', timeoutMs: 900_000, output: /^RESULT ok .*? ticks=(\d+)/m,
       presetConfig: { position: { x: 2727, z: 3492, level: 0 }, skills: { Woodcutting: 45, Fletching: 40 }, inventory: [{ id: 1353, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }], bank: [{ id: 1777, count: 476 }] },
