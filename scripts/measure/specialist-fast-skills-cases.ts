@@ -9,7 +9,21 @@ import {
 } from '../herblore-specialist';
 import { LUMBRIDGE_SAFE_SPOT, MAGIC_BATCHES } from '../magic-specialist';
 import { CERT_DRAGON_BONES_ID, PRAYER_EDGEVILLE_KIT, PRAYER_HELPER_COUNT } from '../prayer-specialist';
-import { BODY_RUNNER_COUNT } from '../runecraft-specialist';
+import {
+ AIR_ALTAR_STAND,
+ BODY_RUNNER_COUNT,
+ CERT_BLANKRUNE_ID,
+ COINS_ID,
+ KARAMJA_MEMBERS_GATE,
+ NATURE_AIR_HELPER_COUNT,
+ NATURE_ALTAR_STAND,
+ NATURE_DEFAULT_HELPERS,
+ NATURE_FEEDER_COUNT,
+ NATURE_RUINS,
+ NATURE_STANDING_HELPER_COUNT,
+ NATURE_TALISMAN_ID,
+ SOUL_RUNE_ID,
+} from '../runecraft-specialist';
 import { CASTER_INDEX, CASTER_RUNES, deliveryOf, helperTotals, parseSmithStock, relayTotals, SEERS_BANK_SPOT, SMITH_GIVERS, smithLoads } from '../../packages/workers/src/logistics/smithing-relay';
 import type { BenchCase } from './bench-case-types';
 
@@ -28,6 +42,7 @@ const STACKABLE_IDS = new Set<number>([
  ...CASTER_RUNES.map(r => r.id),
  561,
  995,
+ CERT_BLANKRUNE_ID,
  ...HERBLORE_NOTED_SUPPLIES.map(s => s.certId),
  ...CRAFTING_CW_NOTED_SUPPLIES.map(s => s.certId),
  ...MAGIC_ARENA_NOTED.map(s => s.certId),
@@ -140,6 +155,80 @@ export const SPECIALIST_FAST_SKILLS_CASES: readonly BenchCase[] = [
       { id: ITEM_IDS.blankrune, count: 26 },
      ]),
      bank: [{ id: ITEM_IDS.blankrune, count: 500 }],
+    },
+   })),
+  ],
+ },
+ {
+  key: 'extra:runecraft-specialist-nature',
+  script: 'scripts/runecraft-specialist.ts',
+  preset: 'fresh_lumbridge',
+  presetConfig: freshTutorialStart(),
+  scriptArgs: ['--nature', 'CAP=1600', helperArg(NATURE_DEFAULT_HELPERS)],
+  pass: okSpecialist,
+  output: /ticks=(\d+)/,
+  timeoutMs: 600_000,
+  companions: [
+   staticCompanion(0, { x: 3222, z: 3223, level: 0 }, [
+    { id: ITEM_IDS.amulet_of_glory_4, count: 1 },
+    { id: ITEM_IDS.air_talisman, count: 1 },
+    { id: NATURE_TALISMAN_ID, count: 1 },
+    { id: ITEM_IDS.blankrune, count: 25 },
+   ]),
+   {
+    suffix: SUFFIXES[1]!,
+    preset: 'fresh_lumbridge',
+    presetConfig: {
+     position: { x: 3223, z: 3222, level: 0 },
+     skills: { Magic: 85 },
+     inventory: expandInventory([
+      { id: SOUL_RUNE_ID, count: 5 },
+      { id: ITEM_IDS.lawrune, count: 5 },
+      { id: ITEM_IDS.waterrune, count: 5 },
+     ]),
+    },
+   },
+   {
+    suffix: SUFFIXES[2]!,
+    preset: 'fresh_lumbridge',
+    presetConfig: {
+     position: { x: KARAMJA_MEMBERS_GATE.standX, z: KARAMJA_MEMBERS_GATE.standZ, level: 0 },
+     skills: { Hitpoints: 99, Defence: 99 },
+     inventory: [],
+    },
+   },
+   ...Array.from({ length: NATURE_AIR_HELPER_COUNT }, (_, i) => ({
+    suffix: SUFFIXES[3 + i]!,
+    preset: 'fresh_lumbridge',
+    presetConfig: {
+     position: { ...AIR_ALTAR_STAND },
+     inventory: expandInventory([
+      { id: ITEM_IDS.air_talisman, count: 1 },
+      { id: ITEM_IDS.blankrune, count: 26 },
+     ]),
+     bank: [{ id: ITEM_IDS.blankrune, count: 200 }],
+    },
+   })),
+   ...Array.from({ length: NATURE_STANDING_HELPER_COUNT }, (_, i) => ({
+    suffix: SUFFIXES[3 + NATURE_AIR_HELPER_COUNT + i]!,
+    preset: 'fresh_lumbridge',
+    presetConfig: {
+     position: { ...NATURE_ALTAR_STAND },
+     inventory: expandInventory([{ id: ITEM_IDS.blankrune, count: 28 }]),
+    },
+   })),
+   ...Array.from({ length: NATURE_FEEDER_COUNT }, (_, i) => ({
+    suffix: SUFFIXES[3 + NATURE_AIR_HELPER_COUNT + NATURE_STANDING_HELPER_COUNT + i]!,
+    preset: 'fresh_lumbridge',
+    presetConfig: {
+     position: { ...NATURE_RUINS },
+     skills: { Hitpoints: 99, Defence: 99, Attack: 99, Strength: 99 },
+     inventory: expandInventory([
+      { id: NATURE_TALISMAN_ID, count: 1 },
+      { id: COINS_ID, count: 50_000 },
+      { id: CERT_BLANKRUNE_ID, count: 400 },
+      { id: ITEM_IDS.blankrune, count: 25 },
+     ]),
     },
    })),
   ],

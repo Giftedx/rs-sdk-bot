@@ -2,6 +2,7 @@
 import type { Session } from '../../../core/src/inprocess';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { sumCounts } from '../../../core/src/inventory-count';
+import { xpForLevel } from '../../../core/src/xp-curve';
 
 type Publications = { tick: () => number; onTick: (cb: () => void) => () => void };
 export type CraftBoundary = { tick: () => number | undefined; dispose: () => void };
@@ -620,4 +621,407 @@ export async function ownedSwap(a: Session, b: Session, giveA: Items, giveB: Ite
     if (!complete()) throw Error('owned swap did not reconcile');
     if (!closed()) throw Error('owned swap trade windows stayed open');
     return { ticks: a.tick() - start, before, after: actors.map(s => countItemsMap(s.sdk.getInventory())) };
+}
+
+export const NATURE_FIXED_HELPERS = 3; // Lumbridge starter, Tele-other Falador caster, Karamja members gate holder.
+export const NATURE_AIR_HELPER_COUNT = 6;
+export const NATURE_STANDING_HELPER_COUNT = 6;
+export const NATURE_FEEDER_COUNT = 20;
+export const NATURE_DEFAULT_HELPERS = NATURE_FIXED_HELPERS + NATURE_AIR_HELPER_COUNT + NATURE_STANDING_HELPER_COUNT + NATURE_FEEDER_COUNT;
+export const AIR_STARTER_ESSENCE = 25;
+export const AIR_PACK_SIZE = 26;
+export const NATURE_PACK_SIZE = 28;
+export const NATURE_FEEDER_PACK_SIZE = 25;
+const AIR_XP_PER_ESSENCE = 125;
+const NATURE_XP_PER_ESSENCE = 225;
+const NATURE_STANDING_REFILL_TICKS = 28;
+const NATURE_STANDING_WALK_MARGIN_TICKS = 4;
+const NATURE_FEEDER_TRIP_TICKS = 125;
+const CRAFT_TRADE_TICKS = 3;
+const CRAFT_CYCLE_GOOD_TICKS = 7;
+const CRAFT_CYCLE_OTHER_TICKS = 8;
+const CYCLE_TRADE_OFFER_INV = 3322;
+const CYCLE_TRADE_MAIN_ACCEPT = 3420;
+const CYCLE_TRADE_CONFIRM_ACCEPT = 3546;
+
+export interface CraftTradeState {
+    isOpen: boolean;
+    screen: 'offer' | 'confirm' | null;
+    partner: string | null;
+    myAccepted: boolean;
+    partnerAccepted: boolean;
+    myOfferEssence: number;
+    theirOfferEssence: number;
+}
+
+export interface CraftAccountState {
+    name: string;
+    delayed: boolean;
+    dialogOpen: boolean;
+    essenceCount: number;
+    dropRuneSlot: number | null;
+    trade: CraftTradeState;
+    altar: { id: number; x: number; z: number };
+}
+
+export interface CraftHelperState {
+    name: string;
+    playerIndex: number;
+    accountPlayerIndex: number;
+    ready: boolean;
+    essenceCount: number;
+    essenceSlot: number | null;
+    trade: CraftTradeState;
+}
+
+export interface CraftCycleMemory {
+    activeHelper: string | null;
+    requestSentTick: number | null;
+    skippedUntil: Readonly<Record<string, number>>;
+    earlyCraftTick: number | null;
+}
+
+export const EMPTY_CRAFT_CYCLE_MEMORY: CraftCycleMemory = {
+    activeHelper: null,
+    requestSentTick: null,
+    skippedUntil: {},
+    earlyCraftTick: null,
+};
+
+export type CraftPacket =
+    | { actor: string; type: 'dropItem'; slot: number }
+    | { actor: string; type: 'interactPlayer'; playerIndex: number; optionIndex: 4 }
+    | { actor: string; type: 'clickComponentWithOption'; componentId: number; optionIndex: 4; slot: number }
+    | { actor: string; type: 'clickComponent'; componentId: number }
+    | { actor: string; type: 'interactLoc'; x: number; z: number; locId: number; optionIndex: 1 }
+    | { actor: string; type: 'closeModal' };
+
+export interface CraftCycleOutput {
+    packets: CraftPacket[];
+    next: CraftCycleMemory;
+}
+
+/**
+ * Pure per-tick craft-cycle controller generalizing tickTransfer to 28-essence packs,
+ * same-tick rune drops, empty-helper skipping, and 3-tick trade-open failover.
+ */
+export function stepCraftCycle(
+    tick: number,
+    account: CraftAccountState,
+    helpers: readonly CraftHelperState[],
+    memory: CraftCycleMemory = EMPTY_CRAFT_CYCLE_MEMORY,
+    opts: { minEssence?: number; openTimeoutTicks?: number; skipCooldownTicks?: number } = {},
+): CraftCycleOutput {
+    const minEssence = opts.minEssence ?? 1;
+    const openTimeoutTicks = opts.openTimeoutTicks ?? 3;
+    const skipCooldownTicks = opts.skipCooldownTicks ?? 6;
+    const packets: CraftPacket[] = [];
+
+    if (account.delayed) {
+        return { packets, next: { ...memory, activeHelper: null, requestSentTick: null, earlyCraftTick: null } };
+    }
+
+    let mem = memory;
+    if (mem.earlyCraftTick !== null && tick > mem.earlyCraftTick) {
+        mem = {
+            ...mem,
+            earlyCraftTick: null,
+            ...(!account.trade.isOpen && account.essenceCount === 0 ? { activeHelper: null, requestSentTick: null } : {}),
+        };
+    }
+
+    const openHelper =
+        (account.trade.isOpen && account.trade.partner
+            ? helpers.find(h => h.name.toLowerCase() === account.trade.partner!.toLowerCase())
+            : undefined) ??
+        helpers.find(h => h.trade.isOpen && (!h.trade.partner || h.trade.partner.toLowerCase() === account.name.toLowerCase()));
+
+    if (account.trade.isOpen || openHelper) {
+        if (account.trade.isOpen && !openHelper) {
+            packets.push({ actor: account.name, type: 'closeModal' });
+            return { packets, next: { ...mem, activeHelper: null, requestSentTick: null, earlyCraftTick: null } };
+        }
+        const h = openHelper!;
+        let nextEarlyCraftTick: number | null = mem.earlyCraftTick;
+
+        if (h.trade.isOpen) {
+            if (h.trade.screen === 'offer') {
+                if (h.trade.myOfferEssence === 0) {
+                    if (h.essenceSlot !== null && h.essenceCount >= minEssence) {
+                        packets.push({ actor: h.name, type: 'clickComponentWithOption', componentId: CYCLE_TRADE_OFFER_INV, optionIndex: 4, slot: h.essenceSlot });
+                        packets.push({ actor: h.name, type: 'clickComponent', componentId: CYCLE_TRADE_MAIN_ACCEPT });
+                    } else {
+                        packets.push({ actor: h.name, type: 'closeModal' });
+                        if (account.trade.isOpen) packets.push({ actor: account.name, type: 'closeModal' });
+                        return { packets, next: { ...mem, activeHelper: null, requestSentTick: null, earlyCraftTick: null } };
+                    }
+                } else {
+                    if (!h.trade.myAccepted) packets.push({ actor: h.name, type: 'clickComponent', componentId: CYCLE_TRADE_MAIN_ACCEPT });
+                    packets.push({ actor: h.name, type: 'clickComponent', componentId: CYCLE_TRADE_CONFIRM_ACCEPT });
+                }
+            } else if (h.trade.screen === 'confirm' && !h.trade.myAccepted) {
+                packets.push({ actor: h.name, type: 'clickComponent', componentId: CYCLE_TRADE_CONFIRM_ACCEPT });
+            }
+        }
+
+        if (account.trade.isOpen) {
+            if (account.trade.screen === 'offer') {
+                if (account.trade.theirOfferEssence >= minEssence || (h.essenceCount >= minEssence && h.essenceSlot !== null)) {
+                    if (!account.trade.myAccepted) packets.push({ actor: account.name, type: 'clickComponent', componentId: CYCLE_TRADE_MAIN_ACCEPT });
+                    packets.push({ actor: account.name, type: 'clickComponent', componentId: CYCLE_TRADE_CONFIRM_ACCEPT });
+                }
+            } else if (account.trade.screen === 'confirm') {
+                if (account.trade.theirOfferEssence < minEssence) {
+                    packets.push({ actor: account.name, type: 'closeModal' });
+                    return { packets, next: { ...mem, activeHelper: null, requestSentTick: null, earlyCraftTick: null } };
+                }
+                if (!account.trade.myAccepted) {
+                    packets.push({ actor: account.name, type: 'clickComponent', componentId: CYCLE_TRADE_CONFIRM_ACCEPT });
+                    if (account.trade.partnerAccepted) {
+                        packets.push({ actor: account.name, type: 'interactLoc', x: account.altar.x, z: account.altar.z, locId: account.altar.id, optionIndex: 1 });
+                    }
+                } else if (h.trade.isOpen && h.trade.screen === 'confirm' && !h.trade.myAccepted && mem.earlyCraftTick === null) {
+                    // Account's accept and confirm both landed on T+6, so the server processes helper first on T+7.
+                    packets.push({ actor: account.name, type: 'interactLoc', x: account.altar.x, z: account.altar.z, locId: account.altar.id, optionIndex: 1 });
+                    nextEarlyCraftTick = tick;
+                }
+            }
+        }
+
+        return {
+            packets,
+            next: { ...mem, activeHelper: h.name, requestSentTick: null, earlyCraftTick: nextEarlyCraftTick },
+        };
+    }
+
+    if (account.essenceCount > 0) {
+        packets.push({ actor: account.name, type: 'interactLoc', x: account.altar.x, z: account.altar.z, locId: account.altar.id, optionIndex: 1 });
+        return { packets, next: { ...mem, activeHelper: null, requestSentTick: null, earlyCraftTick: null } };
+    }
+
+    let skippedUntil = mem.skippedUntil;
+    const isEligible = (h: CraftHelperState, skipped: Readonly<Record<string, number>>) =>
+        h.ready && h.essenceCount >= minEssence && h.essenceSlot !== null && (skipped[h.name] ?? -Infinity) <= tick;
+
+    let chosen: CraftHelperState | undefined;
+    let requestSentTick: number | null = mem.requestSentTick;
+    const activeIdx = mem.activeHelper ? helpers.findIndex(h => h.name === mem.activeHelper) : -1;
+    const active = activeIdx >= 0 ? helpers[activeIdx] : undefined;
+
+    if (active && isEligible(active, skippedUntil) && requestSentTick !== null) {
+        if (tick - requestSentTick >= openTimeoutTicks) {
+            skippedUntil = { ...skippedUntil, [active.name]: tick + skipCooldownTicks };
+            for (let off = 1; off < helpers.length; off++) {
+                const cand = helpers[(activeIdx + off) % helpers.length]!;
+                if (isEligible(cand, skippedUntil)) {
+                    chosen = cand;
+                    break;
+                }
+            }
+            requestSentTick = chosen ? tick : null;
+        } else {
+            chosen = active;
+        }
+    } else {
+        chosen = helpers.find(h => isEligible(h, skippedUntil));
+        requestSentTick = chosen ? tick : null;
+    }
+
+    if (account.dropRuneSlot !== null) {
+        packets.push({ actor: account.name, type: 'dropItem', slot: account.dropRuneSlot });
+    }
+    if (chosen) {
+        packets.push({ actor: account.name, type: 'interactPlayer', playerIndex: chosen.playerIndex, optionIndex: 4 });
+        packets.push({ actor: chosen.name, type: 'interactPlayer', playerIndex: chosen.accountPlayerIndex, optionIndex: 4 });
+    }
+
+    return {
+        packets,
+        next: { activeHelper: chosen?.name ?? null, requestSentTick, skippedUntil, earlyCraftTick: null },
+    };
+}
+
+export interface NaturePlan {
+    target: number;
+    helperCount: number;
+    minTotalHelpersZeroWait: number;
+    recommendedHelpers: number;
+    fixedSupportHelpers: number;
+    airHelpers: number;
+    airHelpersZeroWait: number;
+    natureStandingHelpers: number;
+    natureStandingZeroWait: number;
+    natureFeeders: number;
+    natureFeedersZeroWait: number;
+    airStarterEssence: number;
+    airPackSize: number;
+    airCrafts: number;
+    airPacks: number;
+    airTargetXp: number;
+    naturePackSize: number;
+    naturePacks: number;
+    totalPacks: number;
+    totalEssence: number;
+    refillMethod: 'ground';
+    refillSummary: string;
+    standingRefillTicks: number;
+    feederRefillTicks: number;
+    cycleTicksGood: number;
+    cycleTicksOther: number;
+    zeroWait: boolean;
+    phaseTicks: {
+        tutorialSkip: number;
+        lumbridgeTrade: number;
+        teleotherFalador: number;
+        walkFaladorToAir: number;
+        enterAirAltar: number;
+        airAltarGood: number;
+        airAltarOther: number;
+        gloryKaramja: number;
+        walkKaramjaToGate: number;
+        walkGateToNature: number;
+        enterNatureAltar: number;
+        natureAltarGood: number;
+        natureAltarOther: number;
+        totalGood: number;
+        totalExpected: number;
+        totalOther: number;
+    };
+}
+
+export function planNatureRunecraft(opts: { helperCount?: number; target?: number } = {}): NaturePlan {
+    const target = opts.target ?? 99;
+    const helperCount = opts.helperCount ?? NATURE_DEFAULT_HELPERS;
+    const targetXp = xpForLevel(target);
+    const l44Xp = xpForLevel(44);
+    // 7 crafts at Air (25 starter + 6x26 = 181 ess = 22,625 XP >= 21,172 L44) leaves 155 packs of 28 at Nature to hit 998,458 XP.
+    const airCrafts = target >= 44 ? 7 : Math.max(1, 1 + Math.ceil(Math.max(0, targetXp - AIR_STARTER_ESSENCE * AIR_XP_PER_ESSENCE) / (AIR_PACK_SIZE * AIR_XP_PER_ESSENCE)));
+    const airPacks = Math.max(0, airCrafts - 1);
+    const airTotalXp = (AIR_STARTER_ESSENCE + airPacks * AIR_PACK_SIZE) * AIR_XP_PER_ESSENCE;
+    const naturePacks = target >= 44 ? Math.ceil(Math.max(0, targetXp - airTotalXp) / (NATURE_PACK_SIZE * NATURE_XP_PER_ESSENCE)) : 0;
+    const airTargetXp = target >= 44 ? Math.max(l44Xp, targetXp - naturePacks * NATURE_PACK_SIZE * NATURE_XP_PER_ESSENCE) : targetXp;
+    const totalEssence = AIR_STARTER_ESSENCE + airPacks * AIR_PACK_SIZE + naturePacks * NATURE_PACK_SIZE;
+
+    const standingZeroWait = Math.ceil((NATURE_STANDING_REFILL_TICKS + CRAFT_TRADE_TICKS) / CRAFT_CYCLE_GOOD_TICKS);
+    const feedersZeroWait = Math.ceil(((NATURE_PACK_SIZE / CRAFT_CYCLE_GOOD_TICKS) * NATURE_FEEDER_TRIP_TICKS) / NATURE_FEEDER_PACK_SIZE);
+    const airZeroWait = airPacks;
+    const minTotalHelpersZeroWait = NATURE_FIXED_HELPERS + airZeroWait + standingZeroWait + feedersZeroWait;
+
+    const rem = Math.max(0, helperCount - NATURE_FIXED_HELPERS);
+    let airHelpers: number;
+    let natureStandingHelpers: number;
+    let natureFeeders: number;
+    if (helperCount >= NATURE_DEFAULT_HELPERS) {
+        airHelpers = airZeroWait;
+        natureStandingHelpers = NATURE_STANDING_HELPER_COUNT;
+        natureFeeders = Math.max(0, rem - airHelpers - natureStandingHelpers);
+    } else if (helperCount >= minTotalHelpersZeroWait) {
+        airHelpers = airZeroWait;
+        natureStandingHelpers = standingZeroWait;
+        natureFeeders = rem - airHelpers - natureStandingHelpers;
+    } else {
+        airHelpers = rem <= 0 ? 0 : Math.min(airZeroWait, Math.max(1, Math.floor(rem / 4)));
+        const nat = Math.max(0, rem - airHelpers);
+        natureStandingHelpers = nat <= 0 ? 0 : Math.min(NATURE_STANDING_HELPER_COUNT, Math.max(1, Math.ceil(nat / 4)));
+        natureFeeders = Math.max(0, nat - natureStandingHelpers);
+    }
+
+    const zeroWait = airHelpers >= airZeroWait && natureStandingHelpers >= standingZeroWait && natureFeeders >= feedersZeroWait;
+
+    const tutorialSkip = 3;
+    const lumbridgeTrade = 7;
+    const teleotherFalador = 5;
+    const walkFaladorToAir = 48;
+    const enterAirAltar = 4;
+    const airAltarGood = 1 + airPacks * CRAFT_CYCLE_GOOD_TICKS + 3;
+    const airAltarOther = 1 + airPacks * CRAFT_CYCLE_OTHER_TICKS + 3;
+    const gloryKaramja = 5;
+    const walkKaramjaToGate = 53;
+    const walkGateToNature = 88;
+    const enterNatureAltar = 5;
+    const natureAltarGood = naturePacks > 0 ? CRAFT_TRADE_TICKS + (naturePacks - 1) * CRAFT_CYCLE_GOOD_TICKS : 0;
+    const natureAltarOther = naturePacks > 0 ? CRAFT_TRADE_TICKS + 1 + (naturePacks - 1) * CRAFT_CYCLE_OTHER_TICKS : 0;
+    const fixedWalks = tutorialSkip + lumbridgeTrade + teleotherFalador + walkFaladorToAir + enterAirAltar + gloryKaramja + walkKaramjaToGate + walkGateToNature + enterNatureAltar;
+    const totalGood = fixedWalks + airAltarGood + natureAltarGood;
+    const totalOther = fixedWalks + airAltarOther + natureAltarOther;
+    const totalExpected = Math.round((totalGood + totalOther) / 2);
+
+    return {
+        target,
+        helperCount,
+        minTotalHelpersZeroWait,
+        recommendedHelpers: NATURE_DEFAULT_HELPERS,
+        fixedSupportHelpers: NATURE_FIXED_HELPERS,
+        airHelpers,
+        airHelpersZeroWait: airZeroWait,
+        natureStandingHelpers,
+        natureStandingZeroWait: standingZeroWait,
+        natureFeeders,
+        natureFeedersZeroWait: feedersZeroWait,
+        airStarterEssence: AIR_STARTER_ESSENCE,
+        airPackSize: AIR_PACK_SIZE,
+        airCrafts,
+        airPacks,
+        airTargetXp,
+        naturePackSize: NATURE_PACK_SIZE,
+        naturePacks,
+        totalPacks: airPacks + naturePacks,
+        totalEssence,
+        refillMethod: 'ground',
+        refillSummary:
+            `ground essence inside Nature altar: ${standingZeroWait} standing helpers (6 recommended with ${NATURE_STANDING_WALK_MARGIN_TICKS}t zone-walk slack) hold 28 essence with no talisman and refill in ${NATURE_STANDING_REFILL_TICKS}t (1 pickup/tick); ${feedersZeroWait} feeders unnote 25 essence/trip at Jiminua (${NATURE_FEEDER_TRIP_TICKS}t round trip) and drop across 4 altar zones (<=100/129 objs/zone, 100t reveal, 300t despawn).`,
+        standingRefillTicks: NATURE_STANDING_REFILL_TICKS,
+        feederRefillTicks: NATURE_FEEDER_TRIP_TICKS,
+        cycleTicksGood: CRAFT_CYCLE_GOOD_TICKS,
+        cycleTicksOther: CRAFT_CYCLE_OTHER_TICKS,
+        zeroWait,
+        phaseTicks: {
+            tutorialSkip,
+            lumbridgeTrade,
+            teleotherFalador,
+            walkFaladorToAir,
+            enterAirAltar,
+            airAltarGood,
+            airAltarOther,
+            gloryKaramja,
+            walkKaramjaToGate,
+            walkGateToNature,
+            enterNatureAltar,
+            natureAltarGood,
+            natureAltarOther,
+            totalGood,
+            totalExpected,
+            totalOther,
+        },
+    };
+}
+
+export function parseNatureRunecraftFlags(
+    argv: readonly string[],
+    env: Record<string, string | undefined> = {},
+): { nature: boolean; helperCountOpt?: number; rest: string[] } {
+    let nature = env.RC_NATURE === '1';
+    let helperCountOpt: number | undefined = env.NATURE_HELPERS ? Number(env.NATURE_HELPERS) : undefined;
+    const rest: string[] = [];
+    for (let i = 0; i < argv.length; i++) {
+        const token = argv[i]!;
+        if (token === '--nature') {
+            nature = true;
+            continue;
+        }
+        const mEq = token.match(/^--helpers=(\d+)$/);
+        if (mEq) {
+            helperCountOpt = Number(mEq[1]!);
+            continue;
+        }
+        if (token === '--helpers' && argv[i + 1] !== undefined) {
+            helperCountOpt = Number(argv[++i]!);
+            continue;
+        }
+        rest.push(token);
+    }
+    if (helperCountOpt !== undefined && (!Number.isSafeInteger(helperCountOpt) || helperCountOpt < 1)) {
+        throw Error(`invalid --helpers: ${helperCountOpt}`);
+    }
+    return { nature, helperCountOpt, rest };
 }

@@ -213,6 +213,7 @@ test('bench cases and aio-skiller routes cover all 6 fast-skill specialists', ()
         'skiller:prayer:specialist',
         'skiller:smithing:specialist',
         'skiller:runecraft:specialist',
+        'extra:runecraft-specialist-nature',
         'skiller:crafting:specialist',
         'skiller:herblore:specialist',
         'skiller:magic:specialist',
