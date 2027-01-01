@@ -256,7 +256,7 @@ export function planTripOutcome(world: World, from: Tile, to: Tile, acct: Accoun
     // cap then measures a long walk around every teleport it lacks (17 s for 2618,3332 to 3092,3496, cost 586, against a
     // bank route of cost 211). The first-ranked bank is searched first, and its cost caps the direct search. The direct
     // route still wins a tie, as before: the cap sits just above the bank route's cost.
-    const bankStop = (bank: Tile, cap: number | undefined): TripPlan | null | 'budget' => {
+    const bankStop = (bank: Tile, cap: number | undefined, options = routeOpts): TripPlan | null | 'budget' => {
         const thereBound = cap !== undefined ? cap - BANK_STOP_COST : undefined;
         if (thereBound !== undefined && thereBound <= 0) return null;
         let thereMax = thereBound;
@@ -268,10 +268,10 @@ export function planTripOutcome(world: World, from: Tile, to: Tile, acct: Accoun
             if (!Number.isFinite(lbTo) || (onCap !== undefined && lbTo >= onCap)) return null;
             if (thereMax !== undefined && lbTo > 0) thereMax -= lbTo;
         }
-        const there = world.route(from, bank, acct, thereMax !== undefined ? { ...routeOpts, maxCost: thereMax } : routeOpts);
+        const there = world.route(from, bank, acct, thereMax !== undefined ? { ...options, maxCost: thereMax } : options);
         if (!there.ok) return there.reason === 'budget' ? 'budget' : null;
         if (cap !== undefined && there.cost + BANK_STOP_COST >= cap) return null;
-        if (routeOpts?.deadline !== undefined && performance.now() >= routeOpts.deadline) return 'budget';
+        if (options?.deadline !== undefined && performance.now() >= options.deadline) return 'budget';
         const onBound = cap !== undefined ? cap - BANK_STOP_COST - there.cost : undefined;
         // A cast on the way to the bank spends pack runes, so the legs after the bank count only the runes left. Live:
         // HaggisIron with 3 air and 1 law cast Varrock Teleport to Edgeville bank, took 2 air for Camelot Teleport, and
@@ -282,7 +282,7 @@ export function planTripOutcome(world: World, from: Tile, to: Tile, acct: Accoun
             onCounts[i] = Math.max(0, (onCounts[i] ?? 0) - n);
             packLeft[i] = Math.max(0, (packLeft[i] ?? 0) - n);
         }
-        const on = world.route(bank, to, { ...richer, counts: onCounts }, onBound !== undefined ? { ...routeOpts, maxCost: onBound } : routeOpts);
+        const on = world.route(bank, to, { ...richer, counts: onCounts }, onBound !== undefined ? { ...options, maxCost: onBound } : options);
         if (!on.ok) return on.reason === 'budget' ? 'budget' : null;
         foundCost = there.cost + BANK_STOP_COST + on.cost;
         bankRouteFound = true;
@@ -297,7 +297,12 @@ export function planTripOutcome(world: World, from: Tile, to: Tile, acct: Accoun
     const deadlinePassed = () => routeOpts?.deadline !== undefined && performance.now() >= routeOpts.deadline;
     // The first bank is searched once: with no cap, a bank with no route or too few free slots has none under any cap.
     const probed = candidates.length > 0 && !deadlinePassed();
-    const first = probed ? bankStop(candidates[0]!, undefined) : null;
+    // Reserve half the remaining search time for the direct route. A bank probe that hits its limit can
+    // retry below with the direct cost cap and the original deadline.
+    const now = performance.now();
+    const probeOptions = routeOpts?.deadline === undefined ? routeOpts
+        : { ...routeOpts, deadline: now + (routeOpts.deadline - now) / 2 };
+    const first = probed ? bankStop(candidates[0]!, undefined, probeOptions) : null;
     const firstFound = foundCost;
     if (first === 'budget') budgetHit = true;
     const probe = first && first !== 'budget' ? first : null;

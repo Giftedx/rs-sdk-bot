@@ -149,6 +149,24 @@ test('bank fallback tries at most eight same-plane banks',()=>{
     expect(calls).toEqual([11,12,13,14,15,16,17,18]);
 });
 
+test('both legs of the first bank probe share a deadline that leaves room for the direct route', () => {
+    const start = performance.now(), deadline = start + 60_000;
+    const calls: number[] = [];
+    const w = { route(a: typeof from, b: typeof to, _acct: unknown, opts?: { deadline?: number; maxCost?: number }) {
+        if (a === from && b === to && opts?.maxCost !== undefined) return { ok: false, reason: 'no_route' };
+        calls.push(opts!.deadline!);
+        if (b === bank) return { ok: true, cost: 5, legs: [] };
+        if (a === bank) return { ok: false, reason: 'budget' };
+        return { ok: true, cost: 404, legs: [] };
+    } };
+    const outcome = planTripOutcome(w as unknown as World, from, to, poor, { coins: 100 }, [bank], 1, { deadline });
+    expect(outcome).toEqual({ plan: { cost: 404, legs: [] }, truncated: true });
+    expect(calls[0]).toBeGreaterThan(start);
+    expect(calls[0]).toBeLessThan(deadline);
+    // After the direct route, a retry may use all remaining time under its cost cap.
+    expect(calls).toEqual([calls[0]!, calls[0]!, deadline, deadline, deadline]);
+});
+
 test('an exhausted route deadline prevents another bank fallback search',()=>{
     const candidates=[11,12,13,14].map(x=>({x,z:0,level:0})),calls:number[]=[],options={deadline:performance.now()+60_000};
     const w={route:(_a:typeof from,b:typeof to)=>{if(b.x!==to.x){calls.push(b.x);if(b.x===13)options.deadline=-1;}return {ok:false};}};
