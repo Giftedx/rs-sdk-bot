@@ -62,13 +62,12 @@ import {
  type SupplyEntry,
 } from './fast-skills-lib';
 import { skipTutorialFast as skipTutorialGatheringFast } from './gathering-specialist-lib';
-import { AIR_RUINS_TILE, AIR_RUN, gloryToKaramja, kitAtRuins, NATURE_RUN, runPoints } from '../packages/workers/src/runecraft/nature-start';
+import { AIR_RUINS_TILE, AIR_RUN, gloryToKaramja, kitAtRuins, runPoints, runToNatureRuins } from '../packages/workers/src/runecraft/nature-start';
 import { relogWait } from '../packages/workers/src/quest/prep-utils';
 
 // Walkable exit_coord tiles adjacent to Air (2452), Body (2457), and Nature (2460) Mysterious Ruins.
 export const AIR_RUINS = { x: 2983, z: 3288, level: 0 } as const;
 /** North side of the Air ruins: 106 tiles from the Falador Tele-other landing, 148 by way of the road east of the city. */
-export const AIR_RUINS_NORTH = { x: 2985, z: 3294, level: 0 } as const;
 export const BODY_RUINS = { x: 3050, z: 3442, level: 0 } as const;
 export const NATURE_RUINS = { x: 2865, z: 3022, level: 0 } as const;
 export const EDGEVILLE_BANK = { x: 3094, z: 3491, level: 0 } as const;
@@ -1277,10 +1276,8 @@ export async function runRunecraftNature(
    }, deadline);
    logPhase(spec, start, 'glory_karamja');
 
-   const ruinsTile = NATURE_RUN.at(-1)!;
-   await runPoints(spec, NATURE_RUN, deadline, ([x, z]) => {
+   await runToNatureRuins(spec, deadline, ([x]) => {
     if (!passedGate && x < KARAMJA_MEMBERS_GATE.x) { passedGate = true; logPhase(spec, start, 'karamja_gate'); }
-    return Math.max(Math.abs(x - ruinsTile[0]), Math.abs(z - ruinsTile[1])) <= 4;
    });
    logPhase(spec, start, 'nature_ruins');
 

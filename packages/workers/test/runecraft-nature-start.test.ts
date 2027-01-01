@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { AIR_RUINS_TILE, AIR_RUN, NATURE_RUN, runClick, type Tile } from '../src/runecraft/nature-start';
+import { AIR_RUINS_TILE, AIR_RUN, CLEAR_WAY, KARAMJA_RUN, natureWay, runClick, SPIDER_WAY, type Tile } from '../src/runecraft/nature-start';
 
 const gap = (a: Tile, b: Tile) => Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1]));
 const length = (from: Tile, points: readonly Tile[]) => points.reduce((sum, p, i) => sum + gap(i ? points[i - 1]! : from, p), 0);
@@ -21,7 +21,7 @@ function play(from: Tile, points: readonly Tile[]): { ticks: number; idle: numbe
 }
 
 test('both runs click the next point before the last one ends, so no tick is idle', () => {
-    for (const [from, points] of [[[2967, 3378], AIR_RUN], [[2918, 3176], NATURE_RUN]] as const) {
+    for (const [from, points] of [[[2967, 3378], AIR_RUN], [[2918, 3176], [...KARAMJA_RUN, ...SPIDER_WAY]], [[2918, 3176], [...KARAMJA_RUN, ...CLEAR_WAY]]] as const) {
         const run = play(from, points);
         expect(run.idle).toBe(0);
         expect(run.ticks).toBeLessThanOrEqual(Math.ceil(length(from, points) / 2) + 2);
@@ -39,4 +39,10 @@ test('the next click waits while the last one has tiles to go, and repeats when 
 
 test('the Air run ends one tick before the tile of the kit trade', () => {
     expect(gap(AIR_RUN.at(-1)!, AIR_RUINS_TILE)).toBe(2);
+});
+
+test('a spider near the short way sends the account round it, a far one does not', () => {
+    expect(natureWay([])).toBe(SPIDER_WAY);
+    expect(natureWay([[2792, 3112], [2777, 3116]])).toBe(SPIDER_WAY);
+    expect(natureWay([[2797, 3113]])).toBe(CLEAR_WAY);
 });
