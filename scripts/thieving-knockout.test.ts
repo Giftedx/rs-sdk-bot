@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { clickTile, followStep, leadStep, stepMap, stepsFrom, type CanStep } from './npc-lead';
-import { deputy, BANDIT_DEN, inDen, MENAPHITE_DEN, openWhenFree, SLEEP_TICKS, planPocket, PlayerOrder, Sleepers, townBase } from './thieving-knockout-lib';
+import { deputy, BANDIT_DEN, inDen, MENAPHITE_DEN, openWhenFree, SLEEP_TICKS, planPocket, PlayerOrder, Sleepers, southBandit, southEnd, southStep, townBase } from './thieving-knockout-lib';
 import { knockoutHelperSaves } from './measure/specialist-gathering-cases';
 import { KNOCKOUT_THIEF_KIT, parseKnockoutArgs } from './thieving-knockout-specialist';
 import { nextStop, stepsTo, type Stop } from './thieving-market-lib';
@@ -51,20 +51,19 @@ test('An npc that follows takes one straight step and stops at a wall', () => {
 
 test('The leader finds a way through the door of the bandits for both of them', () => {
     initPathfinding();
-    const wall = stepMap(BANDIT_DEN.curtain);
-    let npc = { x: 3357, z: 2998 }, leader = { x: 3358, z: 2999 };
-    for (let i = 0; i < 14 && !(inDen(BANDIT_DEN, npc) && inDen(BANDIT_DEN, leader)); i++) {
-        const step = leadStep(npc, leader, (n, l) => inDen(BANDIT_DEN, n) && inDen(BANDIT_DEN, l), wall, wall);
-        expect(step).toBeDefined();
-        npc = followStep(npc, leader, wall);
-        leader = step!.to;
+    const can = stepMap(), both = (n: { x: number; z: number }, l: { x: number; z: number }) => inDen(BANDIT_DEN, n) && inDen(BANDIT_DEN, l);
+    // No wall keeps the bandit in the door, so he slides to its side when the leader does not stand straight behind it.
+    expect(followStep({ x: 3358, z: 2999 }, { x: 3357, z: 3001 }, can)).toEqual({ x: 3357, z: 2999 });
+    for (const [n, l] of [[[3357, 2998], [3358, 2999]], [[3358, 2999], [3358, 3000]], [[3359, 2999], [3358, 3000]], [[3357, 2999], [3357, 3001]], [[3358, 2998], [3358, 2999]]] as const) {
+        let npc = { x: n[0] as number, z: n[1] as number }, leader = { x: l[0] as number, z: l[1] as number }, ticks = 0;
+        for (; ticks < 30 && !both(npc, leader); ticks++) [npc, leader] = [followStep(npc, leader, can), leadStep(npc, leader, both, can, can)?.to ?? BANDIT_DEN.within];
+        expect(ticks).toBeLessThanOrEqual(20);
     }
-    expect(inDen(BANDIT_DEN, npc) && inDen(BANDIT_DEN, leader)).toBe(true);
 });
 
 test('A leader brings a thug on who is caught on a fence of the street', () => {
     initPathfinding();
-    const goal = MENAPHITE_DEN.approach[0]!, can = stepMap(undefined), left = stepsFrom(goal, can, 30);
+    const goal = MENAPHITE_DEN.approach[0]!, can = stepMap(), left = stepsFrom(goal, can, 30);
     for (const start of [{ x: 3350, z: 2964 }, { x: 3345, z: 2964 }, { x: 3354, z: 2962 }]) {
         let npc = start, leader = goal, ticks = 0;
         for (; ticks < 30 && left(npc) > 2; ticks++) {
@@ -73,6 +72,32 @@ test('A leader brings a thug on who is caught on a fence of the street', () => {
             leader = to;
         }
         expect(left(npc)).toBeLessThanOrEqual(2);
+    }
+});
+
+test('The leader takes a bandit of the south also from the shut house, and else the one who stands furthest south', () => {
+    const seen = (tiles: Record<number, [number, number]>) => (place: number) => tiles[place] && { x: tiles[place]![0], z: tiles[place]![1] };
+    const street = { 33: [3355, 2995], 28: [3356, 2993] } satisfies Record<number, [number, number]>;
+    expect(southBandit(seen({ ...street, 47: [3357, 2980], 32: [3362, 2982] }))?.[0]).toBe(32);
+    expect(southBandit(seen({ ...street, 47: [3357, 2980], 32: [3362, 2982] }), 32)?.[0]).toBe(47);
+    expect(southBandit(seen(street))?.[0]).toBe(28);
+    expect(southBandit(seen({}))).toBeUndefined();
+});
+
+test('A leader brings a bandit to the south end, along the street and out of the house', () => {
+    initPathfinding();
+    const can = stepMap();
+    for (const [start, guide, others, spawn] of [
+        [{ x: 3356, z: 2994 }, { x: 3356, z: 2991 }, [], 2994],
+        [{ x: 3356, z: 2993 }, { x: 3356, z: 2991 }, [{ x: 3356, z: 2994 }], 3000],
+        [{ x: 3357, z: 2984 }, { x: 3358, z: 2984 }, [{ x: 3362, z: 2983 }], 2987],
+        [{ x: 3355, z: 2980 }, { x: 3356, z: 2980 }, [], 2988],
+    ] as const) {
+        const left = stepsFrom(southEnd(spawn), can, 30), street = stepMap(others);
+        expect(left(start)).toBeLessThan(Infinity);
+        let npc: { x: number; z: number } = start, leader: { x: number; z: number } = guide, ticks = 0;
+        for (; ticks < 40 && left(npc) > 1; ticks++) [npc, leader] = [followStep(npc, leader, street), southStep(npc, leader, left, others)];
+        expect({ start, left: left(npc) <= 1 }).toEqual({ start, left: true });
     }
 });
 
