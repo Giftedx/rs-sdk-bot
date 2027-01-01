@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { OWN_NPCS, ownNpc, type OwnNpcRule, type SeenNpc } from '../src/quest/helpers';
+import { attachOwnKillLootGuard } from '../../core/src/loot';
+import { JAIL_KEY, OWN_NPCS, ownDrop, ownNpc, type OwnNpcRule, type SeenNpc } from '../src/quest/helpers';
 import { classifyLegendsFightRefusal } from '../src/quest/legends-helpers';
 import { REPO_ROOT } from '../src/quest/types';
 
@@ -88,4 +89,29 @@ test('no fight loop waits for an open chat that it does not close', () => {
         ['horror', 'if (!inCombat || q.T() - lastCast >= 4) {'],
         ['horror', 'else if (n && jrReady) {'],
     ] as const) expect(readFileSync(join(REPO_ROOT, `scripts/generated/quest-${quest}.ts`), 'utf8')).toContain(attack);
+});
+
+test('a jail key counts only when the own kill of this login dropped it', async () => {
+    // A relog forgets the kill before: its key at 2932,9692 stays on the ground, and the loot guard refuses each pickup.
+    const JAILER = 201, old = { id: JAIL_KEY, x: 2932, z: 9692, count: 1, reachable: true, distance: 1 };
+    let tick = 100;
+    const listeners = new Set<() => void>();
+    const st: any = {
+        player: { name: 'Tester', worldX: 2932, worldZ: 9693, level: 0, combat: { targetType: 'none', targetIndex: -1 } },
+        nearbyPlayers: [], nearbyNpcs: [{ index: 9, id: JAILER, x: 2934, z: 9693, size: 1, hp: 3 }], inventory: [], groundItems: [old],
+    };
+    const s: any = {
+        name: 'Tester', client: {}, tick: () => tick, sdk: { getState: () => ({ ...st, tick }) }, direct: async () => ({ success: true }),
+        onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); }, ended: new Promise(() => {}),
+    };
+    attachOwnKillLootGuard(s, { log: () => {} });
+    expect(ownDrop(s, JAIL_KEY)).toBeUndefined();
+
+    await s.direct({ type: 'interactNpc', npcIndex: 9, optionIndex: 2, reason: 'SDK' });
+    st.nearbyNpcs[0].hp = 0;
+    st.groundItems.push({ ...old, x: 2934, z: 9693, distance: 2 });
+    tick++;
+    for (const cb of [...listeners]) cb();
+    // The key of the second jailer lies farther away than the refused one.
+    expect(ownDrop(s, JAIL_KEY)).toMatchObject({ x: 2934, z: 9693 });
 });
