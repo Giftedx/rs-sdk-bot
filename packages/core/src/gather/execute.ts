@@ -378,6 +378,13 @@ function gatherInputIds(g: Gather): number[] {
 export function killTourOrder(gathers: readonly Gather[], start: Tile, destination: Tile | undefined, sets: readonly (readonly Tile[] | null)[]): number[] {
     let order = gathers.map((_, i) => i);
     const open = sets.map(s => s && s.filter(t => !inRatPen(t)));
+    // Price the beach the walk will actually visit. Otherwise an island shortcut can put the range
+    // before the pit even when the bucket can be filled beside the seaweed.
+    if (mainlandAsh(gathers, destination) && gathers.some(g => g.id === 1783 && g.how === 'use')) {
+        const i = gathers.findIndex(g => g.id === 401 && g.how === 'spawn');
+        const beach = open[i]?.filter(northBeach);
+        if (beach?.length) open[i] = beach;
+    }
     const cost = (o: readonly number[]) => tourCost(start, o.map(k => open[k] ?? null), destination);
     if (gathers.length >= 2 && gathers.length <= TOPO_ORDER_EXACT) {
         const deps: number[][] = gathers.map(() => []);
@@ -498,10 +505,13 @@ const noRouteBySession = new WeakMap<object, Set<string>>();
 const tileKey = (t: Tile) => `${t.x},${t.z},${t.level}`;
 // Mainland soda ash trips need a range after the beach. The east Karamja
 // beach looks closer by straight line but leaves the pack across the sea.
+const northBeach = (t: Tile) => t.z >= 3700 && t.x >= 2680 && t.x <= 2730 && t.level === 0;
+const mainland = (destination?: Tile) => !!destination && (destination.z >= 3500 || destination.x < 2700);
+const mainlandAsh = (gathers: readonly Gather[], destination?: Tile) =>
+    mainland(destination) && gathers.some(g => g.id === 1781 && g.how === 'use');
 export function seaweedForRange(sources: Tile[], destination?: Tile): Tile[] {
-    if (!destination || (destination.z < 3500 && destination.x >= 2700)) return sources;
-    const north = (t: Tile) => t.z >= 3700 && t.x >= 2680 && t.x <= 2730 && t.level === 0;
-    return [...sources.filter(north), ...sources.filter(t => !north(t))];
+    if (!mainland(destination)) return sources;
+    return [...sources.filter(northBeach), ...sources.filter(t => !northBeach(t))];
 }
 const provedNoRoute = (r: { reason?: string; detail?: string }) => r.reason === 'precondition' && /^no route to\b/.test(r.detail ?? '');
 export function noRouteLast(sources: readonly Tile[], noRoute: ReadonlySet<string> | undefined): Tile[] {
@@ -1595,7 +1605,10 @@ export async function gatherItems(
         const toGo = ranksByTour(gathers, i, destination) ? tourCostToGo(rest, destination) : null;
         if (toGo) sources = rankSourcesForTour(sources, tourSets[i] ?? [], here(), toGo, g.how === 'use' ? stopCredit(rest) : undefined);
         if (g.how === 'mine') sources = preferMineClusters(sources, g.id, Math.max(1, target - held(g.id)), here());
-        if (g.how === 'spawn' && g.id === 401 && gathers[i + 1]?.id === 1781) sources = seaweedForRange(sources, destination);
+        if (g.how === 'spawn' && g.id === 401 && (gathers[i + 1]?.id === 1781 ||
+            (gathers[i + 1]?.id === 1783 && gathers[i + 1]?.how === 'use' && mainlandAsh(gathers.slice(i + 2), destination)))) {
+            sources = seaweedForRange(sources, destination);
+        }
         // The rat pen (RAT_PEN) beats the southern site by distance but has no route
         // from the cow fields. Keep it as a fallback if the southern leg fails.
         if (g.how === 'kill' && g.id === 2134 && sources[0] && inRatPen(sources[0])) {

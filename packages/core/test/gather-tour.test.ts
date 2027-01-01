@@ -112,6 +112,16 @@ test('kill order: other gathers keep their places, a series and a lone kill keep
     expect(killTourOrder([DRUID_MEATS[3]!, DRUID_MEATS[0]!], t(0, 0), t(20, 0), [[t(15, 0)], [t(5, 0)]])).toEqual([1, 0]);
 });
 
+test('a mainland glass tour fills the bucket while still at the Rellekka beach', () => {
+    const start = t(3254, 3420), end = t(2508, 3634);
+    const list: Gather[] = [960, 1925, 1783, 401, 1781, 1775, 1939].map(id =>
+        ({ id, count: 1, how: [1783, 1781, 1775].includes(id) ? 'use' : 'spawn' }));
+    const sets = list.map(g => gatherTourTiles(g, [start, end]));
+    const ids = killTourOrder(list, start, end, sets).map(i => list[i]!.id);
+    expect(ids.indexOf(1925)).toBeLessThan(ids.indexOf(1783));
+    expect(ids.indexOf(1783)).toBeLessThan(ids.indexOf(1781));
+});
+
 // Observatory Quest and Horror from the Deep: spawns + soda ash (range) + molten glass (furnace) optimize over all
 // dependency-respecting topological orders and use Kandarin cooking ranges (East Ardougne, Seers, Catherby, Yanille).
 test('dependency-respecting topological tour uses Kandarin ranges and places independent planks near the destination', () => {
