@@ -31,6 +31,7 @@ function isPvpModeLocal(mode: string): mode is PvpMode {
 const MODE_RISK: Record<PvpMode, number> = {
     fight: 0.25,
     spar: 0.1,
+    duel: 0,
     gang: 0.2,
     army: 0.22,
     squad: 0.22,

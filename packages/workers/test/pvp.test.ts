@@ -114,7 +114,7 @@ describe('pvp WorkerModule contract & mode routing', () => {
         expect(reg.list({ kind: 'pk' })).toEqual([pvpModule]);
     });
 
-    test('retains core foundation scripts and resolves all 15 consolidated PvP modes cleanly', () => {
+    test('retains core foundation scripts and resolves all 16 consolidated PvP modes cleanly', () => {
         for (const rel of ['scripts/pk.ts', 'scripts/pk-squad.ts', 'scripts/pk-live/live-pilot.ts']) {
             expect(existsSync(join(REPO_ROOT, rel))).toBe(true);
         }
@@ -122,6 +122,7 @@ describe('pvp WorkerModule contract & mode routing', () => {
         expect(PVP_MODES.map(m => m.mode)).toEqual([
             'fight',
             'spar',
+            'duel',
             'gang',
             'army',
             'squad',

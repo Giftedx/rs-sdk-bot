@@ -1,4 +1,6 @@
 // The choices of the rock crab trainer (scripts/iron-crabs.ts): which crab next, where to stand to wake one, when to eat.
+import { xpForLevel } from '../packages/core/src/xp-curve';
+
 export interface CrabNpc {
     index: number; name: string; x: number; z: number; tileX?: number; tileZ?: number; distance: number; hp: number | null;
     targetIndex: number; inCombat: boolean; optionsWithIndex?: readonly { text: string; opIndex: number }[];
@@ -15,6 +17,37 @@ const ZONE = 21;
  * (hosted run 52929857929). */
 export const AREA_SPOTS: readonly Spot[] = [{ x: 2706, z: 3700 }, { x: 2690, z: 3698 }, { x: 2726, z: 3704 }];
 /** Out of the reach of the crabs, to rest without a meal. */
+/** The prayers for Strength. `cost`: the points for one tick, which the server takes for each tick that a prayer is on (prayer.rs2). */
+export const STRENGTH_PRAYERS = [{ index: 1, level: 4, factor: 1.05, cost: 3 / 60 }, { index: 4, level: 13, factor: 1.1, cost: 6 / 60 }, { index: 10, level: 31, factor: 1.15, cost: 12 / 60 }] as const;
+/** The highest hit with an aggressive style (combat formula of the server: level + 3 + 8, bonus + 64, over 640). */
+export const maxHit = (level: number, bonus: number, factor = 1): number => Math.floor(0.5 + (Math.floor(level * factor) + 11) * (bonus + 64) / 640);
+/**
+ * The prayer for the swings at the present level, or undefined to save the points: they go first to the levels where one point adds
+ * the most damage up to the goal. A prayer is on for one tick a swing.
+ */
+export function swingPrayer(level: number, goal: number, points: number, prayerLevel: number, bonus: number): number | undefined {
+    const steps: { level: number; index: number; rate: number; cost: number }[] = [];
+    for (let at = level; at < goal; at++) {
+        const base = maxHit(at, bonus);
+        const swings = (xpForLevel(at + 1) - xpForLevel(at)) / 100 / (base / 2);
+        let gain = 0, cost = 0;
+        for (;;) {
+            const next = STRENGTH_PRAYERS.filter(p => prayerLevel >= p.level && p.cost > cost && maxHit(at, bonus, p.factor) - base > gain)
+                .map(p => ({ p, rate: (maxHit(at, bonus, p.factor) - base - gain) / (p.cost - cost) })).sort((a, b) => b.rate - a.rate)[0];
+            if (!next) break;
+            steps.push({ level: at, index: next.p.index, rate: next.rate, cost: swings * (next.p.cost - cost) });
+            gain = maxHit(at, bonus, next.p.factor) - base; cost = next.p.cost;
+        }
+    }
+    steps.sort((a, b) => b.rate - a.rate || a.level - b.level);
+    let left = points, found: number | undefined;
+    for (const step of steps) {
+        if (left <= 0) break;
+        left -= step.cost;
+        if (step.level === level) found = step.index;
+    }
+    return found;
+}
 export const REST_SPOT: Spot = { x: 2690, z: 3698 };
 /**
  * A rock wakes only for a player who came into a new area in the last 1,000 ticks (engine Player.ts updateAfkZones): the two last areas
@@ -32,6 +65,9 @@ export class Areas {
         }
         return tick - this.since;
     }
+    /** The same count without a look at the player. Between two ticks his tile is that of the picture, which can be one behind, and one
+     * such look gave an area that the server did not have: the count was then too low by hundreds of ticks. */
+    ticks(tick: number): number { return tick - this.since; }
     /** The nearest spot that is a new area. Two areas count, so one of the three spots always is. */
     fresh(me: Spot): Spot {
         const far = (p: Spot) => Math.max(Math.abs(p.x - me.x), Math.abs(p.z - me.z));
@@ -66,6 +102,14 @@ export function pickCrab(npcs: readonly CrabNpc[], reach = 6): CrabNpc | undefin
         .sort((a, b) => a.distance - b.distance || (a.hp ?? 50) - (b.hp ?? 50) || a.index - b.index)[0];
 }
 
+/**
+ * Each rock beside the player woke within one tick in 410 of 410 cases of hosted runs 52957630211, 52957638423 and 52957642483. So after
+ * this many ticks beside one the server has shut the field for him, and he leaves for a new area at once.
+ */
+export const DEAF_TICKS = 4;
+/** Without the rocks west of the field: from the spot in the south-west one of them is near, but no way leads to it. */
+export const fieldRocks = (npcs: readonly CrabNpc[]): CrabNpc[] => npcs.filter(n => !isRock(n) || inField(tile(n), 2));
+
 /** The tile beside the nearest sleeping rock, on the side of the player. */
 export function wakeTile(npcs: readonly CrabNpc[], me: Spot): Spot | undefined {
     const far = (p: Spot) => Math.max(Math.abs(p.x - me.x), Math.abs(p.z - me.z));
@@ -85,6 +129,7 @@ const WEAPONS: Readonly<Record<number, { strength: number; speed: number }>> = {
     1277: { strength: 5, speed: 4 }, 1279: { strength: 7, speed: 4 }, 1281: { strength: 12, speed: 4 }, 1285: { strength: 17, speed: 4 },
     35: { strength: 25, speed: 5 }, 1325: { strength: 14, speed: 4 }, 1329: { strength: 20, speed: 4 },
 };
+export const weaponStrength = (id: number | undefined): number => WEAPONS[id ?? -1]?.strength ?? 0;
 /** The weapon with the most damage a tick, among the ids that the account carries or wears. */
 export function bestWeapon(ids: readonly number[]): number | undefined {
     const rate = (id: number) => (WEAPONS[id]!.strength + 64) / WEAPONS[id]!.speed;

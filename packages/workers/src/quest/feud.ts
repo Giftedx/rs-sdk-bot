@@ -128,11 +128,14 @@ export function openThug(thugs: readonly { x: number; z: number; tileX?: number;
     return n ? { x: n.tileX ?? n.x, z: n.tileZ ?? n.z, tol: 1 } : street;
 }
 
-/** The nearest urchin with a villager in his sight (10 tiles, street_urchin.rs2) and a way to him. `refused` names those who saw none. */
+/** He looks for the villager at the end of the talk, so one who stands further off than this can be gone by then. The ticks are those of a talk for nothing. */
+const SURE_SIGHT = 6, LOST_TALK = 12;
+/** The best urchin with a villager in his sight (10 tiles, street_urchin.rs2) and a way to him: a near one, with a villager near him. `refused` names those who saw none. */
 export function urchinToHire<T extends Seen & { distance: number; reachable?: boolean }>(urchins: readonly T[], villagers: readonly Seen[], refused: ReadonlySet<number>, inSight: (from: Seen, to: Seen) => boolean = () => true): T | undefined {
     // One tile less than his sight, because both walk about.
-    const sees = (u: T) => villagers.some(v => Math.max(Math.abs(v.x - u.x), Math.abs(v.z - u.z)) <= 9 && inSight(u, v));
-    return urchins.filter(u => u.reachable !== false && !refused.has(u.index) && sees(u)).sort((a, b) => a.distance - b.distance)[0];
+    const gap = (u: T) => Math.min(...villagers.filter(v => inSight(u, v)).map(v => Math.max(Math.abs(v.x - u.x), Math.abs(v.z - u.z))));
+    const cost = (u: T) => u.distance / 2 + (gap(u) > SURE_SIGHT ? LOST_TALK : 0);
+    return urchins.filter(u => u.reachable !== false && !refused.has(u.index) && gap(u) <= 9).sort((a, b) => cost(a) - cost(b))[0];
 }
 
 /** The points for one fight under a flicked Protect from Melee: the two fights use 32 to 44 together. */

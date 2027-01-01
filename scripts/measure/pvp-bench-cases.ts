@@ -4,6 +4,8 @@ import { join } from 'node:path';
 import type { SaveConfig } from '../../packages/practice/src/presets';
 import { CLONE_NAMES, cloneProfileName, cloneSpec, pooledProfile, type CloneMode, type CloneName } from '../../packages/workers/src/pvp/pk-gang-clone';
 import { KITS } from '../../packages/planner/src/pk-kits';
+import { itemId } from '../../packages/core/src/pk-kits/model';
+import { DUEL_BUILDS, DUEL_PRAY } from '../../packages/workers/src/pvp/duel-book';
 import { ARMY_TARGET_KIT, armyPlanKits } from '../../packages/core/src/pk-kits/kits';
 import type { BenchCase } from './bench-case-types';
 import { kitItems, kitSkills, kitVarps, ok } from './bench-case-helpers';
@@ -87,6 +89,42 @@ export const BUILD_BRACKETS_2: Readonly<Record<string, readonly string[]>> = {
 };
 
 export const BUILD_PAIRS_2 = buildPairs(BUILD_BRACKETS_2, new Set(BUILD_PAIRS.map(p => [...p].sort().join(':'))));
+
+const SPEC = { kit: [itemId('dragon_dagger_p')], bar: 'combat_stabsword:specbar', cost: 250, style: 'melee' } as const;
+/** The candidates for the fight options of a duel, each read against `same`. */
+const DUEL_OPTIONS: Readonly<Record<string, object>> = {
+  same: {}, 'reserve-0': { specReserve: 0 }, 'spec-any': { specReserve: 0, spec: { ...SPEC, below: 1 } }, 'spec-45': { specReserve: 0, spec: { ...SPEC, below: 0.45 } },
+  'eat-40': { eatAt: 40 }, 'eat-45': { eatAt: 45 }, 'eat-55': { eatAt: 55 }, 'eat-60': { eatAt: 60 },
+  'melee-first': { rotation: ['melee', 'ranged'] }, 'melee-twice': { rotation: ['melee', 'melee', 'ranged'] }, 'melee-only': { rotation: ['melee'] },
+  'by-armour': { styleByArmour: true, mixStyles: false }, 'no-mix': { mixStyles: false }, 'no-adapt': { adaptStyles: false }, 'no-counter': { counterRead: false },
+  'no-defence-prayer': { defencePrayer: false }, 'offensive-flick': { offensiveFlick: true }, 'no-flick': { prayerFlick: false }, 'restore-5': { restorePrayerAt: 5 },
+  'stand-off-2': { standOff: 2 }, 'accurate': { meleeStyle: 0 }, 'snap-2': { snapLead: 2 },
+};
+
+const MELEE = { rotation: ['melee'] }, MAGIC = { rotation: ['magic'] }, BOW = { rotation: ['ranged'] };
+const longbow = (below: number) => ({ specReserve: 0, spec: { kit: [itemId('magic_longbow')], bar: 'combat_bow:specbar', cost: 350, below, style: 'ranged' } });
+const whipSpec = { spec: { kit: [itemId('abyssal_whip')], bar: 'combat_whip:specbar', cost: 500, below: 0.65, style: 'melee' } };
+const PRAY = DUEL_PRAY;
+/** name -> [kit, fight options] of a whole duel build. */
+const BOOK = Object.fromEntries(DUEL_BUILDS.map(b => [b.name, b]));
+const SPAR_BUILDS: Readonly<Record<string, readonly [string, object]>> = {
+  same: ['duel-verac-food', {}], 'verac-melee': ['duel-verac-food', MELEE], 'verac-nospec': ['duel-verac-food-nospec', MELEE], 'verac-recoil': ['duel-verac-recoil', MELEE],
+  'verac-longbow': ['duel-verac-longbow', { ...MELEE, ...longbow(0.65) }], 'verac-longbow-any': ['duel-verac-longbow', { ...MELEE, ...longbow(1) }],
+  'verac-maul-60': ['duel-verac-maul', { ...MELEE, maulFollow: 0.6, spec: undefined }], 'verac-maul-75': ['duel-verac-maul', { ...MELEE, maulFollow: 0.75, spec: undefined }],
+  'whip-melee': ['duel-plate-food', MELEE], 'whip-whipspec': ['duel-plate-food', { ...MELEE, ...whipSpec }],
+  'ahrim-blood': ['duel-ahrim-blood', { ...MAGIC, damageSpell: 12929 }], 'ahrim-ice': ['duel-ahrim-ice', { ...MAGIC, damageSpell: 12891 }],
+  'ice-recoil': ['duel-ice-recoil', { ...MAGIC, damageSpell: 12891 }], 'ice-longbow': ['duel-ice-longbow', { ...MAGIC, damageSpell: 12891, ...longbow(1) }], 'ice-kite': ['duel-ahrim-ice', { ...MAGIC, damageSpell: 12891, kiteMelee: 4 }],
+  sara: ['duel-sara', { ...MAGIC, damageSpell: 1190, charge: true }], ...Object.fromEntries(['dfs', 'kite', 'granite'].map(x => [`sara-${x}`, [`duel-sara-${x}`, { ...MAGIC, damageSpell: 1190, charge: true }] as [string, object]])), 'sara-mystic': ['duel-sara-mystic', { ...MAGIC, damageSpell: 1190, charge: true }],
+  'hide-bow': ['duel-hide-bow', { ...BOW, ...longbow(1) }], 'hide-bow-rune': ['duel-hide-bow-rune', { ...BOW, ...longbow(1) }], 'karil-bow': ['duel-karil-bow', { ...BOW, ...longbow(1) }],
+  'staff-blood': ['duel-staff-blood', { ...MAGIC, damageSpell: 12929 }], 'hide-blood': ['duel-hide-blood', { ...MAGIC, damageSpell: 12929 }],
+};
+const GUARDS: Readonly<Record<string, object>> = { 0: {}, 10: { mainStyle: 10 }, 15: { mainStyle: 15 }, 20: { mainStyle: 20 }, '10-60': { mainStyle: 10, mainShare: 0.6 }, '15-80': { mainStyle: 15, mainShare: 0.8 } };
+const GUARD_RIVALS: Readonly<Record<string, readonly [string, object]>> = {
+  melee: ['duel-verac-food', MELEE], bow: ['duel-verac-food', { rotation: ['ranged'], spec: undefined }], mix: ['duel-verac-food', {}], mage: ['duel-ahrim-blood', { ...MAGIC, damageSpell: 12929 }],
+};
+const DUEL_RIVALS: Readonly<Record<string, readonly [string, object]>> = {
+  verac: ['duel-verac-food', MELEE], 'verac-bow': ['duel-verac-longbow', { ...MELEE, ...longbow(0.65) }], plate: ['duel-plate-nostaff', {}], ice: ['duel-ahrim-ice', { ...MAGIC, damageSpell: 12891 }], bow: ['duel-hide-bow', { ...BOW, ...longbow(1) }],
+};
 
 export const kitFixture = (kit: string, x: number, z = 3555): SaveConfig => ({
   position: { x, z, level: 0 },
@@ -376,6 +414,17 @@ export function buildPvpCases(sparEngine: Record<string, string>): BenchCase[] {
     };
   };
 
+  // Two own accounts at the bank chest of the Duel Arena, each with the supplies of `count` duels in the bank.
+  const duelCase = (key: string, kit: string, count: number, args: string[] = [], partnerKit = kit): BenchCase => {
+    const side = (x: number, kit: string): SaveConfig => ({ ...kitFixture(kit, x, 3269), bank: [
+      { id: 391, count: 40 * count }, { id: 892, count: 2000 }, { id: 2434, count: 3 * count }, ...[2436, 2440, 2442, 2444, 3040, 2448].map(id => ({ id, count: count + 1 })),
+      { id: 557, count: 2000 }, { id: 555, count: 2000 }, { id: 561, count: 1000 }, { id: 2550, count: 2 * count },
+    ] });
+    return { key, engineEnv: sparEngine, script: 'scripts/aio-pvp.ts', preset: 'fresh_lumbridge', pass: ok, presetConfig: side(3378, kit), output: /duels=(\d+)/,
+      scriptArgs: ['duel', '{bot:b}', String(count), `DUEL_KIT=${kit}`, `DUEL_PARTNER_KIT=${partnerKit}`, 'DUEL_PARTNER=1', ...args], timeoutMs: 1_200_000,
+      companions: [{ suffix: 'b', preset: 'fresh_lumbridge', presetConfig: side(3376, partnerKit) }] };
+  };
+
   const sparCase = (key: string, a: SaveConfig, b: SaveConfig, args: string[] = []): BenchCase =>
     ({ key, engineEnv: sparEngine, script: 'scripts/aio-pvp.ts', preset: 'fresh_lumbridge', scriptArgs: ['spar', '{bot:b}', '900', ...args], pass: ok, presetConfig: a, companions: [{ suffix: 'b', preset: 'fresh_lumbridge', presetConfig: b }] });
 
@@ -392,6 +441,19 @@ export function buildPvpCases(sparEngine: Record<string, string>): BenchCase[] {
       companions: [{ suffix: 'b', preset: 'fresh_lumbridge', presetConfig: { position: { x: 3223, z: 3218, level: 0 }, skills: { Hitpoints: 99 }, varps: { 172: 1 } } }],
       jobFiles: { '.practice/sim/aio-bench/jobs/{bot}-pvp-plan.json': { cap: 60, hpFloor: 10, steps: [{ kind: 'tank' }] } } },
     sparCase('pvp:spar', sparFixture(3094), sparFixture(3096)),
+    duelCase('pvp:duel', 'duel-plate', 3),
+    // The book: the account has the gear of every build in its bank and must bring the one that beats what the partner wears.
+    // `set-modern`: the account has no Ancient Magicks, so the god spell answers.
+    ...([['robes', 'ice', 'bow'], ['hide', 'bow', 'verac'], ['set', 'verac', 'ice'], ['set-modern', 'verac', 'sara'], ['plate', 'whip', 'verac']] as const).map(([armour, partner, answer]): BenchCase => {
+      const c = duelCase(`extra:duel-book-${armour}`, 'duel-plate-food', 4, [], BOOK[partner]!.kit), all = new Map<number, number>();
+      for (const [name, b] of Object.entries(BOOK)) for (const i of [...kitItems(b.kit).equipment, ...kitItems(b.kit).inventory]) if (name && i.id !== 391) all.set(i.id, Math.max(all.get(i.id) ?? 0, i.count));
+      for (const i of c.presetConfig!.bank!) all.set(i.id, Math.max(all.get(i.id) ?? 0, i.count));
+      return { ...c, presetConfig: { ...c.presetConfig!, varps: { ...c.presetConfig!.varps, ...(answer === 'sara' ? kitVarps(BOOK.sara!.kit) : { 439: 1 }) }, bank: [...all].map(([id, count]) => ({ id, count: count > 10 ? count * 4 : count })) },
+        scriptArgs: c.scriptArgs!.map(a => a.startsWith('DUEL_KIT=') ? 'DUEL_KIT=book' : a.startsWith('DUEL_PARTNER_KIT=') ? `DUEL_PARTNER_KIT=${partner}` : a),
+        companions: c.companions!.map(x => ({ ...x, presetConfig: { ...x.presetConfig!, bank: [...x.presetConfig!.bank!, ...kitItems(BOOK[partner]!.kit).inventory.filter(i => i.count > 10).map(i => ({ id: i.id, count: i.count * 4 }))] } })),
+        pass: s => ok(s) && new RegExp(`builds=\\w+(,${answer}){3} `).test(s) };
+    }),
+    duelCase('extra:duel-10', 'duel-plate', 10, ['DUEL_CUT=1']),
     gangCase('pvp:gang', 'tribrid-snare', 'ganker-dds', 1, GANKER_POST, ['SPAR_B=ganker']),
     gangCase('extra:kite-chase-x4', 'tribrid-snare', 'ganker-dds', 4, GANKER_POST, ['SPAR_B=ganker', 'SPAR_A=champion', 'SPAR_CAP=1500', 'SPAR_WAIT=60'], 1),
     gangCase('extra:kite-chase-mage-x4', 'mage', 'ganker-dds', 4, GANKER_POST, ['SPAR_B=ganker', 'SPAR_A=champion', 'SPAR_CAP=1500', 'SPAR_WAIT=60'], 1),
@@ -948,6 +1010,21 @@ export function buildPvpCases(sparEngine: Record<string, string>): BenchCase[] {
     ...['late-whip-ice-blitz', 'late-whip-ice-barrage'].map(kit => sparMatrix(`extra:spar-gear-${kit}-x8`, Array.from({ length: 8 }, (_, i) => ((i >> 1) % 2 ? ['late-whip-dagger', kit] : [kit, 'late-whip-dagger']) as [string, string]))),
     // The ranger boots on the whip kit: no boots, rune boots, and the full kit against itself as the control.
     ...['late-whip-dagger-no-boots', 'late-whip-dagger-rune-boots', 'late-whip-dagger'].map(kit => sparMatrix(`extra:spar-boots-${kit}-x8`, Array.from({ length: 8 }, (_, i) => ((i >> 1) % 2 ? ['late-whip-dagger', kit] : [kit, 'late-whip-dagger']) as [string, string]))),
+    // The Duel Arena kits, each against four builds that a rival can bring: Verac's set, the plate, the robes with Ice Barrage and the
+    // army's whip kit. The same kit on both sides is the control: the start side counts (pk-spar.ts).
+    ...['duel-verac', 'duel-plate-nostaff', 'duel-robes-ice', ARMY_TARGET_KIT].flatMap(rival => Object.keys(KITS).filter(k => k.startsWith('duel-') && !k.endsWith('-open'))
+      .map(kit => sparMatrix(`extra:spar-duelkit-${kit}-vs-${rival}-x8`, Array.from({ length: 8 }, (_, i) => ((i >> 1) % 2 ? [rival, kit] : [kit, rival]) as [string, string]), ['SPAR_A=champion', 'SPAR_B=champion']))),
+    // The overhead by the main weapon of the rival: against each rival with one style, and one that changes. Both wear the same kit but for the mage.
+    ...Object.entries(GUARD_RIVALS).flatMap(([rival, [theirKit, theirs]]) => Object.entries(GUARDS).map(([name, o]) => sparMatrix(`extra:spar-duelopt-guard-${name}-vs-${rival}-x8`,
+      Array.from({ length: 8 }, (_, i) => ((i >> 1) % 2 ? [theirKit, 'duel-verac-food'] : ['duel-verac-food', theirKit]) as [string, string]),
+      ['SPAR_A=champion', 'SPAR_B=champion', 'SPAR_SWAP=1', `SPAR_A_OPTS=${JSON.stringify(o)}`, `SPAR_B_OPTS=${JSON.stringify(theirs)}`]))),
+    // Whole builds, the kit with its own turns, against the strongest rivals. Every side prays by the rival's main weapon (mainStyle).
+    ...Object.entries(DUEL_RIVALS).flatMap(([rival, [theirKit, theirs]]) => Object.entries(SPAR_BUILDS).map(([name, [kit, o]]) => sparMatrix(`extra:spar-duelopt-build-${name}-vs-${rival}-x8`,
+      Array.from({ length: 8 }, (_, i) => ((i >> 1) % 2 ? [theirKit, kit] : [kit, theirKit]) as [string, string]),
+      ['SPAR_A=champion', 'SPAR_B=champion', 'SPAR_SWAP=1', `SPAR_A_OPTS=${JSON.stringify({ ...PRAY, ...o })}`, `SPAR_B_OPTS=${JSON.stringify({ ...PRAY, ...theirs })}`]))),
+    // One fight option changed for the duel kit, on both kits the same, and against the plate. The sides change (SPAR_SWAP).
+    ...['duel-verac-food', 'duel-plate-nostaff'].flatMap(rival => Object.entries(DUEL_OPTIONS).map(([name, o]) => sparMatrix(`extra:spar-duelopt-${name}-vs-${rival}-x8`,
+      Array.from({ length: 8 }, (_, i) => ((i >> 1) % 2 ? [rival, 'duel-verac-food'] : ['duel-verac-food', rival]) as [string, string]), ['SPAR_A=champion', 'SPAR_B=champion', 'SPAR_SWAP=1', `SPAR_A_OPTS=${JSON.stringify(o)}`]))),
     // Ice Barrage as an attack: side A casts it at each chance, and not once before the target runs.
     sparMatrix('extra:spar-ice-barrage-often-x8', Array.from({ length: 8 }, () => ['late-whip-ice-barrage', 'late-whip-dagger'] as [string, string]),
       ['SPAR_A=champion', 'SPAR_B=champion', 'SPAR_CAP=900', 'SPAR_A_OPTS={"freeze":true,"freezeEarlyMax":null}']),

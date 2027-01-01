@@ -35,3 +35,22 @@ export function ruleRoster(rows: readonly any[], owned: (name: string) => boolea
 export function handNamed(jobs: readonly any[]): Set<string> {
     return new Set(jobs.filter(j => j?.enabled !== false || !j?.script).flatMap(j => [j?.account, ...(j?.accounts ?? [])]).filter((n): n is string => typeof n === 'string').map(n => n.toLowerCase()));
 }
+
+/** The variables of a specialist job that name its helpers: the live launch writes SUPPLIER and TANKS (tools/specialist-launch.ts). */
+const HELPER_KEYS = ['SUPPLIER', 'TANKS', 'GUARDS', 'CREW'] as const;
+/**
+ * The helpers, in lower case, that the enabled specialist jobs in play name. The worker of the specialist logs them in and out by itself, so
+ * between two parts of the run they are offline and look free. A job that stays enabled after its run holds nobody: `running` decides.
+ */
+export function specialistHelpers(jobs: readonly any[], running: (account: string) => boolean): Set<string> {
+    const out = new Set<string>();
+    for (const j of jobs) {
+        if (j?.role !== 'specialist' || j.enabled === false || !j.script) continue;
+        if (![j.account, ...(Array.isArray(j.accounts) ? j.accounts : [])].some(n => typeof n === 'string' && running(n.toLowerCase()))) continue;
+        for (const key of HELPER_KEYS) {
+            const names = j.env?.[key];
+            if (typeof names === 'string') for (const n of names.split(',')) if (n.trim()) out.add(n.trim().toLowerCase());
+        }
+    }
+    return out;
+}

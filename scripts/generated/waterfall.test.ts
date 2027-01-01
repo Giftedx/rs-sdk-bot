@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fallsWayOut, goOnInFalls, runWaterfall, TOMB_COFFIN_STAND, tombGoesOn, waterfallFood, prepareWaterfallPack, waterfallConserved, waterfallDialogue, waterfallResumeAtBookcase, dropWaterfallRunes, needsAlmeraTravel, talkToAlmera, waterfallPreRaftMissing, tombBanned, prayerAfterSpiders, waterfallEntryNeedsAltar, waterfallShieldRat, waterfallLedgeMissing, WATERFALL_CROSS_PRAYER, WATERFALL_ALMERA_BURST, WATERFALL_HUDON_BURST, WATERFALL_BOLREN_START_PLAN, canUseBolrenMazeExit, sendWaterfallDialogBurst } from './waterfall';
+import { skeletonWalkGoesOn, skeletonWalkMove, fallsWayOut, goOnInFalls, runWaterfall, TOMB_COFFIN_STAND, tombGoesOn, waterfallFood, prepareWaterfallPack, waterfallConserved, waterfallDialogue, waterfallResumeAtBookcase, dropWaterfallRunes, needsAlmeraTravel, talkToAlmera, waterfallPreRaftMissing, tombBanned, prayerAfterSpiders, waterfallEntryNeedsAltar, crateWayStep, waterfallLoneRat, waterfallShieldRat, waterfallLedgeMissing, WATERFALL_CROSS_PRAYER, WATERFALL_ALMERA_BURST, WATERFALL_HUDON_BURST, WATERFALL_BOLREN_START_PLAN, canUseBolrenMazeExit, sendWaterfallDialogBurst } from './waterfall';
 import type { Session } from '../../packages/core/src/inprocess';
 import { waterfallApproach } from './waterfall';
 import { installHpFloor } from '../../packages/core/src/hp-floor';
@@ -368,10 +368,45 @@ test('the way from the crate to the double door turns back where the points fall
     // The last spider stands beside the ledge exit (hosted run 52703534135: 11 points, then 6 at 2576,9875). The door is
     // 12 tiles past it, and the run there and back took 12 ticks in 51 of 60 starts.
     const src = readFileSync(join(import.meta.dir, 'waterfall.ts'), 'utf8');
-    const dash = src.slice(src.indexOf('const dash = async'), src.indexOf('const walkMazeLeg'));
-    expect(dash.indexOf('if (stop?.()) return;')).toBeGreaterThan(0);
-    expect(dash.indexOf('if (stop?.()) return;')).toBeLessThan(dash.indexOf("type: 'walkTo'"));
+    const dash = src.slice(src.indexOf('const dash = async'), src.indexOf('const quietRun = async'));
+    const quiet = src.slice(src.indexOf('const quietRun = async'), src.indexOf('const walkMazeLeg'));
+    for (const run of [dash, quiet]) {
+        expect(run.indexOf('if (stop?.()) return;')).toBeGreaterThan(0);
+        expect(run.indexOf('if (stop?.()) return;')).toBeLessThan(run.indexOf("type: 'walkTo'"));
+    }
+    // Without a way round the spiders the plain run takes over, with the same check.
+    expect(quiet).toContain('return dash(label, [[x, z]], stop);');
+    expect(src).toContain("await quietRun('double door', ...approachDoor, () => reserveLow() || drainedFar());");
     expect(src).toContain("await dash('double door', near(2589,9887,3) ? [[2584,9876], approachDoor] : [approachDoor], reserveLow);");
+});
+
+test('without WATERFALL_QUIET=1 the falls are played as before, and with it by the quiet way', () => {
+    // The transpiler drops the branch that cannot run, so each text holds the steps of one player.
+    const src = readFileSync(join(import.meta.dir, 'waterfall.ts'), 'utf8'), line = "const QUIET = process.env.WATERFALL_QUIET === '1';";
+    expect(src.split(line)).toHaveLength(2);
+    const played = (quiet: boolean) => {
+        const js = new Bun.Transpiler({ loader: 'ts', target: 'bun', deadCodeElimination: true, define: { QUIET: String(quiet) } }).transformSync(src.replace(line, ''));
+        // From the raft to the end of the quest, without the helpers that a player may leave unused.
+        const calls = [...js.matchAll(/await (dash|quietRun|ratShield|quietShield|openHallDoor|leadRat)\(("[^"]*")?/g)].map(m => m[1] + (m[2] ?? ''));
+        return { js, calls: calls.filter(c => !['dash', 'quietRun'].includes(c)) };
+    };
+    const off = played(false), on = played(true);
+    const old = ['ratShield', 'dash"hall edge"', 'dash"falls crate"', 'dash"return to ledge exit"', 'dash"return with key"', 'dash"double door"'];
+    const quiet = ['quietShield', 'quietRun"hall door"', 'openHallDoor', 'quietRun"falls crate"', 'quietRun"return to ledge exit"', 'quietRun"return with key"', 'quietRun"double door"'];
+    for (const step of old) expect(off.calls).toContain(step);
+    for (const step of quiet) expect(off.calls).not.toContain(step);
+    for (const step of quiet) expect(on.calls).toContain(step);
+    for (const step of old.filter(s => s !== 'dash"hall edge"')) expect(on.calls).not.toContain(step);
+    // The old player waits 30 ticks for the rat, the quiet one 150, each in its own shield.
+    expect(off.js).toMatch(/RAT_WAIT = 30\b/);
+    const shield = src.slice(src.indexOf('const ratShield = async'), src.indexOf('// Bench: extra:waterfall-spiders'));
+    expect(shield).toContain('s.tick() - from < RAT_WAIT');
+    expect(shield).not.toContain('QUIET');
+    expect(src.slice(src.indexOf('const quietShield = async'))).toContain('s.tick() - start < QUIET_RAT_WAIT');
+    expect(src).toContain('const QUIET_RAT_WAIT = 110;');
+    // The level pages: the old player opens the raised door with one step.
+    expect(off.js).not.toContain('LOC.raisedDoor),');
+    expect(src).toContain('QUIET && i < 24 && inBox(...WATERFALL_RAISED_ROOM)');
 });
 
 test('talkToAlmera retries transient dialog misses and reapproaches when Almera is unreachable', async () => {
@@ -491,4 +526,48 @@ test('the shield against the spiders is the nearest rat beside the ledge door', 
     // Two attacks on the 33 points at the ledge door end below the reserve, one does not.
     expect(prayerAfterSpiders(33, 2)).toBeLessThan(WATERFALL_CROSS_PRAYER + 2);
     expect(prayerAfterSpiders(33, 1)).toBeGreaterThan(WATERFALL_CROSS_PRAYER);
+});
+
+test('the shield takes no rat with a shadow spider beside it', () => {
+    const npc = (name: string, x: number, z: number) => ({ name, x, z }), at = { x: 2575, z: 9863 };
+    // Hosted runs 52957634075 seed 11 and 52957642483 seed 17: the points fell from 33 to 16 and from 29 to 15 before the first hit.
+    expect(waterfallLoneRat([npc('Rat', 2572, 9867), npc('Shadow spider', 2572, 9866)], at)).toBeNull();
+    expect(waterfallLoneRat([npc('Rat', 2574, 9866), npc('Shadow spider', 2572, 9867)], at)).toBeNull();
+    expect(waterfallLoneRat([npc('Rat', 2574, 9866), npc('Shadow spider', 2574, 9869)], at)?.x).toBe(2574);
+    expect(waterfallLoneRat([npc('Rat', 2574, 9864), npc('Rat', 2572, 9867), npc('Shadow spider', 2574, 9864)], at)).toBeNull();
+});
+
+test('the way with the skeleton goes from the crate to the hall by the tiles of the hosted plays', () => {
+    let at = { x: 2588, z: 9887 }, steps = 0;
+    const seen = new Set<string>();
+    while ((at.x !== 2579 || at.z !== 9876) && steps++ < 30) { at = crateWayStep(at.x, at.z); seen.add(`${at.x},${at.z}`); }
+    expect(steps).toBe(16);
+    for (const tile of ['2589,9885', '2589,9881', '2585,9877', '2584,9876', '2582,9876']) expect(seen.has(tile)).toBe(true);
+});
+
+test('the walk with the skeleton ends, also when each hit starts the cover again', () => {
+    // Hosted run 52963521649, seed 12: 153 ticks on one tile, a fresh hit every 4 ticks, until the points and the Hitpoints were gone.
+    let points = 25, ticks = 0;
+    while (skeletonWalkGoesOn({ ticks, points, age: ticks % 4, there: false }) && ticks < 200) if (++ticks % 5 === 0) points--;
+    expect([ticks, points]).toEqual([24, 21]);
+    expect(skeletonWalkGoesOn({ ticks: 3, points: 7, age: 1, there: false })).toBe(false);
+    expect([0, 1, 2, 6, 7].map(age => skeletonWalkGoesOn({ ticks: 3, points: 20, age, there: true }))).toEqual([false, false, true, true, false]);
+});
+
+test('the account goes back to a skeleton that is held up, and gets its next hit in time', () => {
+    // Tiles west of the crate way. The skeleton walks a tile a tick, stands still in the tick of its hit, and something holds it at tile 5.
+    const walk = (move: (gap: number, age: number) => 'on' | 'wait' | 'back') => {
+        let me = 2, it = 1, hit = 0, oldest = 0;
+        for (let tick = 1; tick <= 24; tick++) {
+            if (me - it > 1) it = Math.min(5, it + 1); else if (tick - hit >= 4) hit = tick;
+            oldest = Math.max(oldest, tick - hit);
+            const next = move(me - it, tick - hit);
+            me += next === 'on' ? 1 : next === 'back' ? -1 : 0;
+        }
+        return oldest;
+    };
+    expect(walk(skeletonWalkMove)).toBeLessThan(8);
+    // The two rules before: a step at each tick, and a stop when the hit is due.
+    expect(walk(gap => gap <= 2 ? 'on' : 'wait')).toBeGreaterThanOrEqual(8);
+    expect(walk((gap, age) => gap <= 2 && age < 4 ? 'on' : 'wait')).toBeGreaterThanOrEqual(8);
 });
