@@ -166,7 +166,7 @@ export async function takeRat(s: Session, stop: Stop, trace: (l: string) => void
     return { index: -1, lure: s.tick() - begin };
 }
 
-export async function runRatOaks(s: Session, ratIndex: number, o: { readonly stop: Stop; readonly done: (rolls: number, xp: number) => boolean; readonly trace?: number; /** Dropped while he chops. Without it the oak logs. */ readonly junk?: number }): Promise<Omit<RatOaksResult, 'lure'>> {
+export async function runRatOaks(s: Session, ratIndex: number, o: { readonly stop: Stop; readonly done: (rolls: number, xp: number) => boolean; readonly trace?: number; /** Dropped while he chops. Without it the oak logs. */ readonly junk?: (id: number) => boolean }): Promise<Omit<RatOaksResult, 'lure'>> {
     initPathfinding();
     const begin = s.tick(), makeOne = componentId('skill_multi3:make1_a'), xpNow = () => s.sdk.getSkillXp('Woodcutting') ?? 0;
     const res = { rolls: 0, hits: 0, damage: 0, logs: 0, expected: 0, oaks: 0, moves: 0, noTree: 0, lost: false, gaps: {} as Record<number, number> };
@@ -227,7 +227,7 @@ export async function runRatOaks(s: Session, ratIndex: number, o: { readonly sto
         const inv = s.sdk.getInventory(), acts: Record<string, unknown>[] = [], slot = (id: number) => inv.find(i => i.id === id)?.slot;
         const knife = slot(KNIFE), log = slot(NORMAL_LOGS);
         if (input.knife && (knife === undefined || log === undefined)) input = input.move === undefined ? { click: input.click } : { move: input.move };
-        const junk = inv.filter(i => i.id === (o.junk ?? OAK_LOGS) || (i.id === NORMAL_LOGS && inv.filter(q => q.id === NORMAL_LOGS && q.slot < i.slot).length >= 2)).map(i => i.slot);
+        const junk = inv.filter(i => (o.junk ? o.junk(i.id) : i.id === OAK_LOGS) || (i.id === NORMAL_LOGS && inv.filter(q => q.id === NORMAL_LOGS && q.slot < i.slot).length >= 2)).map(i => i.slot);
         const drop = (n: number) => { for (const j of junk.splice(0, n)) acts.push({ type: 'dropItem', slot: j }); };
         if (input.clear || inv.length >= 20) drop(input.knife ? 1 : 2);
         if (input.clear && !acts.length && knife !== undefined) acts.push({ type: 'useItemOnItem', sourceSlot: knife, targetSlot: inv.find(i => / axe$/i.test(i.name))?.slot ?? knife });
