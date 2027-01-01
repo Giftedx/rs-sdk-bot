@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { clickTile, followStep, leadStep, stepMap, stepsFrom, type CanStep } from './npc-lead';
-import { curtainWant, deputy, helperEnds, KnockoutCrew, BANDIT_DEN, inDen, innerWant, MENAPHITE_DEN, openWhenFree, SLEEP_TICKS, planPocket, PlayerOrder, shutOut, Sleepers, southBandit, southEnd, southStep, townBase } from './thieving-knockout-lib';
+import { curtainWant, deputy, helperEnds, inPocketReach, keepWayOut, supplierAsks, KnockoutCrew, BANDIT_DEN, inDen, innerWant, MENAPHITE_DEN, openWhenFree, SLEEP_TICKS, planPocket, PlayerOrder, shutOut, Sleepers, southBandit, southEnd, southStep, townBase } from './thieving-knockout-lib';
 import { knockoutHelperSaves } from './measure/specialist-gathering-cases';
 import { KNOCKOUT_THIEF_KIT, parseKnockoutArgs } from './thieving-knockout-specialist';
 import { nextStop, stepsTo, type Stop } from './thieving-market-lib';
@@ -108,6 +108,9 @@ test('The inner curtain opens for the thug of the house who is caught in it, and
     expect(innerWant(false, false, true)).toBeUndefined();
     expect(innerWant(false, false, false)).toBe('shut');
     expect(innerWant(true, false, false)).toBeUndefined();
+    // The thief himself is behind it.
+    expect(innerWant(true, false, false, true)).toBe('open');
+    expect(innerWant(false, false, false, true)).toBeUndefined();
 });
 
 test('The curtain shuts behind a thug who came in by himself while the leader was on his way out', () => {
@@ -304,4 +307,35 @@ test('The crew goes on without a helper whose session is over', () => {
     expect(crew.left).toBe(3);
     // One who did not log in at all leaves a crew of three, and the job of the fourth goes to the last one.
     expect(new KnockoutCrew(MENAPHITE_DEN, crewOf.slice(1)).worker(3)).toBe(2);
+});
+
+test('The supplier does not ask in the same ticks as the thief again and again', () => {
+    expect(supplierAsks(-Infinity)).toBe(false);
+    const asks = Array.from({ length: 20 }, (_, t) => t).filter(supplierAsks);
+    for (const first of [0, 1, 2, 3]) {
+        const both = asks.filter(t => t >= first && (t - first) % 4 === 0);
+        expect(both.length).toBe(1);
+    }
+    expect(asks[0]).toBe(0);
+});
+
+test('The thief robs a thug who sleeps under the inner curtain, and none behind it', () => {
+    expect(inPocketReach(MENAPHITE_DEN, MENAPHITE_DEN.inner!)).toBe(true);
+    expect(inPocketReach(MENAPHITE_DEN, { x: 3350, z: 2951 })).toBe(false);
+    expect(inPocketReach(MENAPHITE_DEN, MENAPHITE_DEN.curtain)).toBe(false);
+    expect(inPocketReach(BANDIT_DEN, BANDIT_DEN.curtain)).toBe(false);
+    expect(inPocketReach(BANDIT_DEN, BANDIT_DEN.within)).toBe(true);
+});
+
+test('The curtain stays open for a thief who follows a villager into the house', () => {
+    let tick = () => {}, me = { worldX: 3352, worldZ: 2960 };
+    const crew = { den: MENAPHITE_DEN, guest: false };
+    const stop = keepWayOut({ onTick: (cb: () => void) => { tick = cb; return () => {}; }, sdk: { getState: () => ({ player: me }) } } as never, crew);
+    tick();
+    expect(crew.guest).toBe(false);
+    me = { worldX: 3351, worldZ: 2956 };
+    tick();
+    expect(crew.guest).toBe(true);
+    stop();
+    expect(crew.guest).toBe(false);
 });

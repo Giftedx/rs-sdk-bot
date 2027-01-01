@@ -12,7 +12,7 @@ import {
     closeWithin, dropTutorialJunk, finish, logoutSession, OBJ_COINS, OBJ_DUELING_8, OBJ_SHARK, openBot, receiveTradeFast, RING_OF_DUELING_IDS,
     rubTeleport, settle, skipTutorialFast, startHelperTradeArm, waitTicks,
 } from './gathering-specialist-lib';
-import { helperEnds, BANDIT_DEN, KnockoutCrew, leadBanditSouth, MENAPHITE_DEN, openWhenFree, passCurtain, pickSleepers } from './thieving-knockout-lib';
+import { helperEnds, keepWayOut, BANDIT_DEN, KnockoutCrew, leadBanditSouth, MENAPHITE_DEN, openWhenFree, passCurtain, pickSleepers, supplierAsks } from './thieving-knockout-lib';
 import { completeTotem } from './generated/quest-totem';
 import { openQuest } from './generated/quest-lib';
 import { warmQuestWalks } from './quest-warm';
@@ -209,12 +209,13 @@ if (import.meta.main) {
         opened = true;
         if (fromQuest) stopRunning = keepRunning(main);
         else {
-            let ready = false;
-            const arm = startHelperTradeArm(inProcess, main.name, stopped, () => ready, new Set(Object.keys(KNOCKOUT_THIEF_KIT).map(Number)));
+            const supplier = inProcess!;
+            let readyAt = Infinity;
+            const arm = startHelperTradeArm(inProcess, main.name, stopped, () => supplierAsks(supplier.tick() - readyAt), new Set(Object.keys(KNOCKOUT_THIEF_KIT).map(Number)));
             try {
                 await skipTutorialFast(main, stopped);
                 await dropTutorialJunk(main, stopped, 18);
-                ready = true;
+                readyAt = supplier.tick();
                 await receiveTradeFast(main, inProcess, KNOCKOUT_THIEF_KIT, stopped, arm);
             } finally { arm.close(); }
             phase('kit');
@@ -234,6 +235,7 @@ if (import.meta.main) {
         check();
         const feudStage = () => ((main.client as unknown as { var?: number[] }).var?.[FEUD_VARP] ?? 0) & 31;
         openBandits();
+        let wayOut = (): void => {};
         let thugCrew: KnockoutCrew | undefined, atThugs: Promise<void> | undefined;
         // The quest keeps this session logged in and hands it back (quest-feud.ts, UNTIL=pockets).
         const handoff = globalThis as { QUEST_SESSION?: Session; FEUD_ON_ARRIVAL?: () => Promise<void>; FEUD_BANDIT?: () => { x: number; z: number } | undefined };
@@ -252,6 +254,7 @@ if (import.meta.main) {
             thugCrew = next;
             closeThugs = () => next.retire(sendHome);
             next.start();
+            wayOut = keepWayOut(main, next);
             atThugs = crew.retire(async (s, i) => {
                 if (i === last) {
                     const lead = leadBanditSouth(s);
@@ -273,6 +276,7 @@ if (import.meta.main) {
         await atThugs;
         if (!thugCrew) throw Error('no crew for the thugs');
         await walkDirectNoDetour(main, [[3350, 2960, 2]], stopped);
+        wayOut();
         if (!await passCurtain(main, thugCrew, 'in')) throw Error('no way into the house of the Menaphites');
         stopRunning();
         phase('thugs');
