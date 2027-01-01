@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { itemId } from '../../core/src/pk-kits/model';
 import { objPackIds } from '../../core/src/obj-pack';
-import { CHAMPION_PROFILE, duelGearLost, duelNeeds, duelPlan, fullPrayer, ownEating, readDuelProfile, readDuelScreen } from '../src/pvp/duel';
+import { agree, CHAMPION_PROFILE, duelGearLost, duelNeeds, duelPlan, fullPrayer, ownEating, readDuelProfile, readDuelScreen } from '../src/pvp/duel';
 import { arenaOptions, DUEL_OPTIONS_VARP, DUEL_UI, duelEnd, duelRefusal, duelScore, inReturnArea, NOTHING_STAKED, pitMiddle } from '../src/pvp/duel-rules';
 import { kitItems } from '../../core/src/pk-kits/kits';
 import { armourOf, chooseBuild, DUEL_BUILDS } from '../src/pvp/duel-book';
@@ -218,4 +218,24 @@ test('a duel starts with full Prayer from the altar beside the arena', async () 
     await fullPrayer(s as never, l => lines.push(l), recharge as never);
     expect(calls).toEqual(['Duel Arena Altar']);
     expect(lines).toEqual(['DUEL prayer 40 to 99 of 99 in 21 ticks']);
+});
+
+test('the wait for a rival returns from the altar to the chest, and ends there or beside the rival', async () => {
+    const wait = async (at: { worldX: number; worldZ: number }, near: { name: string; index: number }[]) => {
+        let tick = 100;
+        const walks: string[] = [], challenges: number[] = [], player = { ...at };
+        const sdk = {
+            getState: () => ({ tick, player, nearbyPlayers: near, gameMessages: [], interface: { isOpen: false }, dialog: { isOpen: false } }),
+            sendWalk: (x: number, z: number) => { walks.push(`${x},${z}`); player.worldX = x; player.worldZ = z; },
+            sendInteractPlayer: (index: number) => challenges.push(index), sendCloseModal: () => {},
+        };
+        const onTick = (f: () => void) => { const t = setTimeout(() => { tick++; f(); }, 0); return () => clearTimeout(t); };
+        const s = { name: 'Some Account', sdk, client: { mainModalId: -1 }, tick: () => tick, onTick, ended: new Promise(() => {}) };
+        const end = await agree(s as never, { rival: 'Some Rival', waitTicks: 20, halt: () => false, log: () => {} } as never);
+        return { end, walks, challenges: challenges.length > 0 };
+    };
+    const altar = { worldX: 3376, worldZ: 3284 }, end = 'no duel with Some Rival in 20 ticks';
+    expect(await wait(altar, [])).toEqual({ end, walks: ['3381,3268'], challenges: false });
+    expect(await wait({ worldX: 3381, worldZ: 3268 }, [])).toEqual({ end, walks: [], challenges: false });
+    expect(await wait(altar, [{ name: 'some_rival', index: 7 }])).toEqual({ end, walks: [], challenges: true });
 });
