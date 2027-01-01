@@ -77,7 +77,7 @@ test('hosted bench passes its tick cap after the Slayer target', () => {
     expect(parseSlayerTrainingArgs(['test', '2', 'CAP=800'], '5000')).toEqual({ account: 'test', cap: 800, target: 2 });
     expect(parseSlayerTrainingArgs(['test'], '2000')).toEqual({ account: 'test', cap: 2000, target: 99 });
     // Entry shim must pass process.argv.slice(2) so plan-row-live host-rewrite injects step argv instead of outer CLI args.
-    expect(readFileSync(join(import.meta.dir, '../../../scripts/route/slayer-training.ts'), 'utf8')).toContain('runSlayerTrainingCli(process.argv.slice(2))');
+    expect(readFileSync(join(import.meta.dir, '../../../scripts/route/slayer-training.ts'), 'utf8')).toContain('runSlayerTrainingCli(process.argv.slice(2), atollTrip)');
     expect(() => parseSlayerTrainingArgs(['test', '2', 'CAP=0'])).toThrow('Usage');
     expect(() => parseSlayerTrainingArgs(['test', '2', 'CAP=60', 'CAP=90'])).toThrow('Usage');
 });
@@ -1732,7 +1732,7 @@ test('Dragon dagger puncture p_delay(0) defers PRAYER_GUARD OpNpc resend by 1 ti
     }
 
     const slayerSrc = readFileSync(join(import.meta.dir, '../src/combat/slayer-training.ts'), 'utf8');
-    expect(slayerSrc).toContain('const deferProtect = tower || trolls || waterfall;');
+    expect(slayerSrc).toContain('const deferProtect = tower || trolls || waterfall || guards;');
     expect(slayerSrc).toContain('observeSpecialAttackInputDelay(s);');
     expect(slayerSrc).toContain("() => (p()?.worldZ ?? 3477) < 3477");
 });

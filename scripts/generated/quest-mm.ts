@@ -201,6 +201,8 @@ export interface QuestMMOptions {
     /** Goes to Tutab's rune shop and Daga's scimitar shop on the atoll after the quest and its training, buys these items and casts
      *  Camelot Teleport. */
     shop?: readonly { id: number; count: number }[];
+    /** With an empty `shop`: the trip ends as a monkey at the Gorilla Statue in the temple of Marimbo (atoll-guards.ts). */
+    temple?: boolean;
 }
 
 /** Where a new session goes on after a relog inside the quest, with the state that the first login read. */
@@ -2891,6 +2893,12 @@ try {
         // A meal goes down during the walk to the shop: the account comes from the knights at 55 to 61 Hitpoints.
         gardenReserve = 81;
         if (place() !== 'village') await throughGate('shop gate');
+        if (opts.temple) {
+            await walk('to the temple', [{ x: 2804, z: 2770, tol: 2 }, { x: STATUE.x, z: STATUE.z - 1, tol: 1 }]);
+            await prayAtStatue(undefined, true);
+            await q.end(greegree(), `ATOLL_TEMPLE ${JSON.stringify({ points: pts(), ticks: q.T() })}`);
+            return null;
+        }
         const lines = leg.shop?.lines ?? opts.shop, before = leg.shop?.coins ?? q.cnt(995), bought = [...leg.shop?.bought ?? []];
         const buyFrom = async (seller: string, at: { x: number; z: number; tol: number }, lines: readonly { id: number; count: number }[], purse = () => q.cnt(995)) => {
             if (!lines.length) return;
