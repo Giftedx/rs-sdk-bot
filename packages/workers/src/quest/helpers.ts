@@ -527,8 +527,9 @@ export async function runSeaslugLeave(cap = 600, account?: string, existingSessi
     }
 }
 
-// Acquires the untradeable Dusty Key from Taverley Dungeon (Jailer -> Jail key -> Velrak -> Dusty key -> surface).
-export async function runDustyKey(cap = 3000, account?: string, existingSession?: Session): Promise<void> {
+/** Acquires the untradeable Dusty Key from Taverley Dungeon (Jailer -> Jail key -> Velrak -> Dusty key -> surface).
+ *  `stay` ends the trip outside the cell, for a caller that goes on through the Dusty gate of the same dungeon. */
+export async function runDustyKey(cap = 3000, account?: string, existingSession?: Session, stay = false, stop?: () => boolean): Promise<void> {
     const TAV_LADDER = { x: 2884, z: 3397 };
     const LADDER_FOOT = { x: 2884, z: 9797 };
     const JAILER = { id: 201, x: 2933, z: 9693 };
@@ -541,6 +542,7 @@ export async function runDustyKey(cap = 3000, account?: string, existingSession?
     const q = await openQuest({
         cap,
         eatAt: 50,
+        stop,
         lumbridgeOk: false,
         ...(account ? { name: account } : {}),
         ...(existingSession ? { session: existingSession } : {}),
@@ -609,6 +611,7 @@ export async function runDustyKey(cap = 3000, account?: string, existingSession?
         );
         q.milestone('dusty key');
         await q.step('leave cell', () => q.opLoc(JAIL_DOOR, 1), () => !inCell(), 15, 4);
+        if (stay && existingSession) return;
         await q.walk('to ladder', [{ x: LADDER_FOOT.x, z: LADDER_FOOT.z + 1, tol: 1 }]);
         await q.climb('ladder up', ladderAt(LADDER_FOOT, /climb-up/i), /climb-up/i, () => z() < 9000);
         q.milestone('surface');
@@ -620,5 +623,7 @@ export async function runDustyKey(cap = 3000, account?: string, existingSession?
     } catch (e) {
         if (existingSession) throw e;
         await q.fail(String(e));
+    } finally {
+        if (existingSession) await q.dispose();
     }
 }

@@ -2062,6 +2062,14 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         inventory: [{ id: 4155, count: 1 }, { id: 1590, count: 1 }, { id: 995, count: 9000 }, { id: 329, count: 6 }, { id: 563, count: 40 }, { id: 556, count: 200 }, { id: 555, count: 40 }, { id: 557, count: 40 }],
         bank: [{ id: 175, count: 6 }, { id: 329, count: 60 }] },
     })),
+    // A resumed hellhound task after losing the key. The shield is worn and the account has no replacement key in the bank.
+    { key: 'extra:slayer-lost-dusty-key', script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['55', 'CAP=20000'], timeoutMs: 480_000,
+      pass: s => ok(s) && s.includes('SLAYER_TAVERLEY_KIT {"id":1590,"ok":true') && s.includes('MILESTONE slayer task=hellhounds credited=') && !s.includes('HP_FLOOR escape'),
+      presetConfig: { position: { x: 2884, z: 3398, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Agility: 99, Slayer: 1 },
+        varps: { 43: 1, 394: 160, 395: 31 }, equipment: [{ id: 4587, count: 1, slot: 3 }, { id: 1725, count: 1, slot: 2 }, { id: 1540, count: 1, slot: 5 }],
+        inventory: [{ id: 4155, count: 1 }, { id: 995, count: 9000 }, { id: 329, count: 6 }, { id: 175, count: 3 }, { id: 563, count: 60 }, { id: 556, count: 400 }, { id: 555, count: 60 }, { id: 557, count: 60 }],
+        bank: [{ id: 175, count: 8 }, { id: 329, count: 100 }] } },
     // A resumed assignment from Varrock East with the key and shield in the bank. Stop at the first Slayer credit
     // to include the bank visits, journey and one kill without rolling a different second task.
     ...([['blue dragons', 25, 500], ['black demons', 30, 1570], ['hellhounds', 31, 1160]] as const).map(([name, task, xp]): BenchCase => ({

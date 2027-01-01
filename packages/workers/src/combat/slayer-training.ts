@@ -3,7 +3,8 @@
 import { shelfClock } from '../../../core/src/shop-memory';
 import { hasIronmanLossGate } from '../../../core/src/ironman-loss-gate';
 import { attachIronmanShopGuard } from '../market/ironman-shop-guard';
-import { accountOf, finish, getWorld, isRelogEnded, openBot, relogAllowed, relogSession, sessionDied } from '../../../core/src/bot';
+import { accountOf, errorNamesDeath, finish, getWorld, isRelogEnded, openBot, relogAllowed, relogSession, sessionDied } from '../../../core/src/bot';
+import { runDustyKey } from '../quest/helpers';
 import { altarAllowed, PRAYER_ALTARS, type PrayerAltar } from '../../../core/src/altar-catalog';
 import { ensureBankOpen, findNearestBank } from '../../../core/src/bank-trip';
 import { inWilderness } from '../../../core/src/danger';
@@ -1925,27 +1926,42 @@ async function leaveCamp(s: Session, walk: Walk, stop: () => boolean = () => fal
     }
 }
 
-/** Slayer XP to the goal from which a new shield pays its trip: a row of 998,458 XP meets about 2 blue dragon and 3 hellhound
+/** Slayer XP to the goal from which the Taverley kit pays its trip: a row of 998,458 XP meets about 2 blue dragon and 3 hellhound
  *  tasks, and each one that goes to Turael loses about 200 and 800 ticks (nine whole routes). */
-export const SHIELD_TRIP_XP = 150_000;
-/** The missing Anti-dragon shield is the only reason to skip this task, and the way to Duke Horacio pays. He gives a new one
- *  for free after Dragon Slayer (duke_horacio.rs2). A death on an earlier row can take the shield. */
-export const shieldTripDue = (name: string, opts: Parameters<typeof shouldSkipSlayerTask>[1], packed: number): boolean =>
-    TAVERLEY_TASKS.has(name) && opts.hasAntiDragonShield === false && packed < 28 && (opts.remainingXp ?? 0) >= SHIELD_TRIP_XP &&
-    shouldSkipSlayerTask(name, opts) && !shouldSkipSlayerTask(name, { ...opts, hasAntiDragonShield: true });
+export const TAVERLEY_KIT_XP = 150_000;
+/**
+ * The items that a Taverley task (extra:slayer-lost-dusty-key) needs, that a death took, and that are the only reason to skip it. Empty when the trip does
+ * not pay. Duke Horacio gives a new shield for free after Dragon Slayer (duke_horacio.rs2). Velrak gives a new key for free
+ * behind the jail door of the same dungeon, and the key of that door stays in the pack too (velrak_the_explorer.rs2).
+ */
+export function taverleyKitDue(name: string, opts: Parameters<typeof shouldSkipSlayerTask>[1] & { dragonSlayerDone: boolean }, packed: number): number[] {
+    const shield = opts.hasAntiDragonShield === false, key = opts.hasDustyKey === false;
+    if (!TAVERLEY_TASKS.has(name) || shield && !opts.dragonSlayerDone || packed + Number(shield) + 2 * Number(key) > 28 ||
+        (opts.remainingXp ?? 0) < TAVERLEY_KIT_XP || shouldSkipSlayerTask(name, { ...opts, hasAntiDragonShield: true, hasDustyKey: true })) return [];
+    return [...(shield ? [ANTI_DRAGON_SHIELD] : []), ...(key ? [DUSTY_KEY] : [])];
+}
 
-/** Gets the shield. False after a failed trip: the row then skips the task as without this trip. */
-export async function regainDragonShield(s: Session, walk: Walk, stop: () => boolean,
-    deps: { leave?: typeof leaveCamp; reclaim?: typeof reclaimAntiDragonShieldFromDuke } = {}): Promise<boolean> {
-    const from = s.tick();
-    let why: string | undefined;
-    try {
-        await (deps.leave ?? leaveCamp)(s, walk, stop, false, true);
-        await (deps.reclaim ?? reclaimAntiDragonShieldFromDuke)(s, stop, { walk: to => walk(to, 2) });
-    } catch (error) { why = String(error).slice(0, 160); }
-    const ok = countById(s.sdk.getInventory(), ANTI_DRAGON_SHIELD) > 0;
-    console.log('SLAYER_SHIELD ' + JSON.stringify({ ok, ticks: s.tick() - from, ...(why ? { why } : {}) }));
-    return ok;
+/** Gets the items one after another. False after a failed trip: the row then skips the task as without this trip. */
+export async function regainTaverleyKit(s: Session, ids: readonly number[], walk: Walk, stop: () => boolean,
+    deps: { leave?: typeof leaveCamp; reclaim?: typeof reclaimAntiDragonShieldFromDuke; key?: typeof runDustyKey } = {}): Promise<boolean> {
+    for (const id of ids) {
+        if (stop()) throw Error('stopped');
+        const from = s.tick();
+        let why: string | undefined;
+        try {
+            await (deps.leave ?? leaveCamp)(s, walk, stop, false, true);
+            if (id === ANTI_DRAGON_SHIELD) await (deps.reclaim ?? reclaimAntiDragonShieldFromDuke)(s, stop, { walk: to => walk(to, 2) });
+            else await (deps.key ?? runDustyKey)(1500, undefined, s, true, stop);
+        } catch (error) {
+            // A stop or a death ends the row here. Its next entry looks again.
+            if (stop() || errorNamesDeath(String(error))) throw error;
+            why = String(error).slice(0, 160);
+        }
+        const ok = countById(s.sdk.getInventory(), id) > 0;
+        console.log('SLAYER_TAVERLEY_KIT ' + JSON.stringify({ id, ok, ticks: s.tick() - from, ...(why ? { why } : {}) }));
+        if (!ok) return false;
+    }
+    return true;
 }
 
 /** The points that protect a walk of about 60 ticks past other monsters: a prayer that stays on takes one each 5 ticks. */
@@ -4577,7 +4593,7 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
     };
     const highStage = target >= SLAYER_HIGH_STAGE_TARGET;
     let lawVisits = 0, airPurses = 0;
-    let tasks = 0, kills = 0, skips = 0, weaponChecked = false, runesBought = false, kitBanked = false, taskFrom = start, crowded = false, shieldTried = false;
+    let tasks = 0, kills = 0, skips = 0, weaponChecked = false, runesBought = false, kitBanked = false, taskFrom = start, crowded = false, kitTried = false;
     let lawPurseTried = false, stagePurseTried = false, chaeldarPurseFailed = false, monkRobesTried = false, necklaceFailed = false, mirrorTried = false;
     // A hunt that ended for food goes on with the same task.
     let resumeTask = false, shelfKey = '';
@@ -4840,7 +4856,7 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
                 && Object.entries(STRONG_CAMP_LEVELS).every(([k, level]) => (s.sdk.getSkill(k)?.baseLevel ?? 1) >= level),
             // On foot the camp is past Turael: the stile, the rocks (Troll Stronghold) and the cave under Death Plateau.
             hasTrollAccess: questDone(/^troll stronghold/i),
-            hasDustyKey: owned(DUSTY_KEY),
+            hasDustyKey: owned(DUSTY_KEY), dragonSlayerDone: questDone(/^dragon slayer/i),
             hasAntiDragonShield: owned(ANTI_DRAGON_SHIELD),
             hasLeafBladedSpear: owned(LEAF_BLADED_SPEAR),
             whipReady: eq.some(i => i.id === 4151) || (countById(inv, 4151) > 0 && (s.sdk.getSkill('Attack')?.baseLevel ?? 1) >= 70),
@@ -4850,9 +4866,10 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
             antipoisonPaid: houndDosesPaid(task.left, countById(inv, 995) + countById(bank, 995), [...inv, ...bank]),
             atCamp, left: task.left, remainingXp,
         };
-        if (!shieldTried && shieldTripDue(task.name, skipOpts, inv.length)) {
-            shieldTried = true;
-            skipOpts.hasAntiDragonShield = await regainDragonShield(s, walk, stop);
+        const kit = kitTried ? [] : taverleyKitDue(task.name, skipOpts, inv.length);
+        if (kit.length) {
+            kitTried = true;
+            if (await regainTaverleyKit(s, kit, walk, stop)) skipOpts.hasAntiDragonShield = skipOpts.hasDustyKey = true;
         }
         if (shouldSkipSlayerTask(task.name, skipOpts)) {
             skips++;
