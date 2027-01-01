@@ -40,9 +40,11 @@ export class WildWatch {
     private rows: RosterRow[] = [];
     private at = -Infinity;
     private readonly end: () => void;
+    private readonly expectsRoster: boolean;
 
     /** `follow` gives the rosters of the world feed; without it the account knows only the players in its view. */
     constructor(private readonly exclude: ReadonlySet<string>, follow?: (accept: (rows: RosterRow[]) => void) => () => void, private readonly now: () => number = Date.now) {
+        this.expectsRoster = !!follow;
         this.end = follow?.(rows => { this.rows = rows; this.at = this.now(); }) ?? (() => {});
     }
 
@@ -76,6 +78,13 @@ export class WildWatch {
         return [...out];
     }
 
+    /** The wild-laps box covers the Deserted Keep landing, its web and the way west to the gate.
+     * A live account needs a fresh roster before the lever or a return to this route. */
+    soloHunters(state: Parameters<typeof playersInView>[0], combat: number | undefined): string[] {
+        if (this.expectsRoster && !this.fresh()) return ['roster unavailable'];
+        return this.hunters(state, combat);
+    }
+
     /** The combat level of a player in the feed. */
     combatOf(name: string): number | undefined { return this.rows.find(r => r[1] === name)?.[5]; }
 
@@ -89,13 +98,16 @@ export class WildWatch {
 
     /** Waits logged out until no such player was seen for `quietMs`, at most `maxMs`. With no feed it waits `quietMs`. `way`: the
      *  way to the course counts too, and a feed that is silent is no quiet time. */
-    async clear(combat: number | undefined, quietMs = 60_000, maxMs = 30 * 60_000, sleep: (ms: number) => Promise<unknown> = ms => Bun.sleep(ms), way = false): Promise<void> {
+    async clear(combat: number | undefined, quietMs = 60_000, maxMs = 30 * 60_000, sleep: (ms: number) => Promise<unknown> = ms => Bun.sleep(ms), way: boolean | 'solo' = false): Promise<void> {
         const start = this.now();
         let since = start;
         while (this.now() - since < quietMs && this.now() - start < maxMs) {
             await sleep(1000);
-            if (way && !this.fresh() || (way && combat !== undefined ? this.wayHunters(null, combat) : this.hunters(null, combat)).length) since = this.now();
+            if (way === 'solo') {
+                if (this.soloHunters(null, combat).length) since = this.now();
+            } else if (way && !this.fresh() || (way && combat !== undefined ? this.wayHunters(null, combat) : this.hunters(null, combat)).length) since = this.now();
         }
+        if (way === 'solo' && this.now() - since < quietMs) throw Error('Wilderness approach did not clear');
     }
 
     stop(): void { this.end(); }
