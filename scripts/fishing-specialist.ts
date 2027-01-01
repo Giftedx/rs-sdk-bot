@@ -1,12 +1,18 @@
 import { existsSync } from 'node:fs';
 import { waitTicks, waitUntil } from '../packages/core/src/ticks';
-import { finish } from '../packages/core/src/bot';
+import { finish, openBot } from '../packages/core/src/bot';
 import type { Session } from '../packages/core/src/inprocess';
 import { createFishingDriver, runStagedFishing } from '../packages/workers/src/gather/fishing';
 import { dropSlotsBurst } from '../packages/workers/src/gather/knife-reset';
+import {
+    clearStarterPack, crewFaults, CrewClock, FISHING_CREW_SUPPLIES, placeGuard, runFishingCaster, runFishingGuard, tilesBetween,
+    travelToCaroline, travelToSeersRiver, CAROLINE_TILE, SEERS_RIVER_TILE,
+} from '../packages/workers/src/logistics/fishing-crew';
+import { CAMELOT_LANDING } from '../packages/workers/src/logistics/smithing-relay';
 import { runSeaSlugQuest } from './generated/quest-seaslug';
 import { FM_LIGHT_OPOBJ, OBJ_TINDERBOX, OBJ_OAK_LOGS } from './firemaking-specialist';
 import {
+    externalSupplierName,
     openHelperAndMain,
     skipTutorialFast,
     startHelperTradeArm,
@@ -142,11 +148,127 @@ async function trainFiremakingTo30(main: Session, stop: () => boolean): Promise<
     }
 }
 
+/** Sea Slug from Caroline: 179,375 Fishing XP, level 74. The run mode goes on again when the server turns it off. */
+async function seaSlug(main: Session, isStopped: () => boolean, ticksLeft: () => number): Promise<void> {
+    let lastQuestRunClick = -10;
+    const offQuestRunWatch = main.onTick(() => {
+        if (isStopped()) return;
+        const p = main.sdk.getState()?.player;
+        if (!p) return;
+        const now = main.tick();
+        const runOn = ((main.client as { var?: number[] } | undefined)?.var?.[173] ?? 0) === 1;
+        if (!runOn && p.runEnergy >= 10 && now - lastQuestRunClick >= 2) {
+            lastQuestRunClick = now;
+            void main.direct({ type: 'clickComponent', componentId: 153, reason: 'SDK' });
+        }
+    });
+    try {
+        const done = await runSeaSlugQuest(main, {
+            keepAlive: true,
+            eatAt: 0,
+            stop: isStopped,
+            cap: Math.max(400, ticksLeft()),
+        });
+        if (!done) throw Error('Sea Slug did not finish');
+    } finally {
+        offQuestRunWatch();
+    }
+}
+
+async function flyFishTo99(main: Session, isStopped: () => boolean, ticksLeft: () => number): Promise<void> {
+    const driver = createFishingDriver(main, isStopped);
+    const knife = process.env.FISH_KNIFE === '0' ? undefined : { make1: SKILL_MULTI3_MAKE1_A, drop: true };
+
+    if ((main.sdk.getSkill('Fishing')?.baseLevel ?? 1) < 99) {
+        await runStagedFishing(driver, {
+            method: 'fly',
+            amount: 3000,
+            untilLevel: 99,
+            cap: Math.max(200, ticksLeft()),
+            maxAttempts: 2500,
+            progressTicks: 420,
+            xpRate: 25,
+            knife,
+        });
+    }
+}
+
+/** `CASTER=name GUARD=name` as arguments or in the environment. Both or none. */
+export function fishingCrew(argv: readonly string[], env: Record<string, string | undefined>): { caster: string; guard: string } | undefined {
+    const value = (key: string) => argv.find(a => a.startsWith(`${key}=`))?.slice(key.length + 1) || env[key] || undefined;
+    const caster = value('CASTER'), guard = value('GUARD');
+    if (!caster && !guard) return undefined;
+    if (!caster || !guard) throw Error(`the fishing crew needs CASTER and GUARD, ${caster ? 'GUARD' : 'CASTER'} is missing`);
+    return { caster, guard };
+}
+
+/** The route with a caster and a guard (packages/workers/src/logistics/fishing-crew.ts). All four accounts run in this process. */
+async function runWithCrew(account: string, helperName: string, crew: { caster: string; guard: string }, cap: number): Promise<void> {
+    let halt = false;
+    const onStop = async () => { halt = true; };
+    const stopFile = () => existsSync(`.practice/stop-${account}`) || existsSync('.practice/stop-all');
+    const clock = new CrewClock();
+    await tilesBetween(CAMELOT_LANDING, CAROLINE_TILE);
+    await tilesBetween(CAMELOT_LANDING, SEERS_RIVER_TILE);
+
+    // The clock of the new account starts at its login, so the helpers stand ready before it.
+    const guard = await openBot(crew.guard, { onStop });
+    const helper = await openBot(helperName, { onStop });
+    const caster = await openBot(crew.caster, { onStop });
+    const faults = crewFaults(helper.sdk.getInventory(), { magic: caster.sdk.getSkill('Magic')?.level ?? 1, items: caster.sdk.getInventory() });
+    if (faults.length === 0) await placeGuard(guard, () => halt).catch(e => { faults.push(`guard: ${String(e)}`); });
+    if (faults.length > 0 || halt || stopFile()) {
+        await finish([guard, helper, caster], false, `the crew is not ready: ${faults.join(', ') || 'stopped'}`);
+        return;
+    }
+
+    const main = await openBot(account, { onStop });
+    const t0 = main.tick(), since = () => main.tick() - t0;
+    const isStopped = () => halt || stopFile() || since() >= cap;
+    const guardJob = runFishingGuard(guard, clock, isStopped).catch(e => { console.log(`WARN fishing guard: ${String(e)}`); });
+    let casterOnline = true, helperDone: Promise<void> | undefined, readyForTrade = false, ok = false, detail = '';
+    const casterJob = runFishingCaster(caster, main.name, clock, isStopped)
+        .then(async () => { await settleHelper(caster); casterOnline = false; })
+        .catch(e => { console.log(`WARN fishing caster: ${String(e)}`); });
+    const arm = startHelperTradeArm(helper, main.name, isStopped, () => readyForTrade);
+    try {
+        const tutTicks = await skipTutorialFast(main, isStopped);
+        await clearStarterPack(main, isStopped);
+        readyForTrade = true;
+        const tradeTicks = await receiveTradeFast(main, helper, FISHING_CREW_SUPPLIES, isStopped, arm);
+        helperDone = settleHelper(helper).catch(err => { console.log(`WARN helper settle: ${String(err)}`); });
+        clock.set('traded');
+        await travelToCaroline(main, clock, isStopped);
+        const fmDone = since();
+        await seaSlug(main, isStopped, () => cap - since());
+        const questDone = since();
+        await travelToSeersRiver(main, clock, isStopped);
+        const flyStart = since();
+        await flyFishTo99(main, isStopped, () => cap - since());
+        const lvl = main.sdk.getSkill('Fishing')?.baseLevel ?? 0;
+        ok = lvl >= 99;
+        detail = `level=${lvl} xp=${main.sdk.getSkillXp('Fishing') ?? 0} ticks=${since()} tut=${tutTicks} trade=${tradeTicks} fmDone=${fmDone} seaSlug=${questDone} flyStart=${flyStart}`;
+    } catch (error) {
+        detail = `${String(error)} ticks=${since()}`;
+    } finally {
+        arm.close();
+        clock.set('over');
+    }
+    await Promise.all([guardJob, casterJob, helperDone]);
+    await finish([main, guard, ...(casterOnline ? [caster] : []), ...(helperDone ? [] : [helper])], ok, detail);
+}
+
 if (import.meta.main) {
     const account = process.argv[2];
     const helperName = process.argv.slice(3).find(a => !a.includes('=') && !a.startsWith('-')) ?? process.env.HELPER ?? `${account}b`;
     const cap = Number(process.env.CAP ?? 3600);
-    if (!account) throw Error('usage: bun scripts/fishing-specialist.ts <account> [helperAccount]');
+    if (!account) throw Error('usage: bun scripts/fishing-specialist.ts <account> [helperAccount] [CASTER=account GUARD=account]');
+    const crew = fishingCrew(process.argv.slice(3), process.env);
+    if (crew) {
+        if (externalSupplierName()) throw Error('the fishing crew runs its supplier in this process: remove SUPPLIER');
+        await runWithCrew(account, helperName, crew, cap);
+        process.exit(process.exitCode ?? 0);
+    }
 
     const { main, helper, stopped } = await openHelperAndMain(account, helperName);
     const t0 = main.tick();
@@ -181,29 +303,7 @@ if (import.meta.main) {
         await sailBrimhavenToArdougne(main, isStopped);
         await walkWaypointsSafe(main, [[2716, 3302, 2]], isStopped);
 
-        let lastQuestRunClick = -10;
-        const offQuestRunWatch = main.onTick(() => {
-            if (isStopped()) return;
-            const p = main.sdk.getState()?.player;
-            if (!p) return;
-            const now = main.tick();
-            const runOn = ((main.client as { var?: number[] } | undefined)?.var?.[173] ?? 0) === 1;
-            if (!runOn && p.runEnergy >= 10 && now - lastQuestRunClick >= 2) {
-                lastQuestRunClick = now;
-                void main.direct({ type: 'clickComponent', componentId: 153, reason: 'SDK' });
-            }
-        });
-        try {
-            const done = await runSeaSlugQuest(main, {
-                keepAlive: true,
-                eatAt: 0,
-                stop: isStopped,
-                cap: Math.max(400, cap - (main.tick() - t0)),
-            });
-            if (!done) throw Error('Sea Slug did not finish');
-        } finally {
-            offQuestRunWatch();
-        }
+        await seaSlug(main, isStopped, () => cap - (main.tick() - t0));
         const questDone = main.tick() - t0;
 
         // Edgeville Glory option 1 -> Barbarian Village river west bank (3109,3434).
@@ -220,22 +320,8 @@ if (import.meta.main) {
             isStopped,
         );
 
-        const driver = createFishingDriver(main, isStopped);
-        const knife = process.env.FISH_KNIFE === '0' ? undefined : { make1: SKILL_MULTI3_MAKE1_A, drop: true };
-
         const flyStart = main.tick() - t0;
-        if ((main.sdk.getSkill('Fishing')?.baseLevel ?? 1) < 99) {
-            await runStagedFishing(driver, {
-                method: 'fly',
-                amount: 3000,
-                untilLevel: 99,
-                cap: Math.max(200, cap - (main.tick() - t0)),
-                maxAttempts: 2500,
-                progressTicks: 420,
-                xpRate: 25,
-                knife,
-            });
-        }
+        await flyFishTo99(main, isStopped, () => cap - (main.tick() - t0));
 
         const totalTicks = main.tick() - t0;
         const lvl = main.sdk.getSkill('Fishing')?.baseLevel ?? 0;
