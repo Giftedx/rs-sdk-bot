@@ -8,6 +8,18 @@ import { xpForLevel } from '../packages/planner/src/curve';
 import { observedSupplies } from '../packages/practice/src/specialist-rehearsal';
 import { resolveSkillerStep } from './aio-skiller';
 import { CRAFTING_SUPPLY_BILL } from './crafting-specialist';
+import { craftMeasurements } from './measure/runecraft-ticks';
+
+test('local craft measurements use one seed with normal host admission', () => {
+    const runs = craftMeasurements([], false);
+    expect(runs.map(r => r.seed)).toEqual(['7']);
+    expect(runs[0]!.command).not.toContain('--force');
+    expect(craftMeasurements(['--seeds', '9'], false)[0]!.seed).toBe('9');
+    expect(() => craftMeasurements(['--seeds', '7,9'], false)).toThrow('one seed');
+    expect(() => craftMeasurements(['--seeds', '../7'], true)).toThrow('numeric');
+    expect(() => craftMeasurements(['--seeds', '7,7'], true)).toThrow('distinct');
+    expect(craftMeasurements([], true).map(r => r.seed)).toEqual(['7', '9']);
+});
 import {
     assertCatalogItems,
     burstTradeInner,
@@ -213,6 +225,10 @@ test('bench cases and aio-skiller routes cover all 6 fast-skill specialists', ()
         'skiller:prayer:specialist',
         'skiller:smithing:specialist',
         'skiller:runecraft:specialist',
+        'extra:runecraft-specialist-nature',
+        'extra:runecraft-nature-way',
+        'extra:runecraft-nature-crowd',
+        'extra:runecraft-nature-altar',
         'skiller:crafting:specialist',
         'skiller:herblore:specialist',
         'skiller:magic:specialist',

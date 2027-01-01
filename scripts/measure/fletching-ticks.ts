@@ -262,7 +262,7 @@ async function measure(): Promise<void> {
         const stamps = new Map<string, number>();
         await Promise.all([...(hosted && k < 0 ? ['skiller:fletching:specialist'] : []), ...kinds.map(k => `extra:fletching-tight-${k}`)].map(async (key, slot) => {
             const save = join(dir, `${slot}.sav`);
-            const run = Bun.spawn(['bun', 'scripts/measure/aio-practice-bench.ts', `^${key}$`, '--seed', seed, '--parallel', '1', '--no-keep', '--force'],
+            const run = Bun.spawn(['bun', 'scripts/measure/aio-practice-bench.ts', `^${key}$`, '--seed', seed, '--parallel', '1', '--no-keep', ...(hosted ? ['--force'] : [])],
                 { env: { ...process.env, BENCH_TRACE: dir, BENCH_OUT: join(dir, `${slot}.json`), BENCH_OUTPUT_DIR: join(dir, 'output'), BENCH_SLOT_BASE: String(slot * 8), BENCH_END_SAVE: save }, stdout: 'pipe', stderr: 'pipe', windowsHide: true });
             const [out, err, code] = await Promise.all([new Response(run.stdout).text(), new Response(run.stderr).text(), run.exited]);
             for (const line of out.split('\n')) if (/^(AIO_BENCH_RESULT|AIO_BENCH_FAIL|PROBE)/.test(line)) console.log(`seed=${seed} ${line.slice(0, 400)}`);
