@@ -240,6 +240,8 @@ describe('the cuts of an account order', () => {
         expect(parseStep(texts('magic-alch-lundail', []).find(t => t.includes('lundail-laws.ts'))!).env).not.toHaveProperty('LAPS_TO_AGILITY');
         // The gnome course trains what laps that failed left open, and costs nothing at Agility 99.
         expect(texts('qp-troll-chain', cuts).at(-1)).toBe(AGILITY_99_STEP.text);
+        // Its limit holds all laps of a run with no Wilderness lap: live HaggisLuck started here with 832,385 XP.
+        expect(Number(parseStep(AGILITY_99_STEP.text).env.AGI_MAX_TICKS)).toBeGreaterThan((998_458 - 832_385) / (2_162 / 59) + 300);
         expect(stepDecision(AGILITY_99_STEP, view({ Agility: xpForLevel(99) })).run).toBe(false);
         expect(stepDecision(AGILITY_99_STEP, view({ Agility: xpForLevel(99) - 1 })).run).toBe(true);
         // Troll Romance gives the last XP. The status file can be older than that, and the worker then refuses.
