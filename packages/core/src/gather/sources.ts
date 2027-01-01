@@ -198,7 +198,7 @@ const POTTERS_WHEELS: Tile[] = [{ x: 3087, z: 3409, level: 0 }, { x: 3087, z: 34
 // Molten glass is a bucket of sand or soda ash used on a furnace (smelting.rs2 use_furnace -> glass.rs2 smelt_glass:
 // Crafting 1, members): one use takes both. The furnaces (loc furnace1 2781, op2 Smelt): East Ardougne, Falador,
 // Lumbridge and Al Kharid. Shilo Village's (2856,2966) is behind its quest, Entrana's behind the monks' search and the
-// one at 3143,3735 in the Wilderness.
+// one at 3143,3735 in the Wilderness. The Rellekka furnace requires The Fremennik Trials (smelting.rs2).
 const GLASS_FURNACES: Tile[] = [
     { x: 2601, z: 3310, level: 0 }, { x: 2975, z: 3368, level: 0 }, { x: 3226, z: 3255, level: 0 }, { x: 3272, z: 3185, level: 0 },
 ];
@@ -224,6 +224,8 @@ export const USE_SOURCES: Record<number, { name: string; tiles: Tile[]; uses: nu
     2325: { name: 'range', option: /.*/, uses: [2321], tiles: RANGES, spare: 2, refill: { burnt: 2329, back: 2313, remake: [2315, 2321] }, skill: { name: 'Cooking', level: 10 } },
     1791: { name: "potter's wheel", option: /.*/, uses: [1761], tiles: POTTERS_WHEELS, choice: 'bowl' },
     1781: { name: 'range', option: /.*/, uses: [401], tiles: RANGES },
+    // Yanille and Rellekka. Both pits take a bucket without a menu option (glass.rs2 sand_fill).
+    1783: { name: 'sand pit', option: /.*/, uses: [BUCKET], tiles: [{ x: 2542, z: 3103, level: 0 }, { x: 2667, z: 3707, level: 0 }] },
     1775: { name: 'furnace', option: /smelt/i, uses: [1783, 1781], tiles: GLASS_FURNACES },
     30: { name: 'beehive', option: /take-from/i, uses: [28, 1925], tiles: [{ x: 2755, z: 3440, level: 0 }, { x: 2755, z: 3443, level: 0 }, { x: 2755, z: 3447, level: 0 }, { x: 2758, z: 3440, level: 0 }, { x: 2758, z: 3447, level: 0 }, { x: 2759, z: 3444, level: 0 }, { x: 2762, z: 3440, level: 0 }, { x: 2762, z: 3443, level: 0 }] },
 };

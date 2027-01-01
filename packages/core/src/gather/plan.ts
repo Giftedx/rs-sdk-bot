@@ -60,7 +60,17 @@ export function gatherPlan(
     const place = (m: Item, depth: number): void => {
         const sold = seller(m.id), spots = open(spawns(m.id, at)), spot = spots[0], reach = killReach(m.id, sold);
         const pick = PICK_SOURCES[m.id] ? open(picks(PICK_SOURCES[m.id]!.loc, at))[0] : undefined;
-        const useTiles = USE_SOURCES[m.id] ? nearest(open(USE_SOURCES[m.id]!.tiles), at) : [];
+        let useTiles = USE_SOURCES[m.id] ? nearest(open(USE_SOURCES[m.id]!.tiles), at) : [];
+        if (m.id === 1783 && useTiles.length) {
+            // Compare the complete bucket trip with a filled bucket. For a shop we know only the distance,
+            // so allow for walking back to the start before going to the pit.
+            const shop = seller(BUCKET), buckets = open(spawns(BUCKET, at)).filter(t => d(t) < shop);
+            const bucket = buckets.length >= m.count || shop === Infinity ? buckets[0] : undefined;
+            const limit = Math.min(sold, spot ? d(spot) : Infinity);
+            useTiles = useTiles.filter(pit => (bucket
+                ? d(bucket) + Math.max(Math.abs(bucket.x - pit.x), Math.abs(bucket.z - pit.z))
+                : 2 * shop + d(pit)) < limit);
+        }
         // Milk comes from the nearest cow when it is nearer than the spawn and the seller: the milk spawn and seller are both
         // far north while cows graze beside Lumbridge and Ardougne.
         const cow = m.id === MILK ? nearest(open(cows()), at)[0] : undefined;
