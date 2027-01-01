@@ -162,7 +162,7 @@ export async function buyFromDommik(s: Session, items: readonly { id: number; la
     await s.bot.closeInterface();
 }
 
-async function climbLumbridgeSouthStairs(s: Session, to: AmuletWalk, targetLevel: 0 | 1) {
+export async function climbLumbridgeSouthStairs(s: Session, to: AmuletWalk, targetLevel: 0 | 1) {
     const fromLevel = targetLevel === 1 ? 0 : 1;
     if (s.sdk.getState()?.player?.level !== fromLevel) return;
     const optionRe = targetLevel === 1 ? /^climb-up$/i : /^climb-down$/i;

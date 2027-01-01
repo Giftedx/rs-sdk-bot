@@ -47,6 +47,8 @@ export const OUTSIDE_CATALOG: Readonly<Record<string, string>> = {
  'scripts/iron-magic-specialist.ts': 'the Magic board route of a new Iron Man account; the launch order MagicOnly plays it',
  'scripts/iron-fishing-specialist.ts': 'the Fishing board route of a new Iron Man account; the launch order FishOnly plays it',
  'scripts/iron-thief.ts': 'Iron Man order SneakOnly: the live-runner starts it as the row thieve-knights, for a new account alone',
+ 'scripts/iron-crafting-gems.ts': 'Iron Man order CraftOnly: the live-runner starts it for a new account, and gem-shelf-helper.ts plays its helper',
+ 'scripts/gem-shelf-helper.ts': 'started by hand or from swarm.json on a normal account before iron-crafting-gems.ts',
  'scripts/iron-woodcutting-solo.ts': 'Iron Man orders WoodOnly and, with BOARD=fletching, FletchOnly: the live-runner starts it for a new account alone',
  'scripts/monitor.ts': 'fleet control: the watchdog of the machine and the swarm',
  'scripts/provision-readiness.ts': 'fleet control: checks the crew of an account provision',
