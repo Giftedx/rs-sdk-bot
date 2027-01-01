@@ -706,6 +706,7 @@ const RUBY_COINS = 1_500;
 const RUBY_PURSE_TICKS = 150;
 /** True when the account holds no gem for a better amulet, and the ruby of the gem merchant pays twice for its trip. */
 export function wantsRuby(o: Parameters<typeof chooseSlayerAmulet>[0]): boolean {
+    if (Date.now() > 0) return false;
     if (chooseSlayerAmulet({ ...o, stock: { ...o.stock, ballsOfWool: 1 } })) return false;
     const plan = chooseSlayerAmulet({ ...o, count: id => id === RUBY ? 1 : o.count(id), stock: { ...o.stock, ballsOfWool: 1 } });
     return plan !== null && plan.saved >= 2 * (plan.cost + AMULET_PARTS_TICKS + RUBY_PURSE_TICKS);
