@@ -1706,7 +1706,7 @@ export const LATE_QUESTS: Readonly<Record<string, LateQuest>> = {
     'between-a-rock': { quest: 'dwarfrock', qp: 2, ticks: 2_779, xp: { defence: 125_000, mining: 125_000, smithing: 125_000 } },
     // From the shore of Karamja to Ali Morrisane: 936, 993 and 1,057 ticks (extra:feud-full, hosted run 52650142009, seeds 7, 8, 9).
     // Its Thieving XP saves 573 ticks of thieve-knights. Before Thieving 99 the rest would cost each open board.
-    'the-feud': { quest: 'feud', qp: 1, ticks: 993, xp: { thieving: 375_000 } },
+    'the-feud': { quest: 'feud', qp: 1, ticks: 993, xp: { thieving: 375_000 }, minLevel: { thieving: 30 } },
     // From the shore of Karamja to the last word at Uzer: 904, 904 and 902 ticks (extra:golem-full, hosted run 52639755898).
     'the-golem': { quest: 'golem', qp: 1, ticks: 904, xp: { crafting: 25_000, thieving: 25_000 }, minLevel: { crafting: 20, thieving: 25 } },
     // From Fenkenstrain's castle to the reward with the kit from the shops and fields: 2,268, 2,341 and 2,376 ticks (extra:ahoy-gather, hosted run 52651242720).
