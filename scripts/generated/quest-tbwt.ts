@@ -151,6 +151,9 @@ export const tbwtBuyRumBeforeSpear = (o: { spear: boolean; coins: number }): boo
 export const tbwtSpearTrip = (o: { live: boolean; onKaramja: boolean; teleport: boolean }): 'ship' | 'straight' =>
     o.live && o.onKaramja && !o.teleport ? 'ship' : 'straight';
 
+// A shrimp can fill the last slot before the loop gets a chance to drop it.
+export const tbwtBaitRoom = (slots: number, shrimp: number, limit: number) => slots - shrimp < limit;
+
 /** Keep 1 leftover karambwanji after Lubufu so Step 2 pastes and marinates the burnt jogre bones on the same fire. */
 export function tbwtPostLubufuKjiKeep(o: { hasMarinade: boolean; hasJogrePaste: boolean }): number {
     return o.hasMarinade || o.hasJogrePaste ? 0 : 1;
@@ -465,9 +468,10 @@ try {
         if (early) await q.travel('to holy lake gather', { ...T.lake, tol: 3 });
         else await q.walk('to holy lake gather', [{ ...T.lake, tol: 3 }]);
         let lastSend = -100, lastCount = q.cnt(ITEM.kji), lastGain = q.T();
-        for (let t = 0; t < 400 && q.cnt(ITEM.kji) < targetCount && q.inv().length < fullPack; t++) {
+        for (let t = 0; t < 400 && q.cnt(ITEM.kji) < targetCount && tbwtBaitRoom(q.inv().length, q.cnt(ITEM.shrimp), fullPack); t++) {
             await q.guard('karambwanji gather');
             if (q.has(ITEM.shrimp)) await dropIds('shrimp gather', [ITEM.shrimp]);
+            if (q.inv().length >= fullPack) break;
             // A click right after a catch gives the next one 5 ticks later, the spot's own loop 6; a click between two
             // catches stops the loop (tbwt.rs2 attempt_fish_karambwanji, fish_karambwanji).
             const caught = q.cnt(ITEM.kji) > lastCount;
@@ -955,7 +959,8 @@ try {
             if (!early && q.cnt(ITEM.rawK) < Math.min(2, wantK)) await q.fail(`raw karambwan ${q.cnt(ITEM.rawK)}`);
         }
         if (!q.has(ITEM.loaded)) {
-            if (!early && !q.has(ITEM.kji)) await fishKji(2);
+            // Loading the vessel immediately frees the bait slot.
+            if (!early && !q.has(ITEM.kji)) await fishKji(2, 28);
             if (q.has(ITEM.kji)) await q.step('load vessel for tiadeche', () => q.useOnItem(ITEM.kji, ITEM.vessel), () => q.has(ITEM.loaded), 6, 3);
         }
         const keepKjiCount = tbwtPostLubufuKjiKeep({ hasMarinade: q.has(ITEM.marinade), hasJogrePaste: q.has(ITEM.jogrePaste) });
