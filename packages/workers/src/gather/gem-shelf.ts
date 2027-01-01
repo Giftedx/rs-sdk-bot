@@ -60,7 +60,8 @@ export function buyerPlan(v: BuyerView, goal = xpForLevel(99)): GemAction[] {
     if (v.xp >= goal) return [];
     const gem = gemFor(v.level), uncut = n(v.held, gem.id), want = gemsLeft(v, goal), last = uncut >= want;
     const cuts = (count: number): GemAction[] => Array.from({ length: Math.max(0, Math.min(count, uncut, want)) }, (_, nth) => ({ do: 'cut', id: gem.id, nth }));
-    if (!v.open) return last ? cuts(PACKETS) : [...cuts(PACKETS - 1), { do: 'trader' }];
+    // One gem stays back: only a cut after the click on the trader keeps the shop shut, and without one the next tick is lost.
+    if (!v.open) return last ? cuts(PACKETS) : [...cuts(Math.min(PACKETS - 1, uncut - 1)), { do: 'trader' }];
     if (last) return [{ do: 'trader' }, ...cuts(PACKETS - 1)];
     const ready = n(v.held, EMERALD) + n(v.held, SAPPHIRE);
     if (ready > 0 && v.coming === 0 && (v.free < SHELF_MAX || v.coins < SHELF_MAX * UNCUT_PRICE)) {
@@ -72,8 +73,8 @@ export function buyerPlan(v: BuyerView, goal = xpForLevel(99)): GemAction[] {
     const shown = n(v.shelf, gem.id) - v.coming;
     const buys = shown > SHELF_MAX ? 0 : Math.max(0, Math.min(shown, v.free, Math.floor(v.coins / (gem.id === UNCUT_SAPPHIRE ? UNCUT_PRICE / 2 : UNCUT_PRICE)), want - uncut));
     const buy = Array.from({ length: buys }, (): GemAction => ({ do: 'buy', id: gem.id, amount: 1 }));
-    // With nothing to buy and nothing to cut the shop stays open.
-    return buys || uncut ? [...buy, { do: 'trader' }, ...cuts(PACKETS - 1 - buys)] : [];
+    // With nothing to cut the shop stays open.
+    return uncut ? [...buy, { do: 'trader' }, ...cuts(PACKETS - 1 - buys)] : buy;
 }
 
 export interface HelperView {

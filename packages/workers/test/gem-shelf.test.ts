@@ -27,7 +27,8 @@ describe('the gem shelf', () => {
     test('the buyer takes what the shelf shows, closes the shop for the cuts, and opens it with the last packet', () => {
         const shelf = { [UNCUT_EMERALD]: 3 };
         expect(buyerPlan(view({ shelf, held: { [UNCUT_EMERALD]: 2 } })).map(a => a.do)).toEqual(['buy', 'buy', 'buy', 'trader', 'cut']);
-        expect(buyerPlan(view({ shelf, coming: 2 })).map(a => a.do)).toEqual(['buy', 'trader']);
+        expect(buyerPlan(view({ shelf, coming: 2 })).map(a => a.do)).toEqual(['buy']);
+        expect(buyerPlan(view({ open: false, held: { [UNCUT_EMERALD]: 3 } })).map(a => a.do)).toEqual(['cut', 'cut', 'trader']);
         expect(buyerPlan(view({ open: false, held: { [UNCUT_EMERALD]: 9 } })).map(a => a.do)).toEqual(['cut', 'cut', 'cut', 'cut', 'trader']);
         expect(buyerPlan(view({ shelf: {} }))).toEqual([]);
     });
