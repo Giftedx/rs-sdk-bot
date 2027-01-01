@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1798767238273,
+ "at": 1798767858336,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -913,25 +913,6 @@
    "repeat": false,
    "goal": "Slayer specialist haggisslayer: hand over the slayer-run kit",
    "role": "specialist-supplier"
-  },
-  {
-   "account": "Dipstick",
-   "script": "scripts/aio-fighter.ts",
-   "args": [
-    "druid"
-   ],
-   "env": {
-    "DEMAND_ID": "goal:supply_chain:207",
-    "BATCH_UNITS": "20",
-    "BANK_PACK": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:supply_chain:207",
-   "role": "army",
-   "resources": [
-    "chaos-druids"
-   ]
   }
  ],
  "army": [
@@ -948,6 +929,7 @@
   "ballspinner",
   "bowbeforeme",
   "deadhaggis",
+  "dipstick",
   "fatstack",
   "fingerblastr",
   "fingersmith",
