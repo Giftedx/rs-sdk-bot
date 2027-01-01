@@ -112,7 +112,7 @@ export async function cutBows(s: Session, keep: number, stop: Stop, trace: (l: s
     }
     // A step ends the cut that is still queued, so the last logs stay.
     const at = here(s);
-    if (at) await send(s, { type: 'walkTo', x: at.x, z: at.z, running: true });
+    if (at && keep) await send(s, { type: 'walkTo', x: at.x, z: at.z, running: true });
     return s.tick() - begin;
 }
 

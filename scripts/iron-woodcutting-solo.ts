@@ -21,9 +21,9 @@ const COINS = 995, SHORTBOW = 841, ARROWS = 882, SHAFTS = 52;
 const KNIFE_AT = { x: 3224, z: 3202 }, STORE = { x: 3211, z: 3245 }, BOB = { x: 3230, z: 3203 }, FARM_ROAD = { x: 3030, z: 3288 };
 const BOWS_BOARD = 'fletching', OAK_LONGBOW_XP = 625;
 /** All else goes at the oaks: each free slot makes the pack of logs bigger. */
-const BOWS_PACK = new Set([STEEL_AXE, KNIFE, NORMAL_LOGS, OAK_LOGS, SHORTBOW, ARROWS]), rest = (id: number) => !BOWS_PACK.has(id);
-/** Normal longbows that bring Fletching 17 to 25, the level of an oak longbow. */
-const FIRST_LONGBOWS = 11;
+const BOWS_PACK = new Set([STEEL_AXE, KNIFE, NORMAL_LOGS, OAK_LOGS, SHORTBOW]), rest = (id: number) => !BOWS_PACK.has(id);
+/** Normal longbows that bring Fletching 17 to 20, the level of an oak shortbow. */
+const FIRST_LONGBOWS = 5;
 /** Bob pays 60% of 16 gp for the bronze axe. */
 const BRONZE_AXE_PAYS = 9;
 
@@ -94,7 +94,7 @@ try {
     mark('axe');
     if (args.UNTIL === 'axe') ok = true;
     else {
-        if (args.BOARD === BOWS_BOARD && (s.sdk.getSkill('Fletching')?.baseLevel ?? 1) < 25) {
+        if (args.BOARD === BOWS_BOARD && (s.sdk.getSkill('Fletching')?.baseLevel ?? 1) < 20) {
             await chopLogs(s, FIRST_LONGBOWS + 1, STORE, stop, log);
             await cutBows(s, 1, stop, log);
             mark('longbows');
@@ -109,10 +109,10 @@ try {
             while (!over()) {
                 const res = await runRatOaks(s, taken.index, { stop, done: () => (s.sdk.getInventory().length >= 28 && !s.sdk.getInventory().some(i => rest(i.id))) || bowXp() + held(s, OAK_LOGS) * OAK_LONGBOW_XP >= goal, trace: TRACE, junk: rest });
                 // An answer to the rat would end the queued cut.
-                await s.direct({ type: 'clickComponent', componentId: RETALIATE_OFF, reason: 'SDK' });
+                void s.direct({ type: 'clickComponent', componentId: RETALIATE_OFF, reason: 'SDK' }).catch(() => undefined);
                 sum.oaks += held(s, OAK_LOGS);
                 const cut = await cutBows(s, 0, over, log, OAK_LOGS);
-                await s.direct({ type: 'clickComponent', componentId: RETALIATE_ON, reason: 'SDK' });
+                void s.direct({ type: 'clickComponent', componentId: RETALIATE_ON, reason: 'SDK' }).catch(() => undefined);
                 if (!res.ticks && !cut) await waitTicks(s, 1);
                 sum.packs++; sum.chopTicks += res.ticks; sum.cutTicks += cut; sum.rolls += res.rolls; sum.damage += res.damage; sum.noTree += res.noTree; sum.lost += res.lost ? 1 : 0;
                 if (sum.packs % 10 === 1) mark(`pack${sum.packs}`);
