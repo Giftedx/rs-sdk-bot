@@ -66,6 +66,7 @@ export async function leaveAtoll(s: Session, stop: () => boolean): Promise<void>
 /** quest_mm aa_monkey_guard.rs2: at 30 Hitpoints or less a guard heals 24 with a chance of 1 in 12 on each tick beside its target. */
 export const GUARD_HEAL_HP = 30;
 const SCENE = 104;
+export const TRACE = true;
 /** human_sword_stab and human_sword_slash. Human_sword_defend (388) is a guard's blow. */
 const SWING_ANIMS: ReadonlySet<number> = new Set([386, 390]);
 
@@ -115,7 +116,7 @@ export function guardDodge(s: Session) {
                 if (!way) { stats.shut++; return false; }
                 if (!(kiteGap(way, at, size) === 1 && kiteTouches(way, at, size))) { stats.around++; to = way; }
             }
-            if (process.env.DODGE_TRACE) console.log(`DODGE_T ${now} me=${me.x},${me.z} foe=${foe.index}@${at.x},${at.z} hp=${foe.hp} ready=${ready} splat=${splatAt} anim=${p.animId} to=${to ? to.x + ',' + to.z : 'hit'}`);
+            if (TRACE) console.log(`DODGE_T ${now} me=${me.x},${me.z} foe=${foe.index}@${at.x},${at.z} hp=${foe.hp} ready=${ready} splat=${splatAt} anim=${p.animId} to=${to ? to.x + ',' + to.z : 'hit'}`);
             if (!to) {
                 asked = now;
                 void s.direct?.({ type: 'interactNpc', npcIndex: foe.index, optionIndex: op, reason: 'SDK' });

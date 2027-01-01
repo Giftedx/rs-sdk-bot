@@ -3578,7 +3578,7 @@ const ATOLL_ROW_VARPS = new Set(['cookquest', 'runemysteries', 'doricquest', 'pr
 const ATOLL_ROW_OPEN = (JSON.parse(readFileSync(new URL('../../knowledge/quests.json', import.meta.url), 'utf8')) as { varp: string }[])
   .map(q => q.varp).filter(varp => !ATOLL_ROW_VARPS.has(varp));
 for (const [name, from, target, left] of [['', 1, 53, 32], ['-row', 89, 99, 22]] as const) FAVOUR_CASES.push({
-  key: 'extra:slayer-atoll-guards' + name, env: { DODGE_TRACE: '1' }, script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge', scriptArgs: [String(target), 'CAP=45000'], timeoutMs: name === '-row' ? 2_400_000 : 300_000, bankSeen: true,
+  key: 'extra:slayer-atoll-guards' + name, script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge', scriptArgs: [String(target), 'CAP=45000'], timeoutMs: name === '-row' ? 2_400_000 : 300_000, bankSeen: true,
   pass: (s: string) => new RegExp('RESULT ok Slayer .*"level":' + target).test(s) && (name === '-row' || /MILESTONE slayer task=monkeys credited=32 xp=41600/.test(s)),
   output: /Slayer .*"ticks":(\d+)/,
   presetConfig: { position: name === '-row' ? { x: 2375, z: 3432, level: 0 } : { x: 2931, z: 3536, level: 0 },

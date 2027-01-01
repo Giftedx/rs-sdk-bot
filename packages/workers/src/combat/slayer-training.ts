@@ -54,7 +54,7 @@ import { slayerBones } from './slayer-bones';
 import { crowdLeaves, isCrowdStall, meanOthers, pickSlayerSite, slayerKillTicks, waitCrowdGone, type CrowdWait } from './slayer-crowd';
 import { watchFightTicks } from './swing-gaps';
 import { killWalk, watchNpcRespawns } from './npc-spot';
-import { ATOLL_GUARD_CAMP, ATOLL_STATUE_POINTS, atollGuardsPay, GREEGREE, GUARD_HEAL_HP, guardDodge, inAtollVillage, leaveAtoll, MSPEAK_AMULET, prayAtAtollStatue, type AtollTrip } from './atoll-guards';
+import { ATOLL_GUARD_CAMP, ATOLL_STATUE_POINTS, atollGuardsPay, GREEGREE, GUARD_HEAL_HP, guardDodge, TRACE, inAtollVillage, leaveAtoll, MSPEAK_AMULET, prayAtAtollStatue, type AtollTrip } from './atoll-guards';
 import { attackNpcNonBlocking, equipBatchFastOrBot, findAttackOp, isNpcTargetingMe, isNpcTargetingOtherPlayer, noTargetReason, rechargeCombatAltarIfLow, resolveSelfSlot, withdrawFastOrBot, type NoTargetReason } from './tick-combat';
 
 type Point = { x: number; z: number; level: number };
@@ -3438,7 +3438,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                 await waitTicks(s, 1);
                 continue;
             }
-            if (process.env.DODGE_TRACE && guards) console.log(`HUNT_T ${now} me=${player.worldX},${player.worldZ} victim=${victim} hp=${active?.hp} tgt=${player.combat?.targetType}:${player.combat?.targetIndex} lost=${lostAt} hit=${victimHit} anim=${player.animId} xp=${xp()} dlg=${state.dialog?.isOpen} near=${state.nearbyNpcs.filter(n => site.ids.includes(n.id)).map(n => n.index + '@' + n.distance + (skipNpcUntil.get(n.index)! > now ? '!' : '') + (n.hp === 0 ? 'x' : '')).join(' ')}`);
+            if (TRACE && guards) console.log(`HUNT_T ${now} me=${player.worldX},${player.worldZ} victim=${victim} hp=${active?.hp} tgt=${player.combat?.targetType}:${player.combat?.targetIndex} lost=${lostAt} hit=${victimHit} anim=${player.animId} xp=${xp()} dlg=${state.dialog?.isOpen} near=${state.nearbyNpcs.filter(n => site.ids.includes(n.id)).map(n => n.index + '@' + n.distance + (skipNpcUntil.get(n.index)! > now ? '!' : '') + (n.hp === 0 ? 'x' : '')).join(' ')}`);
             const levelUp = isLevelUpDialog(state);
             if (levelUp && active) {
                 const sentAt = s.tick();
