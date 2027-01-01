@@ -3581,8 +3581,7 @@ const SLAYER_89_OPEN = (JSON.parse(readFileSync(new URL('../../knowledge/quests.
 FAVOUR_CASES.push({
   key: 'extra:slayer-89-99-row', script: 'scripts/chain.ts', preset: 'fresh_lumbridge',
   scriptArgs: ['scripts/ironman-live-run/run-module.ts --script scripts/ironman-live-run/plan-row-live.ts --row slayer-99 IRONMAN_PLAN_ACCOUNT=SlayOnly IRONMAN_ELIGIBLE=1'], timeoutMs: 2_400_000, bankSeen: 'account',
-  pass: (s: string) => /RESULT ok Slayer .*"level":99/.test(s) && /PLAN_ROW_DONE /.test(s) && !/RESULT fail /.test(s),
-  output: /Slayer .*"ticks":(\d+)/,
+  pass: (s: string) => /RESULT ok Slayer .*"level":99/.test(s) && /PLAN_ROW_DONE /.test(s) && /RESULT ok chain /.test(s) && !/RESULT fail /.test(s),
   presetConfig: { position: { x: 2375, z: 3432, level: 0 },
     skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 81, Magic: 76, Crafting: 69, Agility: 76, Thieving: 99, Herblore: 50, Mining: 61, Smithing: 84, Woodcutting: 40, Fishing: 74, Slayer: 89 },
     varps: { ...completeQuestVarps(SLAYER_89_OPEN), 372: PRESETS.quest_mm_s130!.varps![372]!, 373: 2 << 2, 365: 10, 43: 1, 394: 22, 395: 5, 416: 285, 417: 510 | (1 << 25) | (7 << 20) | (2 << 29) },

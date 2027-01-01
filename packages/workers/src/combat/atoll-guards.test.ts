@@ -1,5 +1,12 @@
 import { expect, test } from 'bun:test';
-import { guardDodge, ATOLL_GUARD_CAMP } from './atoll-guards';
+import { guardDodge, guardNearTrapdoor, ATOLL_GUARD_CAMP } from './atoll-guards';
+
+test('even a roaming guard can draw a melee attack into the trapdoor room', () => {
+    expect(guardNearTrapdoor(2802, 2787)).toBe(true);
+    expect(guardNearTrapdoor(2799, 2787)).toBe(true);
+    expect(guardNearTrapdoor(2798, 2787)).toBe(false);
+    expect(guardNearTrapdoor(2802, 2790)).toBe(false);
+});
 
 test('players can cross a roaming guard or spider to pray, but cannot cross a trapdoor guard', () => {
     const player = { worldX: 2798, worldZ: 2792 };

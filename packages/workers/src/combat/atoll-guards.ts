@@ -10,11 +10,16 @@ import { canStepLocal } from '../../../core/src/reach';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import type { NearbyNpc } from '../../../../vendor/rs-sdk/sdk/types';
 import { kiteBeside, kiteStrike, kiteWay, type CanStep } from '../quest/kite';
-import { TEMPLE_TRAPDOOR_GUARD } from '../quest/mm-helpers';
+import { inTempleTrapdoorRoom, TEMPLE_TRAPDOOR_GUARD } from '../quest/mm-helpers';
 
 export const GREEGREE = 4031, MSPEAK_AMULET = 4021;
 /** Hunt the roaming guards. Entering the trapdoor room can cut off the return to the statue. */
 export const ATOLL_GUARD_CAMP = { x: 2798, z: 2791, level: 0, ids: [1459] as readonly number[] };
+/** A roaming guard can lead an attack click into the trapdoor room. Keep its footprint and the striking tiles outside. */
+export function guardNearTrapdoor(x: number, z: number): boolean {
+    for (let i = -1; i <= 2; i++) for (let j = -1; j <= 2; j++) if (inTempleTrapdoorRoom(x + i, z + j)) return true;
+    return false;
+}
 /** mm_gorillastatue1, category prayer_altar. */
 export const ATOLL_STATUE = { id: 4859, x: 2797, z: 2794, size: 2 };
 /** The smallest monkey task that pays for the trip: about 450 ticks there, against 250 to Karamja, and about 85 a guard. */
@@ -112,7 +117,7 @@ export function guardDodge(s: Session) {
         return (self?: number): CanStep => (x, z, dx, dz) => {
             const shut = (sx: number, sz: number) => {
                 const key = `${x + sx},${z + sz}`;
-                if (self === undefined) return blocked.has(key);
+                if (self === undefined) return blocked.has(key) || (!inTempleTrapdoorRoom(x, z) && inTempleTrapdoorRoom(x + sx, z + sz));
                 const by = taken.get(key);
                 return by !== undefined && by !== self;
             };

@@ -56,7 +56,7 @@ import { slayerBones } from './slayer-bones';
 import { crowdLeaves, isCrowdStall, meanOthers, pickSlayerSite, slayerKillTicks, waitCrowdGone, type CrowdWait } from './slayer-crowd';
 import { watchFightTicks } from './swing-gaps';
 import { killWalk, watchNpcRespawns } from './npc-spot';
-import { ATOLL_GUARD_CAMP, atollGuardsPay, GREEGREE, GUARD_HEAL_HP, guardDodge, inAtollVillage, leaveAtoll, MSPEAK_AMULET, prayAtAtollStatue, statueDue, type AtollTrip } from './atoll-guards';
+import { ATOLL_GUARD_CAMP, atollGuardsPay, GREEGREE, GUARD_HEAL_HP, guardDodge, guardNearTrapdoor, inAtollVillage, leaveAtoll, MSPEAK_AMULET, prayAtAtollStatue, statueDue, type AtollTrip } from './atoll-guards';
 import { attackNpcNonBlocking, equipBatchFastOrBot, findAttackOp, isNpcTargetingMe, isNpcTargetingOtherPlayer, noTargetReason, rechargeCombatAltarIfLow, resolveSelfSlot, withdrawFastOrBot, type NoTargetReason } from './tick-combat';
 
 type Point = { x: number; z: number; level: number };
@@ -1096,6 +1096,7 @@ export function slayerTarget(
             isNpcTargetingOtherPlayer(st, n, self) || (n.inCombat && !defending) ||
             (!defending && excluded && (excluded.get(n.index) ?? -Infinity) > now)) return [];
         const to = { x: n.tileX ?? n.x, z: n.tileZ ?? n.z };
+        if (site === ATOLL_GUARD_CAMP && guardNearTrapdoor(to.x, to.z)) return [];
         // A worker can step beyond the camp boundary while the player closes. Finish a short pursuit
         // within one camp diameter, but never start a new pull outside the original radius.
         const pursuing = n.index === victim;

@@ -606,6 +606,9 @@ const TEMPLE_MIN_X = 2801;
 const TEMPLE_MAX_X = 2807;
 const TEMPLE_MIN_Z = 2782;
 const TEMPLE_MAX_Z = 2788;
+/** The room where a trapdoor guard can seal the exit to the temple floor. */
+export const inTempleTrapdoorRoom = (x: number, z: number) =>
+    x >= TEMPLE_MIN_X && x <= TEMPLE_MAX_X && z >= TEMPLE_MIN_Z && z <= TEMPLE_MAX_Z;
 const LADDER_TILE = { x: 2805, z: 2785 };
 const LADDER_APPROACH = { x: 2806, z: 2785 };
 const TRAPDOOR_TILE = { x: 2807, z: 2785 };
@@ -659,12 +662,12 @@ function templeEscapeSearch(
     guards: readonly GuardFootprint[],
 ): { plan: TempleEscapePlan; path: Tile[]; ladder?: Tile[]; trapdoor?: Tile[] } {
     if (isCorridor(pos.x, pos.z)) return { plan: { kind: 'floor', target: CORRIDOR_TOP }, path: [] };
-    if (pos.x < TEMPLE_MIN_X || pos.x > TEMPLE_MAX_X || pos.z < TEMPLE_MIN_Z || pos.z > TEMPLE_MAX_Z) {
+    if (!inTempleTrapdoorRoom(pos.x, pos.z)) {
         return { plan: { kind: 'floor', target: { x: 2801, z: Math.max(TEMPLE_MIN_Z, Math.min(TEMPLE_MAX_Z, pos.z)) } }, path: [] };
     }
     const blocked = (x: number, z: number): boolean => {
         if (isCorridor(x, z)) return guards.some(g => x >= g.x && x < g.x + (g.size ?? 2) && z >= g.z && z < g.z + (g.size ?? 2));
-        if (x < TEMPLE_MIN_X || x > TEMPLE_MAX_X || z < TEMPLE_MIN_Z || z > TEMPLE_MAX_Z) return true;
+        if (!inTempleTrapdoorRoom(x, z)) return true;
         if (x === pos.x && z === pos.z) return false;
         if (x === LADDER_TILE.x && z === LADDER_TILE.z) return true;
         if (x === TRAPDOOR_TILE.x && z === TRAPDOOR_TILE.z) return true;
