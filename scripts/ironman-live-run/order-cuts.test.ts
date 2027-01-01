@@ -894,7 +894,7 @@ describe('the cuts of an account order', () => {
     });
     test('craft-board plays one script to Crafting 99 in the start stage and in its row, and no other order buys gems of a helper', () => {
         const row = loadIronmanAccountOrder('HaggisIronCr')![0]!, cuts = loadIronmanAccountCuts('HaggisIronCr');
-        expect(row).toBe('sheep-shearer');
+        expect(row).toBe('craft-flax');
         for (const id of ['start', row]) expect(texts(id, cuts)).toEqual(['scripts/iron-crafting-gems.ts -- CAP=1600 TRACE=1600']);
         expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('craft-board')).map(([name]) => name)).toEqual(['CraftOnly']);
         // The cut itself is the only way to the script: the plain rows and the cuts of each other order never name it.
@@ -1571,6 +1571,14 @@ describe('the cuts of an account order', () => {
             const steps = 'steps' in spec ? spec.steps : [], first = steps.findIndex(step => step.quest === 'Desert Treasure');
             expect(first).toBeGreaterThan(steps.findLastIndex(step => step.trains || step.skipAtLevel));
             expect(steps.slice(first).every(step => step.quest === 'Desert Treasure')).toBe(true);
+        });
+    });
+
+    test('the live-runner can build the whole plan of each one-board account', () => {
+        for (const name of ['HaggisIronCr', 'HaggisFeGem', 'HaggisFletch']) asAccount(name, () => {
+            const stages = planStages();
+            expect(stages.length).toBe(planOrder().length + 1);
+            expect(stages[0]!.id).toBe('plan-00-start');
         });
     });
 

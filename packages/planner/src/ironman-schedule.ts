@@ -1906,7 +1906,7 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
     // An account for the Crafting board alone (plan-stages.ts craft-board): the first row takes it from level 1 to 99 with Sheep Shearer and
     // the emeralds of the gem trader. The rate is the XP over the ticks of the row.
     'craft-board': { rows: {
-        'sheep-shearer': ({ coins: _, calibration: _calibration, strict: _strict, setupTicks: _setup, ...row }) => ({ ...row, requires: [], train: { skill: 'crafting', toLevel: 99, xpPerTick: {
+        'craft-flax': ({ coins: _, calibration: _calibration, strict: _strict, setupTicks: _setup, ...row }) => ({ ...row, requires: [], train: { skill: 'crafting', toLevel: 99, xpPerTick: {
             floor: 1_050, realistic: 1_000, evidence: 'ESTIMATE', source: 'extra:iron-crafting-gems' } } }),
     } },
     // An account for the Firemaking board alone (plan-stages.ts fire-board): the first row takes it from level 1 to 99 on the logs

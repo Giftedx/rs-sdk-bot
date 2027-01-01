@@ -2597,7 +2597,7 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
     // trader of Al Kharid. A helper sells the gems into the shop there. No other order has this cut, and no other row buys goods of a helper.
     'craft-board': {
         [START_ROW]: spec => ({ ...spec, steps: [CRAFT_BOARD_STEP], evidence: 'extra:iron-crafting-gems' }),
-        'sheep-shearer': ({ checkSaves: _, ...spec }) => ({ ...spec, steps: [CRAFT_BOARD_STEP], evidence: 'extra:iron-crafting-gems' }),
+        'craft-flax': ({ checkSaves: _, ...spec }) => ({ ...spec, steps: [CRAFT_BOARD_STEP], evidence: 'extra:iron-crafting-gems' }),
     },
     // An account for the Firemaking board alone (ORDER_CUTS fire-board): one script from the tutorial to 99, on the logs that lie on
     // the top floor of Lumbridge castle. It goes on after a lost login from the XP and the place of the account.

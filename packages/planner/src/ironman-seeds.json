@@ -2484,7 +2484,7 @@
       "ranged-30-unlock"
     ],
     "CraftOnly": [
-      "sheep-shearer",
+      "craft-flax",
       "fletch-10-unlock",
       "fm-30-unlock",
       "restless-ghost",
@@ -2529,7 +2529,6 @@
       "qp-early-xp",
       "flax-bowstrings",
       "qp-mid-skilling",
-      "craft-flax",
       "fletch-40-unlock",
       "heroes-quest",
       "rune-axe",
@@ -2558,6 +2557,7 @@
       "qp-early-late",
       "witchs-potion",
       "fishing-contest",
+      "sheep-shearer",
       "vampire-slayer",
       "qp-fenkenstrain",
       "magic-curse-99",
