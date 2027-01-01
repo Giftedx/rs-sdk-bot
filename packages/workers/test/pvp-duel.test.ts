@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { itemId } from '../../core/src/pk-kits/model';
 import { objPackIds } from '../../core/src/obj-pack';
-import { CHAMPION_PROFILE, duelGearLost, duelNeeds, duelPlan, readDuelProfile, readDuelScreen } from '../src/pvp/duel';
+import { CHAMPION_PROFILE, duelGearLost, duelNeeds, duelPlan, fullPrayer, ownEating, readDuelProfile, readDuelScreen } from '../src/pvp/duel';
 import { arenaOptions, DUEL_OPTIONS_VARP, DUEL_UI, duelEnd, duelRefusal, duelScore, inReturnArea, NOTHING_STAKED, pitMiddle } from '../src/pvp/duel-rules';
 import { kitItems } from '../../core/src/pk-kits/kits';
 import { armourOf, chooseBuild, DUEL_BUILDS } from '../src/pvp/duel-book';
@@ -186,4 +186,36 @@ test('the book brings the best build that the account owns, and ancient spells o
     noCape.delete(itemId('saradomin_cape')); noDagger.delete(itemId('dragon_dagger_p'));
     expect((['robes', 'hide', 'set'] as const).map(a => chooseBuild(a, noCape, false)?.name)).toEqual(['bow', 'verac', 'verac']);
     expect(chooseBuild('robes', noDagger, false)?.name).toBe('bow');
+});
+
+test('the HP floor gives way only in a pit while the duel goes on', () => {
+    let planned: (() => boolean) | undefined, over = false;
+    const at = { worldX: 3341, worldZ: 3253 };
+    const s = {
+        sdk: { getState: () => ({ player: at }) },
+        [Symbol.for('rs-sdk.hpFloor')]: { configure: (cfg: { plannedLowHp?: () => boolean }) => { planned = cfg.plannedLowHp; } },
+    };
+    const back = ownEating(s as never, () => over);
+    expect(planned?.()).toBe(true);
+    at.worldX = 3381; at.worldZ = 3268;
+    expect(planned?.()).toBe(false);
+    at.worldX = 3341; at.worldZ = 3253; over = true;
+    expect(planned?.()).toBe(false);
+    back();
+    expect(planned).toBeUndefined();
+});
+
+test('a duel starts with full Prayer from the altar beside the arena', async () => {
+    const calls: string[] = [], lines: string[] = [], prayers = { prayerPoints: 99 };
+    const s = { sdk: { getState: () => ({ skills: [{ name: 'Prayer', baseLevel: 99 }], prayers }) } };
+    const recharge = async (_s: unknown, _w: unknown, o?: { altars?: readonly { name: string }[] }) => {
+        calls.push(...(o?.altars ?? []).map(a => a.name));
+        return { ok: true, before: 40, after: 99, base: 99, ticks: 21 };
+    };
+    await fullPrayer(s as never, l => lines.push(l), recharge as never);
+    expect(calls).toEqual([]);
+    prayers.prayerPoints = 40;
+    await fullPrayer(s as never, l => lines.push(l), recharge as never);
+    expect(calls).toEqual(['Duel Arena Altar']);
+    expect(lines).toEqual(['DUEL prayer 40 to 99 of 99 in 21 ticks']);
 });
