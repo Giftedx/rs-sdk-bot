@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { ATOLL_MIN_TASK, ATOLL_STATUE, atollGuardsPay, GREEGREE, inAtollVillage, MSPEAK_AMULET, prayAtAtollStatue, type AtollGuardsInput } from './atoll-guards';
+import { ATOLL_MIN_TASK, ATOLL_STATUE, atollGuardsPay, GREEGREE, inAtollVillage, MSPEAK_AMULET, prayAtAtollStatue, statueStep, type AtollGuardsInput } from './atoll-guards';
 
 const ready: AtollGuardsInput = { trip: true, questDone: true, owns: id => id === GREEGREE || id === MSPEAK_AMULET, level: () => 99, casts: 20, left: 30 };
 
@@ -26,6 +26,18 @@ test('a blocked tile south of the statue does not delay the prayer request', asy
             sendInteractLoc: async (...args: number[]) => { requests.push(args); prayerPoints = 81; },
         },
     } as unknown as Parameters<typeof prayAtAtollStatue>[0];
-    await prayAtAtollStatue(s, () => false);
+    await prayAtAtollStatue(s, () => false, () => undefined);
     expect(requests).toEqual([[ATOLL_STATUE.x, ATOLL_STATUE.z, ATOLL_STATUE.id, 1]]);
+});
+
+test('two guards across the south side leave a path to the east side of the statue', () => {
+    const free = (x: number, z: number, dx: number, dz: number) =>
+        !(x + dx >= 2795 && x + dx <= 2798 && z + dz >= 2792 && z + dz <= 2795);
+    let me = { x: 2800, z: 2783 };
+    for (let i = 0; i < 8; i++) {
+        const step = statueStep(me, free)!;
+        expect(free(step.x, step.z, 0, 0)).toBe(true);
+        me = step;
+    }
+    expect(me).toEqual({ x: 2799, z: 2794 });
 });

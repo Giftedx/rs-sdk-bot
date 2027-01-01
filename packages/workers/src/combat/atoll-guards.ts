@@ -15,7 +15,7 @@ export const GREEGREE = 4031, MSPEAK_AMULET = 4021;
 /** Nine guards that walk about (m43_43.jm2), and three at the trapdoor that come back after 25 ticks. */
 export const ATOLL_GUARD_CAMP = { x: 2798, z: 2787, level: 0, ids: [1459, 1460] as readonly number[] };
 /** mm_gorillastatue1, category prayer_altar. */
-export const ATOLL_STATUE = { id: 4859, x: 2797, z: 2794 };
+export const ATOLL_STATUE = { id: 4859, x: 2797, z: 2794, size: 2 };
 /** The smallest monkey task that pays for the trip: about 450 ticks there, against 250 to Karamja, and about 85 a guard. */
 export const ATOLL_MIN_TASK = 12;
 /** Three prayers take a point in less than 2 ticks, and the statue is at most 12 steps away. */
@@ -40,13 +40,23 @@ export const atollGuardsPay = (o: AtollGuardsInput): boolean => o.trip && o.ques
     && o.level('Prayer') >= 43 && o.level('Magic') >= 31 && o.casts >= 4 && o.left >= ATOLL_MIN_TASK
     && ['Attack', 'Strength', 'Defence', 'Hitpoints'].every(skill => o.level(skill) >= 90);
 
+/** The statue occupies two by two tiles. A guard can block the path that the client sees. */
+export function statueStep(me: { x: number; z: number }, canStep: CanStep) {
+    return kiteWay({ me, foe: ATOLL_STATUE, size: ATOLL_STATUE.size, canStep, foeStep: () => true, steps: 22 });
+}
+
 /** Fills the prayer points at the statue. The protection stays on. */
-export async function prayAtAtollStatue(s: Session, stop: () => boolean): Promise<void> {
+export async function prayAtAtollStatue(s: Session, stop: () => boolean, nextStep: () => ReturnType<typeof statueStep>): Promise<void> {
     const points = () => s.sdk.getState()?.prayers?.prayerPoints ?? 0, before = points(), from = s.tick();
-    // Let the interaction choose a free side. A guard can block the tile south of the statue.
-    for (let i = 0; i < 3 && points() > 5 && points() <= before && !stop(); i++) {
+    while (s.tick() - from < 35 && points() > 5 && points() <= before && !stop()) {
+        const p = s.sdk.getState()?.player, step = nextStep();
+        if (step && p && (step.x !== p.worldX || step.z !== p.worldZ)) {
+            await s.direct({ type: 'walkTo', x: step.x, z: step.z, running: true, reason: 'SDK' });
+            await waitTicks(s, 1);
+            continue;
+        }
         await s.sdk.sendInteractLoc(ATOLL_STATUE.x, ATOLL_STATUE.z, ATOLL_STATUE.id, 1);
-        await waitUntil(s, () => stop() || points() > before || points() <= 5, { timeoutTicks: 9 });
+        await waitUntil(s, () => stop() || points() > before || points() <= 5, { timeoutTicks: 3 });
     }
     console.log('ATOLL_STATUE ' + JSON.stringify({ before, after: points(), ticks: s.tick() - from }));
     if (!stop() && points() <= before) throw Error('the Gorilla Statue gave no Prayer points');
@@ -90,6 +100,10 @@ export function guardDodge(s: Session) {
     };
     return {
         stats: () => stats,
+        toStatue: () => {
+            const p = s.sdk.getState()?.player;
+            return p ? statueStep({ x: p.worldX, z: p.worldZ }, steps()()) : undefined;
+        },
         /** The guards of the list with no way to them between the other monsters. */
         shut(guards: readonly NearbyNpc[]): NearbyNpc[] {
             const p = s.sdk.getState()?.player, free = steps(), canStep = free();

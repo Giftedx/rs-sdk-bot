@@ -3998,7 +3998,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
             }
             if (guards && (state.prayers?.prayerPoints ?? 0) <= ATOLL_STATUE_POINTS) {
                 endPulse();
-                await prayAtAtollStatue(s, stop);
+                await prayAtAtollStatue(s, stop, dodge!.toStatue);
                 victim = lostAt = emptySince = undefined;
                 continue;
             }
