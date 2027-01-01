@@ -1,5 +1,23 @@
 import {test,expect} from 'bun:test';
-import {BANK_BATCH_MAX,decomposeBankPresets,depositBatchFast,planBankTripSchedule,withdrawBatchFast} from '../src/bank-trip';
+import {BANK_BATCH_MAX,decomposeBankPresets,depositBatchFast,pickNearestDirectBankerNpc,planBankTripSchedule,withdrawBatchFast} from '../src/bank-trip';
+
+test('a direct Bank action works at Fadli without selecting Buy or a distant bank',()=>{
+ const npc={id:958,index:72,name:'Fadli',x:3381,z:3268,distance:1,optionsWithIndex:[{text:'Buy',opIndex:4},{text:'Bank',opIndex:3}]};
+ expect(pickNearestDirectBankerNpc([npc])).toMatchObject({npc:{index:72},op:{opIndex:3}});
+ expect(pickNearestDirectBankerNpc([{...npc,optionsWithIndex:[{text:'Buy',opIndex:4}]}])).toBeUndefined();
+ expect(pickNearestDirectBankerNpc([{...npc,distance:2}])).toBeUndefined();
+ expect(pickNearestDirectBankerNpc([{...npc,reachable:false}])).toBeUndefined();
+ expect(pickNearestDirectBankerNpc([npc],{x:3200,z:3200})).toBeUndefined();
+ expect(pickNearestDirectBankerNpc([npc],null,null,{nameRe:/banker/i})).toBeUndefined();
+});
+
+test('the fairy and Shilo tellers are named Banker but must stand next to the player',()=>{
+ for(const id of [498,499]){
+  const teller={id,index:7,name:'Banker',x:1,z:1,distance:2,optionsWithIndex:[{text:'Bank',opIndex:3}]};
+  expect(pickNearestDirectBankerNpc([teller])).toBeUndefined();
+  expect(pickNearestDirectBankerNpc([{...teller,distance:1}])?.op.opIndex).toBe(3);
+ }
+});
 import {certId} from '../src/content-facts';
 
 test('bank schedule reserves a retained tool separately from consumed copies of the same item',()=>{

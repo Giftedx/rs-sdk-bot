@@ -460,6 +460,8 @@ export function fastBankWaitUntil(s: FastBankSession): (pred: () => boolean, tim
 export type BankTargetPoint = { x: number; z: number; level?: number };
 
 export interface DirectBankerNpcCandidate {
+ id?: number;
+ reachable?: boolean;
  index: number;
  name: string;
  x: number;
@@ -477,7 +479,7 @@ export function pickDirectBankerOption(
  return (npc.optionsWithIndex ?? []).find(o => /^bank$/i.test(o.text));
 }
 
-/** Pick the closest banker NPC within apnpc3 range (<= 2, or <= 1 for opnpc3-only fairy/shilo bankers). */
+/** Bank tellers accept apnpc3 at two tiles. Fadli and the fairy and Shilo bankers use adjacent opnpc3. */
 export function pickNearestDirectBankerNpc<T extends DirectBankerNpcCandidate>(
  nearbyNpcs: readonly T[] | undefined,
  targetBank?: BankTargetPoint | null,
@@ -490,7 +492,6 @@ export function pickNearestDirectBankerNpc<T extends DirectBankerNpcCandidate>(
 ): { npc: T; op: { text: string; opIndex: number }; distance: number } | undefined {
  const maxDistance = opts.maxDistance ?? 2;
  const boundsRadius = opts.boundsRadius ?? 3;
- const nameRe = opts.nameRe ?? /banker/i;
  const targetLevel = targetBank?.level ?? 0;
  if (targetBank && from && (from.level ?? targetLevel) !== targetLevel) {
   return undefined;
@@ -499,17 +500,20 @@ export function pickNearestDirectBankerNpc<T extends DirectBankerNpcCandidate>(
  const fz = from?.worldZ;
  const candidates: { npc: T; op: { text: string; opIndex: number }; distance: number; manh: number }[] = [];
  for (const npc of nearbyNpcs ?? []) {
-  if (!nameRe.test(npc.name)) continue;
+  if (opts.nameRe && !opts.nameRe.test(npc.name)) continue;
+  const op = pickDirectBankerOption(npc);
+  if (!op) continue;
   const nx = npc.tileX ?? npc.x;
   const nz = npc.tileZ ?? npc.z;
   if (targetBank && Math.max(Math.abs(nx - targetBank.x), Math.abs(nz - targetBank.z)) > boundsRadius) continue;
   const dist = fx !== undefined && fz !== undefined
    ? Math.max(Math.abs(nx - fx), Math.abs(nz - fz))
    : npc.distance;
-  const effectiveCap = /^(fairy|shilo)/i.test(npc.name) ? Math.min(maxDistance, 1) : maxDistance;
+  // Both fairy_banker and shilobanker display "Banker" in banker.npc.
+  const adjacent = npc.id === 498 || npc.id === 499 || /^(fairy|shilo)/i.test(npc.name) || !/banker/i.test(npc.name);
+  if (adjacent && npc.reachable === false) continue;
+  const effectiveCap = adjacent ? Math.min(maxDistance, 1) : maxDistance;
   if (!Number.isFinite(dist) || dist > effectiveCap) continue;
-  const op = pickDirectBankerOption(npc);
-  if (!op) continue;
   const refX = fx ?? targetBank?.x ?? nx;
   const refZ = fz ?? targetBank?.z ?? nz;
   candidates.push({ npc, op, distance: dist, manh: Math.abs(nx - refX) + Math.abs(nz - refZ) });
