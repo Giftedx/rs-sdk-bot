@@ -1316,6 +1316,8 @@ export async function rechargeCombatAltarIfLow(
         maxCost?: number;
         /** The altars to choose from. Default: all of them, with a route search for each near one. */
         altars?: RechargePrayerOptions['altars'];
+        destination?: RechargePrayerOptions['destination'];
+        noSpells?: boolean;
         legTimeoutTicks?: number;
         deadlineMs?: number;
         stop?: () => boolean;
@@ -1349,6 +1351,8 @@ export async function rechargeCombatAltarIfLow(
             minMissing: Math.max(1, base - points),
             ...(Number.isFinite(maxCost) ? { maxCost } : {}),
             ...(opts.altars ? { altars: opts.altars } : {}),
+            ...(opts.destination ? { destination: opts.destination } : {}),
+            ...(opts.noSpells ? { noSpells: true } : {}),
             ...(legTimeoutTicks !== undefined ? { legTimeoutTicks } : {}),
             signal: ac?.signal,
             routeOpts: { deadline: performance.now() + deadlineMs },

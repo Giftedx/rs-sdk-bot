@@ -85,12 +85,6 @@ export const BODY_ALTAR_STAND = { x: 2523, z: 4833, level: 0 } as const;
 export const NATURE_ALTAR_CRAFTER = { x: 2400, z: 4839, level: 0 } as const;
 export const NATURE_ALTAR_STAND = { x: 2400, z: 4838, level: 0 } as const;
 // Four walkable tiles in distinct 8x8 zones around Nature altar so unrevealed drops stay below Zone.OBJS (129).
-export const NATURE_DROP_TILES = [
- { x: 2400, z: 4838, level: 0 },
- { x: 2399, z: 4838, level: 0 },
- { x: 2402, z: 4840, level: 0 },
- { x: 2398, z: 4841, level: 0 },
-] as const;
 export const LAW_ALTAR_CRAFTER = { x: 2464, z: 4830, level: 0 } as const;
 export const LAW_ALTAR_STAND = { x: 2464, z: 4831, level: 0 } as const;
 export const MEMBERS_RC_ALTARS = {
@@ -1012,55 +1006,6 @@ async function runAirEssenceHelper(
  }
 }
 
-async function runNatureStandingHelper(
- runner: RcRunnerState,
- done: () => boolean,
- deadline: number,
- signal: AbortSignal,
-): Promise<void> {
- const s = runner.session;
- const stand = MEMBERS_RC_ALTARS.nature.stand;
- while (!done() && !signal.aborted && s.tick() < deadline) {
-  if (runner.claimed) {
-   await runner.gate.wait();
-   continue;
-  }
-  if (ess(s) >= NATURE_PACK_SIZE) {
-   if (!nearTile(s, stand.x, stand.z, 0)) {
-    await s.direct({ type: 'walkTo', x: stand.x, z: stand.z, running: true, reason: 'SDK' });
-    await waitTicks(s, 1);
-    continue;
-   }
-   runner.ready = true;
-   await runner.gate.wait();
-   continue;
-  }
-  runner.ready = false;
-  const groundEss = s.sdk
-   .getGroundItems()
-   .filter(g => g.id === ITEM_IDS.blankrune)
-   .sort((a, b) => a.distance - b.distance)[0];
-  if (groundEss) {
-   await s.direct({ type: 'pickupItem', x: groundEss.x, z: groundEss.z, itemId: ITEM_IDS.blankrune, reason: 'SDK' });
-  } else {
-   await s.sdk.scanGroundItems(6).catch(() => []);
-   const scanned = s.sdk
-    .getGroundItems()
-    .filter(g => g.id === ITEM_IDS.blankrune)
-    .sort((a, b) => a.distance - b.distance)[0];
-   if (scanned) {
-    await s.direct({ type: 'pickupItem', x: scanned.x, z: scanned.z, itemId: ITEM_IDS.blankrune, reason: 'SDK' });
-   } else {
-    const nearest = NATURE_DROP_TILES[0]!;
-    if (!nearTile(s, nearest.x, nearest.z, 1)) {
-     await s.direct({ type: 'walkTo', x: nearest.x, z: nearest.z, running: true, reason: 'SDK' });
-    }
-   }
-  }
-  await waitTicks(s, 1);
- }
-}
-
 async function unnoteEssenceAtJiminua(
  s: Session,
  done: () => boolean,
@@ -1103,45 +1048,35 @@ async function unnoteEssenceAtJiminua(
  if (s.sdk.getState()?.shop?.isOpen) await s.direct({ type: 'closeShop', reason: 'SDK' });
 }
 
-async function runNatureGroundFeeder(
- s: Session,
- feederIndex: number,
- startDropping: () => boolean,
+/** The carrier trades its own pack. Waiting for ground items costs 100 ticks and competes for the zone limit. */
+async function runNatureCarrier(
+ runner: RcRunnerState,
  done: () => boolean,
  deadline: number,
  signal: AbortSignal,
 ): Promise<void> {
- const dropTile = NATURE_DROP_TILES[feederIndex % NATURE_DROP_TILES.length]!;
- const keep = new Set<number>([NATURE_TALISMAN_ID, COINS_ID, CERT_BLANKRUNE_ID]);
+ const s = runner.session, stand = NATURE_ALTAR_STAND;
  const insideNature = () => {
   const p = playerPos(s);
-  return !!p && Math.floor(p.worldX / 64) === 37 && Math.floor(p.worldZ / 64) === 75;
+  return !!p && insideNatureAltar(p);
  };
- let firstDropDone = false;
- let readyTick: number | null = null;
  while (!done() && !signal.aborted && s.tick() < deadline) {
   if (insideNature()) {
-   if (ess(s) > 0) {
-    if (!firstDropDone) {
-     if (!startDropping()) {
-      await waitTicks(s, 1);
-      continue;
-     }
-     readyTick ??= s.tick() + (feederIndex % 5) * 20;
-     if (s.tick() < readyTick) {
-      await waitTicks(s, 1);
-      continue;
-     }
-    }
-    if (!nearTile(s, dropTile.x, dropTile.z, 0)) {
-     await s.direct({ type: 'walkTo', x: dropTile.x, z: dropTile.z, running: true, reason: 'SDK' });
+   if (runner.claimed) {
+    await runner.gate.wait();
+    continue;
+   }
+   if (ess(s) >= NATURE_FEEDER_PACK_SIZE) {
+    if (!nearTile(s, stand.x, stand.z, 0)) {
+     await s.direct({ type: 'walkTo', x: stand.x, z: stand.z, running: true, reason: 'SDK' });
      await waitTicks(s, 1);
      continue;
     }
-    await dropItemsFast(s, keep, deadline);
-    firstDropDone = true;
+    runner.ready = true;
+    await runner.gate.wait();
     continue;
    }
+   runner.ready = false;
    const portal = findLocBy(s, l => l.id === 2473 || /portal/i.test(l.name));
    if (portal) await s.direct({ type: 'interactLoc', x: portal.x, z: portal.z, locId: portal.id, optionIndex: 1, reason: 'SDK' });
    await waitTicks(s, 1);
@@ -1151,7 +1086,7 @@ async function runNatureGroundFeeder(
    await unnoteEssenceAtJiminua(s, done, deadline, signal);
   }
   if (done() || signal.aborted || s.tick() >= deadline) break;
-  if (ess(s) > 0) {
+  if (ess(s) >= NATURE_FEEDER_PACK_SIZE) {
    await navigateWorld(s, NATURE_RUINS.x, NATURE_RUINS.z, 0, Math.max(10, deadline - s.tick()), signal);
    if (done() || signal.aborted) break;
    await enterAltarWithTalisman(s, NATURE_TALISMAN_ID, MEMBERS_RC_ALTARS.nature.ruinsId, insideNature, deadline, signal);
@@ -1231,10 +1166,15 @@ export async function runRunecraftNature(
  const casterTask = runFaladorCaster(casterHelper!, spec.name, () => true, () => done, deadline, ac.signal).then(() => keepIdle(casterHelper!));
  const gateTask = runKaramjaGateHolder(gateHelper!, () => done || passedGate, deadline, ac.signal).then(() => keepIdle(gateHelper!));
  const airTasks = airRunners.map(r => runAirEssenceHelper(r, () => done || airDone, deadline, ac.signal).then(() => keepIdle(r.session)));
- const standingTasks = standingRunners.map(r => runNatureStandingHelper(r, () => done, deadline, ac.signal));
- const feederTasks = feederSessions.map((s, idx) =>
-  runNatureGroundFeeder(s, idx, () => passedGate || spec.tick() - start >= 165, () => done, deadline, ac.signal),
- );
+ const carriers = feederSessions.map(mkRunner);
+ const natureRunners = [...standingRunners, ...carriers];
+ const standingTasks = standingRunners.map(async runner => {
+  runner.ready = true;
+  await keepIdle(runner.session);
+ });
+ const feederTasks = carriers.map(r => runNatureCarrier(r, () => done, deadline, ac.signal).catch(error => {
+  if (!done && !ac.signal.aborted) console.log('NATURE_CARRIER_STOP ' + String(error).slice(0, 160));
+ }));
 
  try {
   await skipTutorialGatheringFast(spec, () => spec.tick() >= deadline);
@@ -1299,10 +1239,10 @@ export async function runRunecraftNature(
    const natureAltar = findLocBy(spec, l => l.id === natureRow.altarId) ?? { x: 2399, z: 4840, id: natureRow.altarId };
    await driveCraftAltar(
     spec,
-    standingRunners,
+    natureRunners,
     { id: natureAltar.id, x: natureAltar.x, z: natureAltar.z },
     NATURE_RUNE_ID,
-    NATURE_PACK_SIZE,
+    NATURE_FEEDER_PACK_SIZE,
     () => skillLevel(spec, 'Runecraft') >= target && (target < 99 || skillXp(spec, 'Runecraft') >= goalXp()),
     deadline,
    );
@@ -1325,7 +1265,7 @@ export async function runRunecraftNature(
   done = true;
   airDone = true;
   ac.abort();
-  for (const r of [...airRunners, ...standingRunners]) r.gate.release();
+  for (const r of [...airRunners, ...natureRunners]) r.gate.release();
   await Promise.allSettled([starterWaiter, casterTask, gateTask, ...airTasks, ...standingTasks, ...feederTasks]);
  }
 }

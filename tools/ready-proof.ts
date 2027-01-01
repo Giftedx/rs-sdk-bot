@@ -16,7 +16,7 @@ import { join, posix, resolve } from 'node:path';
 import { writeAtomicFile } from '../packages/core/src/atomic-file';
 import { mainCheckout } from '../packages/core/src/heavy-admission';
 import { readyOrderKey, type ReadyOrder, type ReadyRow } from '../packages/core/src/ironman-ready-rows';
-import { ironmanOrderName, loadIronmanAccountCuts } from '../packages/planner/src/ironman-schedule';
+import { ironmanCutsName, loadIronmanAccountCuts } from '../packages/planner/src/ironman-schedule';
 import { accountPlanSchedule, planRowSpec } from '../scripts/ironman-live-run/plan-stages';
 import { loadReadyRows } from '../scripts/ironman-live-run/ready-gate';
 
@@ -140,7 +140,7 @@ export async function rowProofs(account: string, rows: readonly string[], head: 
         return found;
     };
     // A whole practice route of the account's own order proves each of its rows too.
-    const route = cuts.length ? ready.get(readyOrderKey(ironmanOrderName(account), cuts)) : undefined;
+    const route = cuts.length ? ready.get(readyOrderKey(ironmanCutsName(account), cuts)) : undefined;
     return rows.map(row => {
         const newest = [ready.get(row), route].flatMap(proof => {
             const commit = proof && proofCommit(proof.practice), commits = commit ? ageOf(commit) : null;

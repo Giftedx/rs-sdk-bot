@@ -6,7 +6,9 @@ import { COOKING_SPECIALIST_SUPPLIES } from '../cooking-specialist';
 import { buildFiremakingSupplierConfigs } from '../firemaking-specialist';
 import { buildJogreHelperSaves } from '../firemaking-jogre';
 import { FLETCHING_SPECIALIST_SUPPLIES } from '../fletching-specialist';
+import { tightSupplies, TIGHT_KINDS } from './fletching-ticks';
 import { FISHING_SPECIALIST_SUPPLIES } from '../fishing-specialist';
+import { BEAR_POST, FISHING_CASTER_MAGIC, FISHING_CASTER_RUNES, FISHING_CREW_SUPPLIES } from '../../packages/workers/src/logistics/fishing-crew';
 import { MINING_BEAT_SUPPLIES, MINING_SPECIALIST_SUPPLIES, MINING_SPECIALIST_LIVE_SUPPLIES } from '../mining-specialist';
 import { THIEVING_SPECIALIST_SUPPLIES, THIEVING_SPECIALIST_LIVE_SUPPLIES } from '../thieving-specialist';
 import { KNOCKOUT_THIEF_KIT } from '../thieving-knockout-specialist';
@@ -174,6 +176,20 @@ export const IRON_FIRE_CASES: BenchCase[] = [
     })),
 ];
 
+export const FLETCHING_TIMING_CASES: BenchCase[] = [
+    ...TIGHT_KINDS.map((kind): BenchCase => ({
+        key: `extra:fletching-tight-${kind}`,
+        script: 'scripts/measure/fletching-ticks.ts',
+        preset: 'fresh_lumbridge',
+        presetConfig: FRESH_TUTORIAL_START,
+        scriptArgs: ['{bot:b}', String(kind)],
+        companions: [{ suffix: 'b', preset: 'fresh_lumbridge', presetConfig: helperBesideLumbridge(tightSupplies(kind)) }],
+        pass: out => kind === 'probe' ? /^RESULT ok probe$/m.test(out) && /^PROBE T2 pickup:/m.test(out) : specialistPass(out),
+        timeoutMs: 600_000,
+        output: /\bticks=(\d+)/,
+    })),
+];
+
 export const SPECIALIST_GATHERING_CASES: BenchCase[] = [
     {
         key: 'skiller:fletching:specialist',
@@ -287,6 +303,27 @@ export const QUIET_CASTER: SaveConfig = {
 export const SPECIALIST_GATHERING_EXTERNAL_CASES: BenchCase[] = [
     externalCase('fletching', FLETCHING_SPECIALIST_SUPPLIES, /\bticks=(\d+)/),
     externalCase('fishing', FISHING_SPECIALIST_SUPPLIES, /\bticks=(\d+)/),
+    {
+        // Fishing 1 to 99 with a supplier, a caster of Teleother and a guard (scripts/fishing-specialist.ts runWithCrew).
+        key: 'extra:specialist-fishing-crew',
+        script: 'scripts/fishing-specialist.ts',
+        preset: 'fresh_lumbridge',
+        presetConfig: FRESH_TUTORIAL_START,
+        scriptArgs: ['{bot:b}', 'CASTER={bot:c}', 'GUARD={bot:g}'],
+        companions: [
+            { suffix: 'b', preset: 'fresh_lumbridge', presetConfig: helperBesideLumbridge(FISHING_CREW_SUPPLIES) },
+            { suffix: 'c', preset: 'fresh_lumbridge', presetConfig: {
+                position: { x: 3222, z: 3223, level: 0 }, skills: { Magic: FISHING_CASTER_MAGIC }, inventory: expandSupplyInventory(FISHING_CASTER_RUNES),
+            } },
+            { suffix: 'g', preset: 'fresh_lumbridge', presetConfig: {
+                position: { ...BEAR_POST, level: 0 }, skills: { Attack: 90, Strength: 90, Defence: 60, Hitpoints: 90 },
+                equipment: [{ id: 1333, count: 1, slot: 3 }], inventory: [],
+            } },
+        ],
+        pass: specialistPass,
+        timeoutMs: 600_000,
+        output: /\bticks=(\d+)/,
+    },
     externalCase('mining', MINING_SPECIALIST_SUPPLIES, /\bticks=(\d+)/),
     externalCase('mining', MINING_SPECIALIST_LIVE_SUPPLIES, /\bticks=(\d+)/, true),
     externalCase('thieving', THIEVING_SPECIALIST_SUPPLIES, /\btotalTicks=(\d+)/),

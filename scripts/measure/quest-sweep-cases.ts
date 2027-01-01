@@ -1,4 +1,5 @@
 // Quest, quest-sweep, and build-restricted quest bench cases and rival tick baselines.
+import { varpsWithQuestsDone } from './live-goods';
 import { PRESETS } from '../../packages/practice/src/presets';
 import { ECTO_BONES } from '../../packages/workers/src/gather/ectofuntus';
 import { AHOY } from '../../packages/workers/src/quest/ahoy';
@@ -3571,6 +3572,24 @@ FAVOUR_CASES.push({
       ...[[556, 337], [563, 45], [554, 33], [557, 39], [555, 29], [995, 2194]].map(([id, count]) => ({ id: id!, count: count! }))],
     bank: [{ id: 294, count: 1 }, { id: 564, count: 9 }, { id: 329, count: 6 }, { id: 313, count: 24 }, { id: 2327, count: 3 }, { id: 2323, count: 3 }, { id: 1755, count: 1 }] },
 });
+// The last stage of an Iron Man Slayer run, Slayer 89 to 99, with the goods, the quests and the open monkey task of a live run.
+// It plays through the live module, which attaches the shop guard and the loot guard.
+const SLAYER_89_QUESTS = new Set(['cookquest', 'runemysteries', 'doricquest', 'prieststart', 'imp', 'squire', 'waterfall_quest', 'arenaquest', 'treequest', 'grandtree', 'junglepotion', 'arthur', 'seaslugquest',
+  'zombiequeen', 'druidquest', 'grail', 'mm_main', 'zanaris']);
+const SLAYER_89_OPEN = (JSON.parse(readFileSync(new URL('../../knowledge/quests.json', import.meta.url), 'utf8')) as { varp: string }[])
+  .map(q => q.varp).filter(varp => !SLAYER_89_QUESTS.has(varp));
+FAVOUR_CASES.push({
+  key: 'extra:slayer-89-99-row', script: 'scripts/ironman-live-run/run-module.ts', preset: 'fresh_lumbridge',
+  scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'slayer-99'], timeoutMs: 2_400_000, bankSeen: 'account',
+  pass: (s: string) => /RESULT ok Slayer .*"level":99/.test(s),
+  output: /Slayer .*"ticks":(\d+)/,
+  presetConfig: { position: { x: 2375, z: 3432, level: 0 },
+    skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 81, Magic: 76, Crafting: 69, Agility: 76, Thieving: 99, Herblore: 50, Mining: 61, Smithing: 84, Woodcutting: 40, Fishing: 74, Slayer: 89 },
+    varps: { ...completeQuestVarps(SLAYER_89_OPEN), 372: PRESETS.quest_mm_s130!.varps![372]!, 373: 2 << 2, 365: 10, 43: 1, 394: 22, 395: 5, 416: 285, 417: 510 | (1 << 25) | (7 << 20) | (2 << 29) },
+    equipment: [{ id: 616, count: 1, slot: 2 }, { id: 4587, count: 1, slot: 3 }],
+    inventory: [...[954, 772, 177, 295, 4155, 379, 177, 177, 175].map(id => ({ id, count: 1 })), ...[[563, 40], [556, 114], [557, 22], [555, 26], [995, 1852]].map(([id, count]) => ({ id: id!, count: count! }))],
+    bank: [{ id: 4031, count: 1 }, { id: 4021, count: 1 }, { id: 563, count: 23 }, { id: 556, count: 46 }, { id: 554, count: 66 }, { id: 564, count: 4 }, { id: 1607, count: 2 }, { id: 1601, count: 3 }, { id: 2357, count: 1 }, { id: 1595, count: 1 }] },
+});
 // The last tasks of the row with 64 laws, no air rune and a purse that pays none: the knights pay for them.
 FAVOUR_CASES.push({
   key: 'extra:slayer-airs-no-coins', script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge', scriptArgs: ['99'], timeoutMs: 900_000, bankSeen: true,
@@ -3892,6 +3911,17 @@ const TREASURE_CASES: BenchCase[] = [
 for (const [tag, coins, seen] of [['no-laws', 100, 'NO_LAWS'], ['law-shop', 5000, 'LAWS']] as const) TREASURE_CASES.push(
   treasureCase(`extra:treasure-ice-${tag}`, [TREASURE_HUNT | (1 << 15), TREASURE_GIVEN, 3 | (1 << 9) | (2 << 24)], [2725, 3491, 0], ['ONLY=ice'], new RegExp(`^TREASURE_${seen} [\\s\\S]*^MILESTONE .*ice diamond`, 'm'),
     { inventory: treasureItems([[995, 100], [556, 200], [554, 60], [555, 60], [557, 20]]), bank: treasureItems([...TREASURE_BANK.filter(([id]) => ![995, 563, 2434].includes(id)), [995, coins]]) }));
+// The end of live HaggisLuck: each quest is done but Between a Rock, Ghosts Ahoy, Mountain Daughter and Desert Treasure, which its last row
+// plays from the pack and the bank that the account had there.
+const LAST_FOUR_PACK: readonly (readonly [number, number])[] = [[995,961],[298,1],[295,1],[4222,1],[294,1],[952,1],[954,1],[556,13],[385,1],[385,1],[385,1],[385,1],[1897,1],[557,18]];
+const LAST_FOUR_BANK: readonly (readonly [number, number])[] = [[1171,1],[882,24],[76,1],[292,1],[297,1],[589,1],[299,40],[1468,1],[1469,1],[564,9],[309,1],[2349,4],[1353,1],[2409,1],[2411,1],[1277,1],[4020,1],[592,2],[676,1],[677,1],[697,2],[669,1],[670,1],[2313,7],[684,1],[1059,3],[4035,1],[759,1],[769,1],[1734,2],[1061,3],[946,2],[607,1],[605,1],[608,1],[229,10],[611,1],[616,1],[1848,2],[1839,1],[1843,1],[806,6],[1542,1],[1844,1],[1845,1],[1846,1],[1793,2],[851,1],[1623,1],[602,1],[15,1],[16,1],[17,1],[1777,2],[35,1],[2888,1],[772,2],[2886,1],[2887,1],[1785,1],[56,9],[1586,1],[1588,1],[1577,1],[203,2],[211,1],[213,1],[215,1],[2485,1],[1585,1],[313,22],[847,10],[58,1],[40,65],[52,50],[2890,1],[74,1],[75,1],[1580,1],[86,1],[87,1],[88,1],[78,5],[886,1],[888,1],[1751,1],[1506,1],[1169,1],[1063,1],[884,375],[2376,1],[423,1],[32,1],[1035,1],[1033,1],[430,1],[3206,1],[3097,1],[1887,1],[1621,4],[1617,1],[28,1],[4084,1],[433,1],[275,1],[1005,1],[305,1],[353,3],[1592,1],[1139,1],[1101,1],[1931,2],[1925,5],[3414,1],[3436,1],[3396,1],[279,1],[278,1],[284,1],[285,1],[1633,1],[722,1],[1480,3],[975,1],[1495,1],[1133,1],[1097,1],[1458,1],[1438,1],[1446,1],[559,48],[424,1],[1383,1],[1923,1],[1523,1],[4446,1],[4428,1],[561,4],[563,37],[554,145],[1329,1],[4031,1],[4021,1],[1478,1],[1595,1],[1540,1],[1590,2],[4155,1],[556,162],[995,2308],[1151,1],[1731,1],[2402,1],[426,1],[4156,1],[428,1],[776,1],[1735,1],[1,1],[544,1],[542,1],[1591,1],[3849,1],[555,77],[557,61],[33,1],[3689,1],[1357,1],[1351,1],[2864,2],[314,31],[3899,1],[3036,1],[3183,1],[2866,3],[2883,1],[307,1],[27,1],[1550,1],[590,2],[2976,1],[1265,2],[311,1],[1511,1],[387,2],[2964,1],[2952,1],[2966,1],[2963,1],[1619,2],[2347,1],[1755,1],[560,5],[558,61],[4078,1],[2958,3],[4077,1],[4082,1],[2003,1],[4193,1],[4200,1],[4202,1],[1387,1],[2138,2],[4599,1],[4605,1],[4610,1],[4589,1],[4622,1],[1825,1],[233,1],[1823,1],[4611,1],[1935,5],[4587,1],[1937,1],[4615,1],[4619,1],[4616,1],[4617,1],[4623,1]];
+const lastFourOpen = (c: BenchCase): BenchCase => ({ ...c, presetConfig: { ...c.presetConfig!, varps: varpsWithQuestsDone(c.presetConfig!.varps!, ['Between a Rock...', 'Ghosts Ahoy', 'Mountain Daughter', 'Desert Treasure']) } });
+for (const [key, engineEnv, crowd] of [['extra:last-four-quests', undefined, ''], ['extra:last-four-quests-live', { SIM_LIVE_SHELVES: '1', SIM_LIVE_CROWD: '1' }, ' GROVE_CROWD=18,2,4,1']] as const) TREASURE_CASES.push({
+  ...lastFourOpen(withVarps({ 416: 285, 417: 2 << 29 }, treasureCase(key, [0, 0, 0], [3220, 3219, 0], [], /^$/, { equipment: [{"id":552,"count":1,"slot":2},{"id":3105,"count":1,"slot":10}],
+    skills: { Attack: 99, Defence: 99, Strength: 99, Hitpoints: 99, Ranged: 99, Prayer: 99, Magic: 99, Cooking: 99, Woodcutting: 99, Fletching: 99, Fishing: 99, Firemaking: 99, Crafting: 99, Smithing: 99, Mining: 99, Herblore: 99, Agility: 99, Thieving: 99, Slayer: 99, Runecraft: 99 }, inventory: treasureItems(LAST_FOUR_PACK), bank: treasureItems(LAST_FOUR_BANK) }))),
+  script: 'scripts/chain.ts', scriptArgs: [`scripts/ironman-live-run/run-module.ts --script scripts/ironman-live-run/plan-row-live.ts --row qp-fenkenstrain IRONMAN_PLAN_ACCOUNT=HaggisLuck IRONMAN_ELIGIBLE=1${crowd}`],
+  pass: s => /TREASURE_OUT \{"book":0,"inside":false,/.test(s) && /^\s*\|?\s*TREASURE_END \{"stage":15,/m.test(s) && /^\s*\|?\s*PLAN_ROW_DONE /m.test(s),
+  bankSeen: 'account', timeoutMs: 2_400_000, ...(engineEnv ? { engineEnv, offlineWait: true } : {}) });
 // The whole row again on the shelves and with the other players of the live server.
 TREASURE_CASES.push({ ...TREASURE_CASES.find(c => c.key === 'extra:treasure-row')!, key: 'extra:treasure-row-live', offlineWait: true, engineEnv: { SIM_LIVE_SHELVES: '1', SIM_LIVE_CROWD: '1' },
     // The players of the live server at each magic grove. Without the count the step waits at the stumps in the game, as no live run does.

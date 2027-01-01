@@ -266,4 +266,136 @@ describe('the boost of the own swings', () => {
         expect(pulse.release()).toBe(true);
         expect([...shown.values()]).toEqual([false, false]);
     });
+
+    test('opt-in firstSwing boosts the first swing and post-walk swings at 1 tick of drain per swing', () => {
+        const run = (firstSwing: boolean) => {
+            let now = 0, on = false, counter = 0, spent = 0, boosted = 0, hits = 0, swung = false, queued = false;
+            const inbox: number[] = [];
+            // Monster 1 engaged ticks 2..15 (swings at 3,7,11,15), gap ticks 16..20, Monster 2 engaged ticks 21..35 (swings at 22,26,30,34).
+            const engagedAt = (t: number) => (t >= 2 && t <= 15) || (t >= 21 && t <= 35);
+            const swingTicks = new Set([3, 7, 11, 15, 22, 26, 30, 34]);
+            const pulse = createProtectPulse({
+                tick: () => now, rate: () => 4, hold: () => ({ release() {} }),
+                view: () => ({ attackers: [], hits: [], protectOn: false, points: 81 - spent, dialogOpen: false }),
+                toggle: () => inbox.push(now + 1),
+                boost: {
+                    prayer: 10, firstSwing, speed: () => 4, spare: () => true,
+                    view: () => ({ on, engaged: engagedAt(now), swung }),
+                },
+            });
+            for (now = 1; now <= 40; now++) {
+                while (inbox.length && inbox[0]! <= now) { inbox.shift(); on = !on; }
+                swung = queued;
+                queued = false;
+                if (swingTicks.has(now)) { hits++; if (on) boosted++; queued = true; }
+                if (on) { counter += 12; if (counter >= 60) { spent++; counter -= 60; } }
+                pulse.tick();
+            }
+            return { hits, boosted, onTicks: pulse.stats().boostTicks, spent };
+        };
+        const legacy = run(false);
+        const optIn = run(true);
+        // Legacy misses tick 3 (first swing) and tick 22 (first swing after 6-tick walk gap).
+        expect(legacy.hits).toBe(8);
+        expect(legacy.boosted).toBe(6);
+        // Opt-in firstSwing boosts all 8 swings with exactly 8 ticks on (1 tick per swing).
+        expect(optIn.hits).toBe(8);
+        expect(optIn.boosted).toBe(8);
+        expect(optIn.onTicks).toBe(8);
+        expect(optIn.spent).toBe(1);
+    });
+
+    test('opt-in fallback activates only when primary spare is false, keeps protection safe, and releases cleanly', () => {
+        let now = 0, primaryRich = true, points = 81;
+        const shown = new Map([[14, false], [10, false], [4, false]]);
+        const inbox: { at: number; prayer: number }[] = [];
+        let taken = 0, ultBoosted = 0, superBoosted = 0, swung = false, queued = false;
+        const pulse = createProtectPulse({
+            tick: () => now, rate: () => 5, hold: () => ({ release() {} }),
+            view: () => ({
+                attackers: [{ index: 1, id: 110 }],
+                hits: now >= 5 && now % 5 === 0 ? [{ tick: now, damage: shown.get(14) ? 0 : 5 }] : [],
+                protectOn: shown.get(14)!, points, dialogOpen: false,
+            }),
+            toggle: i => inbox.push({ at: now + 1, prayer: i }),
+            boost: {
+                prayer: 10, firstSwing: true, speed: () => 4, spare: () => primaryRich,
+                fallback: { prayer: 4, on: () => shown.get(4)!, spare: p => p > 12 },
+                view: () => ({ on: shown.get(10)!, engaged: now >= 2, swung }),
+            },
+        });
+        for (now = 1; now <= 44; now++) {
+            while (inbox.length && inbox[0]!.at <= now) { const m = inbox.shift()!; shown.set(m.prayer, !shown.get(m.prayer)); }
+            swung = queued;
+            queued = false;
+            if (now >= 5 && now % 5 === 0 && !shown.get(14)) taken++;
+            if (now >= 3 && (now - 3) % 4 === 0) {
+                if (shown.get(10)) ultBoosted++;
+                if (shown.get(4)) superBoosted++;
+                expect(shown.get(10) && shown.get(4)).toBe(false);
+                queued = true;
+            }
+            if (now === 20) primaryRich = false;
+            pulse.tick();
+        }
+        expect(taken).toBe(0);
+        expect(ultBoosted).toBeGreaterThanOrEqual(4);
+        expect(superBoosted).toBeGreaterThanOrEqual(5);
+        // Zero prayer never turns any boost prayer on.
+        points = 0;
+        pulse.release();
+        while (inbox.length) { const m = inbox.shift()!; shown.set(m.prayer, !shown.get(m.prayer)); }
+        expect([...shown.values()]).toEqual([false, false, false]);
+    });
+
+    test('opt-in skipProtect keeps protection off while running swing boosts, and immediately re-enables when false or careful', () => {
+        let now = 0, hp = 99, careful = false, swung = false, queued = false, held = false, released = false;
+        const shown = new Map([[14, false], [10, false]]);
+        const inbox: { at: number; prayer: number }[] = [];
+        let protOnAbove60 = 0, protBlockedBelow60 = 0, boosted = 0;
+        const pulse = createProtectPulse({
+            tick: () => now, rate: () => 4,
+            hold: () => { held = true; return { release() { released = true; } }; },
+            skipProtect: () => hp >= 60,
+            careful: () => careful,
+            view: () => ({
+                attackers: [{ index: 1, id: 81 }],
+                hits: now >= 4 && now % 4 === 0 ? [{ tick: now, damage: shown.get(14) ? 0 : 1 }] : [],
+                protectOn: shown.get(14)!, points: 81, dialogOpen: false,
+            }),
+            toggle: i => inbox.push({ at: now + 1, prayer: i }),
+            boost: {
+                prayer: 10, firstSwing: true, speed: () => 4, spare: p => p > 12,
+                view: () => ({ on: shown.get(10)!, engaged: now >= 2, swung }),
+            },
+        });
+        for (now = 1; now <= 36; now++) {
+            while (inbox.length && inbox[0]!.at <= now) { const m = inbox.shift()!; shown.set(m.prayer, !shown.get(m.prayer)); }
+            swung = queued;
+            queued = false;
+            if (now <= 16 && shown.get(14)) protOnAbove60++;
+            if (now >= 20 && now % 4 === 0 && shown.get(14)) protBlockedBelow60++;
+            if (now >= 3 && (now - 3) % 4 === 0) {
+                if (shown.get(10)) boosted++;
+                queued = true;
+            }
+            if (now === 17) hp = 59; // Drop below 60%: phase was already tracked so tick 20 is blocked immediately.
+            pulse.tick();
+        }
+        expect(held).toBe(true);
+        expect(protOnAbove60).toBe(0);
+        expect(protBlockedBelow60).toBe(5);
+        expect(boosted).toBeGreaterThanOrEqual(7);
+        expect(pulse.stats().missed).toBe(0);
+        expect(pulse.stats().lead).toBe(0);
+        // careful overrides skipProtect even above 60% HP.
+        hp = 99;
+        careful = true;
+        now = 37;
+        expect(protectPulse({ rate: () => 4, skipProtect: () => true, careful: () => true }).want(1, {
+            attackers: [{ index: 1, id: 81 }], hits: [], protectOn: false, points: 81, dialogOpen: false,
+        })).toBe(true);
+        pulse.release();
+        expect(released).toBe(true);
+    });
 });

@@ -804,7 +804,7 @@ export function loadIronmanSeeds(mode: Mode, path = IRONMAN_SEEDS_FILE): string[
 }
 
 /** New runs that play the stored order of an older run. An entry of the account's own wins. */
-export const IRONMAN_ORDER_OF: Readonly<Record<string, string>> = { HaggisBTW: 'HaggisAgain', HaggisNew: 'HaggisAgain', WeeHaggis: 'HardRockCafe', HaggisLuck: 'NextSafe', HaggisUnluck: 'NextSafe', HaggisIronSm: 'SmithOnly', HaggisIronPr: 'PrayOnly', HaggisIronSl: 'SlayOnly', HaggisIronRc: 'RuneOnly', HaggisIronCk: 'CookOnly', HaggisIronFi: 'FishOnly', HaggisIronAt: 'AttackOnly', HaggisSneak: 'SneakOnly', HaggisIronDf: 'DefenceOnly', HaggisIronSt: 'StrengthOnly', HaggisFeWood: 'WoodOnly', HaggisFeMine: 'MineOnly', HaggisIronMa: 'MagicOnly', HaggisIronRa: 'RangeOnly', HaggisIronHe: 'HerbOnly', HaggisIronFm: 'FireOnly', HaggisIronAg: 'AgilityOnly', HaggisIronFl: 'FletchOnly', HaggisFletch: 'FletchOnly', HaggisIronCr: 'CraftOnly', HaggisFeGem: 'CraftOnly' };
+export const IRONMAN_ORDER_OF: Readonly<Record<string, string>> = { HaggisBTW: 'HaggisAgain', HaggisNew: 'HaggisAgain', WeeHaggis: 'HardRockCafe', HaggisLuck: 'NextSafe', HaggisUnluck: 'NextSafe', HaggisIronSm: 'SmithOnly', HaggisIronPr: 'PrayOnly', HaggisIronSl: 'SlayOnly', HaggisFeSlay: 'SlayOnly', HaggisIronRc: 'RuneOnly', HaggisIronCk: 'CookOnly', HaggisIronFi: 'FishOnly', HaggisIronAt: 'AttackOnly', HaggisSneak: 'SneakOnly', HaggisIronDf: 'DefenceOnly', HaggisIronSt: 'StrengthOnly', HaggisFeWood: 'WoodOnly', HaggisFeMine: 'MineOnly', HaggisIronMa: 'MagicOnly', HaggisIronRa: 'RangeOnly', HaggisIronHe: 'HerbOnly', HaggisIronFm: 'FireOnly', HaggisIronAg: 'AgilityOnly', HaggisIronFl: 'FletchOnly', HaggisFletch: 'FletchOnly', HaggisIronCr: 'CraftOnly', HaggisFeGem: 'CraftOnly' };
 
 /** The name in the seeds file whose order and cuts `account` plays. Its practice proof in ready-rows.json has this name too. */
 export function ironmanOrderName(account: string, path = IRONMAN_SEEDS_FILE): string {
@@ -821,11 +821,17 @@ export function loadIronmanAccountOrder(account: string, path = IRONMAN_SEEDS_FI
     return order ? [...order] : undefined;
 }
 
+/** The name whose cuts `account` plays: its own when the seeds file has a list for it, else the name of its order. */
+export function ironmanCutsName(account: string, path = IRONMAN_SEEDS_FILE): string {
+    const raw = JSON.parse(pinnedSource(path)) as { cuts?: Record<string, string[]> };
+    return raw.cuts?.[account] ? account : ironmanOrderName(account, path);
+}
+
 /** The cuts of `account`'s order (the seeds file's `cuts`, keys of ORDER_CUTS); none for an account that names none. */
 export function loadIronmanAccountCuts(account: string | undefined, path = IRONMAN_SEEDS_FILE): string[] {
     if (!account || !existsSync(path)) return [];
     const raw = JSON.parse(pinnedSource(path)) as { cuts?: Record<string, string[]> };
-    return [...raw.cuts?.[ironmanOrderName(account, path)] ?? []];
+    return [...raw.cuts?.[ironmanCutsName(account, path)] ?? []];
 }
 
 /** The fresh order uses a separate cut list. The dollar sign cannot occur in an account name. */
