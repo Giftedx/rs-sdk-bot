@@ -5,18 +5,24 @@ import { existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 const CASE = 'extra:runecraft-nature-altar';
-/** Server ticks to print, from the third craft on. */
-const SHOW_TICKS = 32;
+/** The fastest craft cycle, and the number of slower ones to print. */
+const BEST_GAP = 7, SHOW_SLOW = 8;
 
-/** Clicks and interactions of the crafting account and of the helpers that trade with it, one row a tick. */
-export function craftRows(text: string, ticks = SHOW_TICKS): string[] {
+/** The server's lines of each craft cycle that took longer than the fastest one: the crafting account and its helper. */
+export function slowCrafts(text: string, show = SHOW_SLOW): string[] {
     const lines = [...text.matchAll(/^t=(\d+) (\S+) (in|act) (.*)$/gm)].map(m => ({ t: +m[1]!, who: m[2]!, kind: m[3]!, rest: m[4]! }));
-    const crafts = lines.filter(x => x.kind === 'act' && /op=APLOC1|op=OPLOC1/.test(x.rest) && /ran=true/.test(x.rest));
-    const account = crafts[0]?.who, from = crafts[2]?.t ?? lines[0]?.t ?? 0;
-    return lines
-        .filter(x => x.t >= from && x.t < from + ticks)
-        .filter(x => x.who === account || !/OpPlayer|NetworkPlayer/.test(x.rest))
-        .map(x => `t=${x.t - from} ${x.who === account ? 'C' : `H${x.who.slice(-2)}`} ${x.kind} ${x.rest.slice(0, 210)}`);
+    const crafts = lines.filter(x => x.kind === 'act' && x.rest.includes('target=Loc') && x.rest.includes('ran=true') && x.rest.includes('delayed=true'));
+    const out: string[] = [];
+    for (let i = 1, shown = 0; i < crafts.length && shown < show; i++) {
+        const from = crafts[i - 1]!, to = crafts[i]!;
+        if (from.who !== to.who || to.t - from.t <= BEST_GAP) continue;
+        shown++;
+        const part = lines.filter(x => x.t > from.t && x.t <= to.t);
+        const traders = new Set(part.filter(x => /^(InvButton|IfButton)/.test(x.rest)).map(x => x.who));
+        out.push(`SLOW craft=${i + 1} gap=${to.t - from.t}`, ...part.filter(x => x.who === to.who || traders.has(x.who))
+            .map(x => `  ${x.t - from.t} ${x.who === to.who ? 'C' : `H${x.who.slice(-2)}`} ${x.kind} ${x.rest.slice(0, 110)}`));
+    }
+    return out;
 }
 
 if (import.meta.main) {
@@ -35,7 +41,7 @@ if (import.meta.main) {
             const log = readFileSync(join(logs, file), 'utf8');
             report.push(`GAPS seed=${seed} ${[...log.matchAll(/^CRAFT .*?gap=(\d+)/gm)].map(m => m[1]).join(' ')}`, ...log.match(/^RESULT .*$/gm) ?? []);
         }
-        for (const file of readdirSync(dir).filter(f => f.endsWith('.actions'))) report.push(...craftRows(readFileSync(join(dir, file), 'utf8')));
+        for (const file of readdirSync(dir).filter(f => f.endsWith('.actions'))) report.push(...slowCrafts(readFileSync(join(dir, file), 'utf8')));
         console.log(report.join('\n'));
     }));
     process.exit(bad ? 1 : 0);

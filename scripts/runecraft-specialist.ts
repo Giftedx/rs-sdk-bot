@@ -751,8 +751,13 @@ async function driveCraftAltar(
 
  // Each helper answers its own trade window in its own tick. A loop that waits for both clients sends the clicks of one
  // of them a tick late.
+ let calling: string | null = null;
  const stops = runners.map(({ session: h }) => h.onTick(() => {
   const trade = toCraftTradeState(h.sdk.getTradeState());
+  if (!trade.isOpen && calling === h.name && ess(h) >= minEssence) {
+   const near = h.sdk.getNearbyPlayers().find(p => p.name.toLowerCase() === spec.name.toLowerCase());
+   if (near) void h.direct({ type: 'interactPlayer', playerIndex: near.index, optionIndex: 4, reason: 'SDK' });
+  }
   if (!trade.isOpen || (trade.partner && trade.partner.toLowerCase() !== spec.name.toLowerCase())) return;
   const state: CraftHelperState = {
    name: h.name, playerIndex: -1, accountPlayerIndex: -1, ready: true, essenceCount: ess(h),
@@ -860,7 +865,9 @@ async function driveCraftAltar(
     + `c=${tr.isOpen ? `${accountState.trade.screen}/${accountState.trade.myAccepted}/${accountState.trade.partnerAccepted}/${accountState.trade.theirOfferEssence}` : '-'} `
     + `h=${h?.trade.isOpen ? `${h.trade.screen}/${h.trade.myAccepted}/${h.trade.myOfferEssence}` : '-'} ready=${helperStates.filter(x => x.ready).length} ms=${Math.round(performance.now()) % 100000} send=${sent}`);
   }
-  const own = packets.filter(p => p.actor === spec.name || p.type === 'interactPlayer');
+  // The next helper asks for the trade on each tick of the delay, so its request is in when the delay ends.
+  calling = next.activeHelper ?? (delayed ? helperStates.find(h => h.ready && !h.trade.isOpen && h.essenceCount >= minEssence && (next.skippedUntil[h.name] ?? -1) <= spec.tick())?.name ?? null : null);
+  const own = packets.filter(p => p.actor === spec.name);
   if (own.length > 0) await dispatchCraftPackets(byActor, own);
 
   await waitTicks(spec, 1);
