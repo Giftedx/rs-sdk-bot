@@ -823,29 +823,6 @@ export async function runSpinBowstrings(
                 throw new Error('level-up dialog did not clear');
             };
             let missed = 0;
-            const madeAtWheel = made;
-            // Flax used on the wheel gives its string at once and then holds the player (spinning.rs2 craft_spinning, p_delay(2)): a string
-            // in 3 ticks. The menu queues each string behind an animation and takes longer. SPIN_MENU=1 keeps the menu.
-            const useOnWheel = hasDirectChannel(s) && env.SPIN_MENU !== '1';
-            while (useOnWheel && flaxCount() > 0 && made < MAX_MAKE && !over()) {
-                const liveWheel = s.sdk.findNearbyLoc(/^spinning wheel$/i) ?? wheel;
-                const flax = s.sdk.getInventory().filter(i => i.id === 1779).at(-1);
-                if (!flax) break;
-                const observed = snapshot(), before = flaxCount();
-                await reserveUserEvents(s, 1);
-                await s.sdk.sendUseItemOnLoc(flax.slot, liveWheel.x, liveWheel.z, liveWheel.id);
-                // The first use can walk to the wheel. A later one that came inside the hold is refused with no message, so it goes out again.
-                await waitUntil(s, () => over() || flaxCount() < before, { timeoutTicks: made === madeAtWheel ? 10 : 1 });
-                const gain = spinConversion(observed, snapshot(), MAX_MAKE - made);
-                if (!gain) {
-                    if (++missed >= 8) throw new Error('flax on the wheel made no string');
-                    continue;
-                }
-                missed = 0;
-                made += gain;
-                await waitTicks(s, 2);
-            }
-            if (useOnWheel) return;
             const fastSpin = hasDirectChannel(s) && canSendCountNow(s.client);
             while (flaxCount() > 0 && made < MAX_MAKE && !over()) {
                 const liveWheel = s.sdk.findNearbyLoc(/^spinning wheel$/i) ?? wheel;
