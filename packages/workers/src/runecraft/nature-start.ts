@@ -11,24 +11,20 @@ export const AIR_RUN: readonly Tile[] = [[2983, 3377], [2998, 3362], [3006, 3348
 /** Walls close the other sides of this tile, so an account that comes from the north stops at [2985, 3294], beside the ruins. */
 export const AIR_KIT_STAND: Tile = [2986, 3294];
 export const AIR_RUINS_TILE: Tile = [2985, 3294];
-/** A shortest path from the glory landing on Karamja, through the members gate, to the point where the two ways to the ruins part. */
-export const KARAMJA_RUN: readonly Tile[] = [
+/**
+ * The path from the glory landing on Karamja to the Nature ruins: 321 tiles, through the members gate. The shortest path
+ * has 311 tiles, but it crosses the tiles of four level 44 jungle spiders, and a fresh account has 10 Hitpoints.
+ * The points lie close together beside the spiders, because the client picks its own path between two points.
+ */
+export const NATURE_RUN: readonly Tile[] = [
     [2902, 3172], [2886, 3168], [2870, 3174], [2855, 3183], [2839, 3194], [2823, 3186], [2807, 3183], [2791, 3179], [2776, 3174], [2765, 3166],
-    [2765, 3150], [2779, 3134], [2787, 3126],
+    [2765, 3150], [2779, 3134], [2779, 3130], [2779, 3126], [2782, 3122], [2783, 3118], [2784, 3114], [2788, 3110], [2789, 3106], [2789, 3102],
+    [2790, 3098], [2793, 3097], [2797, 3095], [2799, 3091], [2800, 3087], [2803, 3083], [2811, 3077], [2825, 3064], [2838, 3051], [2852, 3035],
+    [2866, 3021], [2867, 3020],
 ];
-/** The short way: 111 tiles to the Nature ruins, 311 from the landing. It crosses the tiles of four level 44 jungle spiders. */
-export const SPIDER_WAY: readonly Tile[] = [[2795, 3118], [2807, 3102], [2813, 3086], [2822, 3070], [2833, 3056], [2848, 3041], [2860, 3025], [2867, 3020]];
-/** The way round the spiders, 10 tiles longer. */
-export const CLEAR_WAY: readonly Tile[] = [
-    [2799, 3124], [2804, 3112], [2807, 3100], [2813, 3088], [2818, 3076], [2825, 3064], [2834, 3054], [2846, 3043], [2854, 3031], [2866, 3021], [2867, 3020],
-];
-/** The short way passes the spiders on the diagonal from [2787, 3126] to here. */
-const SPIDER_STEPS = 18;
-/** A spider attacks from 1 tile away and can take a step before the account comes. */
-const SPIDER_REACH = 2;
 
 const INVENTORY = 3214, OPLOCU = 184;
-/** The next click leaves with this many tiles to go, so a late tick does not stop the run. */
+/** The next click leaves with this many tiles to go at most, so a late tick does not stop the run. A short leg is run almost to its end. */
 const CLICK_AHEAD = 8;
 /** Inputs that the server takes from one player in one tick. */
 const INPUTS = 5;
@@ -38,30 +34,15 @@ const gap = (a: Tile, b: Tile) => Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] 
 /** The point of the run to click now, or null while the last click still has tiles to go. */
 export function runClick(at: Tile, points: readonly Tile[], sent: number, moved: boolean): number | null {
     let next = Math.max(0, sent);
-    while (next < points.length - 1 && gap(at, points[next]!) <= CLICK_AHEAD) next++;
+    const ahead = (i: number) => i === 0 ? CLICK_AHEAD : Math.min(CLICK_AHEAD, gap(points[i - 1]!, points[i]!) - 1);
+    while (next < points.length - 1 && gap(at, points[next]!) <= ahead(next)) next++;
     return next !== sent || !moved ? next : null;
-}
-
-/** The short way, or the way round when a spider stands close to the tiles of the short one. */
-export function natureWay(spiders: readonly Tile[]): readonly Tile[] {
-    const fork = KARAMJA_RUN.at(-1)!;
-    for (let i = 0; i <= SPIDER_STEPS; i++) {
-        const tile: Tile = [fork[0] + i, fork[1] - i];
-        if (spiders.some(spider => gap(spider, tile) <= SPIDER_REACH)) return CLEAR_WAY;
-    }
-    return SPIDER_WAY;
 }
 
 /** Runs from the glory landing to within 4 tiles of the end tile at the Nature ruins. */
 export async function runToNatureRuins(s: Session, deadline: number, onTick: (at: Tile) => void): Promise<void> {
-    const trail: Tile[] = [];
-    const near = (end: Tile, tiles: number) => (at: Tile) => { trail.push(at); onTick(at); return gap(at, end) <= tiles; };
-    // The client shows NPCs up to 15 tiles away, so the choice waits for the last tick before the ways part.
-    await runPoints(s, KARAMJA_RUN, deadline, near(KARAMJA_RUN.at(-1)!, 3));
-    const spiders = s.sdk.getNearbyNpcs().filter(n => /^jungle spider$/i.test(n.name)).map((n): Tile => [n.x, n.z]);
-    const way = natureWay(spiders);
-    console.log(`NATURE_WAY ${way === CLEAR_WAY ? 'clear' : 'short'} spiders=${spiders.join(' ')}`);
-    await runPoints(s, way, deadline, near(way.at(-1)!, 4));
+    const end = NATURE_RUN.at(-1)!, trail: Tile[] = [];
+    await runPoints(s, NATURE_RUN, deadline, at => { trail.push(at); onTick(at); return gap(at, end) <= 4; });
     console.log(`NATURE_TRAIL ${trail.map(t => t.join(',')).join(' ')}`);
 }
 
