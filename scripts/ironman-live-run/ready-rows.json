@@ -904,7 +904,7 @@
    ]
   },
   "HaggisLuck": {
-   "practice": "hosted route chain 52823730588 (commit d6d936c9ca, landed as master d6d936c9ca, seeds 7/8/9, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0): 3/3 --account NextSafe --qualify (79/79/79 receipts, packet audit verified, clocks 217393/218645/222072 t, Overall 190968/192260/195227 t, 0 deaths; hits that prayer could stop: seed 7: 191 hits, 632 damage, lowest 27; seed 8: 218 hits, 694 damage, lowest 28; seed 9: 205 hits, 727 damage, lowest 26); ironman-frames.ts 701/701 sessions, 866027 frames matched",
+   "practice": "the order NextSafe with four more quests in the row qp-fenkenstrain. Hosted route chain 52823730588 for the other rows (the proof of NextSafe). For the four quests, from the goods of the account after its last row: hosted bench run 53114876971 (commit 3639f524bb, seeds 7 to 12, IRONMAN_ELIGIBLE=1) of extra:last-four-quests and extra:last-four-quests-live, 12/12 pass, 0 deaths, 19709 to 23215 t, lowest 34 hitpoints",
    "cuts": [
     "camp-99",
     "bone-yard",
