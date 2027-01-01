@@ -76,8 +76,8 @@ type Camp = Point & { ids: readonly number[]; first?: readonly number[]; spare?:
 type MasterKey = 'turael' | 'vannaka' | 'chaeldar';
 const camp = (x: number, z: number, ids: number[], level = 0): Camp => ({ x, z, ids, level });
 const TURAEL = { x: 2931, z: 3536, level: 0 };
-/** The bank on the way to the glider hangar of Ape Atoll. */
-const GRAND_TREE_BANK = { x: 2448, z: 3482, level: 1 };
+/** The ground between the spirit tree and the Grand Tree. The quest script takes an upper floor for the floor of the tree. */
+const STRONGHOLD_GROUND = { x: 2461, z: 3443, level: 0 };
 // Vannaka spawns at 3147,9914 (m49_154.jm2); stand at 3145,9914 inside survivability.ts inKnownEdgeDungeon (x<=3145).
 const VANNAKA = { x: 3145, z: 9914, level: 0 };
 // Chaeldar stands in Zanaris (m38_69.jm2), west of the diamond toll door. She needs combat 70 and gives 55 to 85 kills.
@@ -3002,9 +3002,10 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
             if (!inAtollVillage(s.sdk.getState()?.player)) {
                 if (!crowd.atoll) throw Error('no way to Ape Atoll');
                 await leaveCamp(s, walk, stop, false, true);
-                await walk(GRAND_TREE_BANK, 3);
+                await walk(STRONGHOLD_GROUND, 4);
                 const lack = [GREEGREE, MSPEAK_AMULET].filter(id => !countById(s.sdk.getInventory(), id) && !s.sdk.getEquipment().some(i => i.id === id));
                 if (lack.length && !await withdrawFromNearestBank(s, walk, stop, lack.map(id => ({ id, amount: 1 })), 'Slayer Ape Atoll')) throw Error('no greegree for Ape Atoll');
+                if (!near(s, STRONGHOLD_GROUND, 20)) await walk(STRONGHOLD_GROUND, 4);
                 if (stop()) return;
                 await crowd.atoll(s);
             }
