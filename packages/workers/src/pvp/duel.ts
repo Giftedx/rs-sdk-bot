@@ -269,11 +269,11 @@ async function refit(s: Session, last: DuelPlan | null, choose: (held: ReadonlyM
 }
 
 /** Challenges the rival and accepts both screens. Returns null when the server took the duel, else the reason to stop. */
-async function agree(s: Session, cfg: DuelConfig): Promise<string | null> {
+export async function agree(s: Session, cfg: DuelConfig): Promise<string | null> {
     const start = s.tick(), want = nameKey(cfg.rival);
     // The wait for a rival is no stall.
     declarePlannedWait(s, 'duel rival', Math.min(cfg.waitTicks, PLANNED_WAIT_MAX_TICKS));
-    let challengeAt = start, acceptAt = start, shown = -1, badSince = -1;
+    let challengeAt = start, acceptAt = start, walkAt = start, shown = -1, badSince = -1;
     for (;;) {
         if (!await nextTick(s)) return 'session ended';
         const now = s.tick(), state = s.sdk.getState(), modal = modalOf(s);
@@ -300,6 +300,10 @@ async function agree(s: Session, cfg: DuelConfig): Promise<string | null> {
         if (modal !== -1) { void s.sdk.sendCloseModal(); continue; }
         const rival = state.nearbyPlayers.find(p => nameKey(p.name) === want);
         if (rival && now >= challengeAt) { void s.sdk.sendInteractPlayer(rival.index, CHALLENGE_OP); challengeAt = now + 6; }
+        // The altar is 17 tiles from the chest: an account that waits there never sees a rival at the chest.
+        if (!rival && now >= walkAt && Math.max(Math.abs(state.player.worldX - DUEL_POST.x), Math.abs(state.player.worldZ - DUEL_POST.z)) > 3) {
+            void s.sdk.sendWalk(DUEL_POST.x, DUEL_POST.z, true); walkAt = now + 10;
+        }
     }
 }
 
