@@ -176,7 +176,7 @@ export const IRON_FIRE_CASES: BenchCase[] = [
     })),
 ];
 
-export const SPECIALIST_GATHERING_CASES: BenchCase[] = [
+export const FLETCHING_TIMING_CASES: BenchCase[] = [
     ...TIGHT_KINDS.map((kind): BenchCase => ({
         key: `extra:fletching-tight-${kind}`,
         script: 'scripts/measure/fletching-ticks.ts',
@@ -184,10 +184,13 @@ export const SPECIALIST_GATHERING_CASES: BenchCase[] = [
         presetConfig: FRESH_TUTORIAL_START,
         scriptArgs: ['{bot:b}', String(kind)],
         companions: [{ suffix: 'b', preset: 'fresh_lumbridge', presetConfig: helperBesideLumbridge(tightSupplies(kind)) }],
-        pass: out => (String(kind) === 'probe' ? /^RESULT ok/m.test(out) : specialistPass(out)),
+        pass: out => kind === 'probe' ? /^RESULT ok probe$/m.test(out) && /^PROBE T2 pickup:/m.test(out) : specialistPass(out),
         timeoutMs: 600_000,
         output: /\bticks=(\d+)/,
     })),
+];
+
+export const SPECIALIST_GATHERING_CASES: BenchCase[] = [
     {
         key: 'skiller:fletching:specialist',
         script: 'scripts/aio-skiller.ts',
