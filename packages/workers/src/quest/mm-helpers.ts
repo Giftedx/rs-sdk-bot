@@ -357,9 +357,15 @@ export const scimitarWaitTicks = (waits: number): number => (waits < 4 ? 1 : 3) 
 /** The looks at the shelf while the release gate or a failed logout keeps the account online, 50 ticks apart.
  *  They hold one restock. Each is a declared wait, so the stall check does not end them. */
 export const SCIMITAR_ONLINE_LOOKS = 14, SCIMITAR_ONLINE_TICKS = 50;
+/** The price at a full shelf, the lowest one. With fewer coins no restock sells the scimitar. */
+export const SCIMITAR_LOWEST_PRICE = 100_000;
 /** True when a logged-out restock can still sell the scimitar: the shelf is empty, or its price is above the coins. */
-export const waitsForScimitar = (line: { id: number; count: number }, got: number, waits: number, most = SCIMITAR_RESTOCK_WAITS): boolean =>
-    line.id === DRAGON_SCIMITAR && got < line.count && waits < most;
+export const waitsForScimitar = (line: { id: number; count: number }, got: number, waits: number, most = SCIMITAR_RESTOCK_WAITS, coins = SCIMITAR_LOWEST_PRICE): boolean =>
+    line.id === DRAGON_SCIMITAR && got < line.count && waits < most && coins >= SCIMITAR_LOWEST_PRICE;
+/** The coins that Tutab may take on the way to Daga. The order counts on his full shelf: live HaggisIronSl paid 37,594 coins for 192 laws from a
+ *  shelf of 705, and 8,850 were missing for the scimitar. */
+export const coinsBeforeDaga = (coins: number, lines: readonly { id: number; count: number }[]): number =>
+    lines.some(l => l.id === DRAGON_SCIMITAR && l.count > 0) ? Math.max(0, coins - DRAGON_SCIMITAR_COINS) : coins;
 /** The base cost of each rune that Tutab sells (mm_magic_shop: fire, water, air, earth, law). */
 export const TUTAB_RUNES: Readonly<Record<number, number>> = { 554: 4, 555: 4, 556: 4, 557: 4, 563: 40 };
 const TUTAB_SHELF = 1_000;

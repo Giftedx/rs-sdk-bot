@@ -112,7 +112,8 @@ export const IRON_WOOD_CASES: BenchCase[] = [
         output: /\bticks=(\d+)/,
     })),
     ...(['', '-late'] as const).map((kind): BenchCase => ({
-        // The same account for Fletching 99: the oak logs become longbows at the trees.
+        // The same account for Fletching 99: the oak logs become longbows at the trees. scripts/measure/oak-bow-model.ts plays the
+        // plan with no engine, in seconds.
         key: `extra:iron-fletching-solo${kind}`,
         script: 'scripts/iron-woodcutting-solo.ts',
         preset: 'fresh_lumbridge',

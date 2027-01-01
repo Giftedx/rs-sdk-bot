@@ -353,23 +353,6 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { position: { x: 3222, z: 3218, level: 0 }, inventory: [{ id: 1351, count: 1 }] },
       pass: s => ok(s) && /FLETCH_RESULT mode=shafts fletching=(?:1\d|[2-9]\d) /.test(s) && / died=false /.test(s),
     }),
-    // The parts of a new Iron Man account that plays for Fletching 99 with willow longbows at Seers Village, from the steel axe and
-    // the knife of iron-woodcutting-solo.ts UNTIL=axe: oak longbows to Fletching 40, a bow string for each bow, the willow longbows.
-    skiller('woodcutting', 'fresh45', 'wc_fresh', ['TARGET=1', 'WC_SITE=seers', 'WC_TREE=oak', 'WC_BURY=0', 'WC_FLETCH=longbow', 'FLETCH_TARGET=40', 'CAP=4000'], {
-      key: 'extra:iron-bows-oak', timeoutMs: 600_000, output: /^RESULT ok .*? ticks=(\d+)/m,
-      presetConfig: { position: { x: 2727, z: 3492, level: 0 }, skills: { Woodcutting: 32, Fletching: 17 }, inventory: [{ id: 1353, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }] },
-      pass: s => ok(s) && / died=false /.test(s),
-    }),
-    skiller('crafting', 'bowstrings', 'wc_fresh', ['15000', 'PICK_FLAX=1', 'PRODUCT_TARGET=476', 'RAW_RESERVE=0', 'DEPOSIT_CLUTTER=1'], {
-      key: 'extra:iron-bows-strings', timeoutMs: 900_000, output: /^RESULT ok .*?ticks=(\d+)/m,
-      presetConfig: { position: { x: 2727, z: 3492, level: 0 }, skills: { Crafting: 10 }, inventory: [{ id: 1353, count: 1 }, { id: 946, count: 1 }] },
-      pass: s => ok(s),
-    }),
-    skiller('woodcutting', 'fresh45', 'wc_fresh', ['TARGET=1', 'WC_SITE=seers-willow', 'WC_TREE=willow', 'WC_BURY=0', 'WC_FLETCH=longbow', 'WC_FLETCH_BANK=1', 'FLETCH_USE_BANK_STRINGS=1', 'FLETCH_TARGET=99', 'CAP=12000'], {
-      key: 'extra:iron-bows-willow', timeoutMs: 900_000, output: /^RESULT ok .*? ticks=(\d+)/m,
-      presetConfig: { position: { x: 2727, z: 3492, level: 0 }, skills: { Woodcutting: 45, Fletching: 40 }, inventory: [{ id: 1353, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }], bank: [{ id: 1777, count: 476 }] },
-      pass: s => ok(s) && / died=false /.test(s),
-    }),
     // The ironman row fletch-40-unlock: Fletching 12 -> 40 for fletch-willow's gate, from HaggisIron's own kit (mithril
     // axe, knife, 105 feathers). Normal logs into 15 shafts, and the held feathers make headless arrows until they run
     // out. The trees east of Lumbridge castle: a normal tree falls after one log, and Draynor's few trees cost about 43

@@ -104,6 +104,10 @@ test('all ready specialists construct valid --specialist segments matching board
         'HaggisGems',
         'HaggisSlays',
         'HaggisSwipe',
+        'HaggisPinch',
+        'HaggisFilch',
+        'HaggisNick',
+        'HaggisHeist',
         'HaggisMaxxed',
         'HaggisPrayer',
         'HaggisBones',
@@ -155,6 +159,10 @@ test('all ready specialists construct valid --specialist segments matching board
         HaggisGems: CRAFTING_EDGE_SUPPLY_BILL.map(b => ({ id: b.itemId, count: b.count })),
         HaggisThief: Object.entries(KNOCKOUT_THIEF_KIT).map(([id, count]) => ({ id: Number(id), count })),
         HaggisSwipe: Object.entries(KNOCKOUT_THIEF_KIT).map(([id, count]) => ({ id: Number(id), count })),
+        HaggisPinch: Object.entries(KNOCKOUT_THIEF_KIT).map(([id, count]) => ({ id: Number(id), count })),
+        HaggisFilch: Object.entries(KNOCKOUT_THIEF_KIT).map(([id, count]) => ({ id: Number(id), count })),
+        HaggisNick: Object.entries(KNOCKOUT_THIEF_KIT).map(([id, count]) => ({ id: Number(id), count })),
+        HaggisHeist: Object.entries(KNOCKOUT_THIEF_KIT).map(([id, count]) => ({ id: Number(id), count })),
         HaggisPrayer: PRAYER_EDGEVILLE_KIT.give.map(k => ({ id: k.id, count: k.count })),
         HaggisBones: PRAYER_EDGEVILLE_KIT.give.map(k => ({ id: k.id, count: k.count })),
         HaggisBury: PRAYER_EDGEVILLE_KIT.give.map(k => ({ id: k.id, count: k.count })),
@@ -205,6 +213,10 @@ test('all ready specialists construct valid --specialist segments matching board
         HaggisGems: 122,
         HaggisThief: 1460,
         HaggisSwipe: 1460,
+        HaggisPinch: 1460,
+        HaggisFilch: 1460,
+        HaggisNick: 1460,
+        HaggisHeist: 1460,
         HaggisPrayer: 1148,
         HaggisBones: 1148,
         HaggisBury: 1148,
@@ -255,7 +267,7 @@ test('all ready specialists construct valid --specialist segments matching board
                 expect(sup).toEqual({ script: 'scripts/agility-camp-route.ts', args: [], openedBy: 'worker', save: sup.save });
             } else if (['BigBoner', 'HaggisPrayer', 'HaggisBones', 'HaggisBury'].includes(account)) {
                 expect(sup).toEqual({ script: 'scripts/prayer-specialist.ts', args: [], openedBy: 'worker', save: sup.save });
-            } else if (['HaggisThief', 'HaggisSwipe'].includes(account)) {
+            } else if (['HaggisThief', 'HaggisSwipe', 'HaggisPinch', 'HaggisFilch', 'HaggisNick', 'HaggisHeist'].includes(account)) {
                 // The worker logs all nine in itself.
                 expect([sup.script, sup.openedBy, sups.length]).toEqual(['scripts/thieving-knockout-specialist.ts', 'worker', 9]);
             } else {

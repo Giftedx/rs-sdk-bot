@@ -248,8 +248,8 @@ describe('oak bow cutting model and interleaved planner', () => {
                     held = undefined;
                 } else if (Object.keys(sent).length && random() < share) { held = sent; input = {}; }
                 const next = ratTick(real, input);
-                const first = next.chop >= 0 && (input.click !== undefined || fresh);
-                const swing = first && !(real.delay < 0 && !input.knife && !input.bow);
+                const first: boolean = next.chop >= 0 && (input.click !== undefined || fresh);
+                const swing: boolean = first && !(real.delay < 0 && !input.knife && !input.bow);
                 fresh = first && !swing;
                 if (next.roll) rolls++;
                 if (next.bow) bows++;

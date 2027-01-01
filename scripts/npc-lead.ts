@@ -8,16 +8,12 @@ export interface Tile { x: number; z: number }
 export type CanStep = (from: Tile, dx: number, dz: number) => boolean;
 const key = (t: Tile) => t.x * 16384 + t.z;
 
-/** The walls of the map, with one more wall on the west side of `shutWest` (an open curtain stands there), and with occupied tiles. */
-export function stepMap(shutWest: Tile | undefined, occupied: readonly Tile[] = []): CanStep {
+/** The walls of the map, and occupied tiles. An open curtain stops nobody (loc_1529 has blockwalk=no). */
+export function stepMap(occupied: readonly Tile[] = []): CanStep {
     const full = new Set(occupied.map(key));
     return (from, dx, dz) => {
         const to = { x: from.x + dx, z: from.z + dz };
         if (full.has(key(to))) return false;
-        if (shutWest && dx !== 0) {
-            const east = dx > 0 ? to : from, west = dx > 0 ? from : to;
-            if (east.x === shutWest.x && (east.z === shutWest.z || west.z === shutWest.z)) return false;
-        }
         return canTravel(0, from.x, from.z, dx, dz, 1, 0, CollisionType.NORMAL);
     };
 }

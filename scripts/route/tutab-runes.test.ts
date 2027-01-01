@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import { scimitarWaitTicks, tutabAffordable, waitsForScimitar } from '../../packages/workers/src/quest/mm-helpers';
-import { lookRefusal, scimitarOrder, tripOrder, tutabOrder } from './tutab-runes';
+import { coinsBeforeDaga, scimitarWaitTicks, tutabAffordable, waitsForScimitar } from '../../packages/workers/src/quest/mm-helpers';
+import { atollResume, lookRefusal, scimitarOrder, tripOrder, tutabOrder } from './tutab-runes';
 
 describe('Tutab rune trip', () => {
     const own = (bank: Record<number, number>) => (id: number) => bank[id] ?? 0;
@@ -32,6 +32,25 @@ describe('Tutab rune trip', () => {
         expect(waitsForScimitar(blade, 0, 6, 6)).toBe(false);
         expect([0, 3, 4, 29].map(scimitarWaitTicks)).toEqual([500, 500, 1_500, 1_500]);
         expect([waitsForScimitar(blade, 1, 0), waitsForScimitar({ id: 4587, count: 0 }, 0, 0), waitsForScimitar({ id: 563, count: 20 }, 0, 0)]).toEqual([false, false, false]);
+    });
+
+    test('the laws leave the coins of the scimitar, and no wait starts without them', () => {
+        const blade = { id: 4587, count: 1 }, laws = { id: 563, count: 192 };
+        // Live HaggisIronSl: 128,744 coins and a shelf of 705. It bought all 192 laws and stood at Daga with 91,150 coins.
+        expect(tutabAffordable(563, 192, 705, 40, 128_744)).toBe(192);
+        const purse = coinsBeforeDaga(128_744, [laws, blade]);
+        expect(purse).toBe(26_744);
+        expect(tutabAffordable(563, 192, 705, 40, purse)).toBe(143);
+        expect([coinsBeforeDaga(128_744, [laws]), coinsBeforeDaga(90_000, [laws, blade])]).toEqual([128_744, 0]);
+        expect([99_999, 100_000].map(coins => waitsForScimitar(blade, 0, 0, 30, coins))).toEqual([false, true]);
+    });
+
+    test('a new process on the atoll goes home, and buys the scimitar only when the pack can pay for it', () => {
+        const daga = { x: 2759, z: 2775, level: 0 }, pack = (coins: number) => own({ 995: coins, 563: 200 });
+        expect(atollResume(daga, pack(91_150), true)).toEqual([]);
+        expect(atollResume(daga, pack(100_000), true)).toEqual([{ id: 4587, count: 1 }]);
+        expect(atollResume(daga, pack(100_000), false)).toEqual([]);
+        expect(atollResume({ x: 2655, z: 3283, level: 0 }, pack(100_000), true)).toBeNull();
     });
 
     test('a look names what the account lacks', () => {

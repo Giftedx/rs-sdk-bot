@@ -173,7 +173,7 @@ export class MarketWatch {
                 const state = s.sdk.getState() as any, p = state?.player, t = s.tick();
                 if (!p) return;
                 const me = { x: p.worldX, z: p.worldZ };
-                const foes = state.nearbyNpcs.filter((n: any) => /^(guard|knight of ardougne)$/i.test(n.name) && inArea(n));
+                const foes = state.nearbyNpcs.filter((n: any) => /^(guard|knight of ardougne)$/i.test(n.name) && inArea(n) && n.reachable !== false);
                 const mine = foes.find((n: any) => n.index === this.taken.get(s) && (n.healthPercent ?? 100) !== 0);
                 if (mine && t - sent < (mine.inCombat ? 12 : 6)) return;
                 if (!mine && this.taken.has(s)) this.kills++;
@@ -187,5 +187,7 @@ export class MarketWatch {
             }));
         }
     }
+    /** The knight of a guard who is gone is free for the others. */
+    lose(s: Session): void { this.taken.delete(s); }
     stop(): void { for (const off of this.offs.splice(0)) off(); }
 }

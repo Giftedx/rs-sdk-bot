@@ -551,6 +551,35 @@ describe('WorldSnapshot loader & AccountLifecycle', () => {
         expect(accountDiags.mightyrod?.reason).toBe('swarm.json owner hold');
     });
 
+    // Live YewFirst: offline in Pollnivneach between two parts of the Thieving run, it got a recovery walk to Varrock, and the login of the run failed.
+    test('the helpers that a running specialist job names get no recovery and no work', () => {
+        const fleetDir = join(tempRoot, '.practice', 'live', 'fleet-data', 'fleet'), pollnivneach = { x: 3350, z: 2960, level: 0 };
+        const helpers = ['YewFirst', 'PocketPool', 'Shaftsinker', 'Shaftmaker', 'Woodenstaff', 'FreeBot'];
+        writeJson(join(fleetDir, 'owners.json'), { accounts: Object.fromEntries(helpers.map(name => [name, { side: 'local', server: DEFAULT_LIVE_SERVER }])) });
+        for (const name of helpers) {
+            writeJson(join(tempRoot, '.practice', 'live', 'status', `${name.toLowerCase()}.json`), {
+                name, server: DEFAULT_LIVE_SERVER, at: NOW - 60 * 60_000, started: NOW - 61 * 60_000, result: 'RESULT ok done', pos: pollnivneach,
+            });
+        }
+        const row = (account: string, enabled: boolean, env: Record<string, string>) =>
+            ({ account, script: 'scripts/thieving-knockout-specialist.ts', role: 'specialist', enabled, repeat: false, env });
+        writeJson(join(tempRoot, 'swarm.json'), { maxBots: 10, jobs: [
+            row('HaggisSwipe', true, { SUPPLIER: 'YewFirst,PocketPool', TANKS: 'Shaftsinker' }),
+            // Its run is over, and its row is still enabled.
+            row('HaggisStr', true, { SUPPLIER: 'Shaftmaker' }),
+            row('HaggisDef', false, { SUPPLIER: 'Woodenstaff' }),
+        ] });
+        const look = (accounts: string[]) => {
+            writeJson(join(tempRoot, '.practice', 'live', 'swarm-state.json'), { runs: [{ accounts, script: 'x', goal: 'x', started: NOW - 1000 }] });
+            const { snapshot, accounts: why } = inspectWorldSnapshot({ root: tempRoot, now: NOW, side: 'local' });
+            return Object.fromEntries(helpers.map(n => [n, [snapshot.accounts[n.toLowerCase()]?.lifecycle, why[n.toLowerCase()]?.reason]]));
+        };
+        const free = ['needs_location_recovery', 'stranded position or location hold'], held = ['paused_owner', 'helper of a running specialist'];
+        expect(look(['HaggisSwipe'])).toEqual({ YewFirst: held, PocketPool: held, Shaftsinker: held, Shaftmaker: free, Woodenstaff: free, FreeBot: free });
+        // The end of the run frees them.
+        expect(look(['Somebody'])).toEqual(Object.fromEntries(helpers.map(n => [n, free])));
+    });
+
     // Live mmtha0205: MoreHaggis named it --arrav-alt, and Fleet Brain gave it a flax job one second later.
     test('the partners that an enabled Iron Man live-runner job names have a protected clock', () => {
         const fleetDir = join(tempRoot, '.practice', 'live', 'fleet-data', 'fleet');
