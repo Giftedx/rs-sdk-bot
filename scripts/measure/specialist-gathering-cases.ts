@@ -6,6 +6,7 @@ import { COOKING_SPECIALIST_SUPPLIES } from '../cooking-specialist';
 import { buildFiremakingSupplierConfigs } from '../firemaking-specialist';
 import { buildJogreHelperSaves } from '../firemaking-jogre';
 import { FLETCHING_SPECIALIST_SUPPLIES } from '../fletching-specialist';
+import { tightSupplies, TIGHT_KINDS } from './fletching-ticks';
 import { FISHING_SPECIALIST_SUPPLIES } from '../fishing-specialist';
 import { BEAR_POST, FISHING_CASTER_MAGIC, FISHING_CASTER_RUNES, FISHING_CREW_SUPPLIES } from '../../packages/workers/src/logistics/fishing-crew';
 import { MINING_BEAT_SUPPLIES, MINING_SPECIALIST_SUPPLIES, MINING_SPECIALIST_LIVE_SUPPLIES } from '../mining-specialist';
@@ -176,6 +177,17 @@ export const IRON_FIRE_CASES: BenchCase[] = [
 ];
 
 export const SPECIALIST_GATHERING_CASES: BenchCase[] = [
+    ...TIGHT_KINDS.map((kind): BenchCase => ({
+        key: `extra:fletching-tight-${kind}`,
+        script: 'scripts/measure/fletching-ticks.ts',
+        preset: 'fresh_lumbridge',
+        presetConfig: FRESH_TUTORIAL_START,
+        scriptArgs: ['{bot:b}', String(kind)],
+        companions: [{ suffix: 'b', preset: 'fresh_lumbridge', presetConfig: helperBesideLumbridge(tightSupplies(kind)) }],
+        pass: out => (String(kind) === 'probe' ? /^RESULT ok/m.test(out) : specialistPass(out)),
+        timeoutMs: 600_000,
+        output: /\bticks=(\d+)/,
+    })),
     {
         key: 'skiller:fletching:specialist',
         script: 'scripts/aio-skiller.ts',
