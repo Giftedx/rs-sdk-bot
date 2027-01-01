@@ -2,42 +2,15 @@
 import { pickLockAnswer, type PickLockOutcome } from '../../../core/src/game-messages';
 export type { PickLockOutcome };
 
-// Engine single-way combat check (player_combat.rs2 player_in_combat_check): "I'm already under attack!" when an NPC
-// other than the clicked one (or a player) hit the account in the last 8 ticks; "Someone else is fighting that." when
-// another player hit the clicked NPC in the last 8 ticks. Only the second one is about the clicked druid.
-export const COMBAT_WINDOW_TICKS = 8;
-
-export type DruidRefusal = 'under-attack' | 'contested' | 'unreachable';
-
-export function classifyDruidRefusal(text: string | undefined): DruidRefusal | null {
-    const t = text ?? '';
-    if (/already under attack/i.test(t)) return 'under-attack';
-    if (/someone else is fighting/i.test(t)) return 'contested';
-    if (/can't reach|cannot reach/i.test(t)) return 'unreachable';
-    return null;
-}
-
-export type DruidRefusalStep =
-    // Skip the clicked druid for this many ticks.
-    | { kind: 'block'; ticks: number }
-    // Fight the NPC that hit the account; the clicked druid stays free.
-    | { kind: 'fight-attacker'; npcIndex: number }
-    // Wait out the combat window of the account, then click the same druid again.
-    | { kind: 'wait'; ticks: number };
-
-/**
- * The next step after a refused attack. `stateTick` and `lastDamageTick` both come from the SDK state
- * (`state.tick`, `player.combat.lastDamageTick`), so the rest of the 8-tick window is their difference.
- */
-export function druidRefusalStep(
-    refusal: DruidRefusal,
-    o: { attackerIndex?: number; stateTick: number; lastDamageTick: number },
-): DruidRefusalStep {
-    if (refusal !== 'under-attack') return { kind: 'block', ticks: COMBAT_WINDOW_TICKS };
-    if (o.attackerIndex !== undefined && o.attackerIndex >= 0) return { kind: 'fight-attacker', npcIndex: o.attackerIndex };
-    const left = o.lastDamageTick >= 0 ? o.lastDamageTick + COMBAT_WINDOW_TICKS - o.stateTick : 1;
-    return { kind: 'wait', ticks: Math.max(1, Math.min(COMBAT_WINDOW_TICKS, left)) };
-}
+// The refusal steps are shared: packages/core/src/attack-refusal.ts.
+export {
+    COMBAT_WINDOW_TICKS,
+    attackRefusalStep as druidRefusalStep,
+    classifyAttackRefusal as classifyDruidRefusal,
+    attackMessageCursor as messageCursor,
+    type AttackRefusal as DruidRefusal,
+    type AttackRefusalStep as DruidRefusalStep,
+} from '../../../core/src/attack-refusal';
 
 /**
  * True when a new target input of `kind` in tick `now` would share the tick with another target input. The server keeps
@@ -67,13 +40,6 @@ export const ARDY_PICK_LOCK_TICKS = 80;
  */
 export function pickLockOutcome(messages: readonly { text?: string; observationId?: number; tick?: number }[], after: number): PickLockOutcome {
     return pickLockAnswer(messages.filter(m => (m.observationId ?? m.tick ?? -Infinity) > after));
-}
-
-/** The message cursor of `messages`: the newest observationId (else tick), or -Infinity with none. */
-export function messageCursor(messages: readonly { observationId?: number; tick?: number }[]): number {
-    let c = -Infinity;
-    for (const m of messages) c = Math.max(c, m.observationId ?? m.tick ?? -Infinity);
-    return c;
 }
 
 // Red spiders' eggs lie 3 to 14 tiles north of the Edgeville druid room bounds (herblore-druids.ts

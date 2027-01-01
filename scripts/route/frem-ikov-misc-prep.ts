@@ -9,7 +9,8 @@ import { depositPack } from '../../packages/core/src/deposit';
 import type { Session } from '../../packages/core/src/inprocess';
 import { ownKillLootGuardOf } from '../../packages/core/src/loot';
 import { componentId } from '../../packages/core/src/logout';
-import { isGameText } from '../../packages/core/src/game-messages';
+import { COMBAT_WINDOW_TICKS, attackMessageCursor, refusalStepSince as huntRefusalStep, type AttackRefusalStep } from '../../packages/core/src/attack-refusal';
+export { huntRefusalStep };
 import { castUntilLanded } from '../../packages/core/src/teleport-cast';
 import { accountServer } from '../../packages/core/src/quest-complete';
 import { questFlags } from '../../packages/core/src/quest-status';
@@ -19,7 +20,6 @@ import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { goTo, sessionWalker, walkPath, withoutSpells } from '../../packages/core/src/walk';
 import { dismissDialogs } from '../../packages/workers/src/bank-artisan/burst';
-import { classifyDruidRefusal, COMBAT_WINDOW_TICKS, druidRefusalStep, messageCursor, type DruidRefusalStep } from '../../packages/workers/src/bank-artisan/druid-loop-steps';
 import { herbReserveShort, reservedHerbLoot } from '../../packages/workers/src/bank-artisan/herblore-recipes';
 import { fletchLogMenuOption } from '../../packages/workers/src/bank-artisan/fletching';
 import { AL_KHARID_FURNACE, AMULET_MOULD, amuletSpec, BALL_OF_WOOL, buyFromDommik, DOMMIK_SHOP, FAMILY_CREST_EARTH_RESERVE, GOLD_BAR, GOLD_ORE, makeAmuletAtFurnace, mineGoldOre, openShopNpc, planAmulet, SHEARS, smeltGoldOre, spinOneWool, WOOL, type AmuletWalk } from '../../packages/workers/src/bank-artisan/amulet-trip';
@@ -881,24 +881,10 @@ export function firedArrowsKill(o: { hitpoints: number | undefined; rangedXpGain
     return o.hitpoints !== undefined && o.hitpoints > 0 && o.rangedXpGained >= o.hitpoints * RANGED_XP_PER_DAMAGE;
 }
 /**
- * The step after an attack that the game refused, or null when no refusal came after `cursor`. In a single-combat area an NPC that
- * hit the player blocks an attack on another one for 8 ticks, also after its death. The fight then never starts.
- */
-export function huntRefusalStep(o: {
-    messages: readonly { type?: number; text?: string; sender?: string; observationId?: number; tick?: number }[];
-    cursor: number; attackerIndex?: number; stateTick: number; lastDamageTick: number;
-}): DruidRefusalStep | null {
-    for (const m of o.messages) {
-        const refusal = (m.observationId ?? m.tick ?? -1) > o.cursor && isGameText(m as any) ? classifyDruidRefusal(m.text) : null;
-        if (refusal) return druidRefusalStep(refusal, o);
-    }
-    return null;
-}
-/**
  * The ticks that the refused target stays out of the choice. With two targets next to the player, both of which face it, the choice took the
  * refused one again each turn, and the one that hit the player got no answer.
  */
-export const refusedTargetTicks = (step: DruidRefusalStep): number =>
+export const refusedTargetTicks = (step: AttackRefusalStep): number =>
     step.kind === 'block' ? step.ticks : step.kind === 'fight-attacker' ? COMBAT_WINDOW_TICKS : 0;
 /**
  * Whether the hunt still stands after a refused attack. The death of the NPC that fought the player ends the 8 ticks at once
@@ -1248,7 +1234,7 @@ export async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadli
             // Read before the attack: its wait can already hold the first shot.
             const rangedXp = () => s.sdk.getSkill('Ranged')?.experience ?? 0;
             const rangedXpBefore = rangedXp();
-            const refusalCursor = messageCursor(st?.gameMessages ?? []);
+            const refusalCursor = attackMessageCursor(st?.gameMessages ?? []);
             const targetHp = loadoutStyle === 'ranged' ? monster.hp ?? job.npcHitpoints?.(monster.id) : undefined;
             const atk = await attackNpcNonBlocking(s as any, monster, {
                 xp: () => totalCombatXp(s),
