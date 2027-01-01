@@ -1,6 +1,14 @@
 import { expect, test } from 'bun:test';
 import { templeSpace } from '../src/quest/upass-bow';
-import { templeFood, templeSpaceStep } from '../src/quest/upass-temple';
+import { templeDisciple, templeFood, templeSpaceStep } from '../src/quest/upass-temple';
+
+test('a disciple across the broken bridge cannot supply the robes even in bow range', () => {
+    const farBank = { name: 'Iban disciple', x: 2160, z: 4659, distance: 6 };
+    const nearBank = { name: 'Iban disciple', x: 2153, z: 4648, distance: 7 };
+    expect(templeDisciple([farBank])).toBeUndefined();
+    expect(templeDisciple([farBank, { ...nearBank, name: 'Iban' }, nearBank])).toBe(nearBank);
+    expect(templeDisciple([nearBank, { ...nearBank, hp: 0, distance: 3 }])).toBe(nearBank);
+});
 
 // The temple loop of quest-upass.ts on a model pack: a meal every 3 ticks, every other action 1 tick.
 function freeTempleSpace(pack: { id: number }[], worn: number[], meals: readonly number[]) {
