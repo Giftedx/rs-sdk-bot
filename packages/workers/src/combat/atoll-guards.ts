@@ -28,7 +28,7 @@ export const ATOLL_MIN_TASK = 12;
 const ATOLL_STATUE_POINTS = 20;
 /** Top up between kills. Leaving a wounded guard lets it heal while the player prays. */
 export const statueDue = (points: number, level: number, fighting: boolean): boolean =>
-    points <= (fighting ? ATOLL_STATUE_POINTS : Math.min(48, level - 5));
+    points <= (fighting ? ATOLL_STATUE_POINTS : level - 5);
 
 type Pos = { worldX: number; worldZ: number; level: number } | null | undefined;
 export const inAtollVillage = (p: Pos): boolean => !!p && p.worldX >= 2740 && p.worldX <= 2815 && p.worldZ >= 2750 && p.worldZ <= 2815;
@@ -149,7 +149,9 @@ export function guardDodge(s: Session) {
             if (splatAt - 1 > swungAt) swungAt = splatAt - 1;
             if (asked === now - 1 && SWING_ANIMS.has(p.animId ?? -1)) { swungAt = now; stats.strikes++; }
             const ready = Math.max(1, swungAt + speed - now);
-            let to = kiteStrike({ me, foe: at, size, ready, canStep, foeStep, home: ATOLL_STATUE });
+            // Near the statue prefer the fewest steps. Pull back when a dodge takes the fight beyond a short refill trip.
+            const far = Math.max(Math.abs(me.x - ATOLL_STATUE.x), Math.abs(me.z - ATOLL_STATUE.z)) > 8;
+            let to = kiteStrike({ me, foe: at, size, ready, canStep, foeStep, home: far ? ATOLL_STATUE : undefined });
             if (!to && !beside) {
                 const way = kiteWay({ me, foe: at, size, canStep, foeStep, singleStep: true });
                 if (!way) { stats.shut++; return false; }

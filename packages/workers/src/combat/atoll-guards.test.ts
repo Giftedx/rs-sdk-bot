@@ -27,6 +27,8 @@ import { ATOLL_MIN_TASK, ATOLL_STATUE, atollGuardsPay, GREEGREE, inAtollVillage,
 
 test('prefer the statue between kills and never loop at the lowest full Prayer level', () => {
     expect(statueDue(40, 81, false)).toBe(true);
+    expect(statueDue(60, 81, false)).toBe(true);
+    expect(statueDue(78, 81, false)).toBe(false);
     expect(statueDue(40, 81, true)).toBe(false);
     expect(statueDue(20, 81, true)).toBe(true);
     expect(statueDue(43, 43, false)).toBe(false);

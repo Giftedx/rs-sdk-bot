@@ -4118,6 +4118,10 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
             lastPosZ = player.worldZ;
             const self = resolveSelfSlot(state, s.client);
             let active = state.nearbyNpcs.find(n => n.index === victim && n.hp !== 0 && site.ids.includes(n.id));
+            if (guards && now - since >= 150 && (now - since) % 10 === 0) {
+                console.log('ATOLL_FIGHT ' + JSON.stringify({ gap: now - since, victim, hp: active?.hp, ownDamage,
+                    at: [player.worldX, player.worldZ], foe: [active?.tileX, active?.tileZ], animation: player.animId, points: state.prayers?.prayerPoints }));
+            }
             if (victim !== undefined) {
                 const dealtDamage = (state.combatEvents ?? []).some(
                     e => e.type === 'damage_dealt' && e.sourceType === 'player' && e.targetType === 'npc' &&
