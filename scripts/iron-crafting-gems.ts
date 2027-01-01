@@ -32,7 +32,6 @@ import {
     dropItemsById,
     fallbackGroundShears,
     GEM_TRADER,
-    isAtGemTraderReady,
     isSheepComplete,
     LUMBRIDGE_STORE,
     QUEST_WOOL,
@@ -202,7 +201,7 @@ try {
             offRun();
         }
     } else await walkWaypointsSafe(s, [[GEM_TRADER.x, GEM_TRADER.z, 2]], stop);
-    if (!(ready || isAtGemTraderReady(s, 0)) || !held(s, CHISEL)) {
+    if (!held(s, CHISEL) || (s.sdk.getSkill('Crafting')?.baseLevel ?? 1) < SAPPHIRE_LEVEL || !(ready || isSheepComplete(s, 0))) {
         const at = s.sdk.getState()?.player;
         throw Error(`not ready at the gem trader: at=${at?.worldX},${at?.worldZ},${at?.level} xp=${s.sdk.getSkillXp('Crafting')} chisel=${held(s, CHISEL)}`);
     }

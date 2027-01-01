@@ -553,6 +553,9 @@ export async function spinWoolFast(s: Session, stop: Stop, trace?: TraceFn): Pro
 
 /** Walk from Lumbridge Castle L0 to Fred's farmhouse via the SE pen gate and north pen stile (saves 16 run tiles vs road). */
 export async function walkToFredViaStile(s: Session, stop: Stop): Promise<void> {
+    const me = s.sdk.getState()?.player;
+    // In his house already, for example on a second start: completeSheepShearer opens the door between the rooms.
+    if (me && me.level === 0 && me.worldX >= 3184 && me.worldX <= 3192 && me.worldZ >= 3270 && me.worldZ <= 3275) return;
     if (s.sdk.getState()?.player?.level === 1) await climbSouthStairs(s, 0, stop);
     await walkPath(await sessionWalker(s), [
         { x: SHEEP_PEN_GATE_ENTRY.x, z: SHEEP_PEN_GATE_ENTRY.z, tol: 1 },
