@@ -1232,7 +1232,7 @@ one trip if the guard took the brew at stage 2 (it does not, `khazard_barman.rs2
 
 Script `scripts/generated/quest-seaslug.ts`, preset `quest_seaslug` (beside Caroline, 2717,3302; the planner state at
 tick 24,985: Attack 99, Strength 97, Defence 89, Hitpoints 97, Firemaking 99, Fishing 1; swamp paste 1941 and an
-unlit torch 596 from a helper). The row is MEASURED: 449 floor / 455 realistic (the rival's figure is 304 / 495).
+unlit torch 596 from a helper). The row is MEASURED: 256 floor / 257 realistic (the rival's figure is 304 / 495).
 
 Stages (CODE-READ, varp `%seaslugquest` 159, `quest_seaslug.constant`): Caroline (1, `area_ardougne_east/scripts/caroline.rs2`);
 Holgart wants swamp paste (2) and takes it (3); the row boat to the platform (`holgart_ardougne.rs2:93-117, 152-167`);
@@ -1293,23 +1293,29 @@ Telekinetic Grab from the pier did not work because the room wall blocks the lin
 
 Fix (package code, `patches/rs-sdk.md` item 4): `packages/core/src/bridgefix.ts` `fixBridgedLocChanges(client)` keys
 the loc changes of a bridged tile by raw level (L + 1) and makes SceneLite read raw level L + 1 there. The script calls
-it after login, opens the door, and picks up the glass at 2765,3289 (t14). The same fix opens `loc_1530` (2764,3285,1)
+it after login, so the script can open the doors of the platform. The same fix opens `loc_1530` (2764,3285,1)
 upstairs; the shout spot is 2764,3286,1, south of the wall (Kennith is 2 tiles north, `quest_seaslug.rs2:119-122`),
 not the north side (t14: "no route" to loc 2519). Kent sets stage 6 and closes the talk before the slug part
 (`kent.rs2:14-17`), so the script accepts "get my boy" (t16).
 
 ### Proof (MEASURED practice)
 
-`prove-log.ts scripts/generated/quest-seaslug.ts quest_seaslug 3`: PROOF 3/3.
+`bun run bench '^quester:quest:seaslug$' --seed 7`, and seeds 8 and 9: 256, 256 and 257 ticks.
 
 ```
-RESULT ok qp=1 questMsg=true xp=fishing=179375 at=2715,3301,0 ticks=452 hpMin=97 eats=0 ...
-RESULT ok qp=1 questMsg=true xp=fishing=179375 at=2719,3302,0 ticks=449 hpMin=97 eats=0 ...
-RESULT ok qp=1 questMsg=true xp=fishing=179375 at=2717,3301,0 ticks=455 hpMin=97 eats=0 ...
+RESULT ok qp=1 questMsg=true xp=fishing=179375 at=2716,3300,0 ticks=256 hpMin=97 eats=0 ...
+RESULT ok qp=1 questMsg=true xp=fishing=179375 at=2715,3302,0 ticks=256 hpMin=97 eats=0 ...
+RESULT ok qp=1 questMsg=true xp=fishing=179375 at=2716,3302,0 ticks=257 hpMin=97 eats=0 ...
 ```
 
-Milestones (run t17): 1 28, 2 51, 3 71, sticks 124, 4 172, 5 221, 6 265, 7 277, 8 338, 9 345, 10 367, 11 381,
-complete 451. The rival's 304 was a browser run; our 449-455 has 142 walk ticks and 155 dialog ticks.
+Milestones (seed 7): 1 5, 2 9, 3 15, sticks 51, 4 75, 5 119, 6 128, 7 136, 8 181, 9 191, 10 198, 11 211, complete 256.
+
+Three choices set the pace:
+
+- The glass comes first. The script takes the one on the table at 2765,3278, through the door 2765,3277 beside the way
+  from the boat to the ladder. The sticks lie beside the ladder, so the account does not cross the platform two times.
+- The talk with Holgart ends the slug part of Kent (`kent.rs2:19-29`). That part changes no stage.
+- Holgart's first talk has a dialogue plan, so the script sends several pages in one tick.
 
 ## 1o. Scorpion Catcher (the `scorpion` row): MEASURED 910 / 942 with the dusty key; Barcrawl MEASURED
 

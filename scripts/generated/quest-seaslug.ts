@@ -1,4 +1,4 @@
-// MEASURED: 3/3 on practice in 449-455 ticks, see research/quest-plan.md section 1n.
+// MEASURED: 3/3 on practice in 256-257 ticks, see research/quest-plan.md section 1n.
 // Sea Slug from preset quest_seaslug (beside Caroline), at the planner's state for the rival-seaslug row (tick
 // 24,985; Firemaking 99, Fishing 1). Reward: 71,750 Fishing (x25: 179,375), 1 QP (caroline.rs2:33-48).
 // Varp %seaslugquest (159, quest_seaslug.constant): 1 Caroline; 2 Holgart wants swamp paste; 3 the paste (helper item
@@ -26,9 +26,10 @@ const WALL = { x: 2764, z: 3287 };                         // kennithwall (2519)
 const PANEL = { x: 2765, z: 3288 };                        // loosepanel (2518)
 const CRANE = { x: 2768, z: 3286 };                        // fishingcrane (2520), 4x4; used from z >= 3289
 const STICKS = { x: 2784, z: 3289 };                       // damp sticks (1467) spawn
-const GLASS_DOOR = { x: 2765, z: 3287 };                  // loc_1533 east wall; broken glass (1469) at 2765,3289
+const GLASS_DOOR = { x: 2765, z: 3277 };                  // loc_1533 east wall; broken glass (1469) on the table at 2765,3278
 const ITEM = { paste: 1941, torch: 596, lit: 594, damp: 1467, glass: 1469, dry: 1468, food: 379 };
 const CAROLINE1_PLAN = ['R', 'R', 'R', 'R', 'R', 'R', 'R', 'R', 2461, 'R', 'R', 'R', 'R'] as const;
+const HOLGART1_PLAN = ['R', 'R', 'R', 'R', 'R', 'R', 'R', 'R', 'R', 'R'] as const;
 const HOLGART2_PLAN = ['R', 'R', 'R', 'R', 'R', 'R', 2462, 'R'] as const;
 const SHOUT1_PLAN = ['R', 'R', 'R', 'R', 'R', 'R'] as const;
 const SHOUT2_PLAN = ['R', 'R', 'R', 'R', 'R', 'R', 'R'] as const;
@@ -170,16 +171,14 @@ try {
     const onPlatform = () => q.near(PLATFORM.x, PLATFORM.z, 6);
     const getDrySticks = async (): Promise<void> => {
         if (q.has(ITEM.dry)) return;
-        // The damp sticks and the broken glass on the platform; dried at once (no stage check, quest_seaslug.rs2:29-40).
-        await q.walk('to sticks', [{ x: STICKS.x, z: STICKS.z, tol: 1 }]);
-        await pickUp('damp sticks', ITEM.damp);
-        // Broken glass at 2765,3289, in the room under Kennith's room. The room door (loc_1533, 2765,3287) is on a
-        // bridged tile; fixBridgedLocChanges (packages/core/src/bridgefix.ts) makes the lite client route through it
-        // once it is open. Without it the lite collision keeps the closed door and the pickup is "I can't reach that!".
+        // Glass first: its table stands beside the way from the boat to the ladder, and the sticks lie beside the ladder.
+        // No stage check (quest_seaslug.rs2:29-40).
         await q.walk('to glass door', [{ x: GLASS_DOOR.x + 1, z: GLASS_DOOR.z, tol: 0 }]);
         const closedDoor = () => q.findLoc(l => l.id === 1533 && l.x === GLASS_DOOR.x && l.z === GLASS_DOOR.z);
         if (closedDoor()) await q.step('open glass door', () => q.opLoc(closedDoor(), 1), () => !closedDoor(), 6, 3);
         await pickUp('broken glass', ITEM.glass);
+        await q.walk('to sticks', [{ x: STICKS.x, z: STICKS.z, tol: 1 }]);
+        await pickUp('damp sticks', ITEM.damp);
         await q.step('dry sticks', () => q.useOnItem(ITEM.glass, ITEM.damp), () => q.has(ITEM.dry), 6, 3);
         q.milestone('sticks');
     };
@@ -197,7 +196,7 @@ try {
         q.milestone(1);
     }
     if (FROM < 2) {
-        await q.talk('holgart 1', /^holgart$/i, [], () => q.sawText(/i'll give you a ride in my boat/i), HOLGART_LAND, 40);
+        await q.talk('holgart 1', /^holgart$/i, [], () => q.sawText(/i'll give you a ride in my boat/i), HOLGART_LAND, 40, false, HOLGART1_PLAN);
         q.milestone(2);
     }
     if (FROM < 3) {
@@ -226,14 +225,10 @@ try {
             await takeSeaSlugBoat(q, 'holgart platform', () => q.near(ISLAND.x, ISLAND.z, 8));
         }
         q.milestone(5);
-        // Kent sets stage 6 after "get my boy", then closes the talk (if_close, p_delay) before the slug part (kent.rs2:14-17).
-        await q.talk('kent', /^kent$/i, [], () => q.sawText(/thanks kent|please go back and get my boy/i), { x: 2793, z: 3321 }, 60, true, KENT_PLAN);
-        // Only "Traveller wait!" is ready before the three p_delay(1) effects.
-        await q.converse([], () => q.msgCount(/Kent reaches behind your neck/i) > 0 || q.sawText(/thanks kent/i), 12, true, ['R']);
-        if (!q.sawText(/thanks kent/i)) {
-            await q.waitUntil(() => q.dialogOpen(), 9);
-            await q.converse([], () => q.sawText(/thanks kent/i) && !q.dialogOpen(), 12, true, ['R', 'R']);
-        }
+        // Kent sets stage 6 after "get my boy", closes the talk and waits p_delay(2) (kent.rs2:16-19). The slug part after
+        // "Traveller wait!" changes no stage, so the talk with Holgart ends it there.
+        await q.talk('kent', /^kent$/i, [], () => q.sawText(/please go back and get my boy/i), { x: 2793, z: 3321 }, 60, true, KENT_PLAN);
+        await q.waitUntil(() => q.sawText(/traveller wait/i), 9);
         q.milestone(6);
         await takeSeaSlugBoat(q, 'holgart island', onPlatform);
     }
