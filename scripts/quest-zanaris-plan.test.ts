@@ -1,6 +1,19 @@
 import { expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
-import { callSpiritAgain, ENTRANA_ALTAR, ENTRANA_VIAL, ENTRANA_VIAL_MAX_PACK, entranaAltarWanted, lostCityRoute, wantsEntranaVial, zombieTarget } from './quest-zanaris-plan';
+import { callSpiritAgain, ENTRANA_ALTAR, ENTRANA_VIAL, ENTRANA_VIAL_MAX_PACK, entranaAltarWanted, lostCityRoute, wantsEntranaVial, zombieEatAt, zombieTarget } from './quest-zanaris-plan';
+import { fleeHit, floorLine } from '../packages/core/src/hp-floor';
+
+
+test('the Slayer axe hunt saves lobster and leaves the spirit safety floor after four zombie hits', () => {
+    const route = lostCityRoute(undefined);
+    expect(zombieEatAt(route.eatAt, undefined)).toBe(45);
+    const line = zombieEatAt(route.eatAt, '32');
+    const zombie = fleeHit({ id: 76, combatLevel: 25 }, false), spirit = fleeHit({ id: 655, combatLevel: 101 }, false);
+    expect([zombie, spirit, line]).toEqual([3, 10, 32]);
+    expect(line - 4 * zombie).toBeGreaterThanOrEqual(floorLine(spirit));
+    expect(route.eatAt - 2 * spirit).toBeGreaterThan(floorLine(spirit));
+    for (const bad of ['31', '46', '', 'x', '32.5']) expect(() => zombieEatAt(route.eatAt, bad)).toThrow('Invalid LOST_CITY_ZOMBIE_EAT_AT');
+});
 
 test('Lost City takes the Entrana vial only for an open Hero\'s Quest with no vial and pack room', () => {
     expect(wantsEntranaVial('not started', 0, 10)).toBe(true);

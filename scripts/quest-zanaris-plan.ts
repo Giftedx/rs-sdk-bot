@@ -33,6 +33,19 @@ export function lostCityRoute(value: string | undefined) {
     throw new Error('Invalid LOST_CITY_ROUTE');
 }
 
+/**
+ * The Hitpoints at which the quest eats while it waits for the axe of the zombies. At the 45 of the route an account with 47
+ * ate its six lobsters for 3 to 6 points each and had none left for the tree spirit (hosted run 52957296642).
+ * LOST_CITY_ZOMBIE_EAT_AT sets a lower level for this wait only. A zombie hits up to 3 each 4 ticks (npc-threat.ts), so 4 of
+ * them and a lost click leave 20. The tree spirit keeps the 45: it hits up to 10, and its safety floor is 20.
+ */
+export function zombieEatAt(route: number, value: string | undefined): number {
+    if (value === undefined) return route;
+    const at = Number(value);
+    if (!Number.isSafeInteger(at) || at < 32 || at > route) throw new Error(`Invalid LOST_CITY_ZOMBIE_EAT_AT: ${value}`);
+    return at;
+}
+
 /** Ticks without a tree spirit and without its death message before the tree is chopped again. */
 export const SPIRIT_GONE_TICKS = 3;
 /**
