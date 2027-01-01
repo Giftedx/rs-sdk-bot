@@ -13,6 +13,9 @@ export interface HolderPlan {
     /** Items of the rehearsed save that are not supply lines, such as the runes of a caster. */
     readonly extras: readonly { readonly id: number; readonly count: number }[];
     readonly skills: Readonly<Record<string, number>>;
+    /** Items that must be in the pack at the launch, because the job of this holder does not take them from the bank. */
+    readonly pack?: readonly { readonly id: number; readonly count: number }[];
+    readonly reload?: readonly { readonly id: number; readonly count: number }[];
     /** Undefined when the worker of the specialist opens this account itself (packages/practice/src/rehearse/types.ts). */
     readonly job?: CompanionJob;
 }
@@ -36,9 +39,14 @@ const skillsOf = (save: Record<string, unknown>): Record<string, number> =>
 
 /** All items that a rehearsed supplier owned at its start, in its pack and its bank. */
 function partOf(supplier: Record<string, unknown>): Map<number, number> {
-    const save = isPlainRecord(supplier.save) ? supplier.save : {}, owned = new Map<number, number>();
-    for (const row of [...normalizeItemRows(save.inventory), ...normalizeItemRows(save.bank)]) owned.set(row.id, (owned.get(row.id) ?? 0) + row.count);
-    return owned;
+    const save = isPlainRecord(supplier.save) ? supplier.save : {};
+    return countsOf(save.inventory, save.bank);
+}
+
+function countsOf(...rows: unknown[]): Map<number, number> {
+    const counts = new Map<number, number>();
+    for (const row of rows.flatMap(normalizeItemRows)) counts.set(row.id, (counts.get(row.id) ?? 0) + row.count);
+    return counts;
 }
 
 /** The items of supplier `index` of `count`, for the staging of one holder (tools/stage-holder.ts). */
@@ -64,6 +72,8 @@ export function workerOpensHolder(root: string, account: string): boolean {
     const suppliers = rehearsedSuppliers(segmentPath(root, account)).filter((s) => !isTank(s));
     return suppliers.length === 1 && suppliers[0]!.openedBy === 'worker';
 }
+/** The Firemaking helpers start with their first load in the pack (scripts/firemaking-jogre.ts serveJogreLoad). */
+const needsPack = (board: string): boolean => board.toLowerCase() === 'firemaking';
 
 /** One plan for each named holder. The first name takes the first rehearsed supplier, the second name the second one. */
 export function holderPlans(o: {
@@ -86,7 +96,7 @@ export function holderPlans(o: {
         const owned = partOf(s);
         // The Maxed runners bring spare essence, and the Firemaking helpers lay most of their load on the ground, where no
         // receipt counts it. A script supplier of another board brings the exact count.
-        const spare = s.openedBy === 'worker' || isMaxed(o.board) || o.board.toLowerCase() === 'firemaking';
+        const spare = s.openedBy === 'worker' || isMaxed(o.board) || needsPack(o.board);
         const lines: SupplyRequirement[] = [];
         for (const [itemId, count] of owned) {
             const take = spare ? Math.min(count, left.get(itemId) ?? 0) : lineOf.has(itemId) ? count : 0;
@@ -97,8 +107,13 @@ export function holderPlans(o: {
         const part = {
             name, lines,
             // The whole count of an item with a spare part: the lines alone would hide a missing spare.
-            extras: [...owned].filter(([id, count]) => lines.find((l) => l.itemId === id)?.count !== count).map(([id, count]) => ({ id, count })),
+            // A line of a holder with a pack can stand on an older bank observation, so its count of now is checked here too.
+            extras: [...owned].filter(([id, count]) => needsPack(o.board) || lines.find((l) => l.itemId === id)?.count !== count).map(([id, count]) => ({ id, count })),
             skills: skillsOf(save),
+            ...(needsPack(o.board) ? {
+                pack: [...countsOf(save.inventory)].map(([id, count]) => ({ id, count })),
+                reload: [...countsOf(save.bank)].map(([id, count]) => ({ id, count })),
+            } : {}),
         };
         if (s.openedBy === 'worker') return part;
         if (typeof s.script !== 'string' || !Array.isArray(s.args)) throw Error(`the rehearsed supplier ${i} of ${o.account} has no script or arguments`);
@@ -127,10 +142,20 @@ export function holderPlans(o: {
 /** Refuses a holder without the levels or the extra items of its rehearsed save. The staging manifest proves the supply lines. */
 export function assertHolders(root: string, account: string, plans: readonly HolderPlan[], now: number): void {
     for (const p of plans) {
-        const stock = loadHolderBankSnapshot(root, account, p.name, now);
+        const stock = loadHolderBankSnapshot(root, account, p.name, now, undefined, p.pack ? [] : undefined);
         for (const x of p.extras) {
             const has = sumItemId(stock.bank, x.id) + sumItemId(stock.inventory, x.id);
             if (has < x.count) throw Error(`holder ${p.name} has ${has} of ${x.count} of item ${x.id}`);
+        }
+        const pack = countsOf(stock.inventory);
+        for (const x of p.pack ?? []) {
+            const has = pack.get(x.id) ?? 0;
+            if (has < x.count) throw Error(`holder ${p.name} has ${has} of ${x.count} of item ${x.id} in its pack: its job does not take them from the bank`);
+        }
+        const bank = countsOf(stock.bank);
+        for (const x of p.reload ?? []) {
+            const has = bank.get(x.id) ?? 0;
+            if (has < x.count) throw Error(`holder ${p.name} has ${has} of ${x.count} of item ${x.id} in the bank for the second load`);
         }
         const file = findHolderStatusFile(root, p.name);
         const status = file ? (JSON.parse(readFileSync(file, 'utf8')) as { skills?: Array<{ name: string; level: number }> }) : {};
