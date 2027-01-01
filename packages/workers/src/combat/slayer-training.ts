@@ -626,11 +626,21 @@ const SLAYER_LAW_KEEP_COINS = CHAELDAR_MIN_COINS + 500, SLAYER_LAW_MIN_SPEND = 1
  *  about 180 ticks for 240 coins. The shield saves about 260 ticks a cockatrice task for 5,000. Case extra:slayer-row-few-coins. */
 export const slayerCoinReserve = (remainingXp: number, magic: number, laws: number): number => magic < 66 || remainingXp < SLAYER_LAW_MIN_XP
     ? 0 : SLAYER_LAW_KEEP_COINS + Math.max(0, Math.ceil(remainingXp / SLAYER_XP_PER_LAW) - laws) * SLAYER_LAW_PRICE;
+/** A high stage spends a law on each 6,700 to 9,000 XP, since it teleports to the altars too. Practice seed 8 had its last law with
+ *  74,000 XP left and 3,402 coins, and walked for 13,000 ticks. */
+const SLAYER_STAGE_LOW_LAWS = 8, SLAYER_STAGE_LAW_MIN_XP = 50_000, SLAYER_STAGE_XP_PER_LAW = 8_000;
+/** The coins that a high stage must own before the store visit for its laws, or 0 when it needs no purse trip. */
+export function lawPurseGoal(remainingXp: number, magic: number, laws: number, coins: number, thieving: number): number {
+    const order = thieving >= 90 ? slayerLawOrder(remainingXp, magic, laws, Infinity, true) : null;
+    if (!order) return 0;
+    const goal = SLAYER_LAW_KEEP_COINS + Math.max(SLAYER_LAW_MIN_SPEND, Math.min(4_000, (order.laws - laws) * SLAYER_LAW_PRICE));
+    return coins < goal ? goal : 0;
+}
 /** The Magic Guild store order when the laws run out, else null. Cases extra:slayer-ironman-few-laws and extra:slayer-ironman-late. */
-export function slayerLawOrder(remainingXp: number, magic: number, laws: number, coins: number): GuildRunesOrder | null {
-    const keepCoins = SLAYER_LAW_KEEP_COINS;
-    if (magic < 66 || laws >= 4 || remainingXp < SLAYER_LAW_MIN_XP || coins < keepCoins + SLAYER_LAW_MIN_SPEND) return null;
-    const want = Math.ceil(remainingXp / SLAYER_XP_PER_LAW);
+export function slayerLawOrder(remainingXp: number, magic: number, laws: number, coins: number, highStage = false): GuildRunesOrder | null {
+    const keepCoins = SLAYER_LAW_KEEP_COINS, low = highStage ? SLAYER_STAGE_LOW_LAWS : 4, minXp = highStage ? SLAYER_STAGE_LAW_MIN_XP : SLAYER_LAW_MIN_XP;
+    if (magic < 66 || laws >= low || remainingXp < minXp || coins < keepCoins + SLAYER_LAW_MIN_SPEND) return null;
+    const want = Math.ceil(remainingXp / (highStage ? SLAYER_STAGE_XP_PER_LAW : SLAYER_XP_PER_LAW));
     // slayerWithdrawals packs one law per 5 airs (Camelot). Falador takes a water, Lumbridge an earth, Trollheim 2 fires.
     const elements = Math.ceil(want / 2);
     return { alch: false, laws: want, held: { 556: want * 5, 555: elements, 557: elements, 554: Math.min(10, elements) }, keepCoins };
@@ -1138,8 +1148,6 @@ const inFremCave = (p: Pos) => inBox(p, 2680, 9980, 2820, 10050);
 const inWaterfallDungeon = (p: Pos) => inBox(p, 2555, 9855, 2610, 9920);
 export const onWaterfallLedge = (p: Pos) => inBox(p, 2510, 3462, 2513, 3464);
 export const onWaterfallIsland = (p: Pos) => inBox(p, 2510, 3465, 2515, 3483);
-/** Zone checked by [aplocu,crossing_rock_waterfall_quest] (quest_waterfall.rs2:229): includes the raft landing (2512,3481). */
-export const inWaterfallRockZone = (p: Pos) => inBox(p, 2510, 3476, 2514, 3481);
 const inGlarialTomb = (p: Pos) => inBox(p, 2520, 9795, 2560, 9850);
 const inAsgarnianIce = (p: Pos) => inBox(p, 2985, 9535, 3075, 9600);
 const inKaramjaVolcano = (p: Pos) => inBox(p, 2815, 9540, 2875, 9615);
@@ -1438,7 +1446,8 @@ async function enterWaterfall(s: Session, walk: Walk, stop: () => boolean) {
             else await waitTicks(s, 5);
         }
         if (onWaterfallIsland(p()) && (p()?.worldZ ?? 0) >= 3473) {
-            if (!inWaterfallRockZone(p())) await walkLocal(s, { x: 2512, z: 3477, level: 0 }, 0, stop, 20);
+            // The rope reaches 10 tiles. The raft lands 13 tiles from the rock, where the server sends no answer.
+            await walkLocal(s, { x: 2512, z: 3477, level: 0 }, 0, stop, 20);
             await useRopeOn(WF_ROCK, () => !!near(s, { x: 2513, z: 3468, level: 0 }, 0), 'rock', () => (p()?.worldZ ?? 3477) < 3477);
         }
         if (onWaterfallIsland(p())) {
@@ -1999,6 +2008,8 @@ async function planCampAltarTrip(s: Session, taskName: SlayerTaskName, site: Cam
         const { entry, dungeonCost } = slayerCampReturnEntry(taskName, site);
         const rawAcct = accountForSdk(s.sdk);
         const spellAcct = withoutJewelry(rawAcct), footAcct = withoutTeleports(rawAcct);
+        // Each search takes up to 600 ms. The game client gets its turn between two of them.
+        const pause = () => new Promise<void>(go => setImmediate(go));
         const began = performance.now(), deadline = began + 2_500;
         const routeOpts = { deadline };
         const options: SlayerAltarOption[] = [];
@@ -2007,12 +2018,14 @@ async function planCampAltarTrip(s: Session, taskName: SlayerTaskName, site: Cam
         if (allowFoot) {
             const nearAltars = [...safeL0].sort((a, b) => cheb(entry, a.stand) - cheb(entry, b.stand)).slice(0, 3);
             for (const altar of nearAltars) {
+                await pause();
                 const out = world.route(entry, altar.stand, footAcct, routeOpts);
                 const back = out.ok ? world.route(altar.stand, entry, footAcct, routeOpts) : null;
                 if (out.ok && back?.ok) options.push({ altar: altar.name, mode: 'foot', cost: 2 * dungeonCost + out.cost + back.cost, laws: 0 });
             }
         }
         for (const pair of TELEPORT_CHURCH_PAIRS) {
+            await pause();
             if (!pair.canCast(inv, magic, flags)) continue;
             const altar = safeL0.find(a => a.name === pair.altar);
             if (!altar) continue;
@@ -3313,12 +3326,12 @@ async function maybeBuyTeleportRunes(s: Session, remainingXp: number, walk: Walk
 }
 
 /** One Magic Guild visit for the laws of the tasks left. A failed visit costs the teleports, not the run. */
-async function maybeBuyLaws(s: Session, remainingXp: number, walk: Walk, stop: () => boolean): Promise<boolean> {
+async function maybeBuyLaws(s: Session, remainingXp: number, walk: Walk, stop: () => boolean, highStage = false): Promise<boolean> {
     const inv = s.sdk.getInventory(), bank = s.bankView?.() ?? [];
     // With no bank read the laws there are unknown.
     if (!bank.length) return false;
     const owned = (id: number) => countById(inv, id) + countById(bank, id);
-    const order = slayerLawOrder(remainingXp, s.sdk.getSkill('Magic')?.level ?? 1, owned(563), owned(995));
+    const order = slayerLawOrder(remainingXp, s.sdk.getSkill('Magic')?.level ?? 1, owned(563), owned(995), highStage);
     if (!order || guildShelfTooFew(s.name, order) !== null) return false;
     try {
         await leaveCamp(s, walk, stop);
@@ -4484,7 +4497,7 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
     const highStage = target >= SLAYER_HIGH_STAGE_TARGET;
     let lawVisits = 0, airPurses = 0;
     let tasks = 0, kills = 0, skips = 0, weaponChecked = false, runesBought = false, kitBanked = false, taskFrom = start, crowded = false, shieldTried = false;
-    let stagePurseTried = false, chaeldarPurseFailed = false, monkRobesTried = false, necklaceFailed = false, mirrorTried = false;
+    let lawPurseTried = false, stagePurseTried = false, chaeldarPurseFailed = false, monkRobesTried = false, necklaceFailed = false, mirrorTried = false;
     // A hunt that ended for food goes on with the same task.
     let resumeTask = false, shelfKey = '';
     while (!done()) {
@@ -4647,7 +4660,12 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
             }
         }
         // Two visits are enough: a store that sold too few laws refills one in 300 ticks.
-        if (!atCamp && lawVisits < 2 && await maybeBuyLaws(s, remainingXp, walk, stop)) {
+        if (!atCamp && highStage && lawVisits < 2 && !lawPurseTried && s.bankView?.()?.length) {
+            const all = [...s.sdk.getInventory(), ...(s.bankView?.() ?? [])];
+            const goal = lawPurseGoal(remainingXp, s.sdk.getSkill('Magic')?.level ?? 1, countById(all, 563), countById(all, 995), s.sdk.getSkill('Thieving')?.baseLevel ?? 1);
+            if (goal > 0) { lawPurseTried = true; await fillPurse(s, walk, stop, true, goal, 'laws'); }
+        }
+        if (!atCamp && lawVisits < 2 && await maybeBuyLaws(s, remainingXp, walk, stop, highStage)) {
             lawVisits++;
             await provision(s, walk, stop, true, maxCasts, poison);
         }

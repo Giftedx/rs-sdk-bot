@@ -9,7 +9,7 @@ import { clearWaits, nextWait, shouldWaitOffline } from '../../core/src/wait-off
 import { isInputDelayed, observeSpecialAttackInputDelay, PUNCTURE_ANIM_ID } from '../../core/src/sustain';
 import { onMorytaniaSurface } from '../src/quest/sweep-travel';
 import { nearestBanks } from '../src/quest/sweep-plan';
-import { slayerBank, slayerFoodTripDue, slayerHpCareful, slayerPulseView, slayerVictimGuard, slayerProtectNeed, slayerMandatoryAltarTrips, slayerSuperhumanTaskPays, slayerBoostPlan, slayerTopUpDue, SLAYER_HIGH_STAGE_TARGET, SLAYER_PURSE_GOAL, SLAYER_STAGE_PURSE_CAP, SLAYER_TURAEL_FINISH_XP, MIRROR_EARLY_MIN_XP, canReachChaeldar, slayerStagePurseGoal, slayerPurseGoal, shouldBuyMirrorShieldEarly, inWaterfallRockZone, SLAYER_LOW_LAWS, chooseSlayerAltarPlan, slayerCampReturnEntry, slayerChaeldarTopUpDue, deferPreMasterAltar, MONK_ROBE_TOP, MONK_ROBE_BOTTOM, MONK_ROBES_MIN_XP, wornPrayerBonus, shouldFetchMonkRobes, fetchMonkRobes, planAheadEnabled, GAMES_NECKLACE_CRAFT_LEVEL, GAMES_NECKLACE_MAGIC_LEVEL, SLAYER_NO_PROTECT_MAX_DAMAGE, slayerTaskExpectedDamage, slayerWeakNoProtect, slayerWeakProtectActive } from '../src/combat/slayer-training';
+import { lawPurseGoal, slayerBank, slayerFoodTripDue, slayerHpCareful, slayerPulseView, slayerVictimGuard, slayerProtectNeed, slayerMandatoryAltarTrips, slayerSuperhumanTaskPays, slayerBoostPlan, slayerTopUpDue, SLAYER_HIGH_STAGE_TARGET, SLAYER_PURSE_GOAL, SLAYER_STAGE_PURSE_CAP, SLAYER_TURAEL_FINISH_XP, MIRROR_EARLY_MIN_XP, canReachChaeldar, slayerStagePurseGoal, slayerPurseGoal, shouldBuyMirrorShieldEarly, SLAYER_LOW_LAWS, chooseSlayerAltarPlan, slayerCampReturnEntry, slayerChaeldarTopUpDue, deferPreMasterAltar, MONK_ROBE_TOP, MONK_ROBE_BOTTOM, MONK_ROBES_MIN_XP, wornPrayerBonus, shouldFetchMonkRobes, fetchMonkRobes, planAheadEnabled, GAMES_NECKLACE_CRAFT_LEVEL, GAMES_NECKLACE_MAGIC_LEVEL, SLAYER_NO_PROTECT_MAX_DAMAGE, slayerTaskExpectedDamage, slayerWeakNoProtect, slayerWeakProtectActive } from '../src/combat/slayer-training';
 
 test('Slayer banks from the monkey camp only through open gates', () => {
     const here = { worldX: 2920, worldZ: 3027, level: 0 };
@@ -2645,11 +2645,16 @@ test('dead waits: leaveEarly exits master dialog when task is known, planAhead d
     expect(planAheadEnabled(2, {})).toBe(false);
     expect(planAheadEnabled(2, { SLAYER_PLAN_AHEAD: '1' })).toBe(true);
 
-    // 3) Raft landing (2512, 3481) is inside inWaterfallRockZone so enterWaterfall skips the redundant walkLocal stop.
-    expect(inWaterfallRockZone({ worldX: 2512, worldZ: 3481, level: 0 })).toBe(true);
-    expect(inWaterfallRockZone({ worldX: 2512, worldZ: 3476, level: 0 })).toBe(true);
-    expect(inWaterfallRockZone({ worldX: 2512, worldZ: 3475, level: 0 })).toBe(false);
 
     // 4) Cows camp is east of Lumbridge (3255, 3274) with all three cow/calf IDs.
     expect(SLAYER_CAMPS.cows).toEqual({ x: 3255, z: 3274, ids: [81, 397, 1766], level: 0 });
+});
+
+test('a high stage gets coins and laws before its last teleport', () => {
+    expect(lawPurseGoal(105_000, 76, 7, 3_462, 99)).toBeGreaterThan(3_462 + 1_300);
+    expect(lawPurseGoal(105_000, 76, 8, 3_462, 99)).toBe(0);
+    expect(lawPurseGoal(40_000, 76, 1, 3_462, 99)).toBe(0);
+    expect(lawPurseGoal(105_000, 76, 7, 9_000, 99)).toBe(0);
+    expect(slayerLawOrder(105_000, 76, 7, 9_000, true)?.laws).toBe(14);
+    expect(slayerLawOrder(105_000, 76, 7, 9_000)).toBeNull();
 });
