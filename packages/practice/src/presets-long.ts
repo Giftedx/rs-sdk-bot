@@ -363,6 +363,7 @@ export const LONG_PRESETS: Record<string, SaveConfig> = {
     quest_zombiequeen_mound: zq({ x: 2921, z: 2997 }, { 116: 1 }),
     // Debug (ZQ_FROM=70): in Ah Za Rhoon below the fissure (%zombiequeen 7), the candle and rope used.
     quest_zombiequeen_azr: zq({ x: 2898, z: 9401 }, { 116: 7 }, [], 14, [1755, 1794, 526, 526, 526]),
+    // extra:zombiequeen-cairn-bites lowers Agility and Hitpoints here to exercise eating between climbs.
     // Debug (ZQ_FROM=73): east of the Cairn Isle rocks, Ah Za Rhoon done (%zombiequeen 8, both scrolls read: bits
     // 5 and 6), Zadimus' remains and the 2 scrolls in the pack.
     quest_zombiequeen_cairn: zq({ x: 2796, z: 2979 }, { 116: 8, 117: 96 }, [610, 607, 608], 14, [1755, 1794, 526, 526, 526]),
