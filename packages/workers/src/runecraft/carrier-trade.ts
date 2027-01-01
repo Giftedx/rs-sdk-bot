@@ -688,6 +688,25 @@ export const EMPTY_CRAFT_CYCLE_MEMORY: CraftCycleMemory = {
     earlyCraftTick: null,
 };
 
+/** Turn of a helper in the server tick, seen from the crafting account. */
+export type CraftOrder = 'before' | 'after';
+
+/** Observed ticks from the start of the craft delay to the send that lands on the tick in which the delay ends. */
+export const CRAFT_ORDER_PROBE_TICKS = 3;
+
+/**
+ * Reads the answer to a "Trade with" that lands on the tick in which the craft delay of the account ends
+ * (`trade.rs2` `[opplayer4,_]`). The delay ends in the turn of the account, so "busy" means an earlier turn.
+ */
+export function craftOrderFromMessages(messages: readonly { text: string }[]): CraftOrder | null {
+    for (let i = messages.length - 1; i >= 0; i--) {
+        const text = messages[i]!.text;
+        if (/is busy at the moment/i.test(text)) return 'before';
+        if (/^sending trade offer/i.test(text)) return 'after';
+    }
+    return null;
+}
+
 export type CraftPacket =
     | { actor: string; type: 'dropItem'; slot: number }
     | { actor: string; type: 'interactPlayer'; playerIndex: number; optionIndex: 4 }

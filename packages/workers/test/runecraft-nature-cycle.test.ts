@@ -5,6 +5,7 @@ import { resolve } from 'node:path';
 import { entryLines } from '../../core/src/word-search';
 import { xpForLevel } from '../../core/src/xp-curve';
 import {
+    craftOrderFromMessages,
     EMPTY_CRAFT_CYCLE_MEMORY,
     NATURE_DEFAULT_HELPERS,
     parseNatureRunecraftFlags,
@@ -280,6 +281,12 @@ test('stepCraftCycle crafts every 8 ticks in account-first order', () => {
     expect(res.craftTicks).toEqual([0, 8, 16, 24, 32]);
     expect(res.droppedTicks).toEqual([5, 13, 21, 29]);
     expect(res.tradeDeclines).toBe(0);
+});
+
+test('craftOrderFromMessages reads the newest answer to the trade request', () => {
+    expect(craftOrderFromMessages([{ text: 'Spec is busy at the moment.' }])).toBe('before');
+    expect(craftOrderFromMessages([{ text: 'Spec is busy at the moment.' }, { text: 'Sending trade offer...' }])).toBe('after');
+    expect(craftOrderFromMessages([{ text: 'Accepted trade.' }])).toBeNull();
 });
 
 test('stepCraftCycle skips a helper without essence', () => {

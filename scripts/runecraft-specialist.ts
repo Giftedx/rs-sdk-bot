@@ -4,6 +4,9 @@ import type { Session } from '../packages/core/src/inprocess';
 import { componentId } from '../packages/core/src/logout';
 import { sessionWalker, walkPath } from '../packages/core/src/walk';
 import {
+ CRAFT_ORDER_PROBE_TICKS,
+ craftOrderFromMessages,
+ type CraftOrder,
  AIR_PACK_SIZE,
  AIR_STARTER_ESSENCE,
  EMPTY_CRAFT_CYCLE_MEMORY,
@@ -62,6 +65,8 @@ import { relogWait } from '../packages/workers/src/quest/prep-utils';
 
 // Walkable exit_coord tiles adjacent to Air (2452), Body (2457), and Nature (2460) Mysterious Ruins.
 export const AIR_RUINS = { x: 2983, z: 3288, level: 0 } as const;
+/** North side of the Air ruins: 106 tiles from the Falador Tele-other landing, 148 by way of the road east of the city. */
+export const AIR_RUINS_NORTH = { x: 2985, z: 3294, level: 0 } as const;
 export const BODY_RUINS = { x: 3050, z: 3442, level: 0 } as const;
 export const NATURE_RUINS = { x: 2865, z: 3022, level: 0 } as const;
 export const EDGEVILLE_BANK = { x: 3094, z: 3491, level: 0 } as const;
@@ -731,6 +736,14 @@ async function driveCraftAltar(
 ): Promise<void> {
  const byActor = new Map<string, Session>([[spec.name, spec], ...runners.map(r => [r.session.name, r.session] as const)]);
  let memory: CraftCycleMemory = EMPTY_CRAFT_CYCLE_MEMORY;
+ const startTick = spec.tick();
+ // Which helpers the server handles before the account: such a helper gives a 7-tick craft, any other an 8-tick craft.
+ const order = new Map<string, CraftOrder>();
+ let probed = new Map<RcRunnerState, number>();
+ let delayedSince: number | null = null;
+ let seenXp = skillXp(spec, 'Runecraft'), seenLevel = skillLevel(spec, 'Runecraft');
+ let crafts = 0, craftTick = spec.tick(), leveled = false;
+ let lastHelper = 'bag';
 
  while (!goalReached() && spec.tick() < deadline) {
   const st = spec.sdk.getState();
@@ -747,7 +760,39 @@ async function driveCraftAltar(
    altar,
   };
 
-  const ordered = [...runners].sort((a, b) => a.lastUsedTick - b.lastUsedTick);
+  const xpNow = skillXp(spec, 'Runecraft');
+  if (xpNow > seenXp) {
+   const level = skillLevel(spec, 'Runecraft');
+   leveled = level > seenLevel;
+   crafts++;
+   console.log(`CRAFT n=${crafts} at=${spec.tick() - startTick} gap=${spec.tick() - craftTick} lvl=${level} helper=${lastHelper} order=${order.get(lastHelper) ?? 'unknown'} leveled=${leveled}`);
+   craftTick = spec.tick();
+   seenXp = xpNow;
+   seenLevel = level;
+  }
+  if (delayed) delayedSince ??= spec.tick();
+  else delayedSince = null;
+  // The probe costs the account nothing: its delay ends in its own turn, so a helper with an earlier turn reads "busy".
+  if (delayed && spec.tick() - delayedSince! === CRAFT_ORDER_PROBE_TICKS && !leveled) {
+   const near = spec.name.toLowerCase();
+   probed = new Map(runners.filter(r => r.ready && !r.claimed && !r.session.sdk.getTradeState().isOpen).map(r => [r, r.session.tick()]));
+   await Promise.all([...probed.keys()].map(r => {
+    const me = r.session.sdk.getNearbyPlayers().find(p => p.name.toLowerCase() === near);
+    return me ? r.session.direct({ type: 'interactPlayer', playerIndex: me.index, optionIndex: 4, reason: 'SDK' }) : undefined;
+   }));
+  } else if (probed.size > 0) {
+   order.clear();
+   for (const [r, sent] of probed) {
+    const seen = craftOrderFromMessages((r.session.sdk.getState()?.gameMessages ?? []).filter(m => m.tick >= sent));
+    if (seen) order.set(r.session.name, seen);
+   }
+   const names = (want: CraftOrder) => [...order].filter(([, o]) => o === want).length;
+   console.log(`ORDER at=${spec.tick() - startTick} before=${names('before')} after=${names('after')} silent=${probed.size - order.size}`);
+   probed = new Map();
+  }
+
+  const rank = (r: RcRunnerState) => ({ before: 0, unknown: 1, after: 2 })[order.get(r.session.name) ?? 'unknown'];
+  const ordered = [...runners].sort((a, b) => rank(a) - rank(b) || a.lastUsedTick - b.lastUsedTick);
   const specNearby = spec.sdk.getNearbyPlayers();
   const helperStates: CraftHelperState[] = ordered.map(r => {
    const hEss = ess(r.session);
@@ -776,6 +821,7 @@ async function driveCraftAltar(
   const prevActive = memory.activeHelper;
   memory = next;
 
+  if (next.activeHelper) lastHelper = next.activeHelper;
   const activeRunner = next.activeHelper ? runners.find(r => r.session.name === next.activeHelper) : undefined;
   if (prevActive && prevActive !== next.activeHelper) {
    const prev = runners.find(r => r.session.name === prevActive);
@@ -1161,18 +1207,14 @@ export async function runRunecraftNature(
   const faladorWalker = await sessionWalker(spec);
   const airWalk = await walkPath(
    faladorWalker,
-   [
-    { x: 2965, z: 3360, tol: 3 },
-    { x: 3007, z: 3322, tol: 3 },
-    { x: 3007, z: 3313, tol: 3 },
-    { x: 2986, z: 3294, tol: 2 },
-    { x: AIR_RUINS.x, z: AIR_RUINS.z, tol: 1 },
-   ],
+   [{ x: AIR_RUINS_NORTH.x, z: AIR_RUINS_NORTH.z, tol: 1 }],
    { maxTicks: Math.max(10, Math.min(80, deadline - spec.tick())) },
   );
-  if (!airWalk.ok && !nearTile(spec, AIR_RUINS.x, AIR_RUINS.z, 2)) {
-   await navigateWorld(spec, AIR_RUINS.x, AIR_RUINS.z, 0, Math.max(10, deadline - spec.tick()));
+  if (!airWalk.ok) console.log(`AIR_WALK ${airWalk.detail}`);
+  if (!airWalk.ok && !nearTile(spec, AIR_RUINS_NORTH.x, AIR_RUINS_NORTH.z, 2)) {
+   await navigateWorld(spec, AIR_RUINS_NORTH.x, AIR_RUINS_NORTH.z, 0, Math.max(10, deadline - spec.tick()));
   }
+  logPhase(spec, start, 'air_ruins');
   await enterAltarWithTalisman(
    spec,
    ITEM_IDS.air_talisman,
