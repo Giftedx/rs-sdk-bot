@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import { isStopFilePresent } from '../stop';
 import { resolve } from 'node:path';
 import { passingAltarPrayOp, PRAYER_ALTARS } from '../../../core/src/altar-catalog';
+import { attackMessageCursor, refusalStepSince, type AttackRefusalStep } from '../../../core/src/attack-refusal';
 import { hasFastBankDirect, withdrawBatchFast } from '../../../core/src/bank-trip';
 import { BOARD_PLANK_IDS, DISEMBARK_PLANK_IDS, disembark, type BoatSession } from '../../../core/src/boat';
 import { accountOf, countItems, finish, getWorld, openBot, sessionDied } from '../../../core/src/bot';
@@ -623,6 +624,22 @@ export function genericCombatNpc<T extends { id: number; distance: number; reach
 export function combatTargetPicker(s: CombatSession, target: string) {
     const retry = new Map<number, number>();
     return {
+        /** The step after the game refused the attack on `index` since `cursor`, or null. A refused target rests here. */
+        refused(index: number, cursor: number): AttackRefusalStep | null {
+            const st = s.sdk.getState();
+            if (!st || attackMessageCursor(st.gameMessages ?? []) <= cursor) return null;
+            const self = resolveSelfSlot(st, s.client);
+            const attacker = genericCombatNpc(target, st.nearbyNpcs.filter(n => n.index !== index && isNpcTargetingMe(st, n, self)), self, st);
+            const step = refusalStepSince({
+                messages: st.gameMessages ?? [],
+                cursor,
+                attackerIndex: attacker?.index,
+                stateTick: st.tick,
+                lastDamageTick: st.player?.combat?.lastDamageTick ?? -1,
+            });
+            if (step?.kind === 'block') retry.set(index, s.tick() + step.ticks);
+            return step;
+        },
         async recover(index: number, site: { x: number; z: number }, failed: Set<string>,
             walk: (x: number, z: number, tol: number) => Promise<boolean>) {
             retry.set(index, s.tick() + 12);
@@ -3110,9 +3127,11 @@ async function engageGenericCombatTarget(
         onlyLoot?: (id: number) => boolean;
         /** strikeOnSight sent the attack already, in the tick callback that showed the target. */
         sent?: boolean;
+        refused: (index: number, cursor: number) => AttackRefusalStep | null;
     },
 ): Promise<{ dead: boolean; leaveFight: boolean; missed?: boolean }> {
     const startXp = combatTotalXp(s);
+    const refusalCursor = attackMessageCursor(s.sdk.getState()?.gameMessages ?? []);
     const a = ctx.sent ? { success: true, engaged: false } : await attackNpcNonBlocking(s, monster, {
         xp: () => combatTotalXp(s),
         stop: () => ctx.over() || ctx.stopCheck() || ctx.lifeDied(),
@@ -3144,6 +3163,24 @@ async function engageGenericCombatTarget(
         if (xpGain && npc && npc.hp === 0) {
             dead = true;
             break;
+        }
+        const refusal = xpGain ? null : ctx.refused(monster.index, refusalCursor);
+        if (refusal) {
+            // The fight of another player keeps the target `inCombat`, so the idle count below never ends this wait.
+            clearPendingPostDelayAction(s);
+            // Recheck the stop and safety limits on each tick if the combat window is still open.
+            const ticks = refusal.kind === 'wait' ? refusal.ticks : 1;
+            for (let i = 0; i < ticks && !ctx.over() && !ctx.stopCheck() && !ctx.lifeDied(); i++) {
+                await waitTicks(s, 1);
+                const danger = ctx.admissionGuard?.tick(s.tick());
+                if (danger) {
+                    const end = ctx.admissionGuard!.left(danger);
+                    if (end) throw Error(end);
+                    return { dead: false, leaveFight: true };
+                }
+                if (s.sdk.getState()?.player?.combat?.inCombat) break;
+            }
+            return { dead: false, leaveFight: false };
         }
         if (
             (ctx.foodWant > 0 && combatOutOfFood(ctx.hp(), ctx.maxHp(), combatFoodFor(s)))
@@ -3697,6 +3734,7 @@ export async function runGenericCombatSession(
                 ignoreLootIds,
                 onlyLoot: opts.onlyLoot,
                 sent,
+                refused: targets.refused,
             });
             if (res.dead) kills++;
             if (res.missed && !travelStop() && !lifeDied()) await targets.recover(monster.index, conf.spot, failedStands, siteWalk);
@@ -4348,6 +4386,7 @@ export async function runMeleeGatherCli(
                 includeGlobalLoot,
                 ignoreLootIds,
                 sent,
+                refused: targets.refused,
             });
             if (res.dead) kills++;
             if (res.missed && !travelStop() && !lifeDied()) await targets.recover(monster.index, conf.spot, failedStands, siteWalk);
