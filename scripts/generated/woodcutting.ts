@@ -126,6 +126,8 @@ const SITES: Record<string, Site> = {
     draynor: { anchor: { x: 3088, z: 3238 }, more: [{ x: 3072, z: 3254 }, { x: 3080, z: 3266 }], box: { x0: 3060, x1: 3110, z0: 3224, z1: 3274 }, bank: { x: 3092, z: 3243 }, avoid: [{ x: 3109, z: 3237, r: 12 }], minCombat: 15 },
     // Seers Village bank (2727,3493) with 5 nearby Oak trees (2732,3491; 2734,3484; 2719,3481; 2720,3478; 2712,3501) and normal trees, zero aggressive NPCs.
     seers: { anchor: { x: 2730, z: 3489 }, box: { x0: 2705, x1: 2742, z0: 3474, z1: 3504 }, bank: { x: 2727, z: 3493 }, avoid: [], minCombat: 0 },
+    // The willows north of the Seers Village bank, for an account below the combat level of the Draynor site.
+    'seers-willow': { anchor: { x: 2708, z: 3509 }, box: { x0: 2698, x1: 2722, z0: 3498, z1: 3520 }, bank: { x: 2727, z: 3493 }, avoid: [], minCombat: 0 },
 };
 const siteName = process.env.WC_SITE ?? 'lumbridge';
 const SITE = SITES[siteName];
