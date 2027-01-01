@@ -3246,6 +3246,8 @@ export function buildQuestSweepCases(): BenchCase[] {
     // Gather tours (packages/core/src/gather/execute.ts ranksByTour) from the bank where the strict route's sweep
     // started: Doric's ores from Al Kharid with a pickaxe in the bank, Fremennik Trials' beer and onion from Catherby
     // and Horror from the Deep's planks, tar, sand, seaweed, soda ash and molten glass from Varrock east.
+    { key: 'extra:sweep-doric-owned-pickaxe', script: 'scripts/aio-quester.ts', preset: 'quest_doric', scriptArgs: ['sweep', 'doric', ...STRICT_SWEEP_CASE_ENV], pass: ok, timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_doric!, position: { x: 3269, z: 3167, level: 0 }, inventory: [], bank: [{ id: 1275, count: 1 }] } },
     { key: 'extra:sweep-doric-mine-alkharid', script: 'scripts/aio-quester.ts', preset: 'quest_doric', scriptArgs: ['sweep', 'doric', ...STRICT_SWEEP_CASE_ENV], pass: ok, timeoutMs: 900_000,
       presetConfig: { ...PRESETS.quest_doric!, position: { x: 3269, z: 3167, level: 0 }, inventory: [], bank: [{ id: 1265, count: 1 }] } },
     { key: 'extra:sweep-viking-gather-catherby', script: 'scripts/aio-quester.ts', preset: 'quest_viking', scriptArgs: ['sweep', 'viking', ...STRICT_SWEEP_CASE_ENV], pass: ok, timeoutMs: 900_000,

@@ -3108,13 +3108,31 @@ export const catalogItem = (id: number) => loadItemsById().get(id);
 // The Mining level each pickaxe needs (skill_mining configs): bronze, iron, steel, mithril, adamant, rune.
 export const PICKAXE_LEVEL: Record<number, number> = { 1265: 1, 1267: 1, 1269: 6, 1273: 21, 1271: 31, 1275: 41 };
 export const AXE_LEVEL: Record<number, number> = { 1351: 1, 1349: 1, 1353: 6, 1361: 11, 1355: 21, 1357: 31, 1359: 41 };
+function bestOwnedTool(owned: readonly Item[], level: number, levels: Record<number, number>, bronze: number): number {
+    let best = bronze;
+    for (const { id, count } of owned) {
+        const required = levels[id];
+        if (count > 0 && required !== undefined && required <= level && (best === bronze || required > levels[best]!)) best = id;
+    }
+    return best;
+}
+
+// Gather recipes add bronze placeholders after preset selection (extra:sweep-doric-owned-pickaxe). Apply only to the recipe tools, before adding
+// exact weapons and supplies. Lost City must drop its bronze axe before the boat to Entrana.
+export function ownedGatherTools(tools: readonly Item[], owned: readonly Item[], mining: number, woodcutting: number, quest: string): Item[] {
+    return tools.map(t => {
+        if (t.id === 1265) return { ...t, id: bestOwnedTool(owned, mining, PICKAXE_LEVEL, t.id) };
+        if (t.id === 1351 && quest !== 'zanaris') return { ...t, id: bestOwnedTool(owned, woodcutting, AXE_LEVEL, t.id) };
+        return t;
+    });
+}
+
 /** The preset's tool gives way to the best owned one that the level uses, and with none owned to the cheapest (`bronze`): a quest buys no dearer variant. */
 function withOwnedTool(base: ReadonlyMap<number, number>, owned: readonly Item[], skillLevel: number, levels: Record<number, number>, bronze: number): Map<number, number> {
     const out = new Map(base);
     const wanted = [...out.keys()].find((id) => levels[id] !== undefined);
     if (wanted === undefined || countItems(owned, wanted) > 0) return out;
-    const usable = owned.map((i) => i.id).filter((id) => (levels[id] ?? Infinity) <= skillLevel);
-    const best = usable.sort((a, b) => levels[b]! - levels[a]!)[0] ?? bronze;
+    const best = bestOwnedTool(owned, skillLevel, levels, bronze);
     out.delete(wanted);
     out.set(best, 1);
     return out;
