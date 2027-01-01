@@ -135,6 +135,12 @@ describe('sheep herder push planner', () => {
         expect(herdStep({ ...v, wandering: false }, field, s => pushPath(s.x, s.z, field, open)).kind).toBe('walk');
     });
 
+    test('a wander after the click leaves the firing side unknown', () => {
+        const bot = { x: 2590, z: 3369 }, sheep = { x: 2590, z: 3368 };
+        const pending: Pending = { bot, from: { x: 2591, z: 3368 }, fireAt: 4, dir: null };
+        expect(firedProd(pending, 4, bot, sheep)).toEqual(pending);
+    });
+
     test('the prod that stops a wander is a push too: no push too many at the turn (recorded herd of sheep 3)', () => {
         // The bot's and the sheep's tiles of a recorded herd, a row a tick from the first tick of the wander. A held tick has
         // `delayed`. No push leads out of 2590,3362 and 2589,3363, so the sheep has to turn at 2590,3363.
