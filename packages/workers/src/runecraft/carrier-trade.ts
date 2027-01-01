@@ -720,6 +720,17 @@ export interface CraftCycleOutput {
     next: CraftCycleMemory;
 }
 
+/** The clicks of a helper in its open trade, from its own view alone: a helper sends them in its own tick. */
+export function craftHelperPackets(h: CraftHelperState, minEssence = 1): CraftPacket[] {
+    if (!h.trade.isOpen) return [];
+    const click = (componentId: number): CraftPacket => ({ actor: h.name, type: 'clickComponent', componentId });
+    if (h.trade.screen === 'confirm') return h.trade.myAccepted ? [] : [click(CYCLE_TRADE_CONFIRM_ACCEPT)];
+    if (h.trade.screen !== 'offer') return [];
+    if (h.trade.myOfferEssence > 0) return [...(h.trade.myAccepted ? [] : [click(CYCLE_TRADE_MAIN_ACCEPT)]), click(CYCLE_TRADE_CONFIRM_ACCEPT)];
+    if (h.essenceSlot === null || h.essenceCount < minEssence) return [{ actor: h.name, type: 'closeModal' }];
+    return [{ actor: h.name, type: 'clickComponentWithOption', componentId: CYCLE_TRADE_OFFER_INV, optionIndex: 4, slot: h.essenceSlot }, click(CYCLE_TRADE_MAIN_ACCEPT)];
+}
+
 /**
  * Pure per-tick craft-cycle controller generalizing tickTransfer to 28-essence packs,
  * same-tick rune drops, empty-helper skipping, and 3-tick trade-open failover.
@@ -755,7 +766,8 @@ export function stepCraftCycle(
             : undefined) ??
         helpers.find(h => h.trade.isOpen && (!h.trade.partner || h.trade.partner.toLowerCase() === account.name.toLowerCase()));
 
-    if (account.trade.isOpen || openHelper) {
+    // With the essence in the backpack the trade is done, also when the helper still shows its window.
+    if (account.trade.isOpen || (openHelper && account.essenceCount === 0)) {
         if (account.trade.isOpen && !openHelper) {
             packets.push({ actor: account.name, type: 'closeModal' });
             return { packets, next: { ...mem, activeHelper: null, requestSentTick: null, earlyCraftTick: null } };
@@ -763,24 +775,11 @@ export function stepCraftCycle(
         const h = openHelper!;
         let nextEarlyCraftTick: number | null = mem.earlyCraftTick;
 
-        if (h.trade.isOpen) {
-            if (h.trade.screen === 'offer') {
-                if (h.trade.myOfferEssence === 0) {
-                    if (h.essenceSlot !== null && h.essenceCount >= minEssence) {
-                        packets.push({ actor: h.name, type: 'clickComponentWithOption', componentId: CYCLE_TRADE_OFFER_INV, optionIndex: 4, slot: h.essenceSlot });
-                        packets.push({ actor: h.name, type: 'clickComponent', componentId: CYCLE_TRADE_MAIN_ACCEPT });
-                    } else {
-                        packets.push({ actor: h.name, type: 'closeModal' });
-                        if (account.trade.isOpen) packets.push({ actor: account.name, type: 'closeModal' });
-                        return { packets, next: { ...mem, activeHelper: null, requestSentTick: null, earlyCraftTick: null } };
-                    }
-                } else {
-                    if (!h.trade.myAccepted) packets.push({ actor: h.name, type: 'clickComponent', componentId: CYCLE_TRADE_MAIN_ACCEPT });
-                    packets.push({ actor: h.name, type: 'clickComponent', componentId: CYCLE_TRADE_CONFIRM_ACCEPT });
-                }
-            } else if (h.trade.screen === 'confirm' && !h.trade.myAccepted) {
-                packets.push({ actor: h.name, type: 'clickComponent', componentId: CYCLE_TRADE_CONFIRM_ACCEPT });
-            }
+        const helperPackets = craftHelperPackets(h, minEssence);
+        packets.push(...helperPackets);
+        if (helperPackets.some(p => p.type === 'closeModal')) {
+            if (account.trade.isOpen) packets.push({ actor: account.name, type: 'closeModal' });
+            return { packets, next: { ...mem, activeHelper: null, requestSentTick: null, earlyCraftTick: null } };
         }
 
         if (account.trade.isOpen) {
@@ -799,8 +798,9 @@ export function stepCraftCycle(
                     if (account.trade.partnerAccepted) {
                         packets.push({ actor: account.name, type: 'interactLoc', x: account.altar.x, z: account.altar.z, locId: account.altar.id, optionIndex: 1 });
                     }
-                } else if (h.trade.isOpen && h.trade.screen === 'confirm' && !h.trade.myAccepted && mem.earlyCraftTick === null) {
-                    // Account's accept and confirm both landed on T+6, so the server processes helper first on T+7.
+                } else if (mem.earlyCraftTick === null) {
+                    // The account's accept and confirm both landed on T+6, so the server handles the helper first on T+7. The client
+                    // of the helper can still show the tick before, so its window does not decide.
                     packets.push({ actor: account.name, type: 'interactLoc', x: account.altar.x, z: account.altar.z, locId: account.altar.id, optionIndex: 1 });
                     nextEarlyCraftTick = tick;
                 }

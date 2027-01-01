@@ -15,7 +15,7 @@ export function craftRows(text: string, ticks = SHOW_TICKS): string[] {
     const account = crafts[0]?.who, from = crafts[2]?.t ?? lines[0]?.t ?? 0;
     return lines
         .filter(x => x.t >= from && x.t < from + ticks)
-        .filter(x => x.who === account || !/op=\w*PLAYER/.test(x.rest))
+        .filter(x => x.who === account || !/OpPlayer|NetworkPlayer/.test(x.rest))
         .map(x => `t=${x.t - from} ${x.who === account ? 'C' : `H${x.who.slice(-2)}`} ${x.kind} ${x.rest.slice(0, 210)}`);
 }
 

@@ -289,6 +289,17 @@ test('craftOrderFromMessages reads the newest answer to the trade request', () =
     expect(craftOrderFromMessages([{ text: 'Accepted trade.' }])).toBeNull();
 });
 
+test('the account clicks the altar while the client of the helper still shows the tick before', () => {
+    const altar = { id: 2486, x: 2399, z: 4840 };
+    const offer = { isOpen: true, screen: 'offer', partner: 'Spec', myAccepted: true, partnerAccepted: false, myOfferEssence: 28, theirOfferEssence: 0 } as const;
+    const helper: CraftHelperState = { name: 'Helper', playerIndex: 2, accountPlayerIndex: 1, ready: true, essenceCount: 0, essenceSlot: null, trade: offer };
+    const account: CraftAccountState = { name: 'Spec', delayed: false, dialogOpen: false, essenceCount: 0, dropRuneSlot: null, altar,
+        trade: { ...offer, screen: 'confirm', partner: 'Helper', myOfferEssence: 0, theirOfferEssence: 28 } };
+    const clicks = (a: CraftAccountState) => stepCraftCycle(7, a, [helper]).packets.filter(p => p.actor === 'Spec').map(p => p.type);
+    expect(clicks(account)).toEqual(['interactLoc']);
+    expect(clicks({ ...account, essenceCount: 28, trade: { ...offer, isOpen: false } })).toEqual(['interactLoc']);
+});
+
 test('stepCraftCycle skips a helper without essence', () => {
     const res = runCraftCycleFake({
         order: 'helper-first',
