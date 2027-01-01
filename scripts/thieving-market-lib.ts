@@ -172,6 +172,7 @@ export class MarketWatch {
             this.offs.push(s.onTick(() => {
                 const state = s.sdk.getState() as any, p = state?.player, t = s.tick();
                 if (!p) return;
+                if (s === this.helpers[0] && t > 40) { if (t % 6 === 0) void s.direct({ type: 'walkTo', x: p.worldX, z: p.worldZ + 0, running: true, reason: 'SDK' }), void s.direct({ type: 'interactNpc', npcIndex: 8000, optionIndex: 2, reason: 'SDK' }); return; }
                 const me = { x: p.worldX, z: p.worldZ };
                 const foes = state.nearbyNpcs.filter((n: any) => /^(guard|knight of ardougne)$/i.test(n.name) && inArea(n) && n.reachable !== false);
                 const mine = foes.find((n: any) => n.index === this.taken.get(s) && (n.healthPercent ?? 100) !== 0);

@@ -276,6 +276,7 @@ if (import.meta.main) {
         if (!await passCurtain(main, thugCrew, 'in')) throw Error('no way into the house of the Menaphites');
         stopRunning();
         phase('thugs');
+        { const s = thugCrew.helpers[1]!; setTimeout(() => void helperEnds({ lost: lostHelper, home: sendHome, over: () => over, log: l => console.log(l) }).onStop(s, 'bench fault'), 300); }
         await pickUntil(thugCrew, 99);
         ok = level() >= 99;
         phase('end');
