@@ -3577,7 +3577,7 @@ const SLAYER_89_QUESTS = new Set(['cookquest', 'runemysteries', 'doricquest', 'p
 const SLAYER_89_OPEN = (JSON.parse(readFileSync(new URL('../../knowledge/quests.json', import.meta.url), 'utf8')) as { varp: string }[])
   .map(q => q.varp).filter(varp => !SLAYER_89_QUESTS.has(varp));
 FAVOUR_CASES.push({
-  key: 'extra:slayer-89-99-row', script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge', scriptArgs: ['99', 'CAP=45000'], timeoutMs: 2_400_000, bankSeen: true,
+  key: 'extra:slayer-89-99-row', script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge', solo: true, scriptArgs: ['99', 'CAP=45000'], timeoutMs: 2_400_000, bankSeen: true,
   pass: (s: string) => /RESULT ok Slayer .*"level":99/.test(s),
   output: /Slayer .*"ticks":(\d+)/,
   presetConfig: { position: { x: 2375, z: 3432, level: 0 },
