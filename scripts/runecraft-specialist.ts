@@ -725,6 +725,22 @@ async function dispatchCraftPackets(byActor: ReadonlyMap<string, Session>, packe
  );
 }
 
+/** Longest wait for the client of a helper to read the server tick that the account has read. */
+const TRADE_VIEW_SYNC_MS = 60;
+
+/**
+ * Two clients read one server tick some milliseconds apart. A helper that still shows the old tick sends its offer one
+ * tick late, so each step of the trade waits until both show the same window.
+ */
+async function syncTradeView(spec: Session, helper: Session): Promise<void> {
+ const view = (s: Session) => {
+  const t = s.sdk.getTradeState();
+  return t.isOpen ? t.screen : 'closed';
+ };
+ const until = performance.now() + TRADE_VIEW_SYNC_MS;
+ while (view(spec) !== view(helper) && performance.now() < until) await new Promise<void>(done => setImmediate(done));
+}
+
 /** Crafts of each altar that print one CYCLE line a tick. */
 const CYCLE_TRACE_CRAFTS = 8;
 
@@ -848,9 +864,8 @@ async function driveCraftAltar(
   }
   if (packets.length > 0) await dispatchCraftPackets(byActor, packets);
 
-  const waits: Promise<void>[] = [waitTicks(spec, 1)];
-  if (activeRunner) waits.push(waitTicks(activeRunner.session, 1));
-  await Promise.all(waits);
+  await waitTicks(spec, 1);
+  if (activeRunner) await syncTradeView(spec, activeRunner.session);
  }
 
  for (const r of runners) {
