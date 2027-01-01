@@ -22,11 +22,17 @@ export const EMERALD_LEVEL = 27, SAPPHIRE_LEVEL = 20, EMERALD_XP = 1687.5, SAPPH
 export const SHELF_MAX = 3;
 /** The server ends Iron Man status over 1,000 gp of shop savings. Any saving here means that other players fill the shelf. */
 export const SAVING_STOP_GP = 200;
+/**
+ * Below this XP almost each beat of 3 emeralds brings a level, and its message keeps the shop shut for a tick. The buyer then fills the pack
+ * first and cuts it in one go, because a cut closes the message itself.
+ */
+export const HOARD_XP = 72_000;
 const COINS = 995, PACKETS = 5, UNCUT_PRICE = 51, IN_VIEW = 12;
 
 export type GemAction =
     | { readonly do: 'buy'; readonly id: number; readonly amount: 1 | 5 }
-    | { readonly do: 'sell'; readonly id: number; readonly amount: 1 | 5 | 10 }
+    /** `nth` is the unit whose slot the click names: an earlier sale of the same tick empties the slots before it. */
+    | { readonly do: 'sell'; readonly id: number; readonly amount: 1 | 5 | 10; readonly nth: number }
     | { readonly do: 'cut'; readonly id: number; readonly nth: number }
     | { readonly do: 'trader' };
 
@@ -61,12 +67,14 @@ export function buyerPlan(v: BuyerView, goal = xpForLevel(99)): GemAction[] {
     const gem = gemFor(v.level), uncut = n(v.held, gem.id), want = gemsLeft(v, goal), last = uncut >= want;
     const cuts = (count: number): GemAction[] => Array.from({ length: Math.max(0, Math.min(count, uncut, want)) }, (_, nth) => ({ do: 'cut', id: gem.id, nth }));
     // One gem stays back: only a cut after the click on the trader keeps the shop shut, and without one the next tick is lost.
+    const hoard = gem.id === UNCUT_EMERALD && v.xp < HOARD_XP;
+    if (!v.open && hoard && !last) return uncut ? cuts(PACKETS) : [{ do: 'trader' }];
     if (!v.open) return last ? cuts(PACKETS) : [...cuts(Math.min(PACKETS - 1, uncut - 1)), { do: 'trader' }];
     if (last) return [{ do: 'trader' }, ...cuts(PACKETS - 1)];
     const ready = n(v.held, EMERALD) + n(v.held, SAPPHIRE);
     if (ready > 0 && v.coming === 0 && (v.free < SHELF_MAX || v.coins < SHELF_MAX * UNCUT_PRICE)) {
         const sells: GemAction[] = [];
-        for (const id of [EMERALD, SAPPHIRE]) for (let left = n(v.held, id); left > 0 && sells.length < 3; left -= 10) sells.push({ do: 'sell', id, amount: left > 5 ? 10 : left > 1 ? 5 : 1 });
+        for (const id of [EMERALD, SAPPHIRE]) for (let nth = 0; nth < n(v.held, id) && sells.length < 3; nth += 10) sells.push({ do: 'sell', id, amount: n(v.held, id) - nth > 5 ? 10 : n(v.held, id) - nth > 1 ? 5 : 1, nth });
         return sells;
     }
     // More than SHELF_MAX units come from another player. Their price counts as a saving, so the buyer waits until the helper took them.
@@ -74,6 +82,7 @@ export function buyerPlan(v: BuyerView, goal = xpForLevel(99)): GemAction[] {
     const buys = shown > SHELF_MAX ? 0 : Math.max(0, Math.min(shown, v.free, Math.floor(v.coins / (gem.id === UNCUT_SAPPHIRE ? UNCUT_PRICE / 2 : UNCUT_PRICE)), want - uncut));
     const buy = Array.from({ length: buys }, (): GemAction => ({ do: 'buy', id: gem.id, amount: 1 }));
     // The gems of this tick's buys are in the pack at the next tick, so with a buy the last gem may go. With nothing to cut the shop stays open.
+    if (hoard) return buy.length || v.coming || (v.free >= SHELF_MAX && v.coins >= SHELF_MAX * UNCUT_PRICE) || !uncut ? buy : [{ do: 'trader' }, ...cuts(PACKETS - 1)];
     const count = Math.min(PACKETS - 1 - buys, buys ? uncut : uncut - 1);
     return count > 0 ? [...buy, { do: 'trader' }, ...cuts(count)] : buy;
 }
@@ -99,7 +108,7 @@ export function helperPlan(v: HelperView): GemAction[] {
         if (over > 0) { out.push({ do: 'buy', id, amount: over >= 5 ? 5 : 1 }); continue; }
         if (!v.buyer) continue;
         const most = Math.min((id === UNCUT_SAPPHIRE ? 1 : SHELF_MAX) - shown - n(v.pending, id), n(v.stock, id));
-        for (let k = 0; k < most; k++) out.push({ do: 'sell', id, amount: 1 });
+        for (let k = 0; k < most; k++) out.push({ do: 'sell', id, amount: 1, nth: 0 });
     }
     return out.slice(0, PACKETS);
 }
@@ -124,7 +133,7 @@ function play(s: Session, actions: readonly GemAction[], noteOf: (id: number) =>
             const slot = st?.shop?.shopItems.find(i => i.id === a.id)?.slot;
             if (slot !== undefined) send(s, { type: 'shopBuy', slot, amount: a.amount });
         } else {
-            const slot = pack.find(i => i.id === noteOf(a.id))?.slot ?? pack.find(i => i.id === a.id)?.slot;
+            const slot = pack.find(i => i.id === noteOf(a.id))?.slot ?? pack.filter(i => i.id === a.id)[a.nth]?.slot;
             if (slot !== undefined) send(s, { type: 'shopSell', slot, amount: a.amount });
         }
     }
