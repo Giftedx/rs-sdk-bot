@@ -102,6 +102,16 @@ export function firstDir(path: readonly Tile[]): Dir | null {
 /** A prod the bot sent: the tick it fires, its direction (null for gate-zone jump), and the sheep's tile at that tick. */
 export interface Pending { fireAt: number; dir: Dir | null; from: Tile; bot: Tile }
 
+/** `pending` as it fires in `tick`. A prod that stops a wander goes out before the side of the bot is known, so it has no
+ * direction. It is a push all the same (diseased_sheep.rs2), and in the tick it fires the two tiles give the direction.
+ * Without it the plan runs one push behind, and the sheep goes one tile past its next turn. */
+export function firedProd(pending: Pending | null, tick: number, bot: Tile, sheep: Tile): Pending | null {
+    // A moving target can change the approach and delay the prod. Predict only from the clicked tile.
+    if (!pending || pending.dir || pending.fireAt !== tick || !same(sheep, pending.from) || inGateZone(sheep.x, sheep.z)) return pending;
+    const dx = sheep.x - bot.x, dz = sheep.z - bot.z;
+    return Math.abs(dx) + Math.abs(dz) === 1 ? { fireAt: tick, dir: [dx, dz], from: sheep, bot } : pending;
+}
+
 export interface HerdView {
     /** The tick of the observed state; the action goes out in tick + 1. */
     tick: number;

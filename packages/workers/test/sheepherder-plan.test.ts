@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { REPO_ROOT } from '../src/quest/types';
-import { herdStep, inGateZone, inPen, ownMove, PlayerWalls, pushCollision, pushPath, tileKey, type CanStep, type HerdAction, type Pending, type Tile } from '../src/quest/sheepherder-plan';
+import { firedProd, herdStep, inGateZone, inPen, ownMove, PlayerWalls, pushCollision, pushPath, tileKey, type CanStep, type HerdAction, type Pending, type Tile } from '../src/quest/sheepherder-plan';
 
 // An open field: only the pen fence blocks (a step into or out of the pen).
 const field: CanStep = (x, z, dx, dz) => inPen(x, z) === inPen(x + dx, z + dz);
@@ -133,6 +133,39 @@ describe('sheep herder push planner', () => {
         const v = { tick: 20, bot: { x: 2605, z: 3375 }, botMovedAt: 18, sheep: { x: 2600, z: 3370 }, pending: null, wandering: true };
         expect(herdStep(v, field, s => pushPath(s.x, s.z, field, open)).kind).toBe('prod');
         expect(herdStep({ ...v, wandering: false }, field, s => pushPath(s.x, s.z, field, open)).kind).toBe('walk');
+    });
+
+    test('a wander after the click leaves the firing side unknown', () => {
+        const bot = { x: 2590, z: 3369 }, sheep = { x: 2590, z: 3368 };
+        const pending: Pending = { bot, from: { x: 2591, z: 3368 }, fireAt: 4, dir: null };
+        expect(firedProd(pending, 4, bot, sheep)).toEqual(pending);
+    });
+
+    test('the prod that stops a wander is a push too: no push too many at the turn (recorded herd of sheep 3)', () => {
+        // The bot's and the sheep's tiles of a recorded herd, a row a tick from the first tick of the wander. A held tick has
+        // `delayed`. No push leads out of 2590,3362 and 2589,3363, so the sheep has to turn at 2590,3363.
+        const rows: [number, number, number, number, boolean][] = [
+            [2592, 3369, 2592, 3368, false], [2592, 3369, 2591, 3368, false], [2591, 3369, 2590, 3368, false], [2590, 3369, 2590, 3368, true], [2590, 3369, 2590, 3368, false],
+            [2590, 3368, 2590, 3367, true], [2590, 3368, 2590, 3367, false], [2590, 3367, 2590, 3366, true], [2590, 3367, 2590, 3366, false], [2590, 3366, 2590, 3365, true],
+            [2590, 3366, 2590, 3365, false], [2590, 3365, 2590, 3364, true], [2590, 3365, 2590, 3364, false],
+        ];
+        const shut = (x: number, z: number) => (x <= 2588 && z <= 3363) || (x === 2589 && z <= 3362) || (x <= 2590 && z <= 3361);
+        const ground: CanStep = (x, z, dx, dz) => field(x, z, dx, dz) && !shut(x, z) && !shut(x + dx, z + dz);
+        const isOpen = (x: number, z: number) => !shut(x, z);
+        let pending: Pending | null = null, lastSeen: Tile | null = null, ownBefore = false, movedAt = -1, lastBot = '';
+        const acts = rows.map(([bx, bz, sx, sz, delayed], tick) => {
+            const bot = { x: bx, z: bz }, sheep = { x: sx, z: sz };
+            if (lastBot !== `${bx},${bz}`) { lastBot = `${bx},${bz}`; movedAt = tick; }
+            pending = firedProd(pending, tick, bot, sheep);
+            const own = ownMove(tick, lastSeen, sheep, pending), wandering = own && ownBefore;
+            ownBefore = own; lastSeen = sheep;
+            const act = herdStep({ tick, bot, botMovedAt: movedAt, sheep, pending, wandering, delayed }, ground, (t, d) => pushPath(t.x, t.z, ground, isOpen, new Set(), d));
+            if (act.kind === 'prod' && act.pending) pending = act.pending;
+            return act;
+        });
+        expect(acts[2]).toMatchObject({ kind: 'prod', why: 'stop wander' });
+        // The prod that fires in the last row brings the sheep to 2590,3363: the bot goes round to its west side.
+        expect(acts.at(-1)).toMatchObject({ kind: 'walk', to: { x: 2589, z: 3363 } });
     });
 
     test('a bot far from the sheep walks to the push tile first', () => {
