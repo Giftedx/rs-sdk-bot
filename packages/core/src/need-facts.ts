@@ -1,4 +1,4 @@
-// The readers of four facts of needs.ts, shared by `bun tools/now.ts` and the dashboard: the last words of the fleet
+// The readers of the facts of needs.ts, shared by `bun tools/now.ts` and the dashboard: the last words of the fleet
 // agent, how long an account does nothing, whether a hold is a pause, and the free space of a drive. The last reader,
 // unsavedLogins, is for `bun tools/now.ts` and `bun scripts/fleet-vault.ts status`. The first three are pure: the caller
 // reads the files.
@@ -74,4 +74,22 @@ export function unsavedLogins(base: string, more: Iterable<string> = []): string
         seen.add(id);
         return first && existsSync(join(base, 'vendor', 'rs-sdk', 'bots', name, 'bot.env'));
     });
+}
+
+export const DEATH_MS = 2 * 60 * 60_000;
+/** The deaths in one log of the swarm. The time of a DEATH line is that of the next line with a clock, else `wroteAt`. */
+export function deathsIn(account: string, log: string, wroteAt: number): { account: string; at: number; text: string }[] {
+    return [...log.matchAll(/^(?:\s*\|)*\s*(DEATH at=.*)$/gm)].map(m => {
+        const clock = /\bat"?[=:](\d{13})\b/.exec(log.slice(m.index + m[0].length));
+        return { account, at: clock ? Number(clock[1]) : wroteAt, text: m[1]!.replace(/ script=.*$/, '') };
+    });
+}
+/** The deaths of the last two hours in the logs of the swarm of this PC, the newest first. */
+export function recentDeaths(base: string, now: number): { account: string; at: number; text: string }[] {
+    const dir = join(base, '.practice', 'swarm-logs');
+    if (!existsSync(dir)) return [];
+    return readdirSync(dir).filter(f => f.endsWith('.log')).flatMap(f => {
+        const wroteAt = statSync(join(dir, f)).mtimeMs;
+        return now - wroteAt > DEATH_MS ? [] : deathsIn(f.slice(0, -4), readFileSync(join(dir, f), 'utf8'), wroteAt);
+    }).filter(d => now - d.at <= DEATH_MS).sort((a, b) => b.at - a.at);
 }
