@@ -41,9 +41,8 @@ export function runClick(at: Tile, points: readonly Tile[], sent: number, moved:
 
 /** Runs from the glory landing to within 4 tiles of the end tile at the Nature ruins. */
 export async function runToNatureRuins(s: Session, deadline: number, onTick: (at: Tile) => void): Promise<void> {
-    const end = NATURE_RUN.at(-1)!, trail: Tile[] = [];
-    await runPoints(s, NATURE_RUN, deadline, at => { trail.push(at); onTick(at); return gap(at, end) <= 4; });
-    console.log(`NATURE_TRAIL ${trail.map(t => t.join(',')).join(' ')}`);
+    const end = NATURE_RUN.at(-1)!;
+    await runPoints(s, NATURE_RUN, deadline, at => { onTick(at); return gap(at, end) <= 4; });
 }
 
 const here = (s: Session): Tile => {
@@ -118,7 +117,6 @@ export async function kitAtRuins(s: Session, helper: Session, itemIds: readonly 
             if (s.tick() >= deadline) throw Error('the kit trade at the Air ruins exceeded its cap');
             const trade = s.sdk.getTradeState(), ruins = s.sdk.getNearbyLocs().find(l => l.id === ruinsId);
             const talisman = s.sdk.getInventory().find(i => i.id === itemIds[0]);
-            console.log(`KIT t=${s.tick()} at=${here(s)} window=${trade.isOpen ? `${trade.screen}/${trade.myAccepted}` : '-'} offered=${offered} talisman=${!!talisman}`);
             if (talisman && ruins) {
                 await s.direct({ type: 'useItemOnLoc', itemSlot: talisman.slot, x: ruins.x, z: ruins.z, locId: ruins.id, reason: 'SDK' });
             } else if (trade.isOpen && trade.screen === 'confirm' && trade.myAccepted && ruins) {
