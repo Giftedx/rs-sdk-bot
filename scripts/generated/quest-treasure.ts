@@ -841,11 +841,12 @@ try {
                 await shut();
                 return q.travel('Shantay bank', { ...SHANTAY_BANK, tol: 3 });
             }
-            // The pockets fill the pack, and the server puts a cross that has no slot on the ground.
-            if (onGround(ITEM.cross) || q.inv().length >= 28) {
-                const spare = CHEST_JUNK.find(id => held(id) > 0) ?? (held(ITEM.lockpick) > 1 ? ITEM.lockpick : undefined);
-                if (q.inv().length >= 28 && spare !== undefined) { await q.s.direct({ type: 'dropItem', slot: q.slot(spare)!, reason: 'SDK' }); await q.waitTicks(1); }
-                if (onGround(ITEM.cross) && q.inv().length < 28) await takeDrop(ITEM.cross, { x: 3169, z: 2968 });
+            // The pockets fill the pack, and the server puts a cross that has no slot on the ground. The pickup guard of an Iron Man
+            // stage refuses that pile. The open chest gives another cross once a slot is free.
+            if (q.inv().length >= 28) {
+                const spare = CHEST_JUNK.find(id => held(id) > 0) ?? (held(ITEM.lockpick) > 1 ? ITEM.lockpick : q.food.find((id: number) => held(id) > 0));
+                if (spare !== undefined) await q.s.direct({ type: 'dropItem', slot: q.slot(spare)!, reason: 'SDK' });
+                await q.waitTicks(1);
                 continue;
             }
             if (state().crossChestOpen || held(ITEM.lockpick)) {
