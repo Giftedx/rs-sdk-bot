@@ -18,6 +18,13 @@ test('a nearby sand pit takes an empty bucket before the glass trip, without rel
     expect(USE_SOURCES[GLASS]!.tiles).not.toContainEqual({ x: 2616, z: 3666, level: 0 });
 });
 
+test('a shop bucket does not replace the free sand errand', () => {
+    const at = { x: 2546, z: 3103, level: 0 };
+    const plan = gatherPlan([{ id: SAND, count: 1 }], at, spawns, id => id === 1925 ? 1 : Infinity);
+    expect(plan.gathers).toEqual([{ id: SAND, count: 1, how: 'spawn' }]);
+    expect(plan.still).toEqual([]);
+});
+
 test('a filled bucket spawn still wins when the nearest empty bucket is farther away', () => {
     const at = { x: 2546, z: 3103, level: 0 };
     for (const buckets of [[], [{ x: 3100, z: 3500, level: 0 }]]) {

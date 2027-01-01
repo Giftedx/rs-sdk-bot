@@ -62,14 +62,13 @@ export function gatherPlan(
         const pick = PICK_SOURCES[m.id] ? open(picks(PICK_SOURCES[m.id]!.loc, at))[0] : undefined;
         let useTiles = USE_SOURCES[m.id] ? nearest(open(USE_SOURCES[m.id]!.tiles), at) : [];
         if (m.id === 1783 && useTiles.length) {
-            // Compare the complete bucket trip with a filled bucket. For a shop we know only the distance,
-            // so allow for walking back to the start before going to the pit.
+            // Keep a free filled bucket on the errand list instead of adding a shop purchase.
+            // Only a known ground pickup gives both legs of the walk to a pit.
             const shop = seller(BUCKET), buckets = open(spawns(BUCKET, at)).filter(t => d(t) < shop);
             const bucket = buckets.length >= m.count || shop === Infinity ? buckets[0] : undefined;
             const limit = Math.min(sold, spot ? d(spot) : Infinity);
-            useTiles = useTiles.filter(pit => (bucket
-                ? d(bucket) + Math.max(Math.abs(bucket.x - pit.x), Math.abs(bucket.z - pit.z))
-                : 2 * shop + d(pit)) < limit);
+            if (limit < Infinity) useTiles = bucket ? useTiles.filter(pit =>
+                d(bucket) + Math.max(Math.abs(bucket.x - pit.x), Math.abs(bucket.z - pit.z)) < limit) : [];
         }
         // Milk comes from the nearest cow when it is nearer than the spawn and the seller: the milk spawn and seller are both
         // far north while cows graze beside Lumbridge and Ardougne.
