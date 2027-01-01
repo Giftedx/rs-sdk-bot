@@ -2063,7 +2063,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         bank: [{ id: 175, count: 6 }, { id: 329, count: 60 }] },
     })),
     // A resumed hellhound task after losing the key. The shield is worn and the account has no replacement key in the bank.
-    { key: 'extra:slayer-lost-dusty-key', script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
+    { key: 'extra:slayer-lost-dusty-key', solo: true, script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
       scriptArgs: ['72', 'CAP=20000'], timeoutMs: 480_000,
       pass: s => ok(s) && s.includes('SLAYER_TAVERLEY_KIT {"id":1590,"ok":true') && s.includes('MILESTONE slayer task=hellhounds credited=') && !s.includes('HP_FLOOR escape'),
       presetConfig: { position: { x: 2884, z: 3398, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Agility: 99, Slayer: 1 },
