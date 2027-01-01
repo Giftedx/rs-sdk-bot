@@ -20,6 +20,7 @@ import {
     shouldTeleCamelotForIceQueen,
     teleLandingNear,
 } from './quest-hero';
+import { isTeleportUnlocked } from '../../packages/workers/src/quest/teleport-runes';
 
 // A crash one tick after the cast left the main at 3211,3404. The resumed run cast again, the player moved less than the
 // 21 tiles that tele() waits for, and the retries spent the law runes of the later teleports.
@@ -115,6 +116,16 @@ describe('isArdougneTeleportUnlocked', () => {
         expect(isArdougneTeleportUnlocked([{ name: 'Plague City', state: 'complete' }])).toBe(true);
         expect(isArdougneTeleportUnlocked([{ name: 'Plague City', state: 'unknown' }])).toBe(true);
         expect(isArdougneTeleportUnlocked(undefined)).toBe(true);
+    });
+});
+
+describe('isTeleportUnlocked', () => {
+    test('blocks the Trollheim teleport until Eadgar\'s Ruse is complete', () => {
+        const spell = 'magic:trollheim_teleport';
+        expect(isTeleportUnlocked(spell, [{ name: "Eadgar's Ruse", state: 'not started' }])).toBe(false);
+        expect(isTeleportUnlocked(spell, [{ name: "Eadgar's Ruse", state: 'complete' }])).toBe(true);
+        expect(isTeleportUnlocked(spell, undefined)).toBe(true);
+        expect(isTeleportUnlocked('magic:camelot_teleport', [{ name: "Eadgar's Ruse", state: 'not started' }])).toBe(true);
     });
 });
 

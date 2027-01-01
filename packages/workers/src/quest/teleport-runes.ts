@@ -23,10 +23,21 @@ const load = () => {
 const debugname = (id: number) => itemsById().get(id)?.debugname;
 
 // An unreadable journal leaves the spell's existing server refusal fallback in charge.
-export function isArdougneTeleportUnlocked(flags: ReadonlyArray<{ name: string; state: string }> | null | undefined): boolean {
-    const plague = flags?.find(f => f.name.toLowerCase() === 'plague city');
-    return plague?.state !== 'not started' && plague?.state !== 'started';
-}
+type JournalFlags = ReadonlyArray<{ name: string; state: string }> | null | undefined;
+const questOpen = (quest: string, flags: JournalFlags): boolean => {
+    const state = flags?.find(f => f.name.toLowerCase() === quest)?.state;
+    return state !== 'not started' && state !== 'started';
+};
+export const isArdougneTeleportUnlocked = (flags: JournalFlags): boolean => questOpen('plague city', flags);
+
+/** The quest that the server wants complete before the spell works (magic_teleport in the spell scripts). */
+const TELEPORT_QUEST: Readonly<Record<string, string>> = {
+    'magic:ardougne_teleport': 'plague city', 'magic:watchtower_teleport': 'watch tower', 'magic:trollheim_teleport': "eadgar's ruse",
+};
+export const isTeleportUnlocked = (comp: string, flags: JournalFlags): boolean => {
+    const quest = TELEPORT_QUEST[comp];
+    return quest === undefined || questOpen(quest, flags);
+};
 
 function findTeleport(comp: string, teleports?: readonly Tele[]): Tele | undefined {
     const trigger = `[if_button,${comp}]`;

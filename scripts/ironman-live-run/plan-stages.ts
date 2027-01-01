@@ -895,6 +895,8 @@ export const SECOND_MELEE_WEAPON_STEP: RowStep = {
 /** Mining 1 to 99 alone, from the tutorial or from where the account stands. */
 const MINING_BOARD_STEP: RowStep = { text: 'scripts/iron-mining-solo.ts -- CAP=4095', trains: { skill: 'Mining', level: 99 }, tries: 4, mustPass: true };
 
+/** Crafting 1 to 99 with the gems of one helper (packages/workers/src/gather/gem-shelf.ts). The owner allows a helper for this board alone. */
+const CRAFT_BOARD_STEP: RowStep = { text: 'scripts/iron-crafting-gems.ts -- CAP=1600 TRACE=1600', trains: { skill: 'Crafting', level: 99 }, tries: 4, mustPass: true };
 /** Fletching 1 to 99 alone, from the tutorial or from where the account stands. */
 const FLETCH_BOARD_STEP: RowStep = { text: 'scripts/iron-woodcutting-solo.ts -- BOARD=fletching CAP=12000', trains: { skill: 'Fletching', level: 99 }, tries: 4, mustPass: true };
 
@@ -2590,6 +2592,12 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
     'fletch-board': {
         [START_ROW]: spec => ({ ...spec, steps: [FLETCH_BOARD_STEP], evidence: 'extra:iron-fletching-solo' }),
         'fletch-10-unlock': ({ checkSaves: _, ...spec }) => ({ ...spec, steps: [FLETCH_BOARD_STEP], evidence: 'extra:iron-fletching-solo' }),
+    },
+    // An account for the Crafting board alone (ORDER_CUTS craft-board): one script from the tutorial to 99, by Sheep Shearer and the gem
+    // trader of Al Kharid. A helper sells the gems into the shop there. No other order has this cut, and no other row buys goods of a helper.
+    'craft-board': {
+        [START_ROW]: spec => ({ ...spec, steps: [CRAFT_BOARD_STEP], evidence: 'extra:iron-crafting-gems' }),
+        'craft-flax': ({ checkSaves: _, ...spec }) => ({ ...spec, steps: [CRAFT_BOARD_STEP], evidence: 'extra:iron-crafting-gems' }),
     },
     // An account for the Firemaking board alone (ORDER_CUTS fire-board): one script from the tutorial to 99, on the logs that lie on
     // the top floor of Lumbridge castle. It goes on after a lost login from the XP and the place of the account.

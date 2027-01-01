@@ -75,6 +75,32 @@ export const FIREMAKING_JOGRE_CASES: BenchCase[] = [
     },
 ];
 
+/** One new Iron Man account to Crafting 99: Sheep Shearer, then the emeralds that a helper sells into the gem shop of Al Kharid. "-short" starts at the trader with Crafting 25, and "-wool" on the road to Fred with the 20 balls of wool. "-shut" starts in the side room of his house, with its door shut between the two. */
+export const IRON_GEM_CASES: BenchCase[] = (['', '-late', '-short', '-wool', '-shut'] as const).map((kind): BenchCase => ({
+    key: `extra:iron-crafting-gems${kind}`,
+    script: 'scripts/iron-crafting-gems.ts',
+    preset: 'fresh_lumbridge',
+    presetConfig: kind === '-short' ? {
+        position: { x: 3287, z: 3211, level: 0 },
+        skills: { Crafting: 25 },
+        inventory: [{ id: 1755, count: 1 }, { id: 995, count: 60 }],
+    } : kind === '-wool' || kind === '-shut' ? {
+        position: kind === '-wool' ? { x: 3209, z: 3259, level: 0 } : { x: 3186, z: 3273, level: 0 },
+        skills: { Crafting: 11 },
+        inventory: [{ id: 1755, count: 1 }, { id: 995, count: 17 }, { id: 1759, count: 20 }],
+    } : FRESH_TUTORIAL_START,
+    scriptArgs: ['HELPER={bot:g}', 'TRACE=3000'],
+    companions: [{
+        suffix: 'g', preset: 'fresh_lumbridge',
+        presetConfig: { position: { x: 3288, z: 3211, level: 0 }, inventory: [{ id: 1622, count: 650 }, { id: 1624, count: 3 }, { id: 995, count: 5000 }] },
+    }],
+    engineEnv: { SIM_LIVE_CROWD: '1', ...(kind === '-late' ? { SIM_LATE_CLICKS: '1' } : {}) },
+    offlineWait: true,
+    pass: specialistPass,
+    timeoutMs: 900_000,
+    output: /\bticks=(\d+)/,
+}));
+
 // One Iron Man account alone at the oaks south of Falador.
 export const IRON_WOOD_CASES: BenchCase[] = [
     ...(['', '-late', '-retry', '-alone'] as const).map((kind): BenchCase => ({

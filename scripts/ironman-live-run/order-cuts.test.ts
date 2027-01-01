@@ -873,7 +873,7 @@ describe('the cuts of an account order', () => {
         expect(texts('wc-3t-draynor', cuts)[0]).toContain('gnome-mine.ts smith');
         expect(texts('wc-3t-draynor', cuts).slice(1)).toEqual(texts('wc-3t-draynor', ['early-lundail']));
         expect(() => texts('knights-sword', ['gnome-mine'])).toThrow('needs the kit of early-lundail');
-        expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('gnome-mine')).map(([name]) => name)).toEqual(['NextSafe', 'SmithOnly', 'SmithLamps', 'SlayOnly', 'RuneOnly', 'PrayOnly', 'CookOnly', 'MagicOnly', 'FishOnly', 'MineOnly', 'AttackOnly', 'SneakOnly', 'DefenceOnly', 'StrengthOnly', 'WoodOnly', 'RangeOnly', 'HerbOnly', 'FletchOnly', 'FireOnly', 'AgilityOnly']);
+        expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('gnome-mine')).map(([name]) => name)).toEqual(['NextSafe', 'SmithOnly', 'SmithLamps', 'SlayOnly', 'RuneOnly', 'PrayOnly', 'CookOnly', 'MagicOnly', 'FishOnly', 'MineOnly', 'AttackOnly', 'SneakOnly', 'DefenceOnly', 'StrengthOnly', 'WoodOnly', 'RangeOnly', 'HerbOnly', 'FletchOnly', 'CraftOnly', 'FireOnly', 'AgilityOnly']);
     });
     test('wood-board plays the first row from level 1 with no kit, coins or quest', () => {
         const cuts = loadIronmanAccountCuts('HaggisFeWood');
@@ -891,6 +891,15 @@ describe('the cuts of an account order', () => {
         expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('fletch-board')).map(([name]) => name)).toEqual(['FletchOnly']);
         expect(loadIronmanAccountOrder('HaggisFletch')).toEqual(loadIronmanAccountOrder('HaggisIronFl'));
         expect(simulateIronmanSchedule(loadIronmanAccountOrder('HaggisIronFl')!, loadIronmanActivities(), { takenAt: 'none', boards: new Map() }, 'realistic', undefined, cuts).unfinishedBoards).toBe(0);
+    });
+    test('craft-board plays one script to Crafting 99 in the start stage and in its row, and no other order buys gems of a helper', () => {
+        const row = loadIronmanAccountOrder('HaggisIronCr')![0]!, cuts = loadIronmanAccountCuts('HaggisIronCr');
+        expect(row).toBe('craft-flax');
+        for (const id of ['start', row]) expect(texts(id, cuts)).toEqual(['scripts/iron-crafting-gems.ts -- CAP=1600 TRACE=1600']);
+        expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('craft-board')).map(([name]) => name)).toEqual(['CraftOnly']);
+        // The cut itself is the only way to the script: the plain rows and the cuts of each other order never name it.
+        for (const [name, own] of Object.entries(seeds.cuts)) if (name !== 'CraftOnly') for (const id of ['start', row]) expect(texts(id, own as string[]).join()).not.toContain('iron-crafting-gems');
+        expect(simulateIronmanSchedule(loadIronmanAccountOrder('HaggisIronCr')!, loadIronmanActivities(), { takenAt: 'none', boards: new Map() }, 'realistic', undefined, cuts).unfinishedBoards).toBe(0);
     });
     test('fire-board plays one script to Firemaking 99 in the start stage and in its row, for FireOnly alone', () => {
         const row = loadIronmanAccountOrder('HaggisIronFm')![0]!, cuts = loadIronmanAccountCuts('HaggisIronFm');
@@ -1562,6 +1571,14 @@ describe('the cuts of an account order', () => {
             const steps = 'steps' in spec ? spec.steps : [], first = steps.findIndex(step => step.quest === 'Desert Treasure');
             expect(first).toBeGreaterThan(steps.findLastIndex(step => step.trains || step.skipAtLevel));
             expect(steps.slice(first).every(step => step.quest === 'Desert Treasure')).toBe(true);
+        });
+    });
+
+    test('the live-runner can build the whole plan of each one-board account', () => {
+        for (const name of ['HaggisIronCr', 'HaggisFeGem', 'HaggisFletch']) asAccount(name, () => {
+            const stages = planStages();
+            expect(stages.length).toBe(planOrder().length + 1);
+            expect(stages[0]!.id).toBe('plan-00-start');
         });
     });
 

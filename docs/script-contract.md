@@ -72,7 +72,7 @@ Not required: proof of every failure window, independent decoders, purity of the
 
 **Live release.** Live starts need a `WORKER_RELEASE` pin (`packages/core/src/worker-release.ts`) matching the current checkout. Release hashes cover the runtime closure of the entry scripts and `knowledge/`, `vendor/rs-sdk/sdk`, `vendor/rs-sdk/server/webclient/src`, `package.json`, `bun.lock`, and `tsconfig.json`. Test files and `packages/dashboard/` are excluded from worker release hashes. An unresolved relative import, an import outside the repository, or an `@rsbot/` workspace import stops the release with `no worker progress: release ...` (use explicit relative imports across `packages/*`; `@rsbot/*` workspace manifests are private metadata only and `packages/core/test/package-dag.test.ts` rejects `@rsbot/*` import specifiers).
 
-A live start is held while an unfinished non-standing peer on the same server runs a stale release of its own entries (`workRevision` differs from the current release of its `workEntry`). Standing peers keep their exemption.
+A live start is held while an unfinished non-standing peer on the same server runs a stale release of its own entries (`workRevision` differs from the current release of its `workEntry`). Standing peers keep their exemption. A peer that is silent for 30 s also holds the start, except the `--account` of an Iron Man run: a lost line silences all runs at once, and they must not hold each other offline.
 
 ### Specialist launch
 
