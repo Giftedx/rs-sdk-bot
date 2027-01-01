@@ -60,7 +60,7 @@ try {
         if (!held(s, KNIFE)) throw Error('no knife at its place in Lumbridge castle');
         mark('knife');
         const keep = new Set([STEEL_AXE, BRONZE_AXE, KNIFE, NORMAL_LOGS, SHORTBOW, ARROWS, SHAFTS]);
-        let want = SHAFT_LOGS + SHORTBOW_LOGS + LONGBOW_LOGS + 1 + (args.BOARD === BOWS_BOARD ? FIRST_LONGBOWS : 0);
+        let want = SHAFT_LOGS + SHORTBOW_LOGS + LONGBOW_LOGS + 1;
         for (let round = 0; round < 4 && !stop(); round++) {
             await chopLogs(s, want, STORE, stop, log);
             mark(`logs${round}`);
@@ -92,6 +92,11 @@ try {
     mark('axe');
     if (args.UNTIL === 'axe') ok = true;
     else {
+        if (args.BOARD === BOWS_BOARD && (s.sdk.getSkill('Fletching')?.baseLevel ?? 1) < 25) {
+            await chopLogs(s, FIRST_LONGBOWS + 1, STORE, stop, log);
+            await cutBows(s, 1, stop, log);
+            mark('longbows');
+        }
         await Promise.all([walkWaypointsSafe(s, [[FARM_ROAD.x, FARM_ROAD.z, 1]], stop), waitTicks(s, 2).then(() => readyBow(s))]);
         mark('farm');
         const goal = xpForLevel(99), taken = await takeRat(s, stop, log);
