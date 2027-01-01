@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { clickTile, followStep, leadStep, stepMap, stepsFrom, type CanStep } from './npc-lead';
-import { curtainWant, deputy, helperEnds, KnockoutCrew, BANDIT_DEN, inDen, innerWant, MENAPHITE_DEN, openWhenFree, SLEEP_TICKS, planPocket, PlayerOrder, shutOut, Sleepers, southBandit, southEnd, southStep, townBase } from './thieving-knockout-lib';
+import { curtainWant, deputy, helperEnds, supplierAsks, KnockoutCrew, BANDIT_DEN, inDen, innerWant, MENAPHITE_DEN, openWhenFree, SLEEP_TICKS, planPocket, PlayerOrder, shutOut, Sleepers, southBandit, southEnd, southStep, townBase } from './thieving-knockout-lib';
 import { knockoutHelperSaves } from './measure/specialist-gathering-cases';
 import { KNOCKOUT_THIEF_KIT, parseKnockoutArgs } from './thieving-knockout-specialist';
 import { nextStop, stepsTo, type Stop } from './thieving-market-lib';
@@ -304,4 +304,14 @@ test('The crew goes on without a helper whose session is over', () => {
     expect(crew.left).toBe(3);
     // One who did not log in at all leaves a crew of three, and the job of the fourth goes to the last one.
     expect(new KnockoutCrew(MENAPHITE_DEN, crewOf.slice(1)).worker(3)).toBe(2);
+});
+
+test('The supplier does not ask in the same ticks as the thief again and again', () => {
+    expect(supplierAsks(-Infinity)).toBe(false);
+    const asks = Array.from({ length: 20 }, (_, t) => t).filter(supplierAsks);
+    for (const first of [0, 1, 2, 3]) {
+        const both = asks.filter(t => t >= first && (t - first) % 4 === 0);
+        expect(both.length).toBe(1);
+    }
+    expect(asks[0]).toBe(0);
 });

@@ -366,6 +366,12 @@ export interface KnockoutStats { blows: number; glances: number; seen: number; l
 /** A helper leaves with this much food, so that he has some for the way out. */
 const LAST_FOOD = 3;
 const sharks = (s: Session): number => (s.sdk.getInventory() ?? []).filter((x: { id: number }) => x.id === SHARK).length;
+/**
+ * True when the supplier may ask for the trade, `waited` ticks after the thief is ready. Both ask again after 4 ticks. Two requests in one tick opened
+ * no trade in practice: the server took only one of them, each time the same one. So the supplier asks each 5 ticks.
+ */
+export const supplierAsks = (waited: number): boolean => waited >= 0 && waited % 5 === 0;
+
 /** What a session of a helper does at its end. Without an `onStop` the stop of one helper ends the program, and all the others lose their connection with him. */
 export function helperEnds(o: { lost: (s: Session) => void; home: (s: Session) => Promise<unknown>; over: () => boolean; log: (line: string) => void }) {
     return {

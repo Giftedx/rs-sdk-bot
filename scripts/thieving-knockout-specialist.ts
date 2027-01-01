@@ -12,7 +12,7 @@ import {
     closeWithin, dropTutorialJunk, finish, logoutSession, OBJ_COINS, OBJ_DUELING_8, OBJ_SHARK, openBot, receiveTradeFast, RING_OF_DUELING_IDS,
     rubTeleport, settle, skipTutorialFast, startHelperTradeArm, waitTicks,
 } from './gathering-specialist-lib';
-import { helperEnds, BANDIT_DEN, KnockoutCrew, leadBanditSouth, MENAPHITE_DEN, openWhenFree, passCurtain, pickSleepers } from './thieving-knockout-lib';
+import { helperEnds, BANDIT_DEN, KnockoutCrew, leadBanditSouth, MENAPHITE_DEN, openWhenFree, passCurtain, pickSleepers, supplierAsks } from './thieving-knockout-lib';
 import { completeTotem } from './generated/quest-totem';
 import { openQuest } from './generated/quest-lib';
 import { warmQuestWalks } from './quest-warm';
@@ -209,12 +209,13 @@ if (import.meta.main) {
         opened = true;
         if (fromQuest) stopRunning = keepRunning(main);
         else {
-            let ready = false;
-            const arm = startHelperTradeArm(inProcess, main.name, stopped, () => ready, new Set(Object.keys(KNOCKOUT_THIEF_KIT).map(Number)));
+            const supplier = inProcess!;
+            let readyAt = Infinity;
+            const arm = startHelperTradeArm(inProcess, main.name, stopped, () => supplierAsks(supplier.tick() - readyAt), new Set(Object.keys(KNOCKOUT_THIEF_KIT).map(Number)));
             try {
                 await skipTutorialFast(main, stopped);
                 await dropTutorialJunk(main, stopped, 18);
-                ready = true;
+                readyAt = supplier.tick();
                 await receiveTradeFast(main, inProcess, KNOCKOUT_THIEF_KIT, stopped, arm);
             } finally { arm.close(); }
             phase('kit');
