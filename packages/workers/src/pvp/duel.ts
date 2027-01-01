@@ -18,6 +18,7 @@ import { transportParts, type Session } from '../../../core/src/inprocess';
 import { depositAllFast, withdrawManyFast, type BankFastSession } from '../../../core/src/bank-fast';
 import { leaveBank, openBankOrChest, type ChestBankSession } from '../../../core/src/bank-trip';
 import { isGameText } from '../../../core/src/game-messages';
+import { hpFloorOf } from '../../../core/src/hp-floor';
 import { kitItems, kitOf, kitOptions, kitSwitches } from '../../../core/src/pk-kits/kits';
 import { itemId } from '../../../core/src/pk-kits/model';
 import { objPack, wearForms } from '../../../core/src/obj-pack';
@@ -304,6 +305,20 @@ async function agree(s: Session, cfg: DuelConfig): Promise<string | null> {
 /** The options of one fight: the champion, then the build, then the profile file. */
 const duelOptions = (build: DuelBuild, json: string) => sparOptions('champion', JSON.stringify({ ...build.options, ...JSON.parse(json) as object }), kitSwitches(build.kit), FIGHT_CAP, kitOptions(build.kit));
 
+/**
+ * The HP floor of the session gives way to the fight while the account stands in a pit and the duel goes on: it eats at two
+ * max hits (66 of 99 in the first live duel) and runs from the rival when the food is gone. A lost duel costs no items.
+ * Returns the function that gives the session back to the floor.
+ */
+export function ownEating(s: Pick<Session, 'sdk'>, over: () => boolean): () => void {
+    const floor = hpFloorOf(s);
+    floor?.configure({ plannedLowHp: () => {
+        const p = s.sdk.getState()?.player;
+        return !over() && !!p && !!pitMiddle({ x: p.worldX, z: p.worldZ });
+    } });
+    return () => floor?.configure({ plannedLowHp: undefined });
+}
+
 /** Waits for "FIGHT!", fights to the end of the duel and returns to the challenge area. */
 async function fightDuel(s: Session, cfg: DuelConfig, build: DuelBuild, profile: DuelProfile, duel: number): Promise<(Omit<DuelRecord, 'gap' | 'refit'> & { from: number; to: number }) | string> {
     const agreed = s.tick();
@@ -337,6 +352,7 @@ async function fightDuel(s: Session, cfg: DuelConfig, build: DuelBuild, profile:
         // A rival that left the game gives no text, only the winner's window.
         if (modalOf(s) === DUEL_UI.win) verdict = 'win';
     });
+    const floorBack = ownEating(s, () => verdict !== undefined);
     const sum = { dealt: 0, eaten: 0, specs: 0, freezes: 0, attacks: { magic: 0, ranged: 0, melee: 0 } };
     let foodLeft = 0;
     try {
@@ -352,7 +368,7 @@ async function fightDuel(s: Session, cfg: DuelConfig, build: DuelBuild, profile:
         }
         const foods = new Set(FOODS.map(itemId));
         foodLeft = (s.sdk.getState()?.inventory ?? []).filter(i => foods.has(i.id)).length;
-    } finally { off(); }
+    } finally { off(); floorBack(); }
     const to = s.tick();
     if (!verdict) return 'the duel did not end';
     if (!await waitUntil(s, st => inReturnArea({ x: st.player.worldX, z: st.player.worldZ }) && st.player.hp > 0, { timeoutTicks: 20 })) return `not back in the challenge area after a ${verdict}`;
