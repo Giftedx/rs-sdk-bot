@@ -108,6 +108,77 @@ function staticCompanion(
  };
 }
 
+/** All helpers that one letter or digit after the account name can tell apart. */
+const NATURE_CROWD = SUFFIXES.length;
+
+/** The helpers of the Nature route: kit, Tele-other, gate, Air altar, Nature altar and the feeders that bring essence to the Nature altar. */
+function natureCompanions(feeders: number) {
+ return [
+  staticCompanion(0, { x: AIR_KIT_STAND[0], z: AIR_KIT_STAND[1], level: 0 }, [
+   { id: ITEM_IDS.amulet_of_glory_4, count: 1 },
+   { id: ITEM_IDS.air_talisman, count: 1 },
+   { id: NATURE_TALISMAN_ID, count: 1 },
+   { id: ITEM_IDS.blankrune, count: 25 },
+  ]),
+  {
+   suffix: SUFFIXES[1]!,
+   preset: 'fresh_lumbridge',
+   presetConfig: {
+    position: { x: 3223, z: 3222, level: 0 },
+    skills: { Magic: 85 },
+    inventory: expandInventory([
+     { id: SOUL_RUNE_ID, count: 5 },
+     { id: ITEM_IDS.lawrune, count: 5 },
+     { id: ITEM_IDS.waterrune, count: 5 },
+    ]),
+   },
+  },
+  {
+   suffix: SUFFIXES[2]!,
+   preset: 'fresh_lumbridge',
+   presetConfig: {
+    position: { x: KARAMJA_MEMBERS_GATE.standX, z: KARAMJA_MEMBERS_GATE.standZ, level: 0 },
+    skills: { Hitpoints: 99, Defence: 99 },
+    inventory: [],
+   },
+  },
+  ...Array.from({ length: NATURE_AIR_HELPER_COUNT }, (_, i) => ({
+   suffix: SUFFIXES[3 + i]!,
+   preset: 'fresh_lumbridge',
+   presetConfig: {
+    position: { ...AIR_ALTAR_STAND },
+    inventory: expandInventory([
+     { id: ITEM_IDS.air_talisman, count: 1 },
+     { id: ITEM_IDS.blankrune, count: 26 },
+    ]),
+    bank: [{ id: ITEM_IDS.blankrune, count: 200 }],
+   },
+  })),
+  ...Array.from({ length: NATURE_STANDING_HELPER_COUNT }, (_, i) => ({
+   suffix: SUFFIXES[3 + NATURE_AIR_HELPER_COUNT + i]!,
+   preset: 'fresh_lumbridge',
+   presetConfig: {
+    position: { ...NATURE_ALTAR_STAND },
+    inventory: expandInventory([{ id: ITEM_IDS.blankrune, count: 28 }]),
+   },
+  })),
+  ...Array.from({ length: feeders }, (_, i) => ({
+   suffix: SUFFIXES[3 + NATURE_AIR_HELPER_COUNT + NATURE_STANDING_HELPER_COUNT + i]!,
+   preset: 'fresh_lumbridge',
+   presetConfig: {
+    position: { ...NATURE_RUINS },
+    skills: { Hitpoints: 99, Defence: 99, Attack: 99, Strength: 99 },
+    inventory: expandInventory([
+     { id: NATURE_TALISMAN_ID, count: 1 },
+     { id: COINS_ID, count: 50_000 },
+     { id: CERT_BLANKRUNE_ID, count: 400 },
+     { id: ITEM_IDS.blankrune, count: 25 },
+    ]),
+   },
+  })),
+ ];
+}
+
 export const SPECIALIST_FAST_SKILLS_CASES: readonly BenchCase[] = [
  {
   key: 'skiller:prayer:specialist',
@@ -172,70 +243,7 @@ export const SPECIALIST_FAST_SKILLS_CASES: readonly BenchCase[] = [
   pass: okSpecialist,
   output: /ticks=(\d+)/,
   timeoutMs: 600_000,
-  companions: [
-   staticCompanion(0, { x: AIR_KIT_STAND[0], z: AIR_KIT_STAND[1], level: 0 }, [
-    { id: ITEM_IDS.amulet_of_glory_4, count: 1 },
-    { id: ITEM_IDS.air_talisman, count: 1 },
-    { id: NATURE_TALISMAN_ID, count: 1 },
-    { id: ITEM_IDS.blankrune, count: 25 },
-   ]),
-   {
-    suffix: SUFFIXES[1]!,
-    preset: 'fresh_lumbridge',
-    presetConfig: {
-     position: { x: 3223, z: 3222, level: 0 },
-     skills: { Magic: 85 },
-     inventory: expandInventory([
-      { id: SOUL_RUNE_ID, count: 5 },
-      { id: ITEM_IDS.lawrune, count: 5 },
-      { id: ITEM_IDS.waterrune, count: 5 },
-     ]),
-    },
-   },
-   {
-    suffix: SUFFIXES[2]!,
-    preset: 'fresh_lumbridge',
-    presetConfig: {
-     position: { x: KARAMJA_MEMBERS_GATE.standX, z: KARAMJA_MEMBERS_GATE.standZ, level: 0 },
-     skills: { Hitpoints: 99, Defence: 99 },
-     inventory: [],
-    },
-   },
-   ...Array.from({ length: NATURE_AIR_HELPER_COUNT }, (_, i) => ({
-    suffix: SUFFIXES[3 + i]!,
-    preset: 'fresh_lumbridge',
-    presetConfig: {
-     position: { ...AIR_ALTAR_STAND },
-     inventory: expandInventory([
-      { id: ITEM_IDS.air_talisman, count: 1 },
-      { id: ITEM_IDS.blankrune, count: 26 },
-     ]),
-     bank: [{ id: ITEM_IDS.blankrune, count: 200 }],
-    },
-   })),
-   ...Array.from({ length: NATURE_STANDING_HELPER_COUNT }, (_, i) => ({
-    suffix: SUFFIXES[3 + NATURE_AIR_HELPER_COUNT + i]!,
-    preset: 'fresh_lumbridge',
-    presetConfig: {
-     position: { ...NATURE_ALTAR_STAND },
-     inventory: expandInventory([{ id: ITEM_IDS.blankrune, count: 28 }]),
-    },
-   })),
-   ...Array.from({ length: NATURE_FEEDER_COUNT }, (_, i) => ({
-    suffix: SUFFIXES[3 + NATURE_AIR_HELPER_COUNT + NATURE_STANDING_HELPER_COUNT + i]!,
-    preset: 'fresh_lumbridge',
-    presetConfig: {
-     position: { ...NATURE_RUINS },
-     skills: { Hitpoints: 99, Defence: 99, Attack: 99, Strength: 99 },
-     inventory: expandInventory([
-      { id: NATURE_TALISMAN_ID, count: 1 },
-      { id: COINS_ID, count: 50_000 },
-      { id: CERT_BLANKRUNE_ID, count: 400 },
-      { id: ITEM_IDS.blankrune, count: 25 },
-     ]),
-    },
-   })),
-  ],
+  companions: natureCompanions(NATURE_FEEDER_COUNT),
  },
  {
   key: 'extra:runecraft-nature-way',
@@ -246,70 +254,18 @@ export const SPECIALIST_FAST_SKILLS_CASES: readonly BenchCase[] = [
   pass: okSpecialist,
   output: /ticks=(\d+)/,
   timeoutMs: 600_000,
-  companions: [
-   staticCompanion(0, { x: AIR_KIT_STAND[0], z: AIR_KIT_STAND[1], level: 0 }, [
-    { id: ITEM_IDS.amulet_of_glory_4, count: 1 },
-    { id: ITEM_IDS.air_talisman, count: 1 },
-    { id: NATURE_TALISMAN_ID, count: 1 },
-    { id: ITEM_IDS.blankrune, count: 25 },
-   ]),
-   {
-    suffix: SUFFIXES[1]!,
-    preset: 'fresh_lumbridge',
-    presetConfig: {
-     position: { x: 3223, z: 3222, level: 0 },
-     skills: { Magic: 85 },
-     inventory: expandInventory([
-      { id: SOUL_RUNE_ID, count: 5 },
-      { id: ITEM_IDS.lawrune, count: 5 },
-      { id: ITEM_IDS.waterrune, count: 5 },
-     ]),
-    },
-   },
-   {
-    suffix: SUFFIXES[2]!,
-    preset: 'fresh_lumbridge',
-    presetConfig: {
-     position: { x: KARAMJA_MEMBERS_GATE.standX, z: KARAMJA_MEMBERS_GATE.standZ, level: 0 },
-     skills: { Hitpoints: 99, Defence: 99 },
-     inventory: [],
-    },
-   },
-   ...Array.from({ length: NATURE_AIR_HELPER_COUNT }, (_, i) => ({
-    suffix: SUFFIXES[3 + i]!,
-    preset: 'fresh_lumbridge',
-    presetConfig: {
-     position: { ...AIR_ALTAR_STAND },
-     inventory: expandInventory([
-      { id: ITEM_IDS.air_talisman, count: 1 },
-      { id: ITEM_IDS.blankrune, count: 26 },
-     ]),
-     bank: [{ id: ITEM_IDS.blankrune, count: 200 }],
-    },
-   })),
-   ...Array.from({ length: NATURE_STANDING_HELPER_COUNT }, (_, i) => ({
-    suffix: SUFFIXES[3 + NATURE_AIR_HELPER_COUNT + i]!,
-    preset: 'fresh_lumbridge',
-    presetConfig: {
-     position: { ...NATURE_ALTAR_STAND },
-     inventory: expandInventory([{ id: ITEM_IDS.blankrune, count: 28 }]),
-    },
-   })),
-   ...Array.from({ length: NATURE_FEEDER_COUNT }, (_, i) => ({
-    suffix: SUFFIXES[3 + NATURE_AIR_HELPER_COUNT + NATURE_STANDING_HELPER_COUNT + i]!,
-    preset: 'fresh_lumbridge',
-    presetConfig: {
-     position: { ...NATURE_RUINS },
-     skills: { Hitpoints: 99, Defence: 99, Attack: 99, Strength: 99 },
-     inventory: expandInventory([
-      { id: NATURE_TALISMAN_ID, count: 1 },
-      { id: COINS_ID, count: 50_000 },
-      { id: CERT_BLANKRUNE_ID, count: 400 },
-      { id: ITEM_IDS.blankrune, count: 25 },
-     ]),
-    },
-   })),
-  ],
+  companions: natureCompanions(NATURE_FEEDER_COUNT),
+ },
+ {
+  key: 'extra:runecraft-nature-crowd',
+  script: 'scripts/runecraft-specialist.ts',
+  preset: 'fresh_lumbridge',
+  presetConfig: freshTutorialStart(),
+  scriptArgs: ['--nature', 'CAP=1800', helperArg(NATURE_CROWD)],
+  pass: okSpecialist,
+  output: /ticks=(\d+)/,
+  timeoutMs: 900_000,
+  companions: natureCompanions(NATURE_CROWD - (NATURE_DEFAULT_HELPERS - NATURE_FEEDER_COUNT)),
  },
  {
   key: 'extra:runecraft-nature-altar',
