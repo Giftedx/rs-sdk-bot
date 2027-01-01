@@ -10,12 +10,13 @@ import { finish, openBot, relogSession } from '../packages/core/src/bot';
 import type { Session } from '../packages/core/src/inprocess';
 import { attachOwnKillLootGuard } from '../packages/core/src/loot';
 import { offlineClock } from '../packages/core/src/wait-offline';
+import { accountServer, fetchIronmanStatus, ironmanStatusUrl } from '../packages/core/src/ironman-status';
 import { LIVE_TICK_MS } from '../packages/core/src/websocket-proxy';
 import { RETALIATE_OFF } from '../packages/core/src/retaliate';
 import { xpForLevel } from '../packages/core/src/xp-curve';
 import { held } from '../packages/workers/src/gather/bow-money';
 import { SHEEP_PEN_GATE_ENTRY } from '../packages/workers/src/gather/foraging';
-import { runGemBuyer, runGemHelper, SAPPHIRE_LEVEL } from '../packages/workers/src/gather/gem-shelf';
+import { runGemBuyer, runGemHelper, SAPPHIRE_LEVEL, SAVING_STOP_GP } from '../packages/workers/src/gather/gem-shelf';
 import {
     AK_GENERAL_STORE,
     BALL_OF_WOOL,
@@ -53,6 +54,8 @@ if (!account) throw Error('usage: bun scripts/iron-crafting-gems.ts <account> [H
 const args = Object.fromEntries(process.argv.slice(3).filter(a => a.includes('=')).map(a => a.split('=') as [string, string]));
 const CAP = Number(args.CAP ?? 1_600);
 const TRACE = Number(args.TRACE ?? 0);
+/** Ticks between two reads of /api/ironman. */
+const STATUS_TICKS = 50;
 const ALLOW_RELOG = args.RELOG === '1';
 
 const practice = process.env.SIM_LOCKSTEP === '1';
@@ -204,7 +207,20 @@ try {
         throw Error(`not ready at the gem trader: at=${at?.worldX},${at?.worldZ},${at?.level} xp=${s.sdk.getSkillXp('Crafting')} chisel=${held(s, CHISEL)}`);
     }
     mark('trader');
-    const res = await runGemBuyer(s, account, { stop, trace });
+    // The server's own count of shop savings. The run stops long before the 1,000 gp that end the status, and the local guard stops it at 200 gp.
+    const server = accountServer(account);
+    let fault = '', reading = false, lastRead = -STATUS_TICKS;
+    const offStatus = s.onTick(() => {
+        if (!server || reading || fault || s.tick() - lastRead < STATUS_TICKS) return;
+        reading = true;
+        lastRead = s.tick();
+        void fetchIronmanStatus(ironmanStatusUrl(server, account)).then(now => {
+            if (now && (!now.ironman || (now.shopAdvantageGp ?? 0) > SAVING_STOP_GP)) fault = `Iron Man status at risk: ${JSON.stringify(now)}`;
+            else console.log(`STATUS t=${loggedIn()} ${now ? `ironman=${now.ironman} shopSaving=${now.shopAdvantageGp ?? 0}` : 'unread'}`);
+        }).catch(() => undefined).finally(() => { reading = false; });
+    });
+    const res = await runGemBuyer(s, account, { stop: () => !!fault || stop(), trace }).finally(() => offStatus());
+    if (fault) throw Error(fault);
     mark('done');
     ok = (s.sdk.getSkillXp('Crafting') ?? 0) >= xpForLevel(99);
     detail = `gemTicks=${res.ticks} cuts=${res.cut} bought=${res.bought}`;
