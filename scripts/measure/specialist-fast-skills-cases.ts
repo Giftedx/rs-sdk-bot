@@ -16,6 +16,7 @@ import {
  COINS_ID,
  KARAMJA_MEMBERS_GATE,
  NATURE_AIR_HELPER_COUNT,
+ NATURE_ALTAR_CRAFTER,
  NATURE_ALTAR_STAND,
  NATURE_DEFAULT_HELPERS,
  NATURE_FEEDER_COUNT,
@@ -28,6 +29,8 @@ import { CASTER_INDEX, CASTER_RUNES, deliveryOf, helperTotals, parseSmithStock, 
 import type { BenchCase } from './bench-case-types';
 
 const SUFFIXES = 'bcdefghijklmnopqrstuvwxyz0123456789';
+/** Full packs that wait inside the Nature altar in the craft-only case. */
+const NATURE_ALTAR_PACKS = 30;
 
 const STACKABLE_IDS = new Set<number>([
  ITEM_IDS.airrune,
@@ -306,6 +309,21 @@ export const SPECIALIST_FAST_SKILLS_CASES: readonly BenchCase[] = [
     },
    })),
   ],
+ },
+ {
+  key: 'extra:runecraft-nature-altar',
+  script: 'scripts/runecraft-specialist.ts',
+  preset: 'fresh_lumbridge',
+  presetConfig: { position: { ...NATURE_ALTAR_CRAFTER }, skills: { Runecraft: 90 }, inventory: expandInventory([{ id: ITEM_IDS.blankrune, count: 28 }]) },
+  scriptArgs: ['--nature', 'CAP=420', helperArg(NATURE_ALTAR_PACKS)],
+  pass: stdout => /\bRESULT ok\b/.test(stdout),
+  output: /ticks=(\d+)/,
+  timeoutMs: 600_000,
+  companions: Array.from({ length: NATURE_ALTAR_PACKS }, (_, i) => ({
+   suffix: SUFFIXES[i]!,
+   preset: 'fresh_lumbridge',
+   presetConfig: { position: { ...NATURE_ALTAR_STAND }, inventory: expandInventory([{ id: ITEM_IDS.blankrune, count: 28 }]) },
+  })),
  },
  {
   key: 'skiller:crafting:specialist',

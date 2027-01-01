@@ -1149,6 +1149,22 @@ async function runNatureGroundFeeder(
  }
 }
 
+const insideNatureAltar = (p: { worldX: number; worldZ: number }) => Math.floor(p.worldX / 64) === 37 && Math.floor(p.worldZ / 64) === 75;
+
+/** The crafts alone: the account starts inside the altar, and each helper there holds a full pack. */
+async function runFromNatureAltar(spec: Session, helpers: readonly Session[], start: number, deadline: number, target: number) {
+ const runners: RcRunnerState[] = helpers.map(session => ({ session, claimed: false, ready: true, lastUsedTick: -1, gate: createClaimGate() }));
+ const row = MEMBERS_RC_ALTARS.nature;
+ await dropItemsFast(spec, new Set([ITEM_IDS.blankrune]), deadline);
+ if (!nearTile(spec, row.crafter.x, row.crafter.z, 0)) await runTo(spec, row.crafter.x, row.crafter.z, 0, 20);
+ const altar = findLocBy(spec, l => l.id === row.altarId) ?? { x: 2399, z: 4840, id: row.altarId };
+ const level = () => skillLevel(spec, 'Runecraft');
+ const empty = () => runners.every(r => ess(r.session) === 0) && ess(spec) === 0 && !spec.sdk.getTradeState().isOpen;
+ await driveCraftAltar(spec, runners, { id: altar.id, x: altar.x, z: altar.z }, NATURE_RUNE_ID, NATURE_PACK_SIZE, () => level() >= target || empty(), deadline);
+ const ticks = spec.tick() - start, xp = skillXp(spec, 'Runecraft');
+ return { ok: empty() || level() >= target, detail: `skill=runecraft mode=nature-altar level=${level()} xp=${xp} ticks=${ticks} relogs=0`, ticks, level: level(), xp, relogs: 0 };
+}
+
 export async function runRunecraftNature(
  spec: Session,
  helpers: readonly Session[],
@@ -1174,6 +1190,8 @@ export async function runRunecraftNature(
  const start = spec.tick();
  const deadline = start + opts.cap;
  const relogs = 0;
+ const spot = playerPos(spec);
+ if (spot && insideNatureAltar(spot)) return runFromNatureAltar(spec, helpers, start, deadline, target);
  let done = false;
  let airDone = false;
  let readyForTeleother = false;
