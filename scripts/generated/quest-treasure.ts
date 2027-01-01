@@ -118,6 +118,8 @@ const RUNES = [ITEM.airRune, ITEM.waterRune, ITEM.fireRune, ITEM.earthRune, ITEM
 /** Three locks at 50.2% each open the chest of Laheeb in 12.6% of the tries (dt_rasool.rs2 dt_bandit_lock), and a try with its lockpick
  *  takes about 85 ticks. One account in 1,300 needs more than this. */
 const CHEST_TICKS = 4_500;
+/** A lockpick takes a slot each. Six leave room for the seven meals, the runes and the Shantay pass, and the bandits round the chest carry more. */
+const CHEST_PICKS = 6;
 /** The coins that each kit holds. A Shantay pass costs 5. */
 const PURSE = 100;
 /** A spice costs 230 from its shelf of one, and the way to it takes a fare. */
@@ -479,6 +481,8 @@ try {
         mainHand ??= WEAPONS.find(id => held(id) > 0 || stock(id) > 0);
         const keep = new Set<number>([...RUNES, ITEM.coins, ITEM.shantayPass, ITEM.etchings, ITEM.translation, ITEM.ring, ITEM.cross, ITEM.fireKey, ITEM.garlic, ITEM.garlicPowder, ...POT_IDS,
             ...Object.values(OBELISKS).map(o => o.diamond), ...takes.flatMap(t => [...t.ids, ...(t.note ? [t.note] : [])]), ...(mainHand === undefined ? [] : [mainHand])]);
+        // An earlier trip can leave more lockpicks in the pack than the kit wants.
+        if (held(ITEM.lockpick) > CHEST_PICKS) keep.delete(ITEM.lockpick);
         await depositAllExcept(p, keep);
         bank = Object.fromEntries((q.st()?.bank?.items ?? []).map((r: any) => [r.id, r.count]));
         const out: { id: number; amount: number }[] = [], missing: number[] = [];
@@ -826,7 +830,7 @@ try {
     // chest carry them: 18 of 128 pockets (pickpocket.dbrow pickpocket_desert_bandit).
     let campTrips = 0;
     const chest = async () => {
-        if (!south()) await load('camp kit', [{ ids: [ITEM.lockpick], count: 25 }, { ids: ANTIPOISON, count: 1 }, ...diamondTakes(), ...desertKit()], 7, SHANTAY_BANK);
+        if (!south()) await load('camp kit', [{ ids: [ITEM.lockpick], count: CHEST_PICKS }, { ids: ANTIPOISON, count: 1 }, ...diamondTakes(), ...desertKit()], 7, SHANTAY_BANK);
         await go('Laheeb chest', { x: 3169, z: 2968, tol: 1 });
         let tries = 0, pockets = 0;
         for (const t0 = q.T(); !held(ITEM.cross) && q.T() - t0 < CHEST_TICKS;) {
