@@ -751,12 +751,15 @@ async function driveCraftAltar(
 
  // Each helper answers its own trade window in its own tick. A loop that waits for both clients sends the clicks of one
  // of them a tick late.
- let calling: string | null = null;
+ let calling: string | null = null, refused = 0;
  const stops = runners.map(({ session: h }) => h.onTick(() => {
   const trade = toCraftTradeState(h.sdk.getTradeState());
   if (!trade.isOpen && calling === h.name && ess(h) >= minEssence) {
    const near = h.sdk.getNearbyPlayers().find(p => p.name.toLowerCase() === spec.name.toLowerCase());
-   if (near) void h.direct({ type: 'interactPlayer', playerIndex: near.index, optionIndex: 4, reason: 'SDK' });
+   if (near) void h.direct({ type: 'interactPlayer', playerIndex: near.index, optionIndex: 4, reason: 'SDK' }).then(
+    (r: unknown) => { if (!(r as { success?: boolean }).success && refused++ < 20) console.log(`REFUSED helper=${h.name} t=${h.tick()} index=${near.index} ${JSON.stringify(r)}`); },
+    e => { if (refused++ < 20) console.log(`REFUSED helper=${h.name} ${e}`); });
+   else if (refused++ < 20) console.log(`REFUSED helper=${h.name} does not see the account`);
   }
   if (!trade.isOpen || (trade.partner && trade.partner.toLowerCase() !== spec.name.toLowerCase())) return;
   const state: CraftHelperState = {
