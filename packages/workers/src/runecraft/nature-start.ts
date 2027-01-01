@@ -54,12 +54,15 @@ export function natureWay(spiders: readonly Tile[]): readonly Tile[] {
 
 /** Runs from the glory landing to within 4 tiles of the end tile at the Nature ruins. */
 export async function runToNatureRuins(s: Session, deadline: number, onTick: (at: Tile) => void): Promise<void> {
-    const near = (end: Tile, tiles: number) => (at: Tile) => { onTick(at); return gap(at, end) <= tiles; };
-    await runPoints(s, KARAMJA_RUN, deadline, near(KARAMJA_RUN.at(-1)!, CLICK_AHEAD));
+    const trail: Tile[] = [];
+    const near = (end: Tile, tiles: number) => (at: Tile) => { trail.push(at); onTick(at); return gap(at, end) <= tiles; };
+    // The client shows NPCs up to 15 tiles away, so the choice waits for the last tick before the ways part.
+    await runPoints(s, KARAMJA_RUN, deadline, near(KARAMJA_RUN.at(-1)!, 3));
     const spiders = s.sdk.getNearbyNpcs().filter(n => /^jungle spider$/i.test(n.name)).map((n): Tile => [n.x, n.z]);
     const way = natureWay(spiders);
     console.log(`NATURE_WAY ${way === CLEAR_WAY ? 'clear' : 'short'} spiders=${spiders.join(' ')}`);
     await runPoints(s, way, deadline, near(way.at(-1)!, 4));
+    console.log(`NATURE_TRAIL ${trail.map(t => t.join(',')).join(' ')}`);
 }
 
 const here = (s: Session): Tile => {
