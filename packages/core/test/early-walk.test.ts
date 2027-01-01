@@ -8,6 +8,32 @@ function later<T>() {
     return { promise, resolve, reject };
 }
 const tick = () => new Promise<void>(r => setTimeout(r, 0));
+
+test('lockstep waits for the route without a wall timer except in an explicit latency probe', async () => {
+    const old = { SIM_LOCKSTEP: process.env.SIM_LOCKSTEP, ROUTE_PLAN_DELAY_MS: process.env.ROUTE_PLAN_DELAY_MS };
+    try {
+        process.env.SIM_LOCKSTEP = '1';
+        for (const delay of ['0', '2500']) {
+            process.env.ROUTE_PLAN_DELAY_MS = delay;
+            const p = later<number>();
+            let timers = 0;
+            const pending = walkWhilePlanning({
+                planned: settle(p.promise), graceMs: EARLY_WALK_GRACE_MS, wants: () => false,
+                sleep: async () => { timers++; }, walk: async () => ({ ok: true }),
+            });
+            await tick();
+            p.resolve(42);
+            const result = await pending;
+            expect(timers).toBe(delay === '0' ? 0 : 1);
+            expect(result.kind).toBe(delay === '0' ? 'plan' : 'walked');
+        }
+    } finally {
+        for (const [key, value] of Object.entries(old)) {
+            if (value === undefined) delete process.env[key];
+            else process.env[key] = value;
+        }
+    }
+});
 // A walk that ends only when its signal stops it, or when the test ends it.
 function walker() {
     const done = later<{ ok: boolean; reason?: string }>();

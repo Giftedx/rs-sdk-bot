@@ -41,6 +41,11 @@ export async function walkWhilePlanning<P, W extends { ok: boolean }>(opts: {
     wants: (plan: P) => boolean;
     sleep?: (ms: number) => Promise<void>;
 }): Promise<EarlyWalk<P, W>> {
+    // A lockstep route search holds the game tick. Racing a clock here makes host load choose the walk.
+    // A latency probe deliberately delays dispatch before the hold and needs the live race.
+    if (process.env.SIM_LOCKSTEP === '1' && !(Number(process.env.ROUTE_PLAN_DELAY_MS) > 0)) {
+        return { kind: 'plan', plan: await opts.planned };
+    }
     const sleep = opts.sleep ?? (ms => new Promise<void>(r => setTimeout(r, ms)));
     const first = await Promise.race([opts.planned, sleep(opts.graceMs).then(() => null)]);
     if (first) return { kind: 'plan', plan: first };
