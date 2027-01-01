@@ -73,6 +73,18 @@ function questFieldsOf() {
   });
 }
 
+/** These varps with each quest complete but the named ones. It sets the bits of a quest whose state is a part of its varp too. */
+export function varpsWithQuestsDone(varps: Readonly<Record<number, number>>, open: readonly string[]): Record<number, number> {
+  const out: Record<number, number> = { ...varps }, fields = questFieldsOf();
+  for (const name of open) if (!fields.some(q => q.name === name)) throw Error(`no quest ${name}`);
+  for (const q of fields) {
+    const now = out[q.varp] ?? 0, mask = q.size === 32 ? 0xFFFF_FFFF : (2 ** q.size - 1) * 2 ** q.from, state = Math.floor((now >>> q.from) % 2 ** q.size);
+    const want = open.includes(q.name) ? 0 : Math.max(state, q.complete);
+    out[q.varp] = ((now & ~mask) | (want << q.from)) >>> 0;
+  }
+  return out;
+}
+
 /** The names of the complete quests in a save, as the quest list shows them. Some quests go on after their completion value. */
 export function questsOfSave(raw: Uint8Array): string[] {
   const { vars } = parsePracticeSave(raw);
