@@ -1,4 +1,5 @@
 // Fresh-account 1-to-99 Runecraft specialist: Body altar runners (default) and --nature (Tele-other Falador -> Air -> Karamja Nature altar).
+// scripts/measure/runecraft-ticks.ts prints the server's own lines for the trades and crafts of --nature.
 import { depositBatchFast, ensureBankOpen, withdrawBatchFast } from '../packages/core/src/bank-trip';
 import type { Session } from '../packages/core/src/inprocess';
 import { componentId } from '../packages/core/src/logout';
