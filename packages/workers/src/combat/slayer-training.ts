@@ -30,7 +30,7 @@ import { npcAttackStyles } from '../../../knowledge/src/npc-attack-styles';
 import { npcThreat } from '../../../knowledge/src/npc-threat';
 import { questFlags } from '../../../core/src/quest-status';
 import { bankStock, inShiloVillage, isMorytaniaSurfaceTile } from '../../../core/src/trip';
-import { isInputDelayed, observeSpecialAttackInputDelay } from '../../../core/src/sustain';
+import { isInputDelayed, observeSpecialAttackInputDelay, restoreSessionEater } from '../../../core/src/sustain';
 import { inferWeaponSpeedTicks } from '../../../core/src/weapon-speed';
 import { isLevelUpDialog } from '../../../core/src/tick-burst';
 import { locWhenShown, waitTicks, waitUntil } from '../../../core/src/ticks';
@@ -1951,7 +1951,11 @@ export async function regainTaverleyKit(s: Session, ids: readonly number[], walk
         try {
             await (deps.leave ?? leaveCamp)(s, walk, stop, false, true);
             if (id === ANTI_DRAGON_SHIELD) await (deps.reclaim ?? reclaimAntiDragonShieldFromDuke)(s, stop, { walk: to => walk(to, 2) });
-            else await (deps.key ?? runDustyKey)(1500, undefined, s, true, stop);
+            else {
+                // openQuest holds the session eater beyond quest disposal. Slayer owns meals again on every exit.
+                try { await (deps.key ?? runDustyKey)(1500, undefined, s, true, stop); }
+                finally { restoreSessionEater(s.sdk); }
+            }
         } catch (error) {
             // A stop or a death ends the row here. Its next entry looks again.
             if (stop() || errorNamesDeath(String(error))) throw error;

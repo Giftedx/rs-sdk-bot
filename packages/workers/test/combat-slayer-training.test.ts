@@ -2342,6 +2342,25 @@ test('the Taverley kit that a death took is worth its way only when it is all th
     for (const name of ['fire giants', 'bronze dragons']) expect(taverleyKitDue(name, both, 22)).toEqual([]);
 });
 
+test('Slayer restores the session eater when a key quest succeeds or exits with an error', async () => {
+    const { registerSessionEater, holdSessionEater } = await import('../../core/src/sustain');
+    for (const success of [true, false]) {
+        let held = false;
+        const sdk = { getInventory: () => success ? [{ id: 1590, count: 1, slot: 0 }] : [] };
+        registerSessionEater(sdk, () => {
+            held = true;
+            return { ateAt: -Infinity, release() { held = false; } };
+        }, () => { held = false; });
+        const s = { sdk, tick: () => 0 } as unknown as Parameters<typeof regainTaverleyKit>[0];
+        const key = async () => {
+            holdSessionEater(sdk);
+            if (!success) throw Error('no jail key');
+        };
+        expect(await regainTaverleyKit(s, [1590], async () => {}, () => false, { leave: async () => {}, key })).toBe(success);
+        expect(held).toBe(false);
+    }
+});
+
 test('each trip for the Taverley kit leaves the camp first, and a failed trip ends them with false and no error', async () => {
     const pack: { id: number; count: number; slot: number }[] = [], calls: string[] = [];
     const s = { tick: () => 0, sdk: { getInventory: () => pack } } as unknown as Parameters<typeof regainTaverleyKit>[0];
