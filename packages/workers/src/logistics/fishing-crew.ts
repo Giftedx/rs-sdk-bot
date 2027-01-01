@@ -8,7 +8,7 @@ import { countById } from '../../../core/src/inventory-count';
 import { componentId } from '../../../core/src/logout';
 import { loadPathfinding } from '../../../core/src/pathcache';
 import { waitTicks } from '../../../core/src/ticks';
-import { expandPath } from '../../../core/src/walk/path';
+import { expandPath } from '../../../core/src/walk';
 import { CAMELOT_LANDING, castTeleother } from './smithing-relay';
 
 type Tile = { x: number; z: number };
