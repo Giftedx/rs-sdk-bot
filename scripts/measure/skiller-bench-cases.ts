@@ -2064,7 +2064,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     })),
     // A resumed hellhound task after losing the key. The shield is worn and the account has no replacement key in the bank.
     { key: 'extra:slayer-lost-dusty-key', script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
-      scriptArgs: ['55', 'CAP=20000'], timeoutMs: 480_000,
+      scriptArgs: ['72', 'CAP=20000'], timeoutMs: 480_000,
       pass: s => ok(s) && s.includes('SLAYER_TAVERLEY_KIT {"id":1590,"ok":true') && s.includes('MILESTONE slayer task=hellhounds credited=') && !s.includes('HP_FLOOR escape'),
       presetConfig: { position: { x: 2884, z: 3398, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Agility: 99, Slayer: 1 },
         varps: { 43: 1, 394: 160, 395: 31 }, equipment: [{ id: 4587, count: 1, slot: 3 }, { id: 1725, count: 1, slot: 2 }, { id: 1540, count: 1, slot: 5 }],
@@ -2074,7 +2074,8 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     // to include the bank visits, journey and one kill without rolling a different second task.
     ...([['blue dragons', 25, 500], ['black demons', 30, 1570], ['hellhounds', 31, 1160]] as const).map(([name, task, xp]): BenchCase => ({
       key: 'extra:slayer-bank-taverley-' + name.replace(' ', '-'), script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
-      scriptArgs: ['2', 'CAP=2500'], timeoutMs: 90_000,
+      // The 80 XP to level 2 makes a Turael skip cheaper for hellhounds. Level 10 still takes one kill (980 of 1160 XP).
+      scriptArgs: [name === 'hellhounds' ? '10' : '2', 'CAP=2500'], timeoutMs: 90_000,
       pass: s => ok(s) && s.split(/\r?\n/).includes('MILESTONE slayer task=' + name + ' credited=1 xp=' + xp) && !s.includes('HP_FLOOR escape'),
       output: /Slayer .*"ticks":(\d+)/,
       presetConfig: { position: { x: 3253, z: 3420, level: 0 },
