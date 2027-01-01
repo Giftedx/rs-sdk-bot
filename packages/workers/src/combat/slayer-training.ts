@@ -54,7 +54,7 @@ import { slayerBones } from './slayer-bones';
 import { crowdLeaves, isCrowdStall, meanOthers, pickSlayerSite, slayerKillTicks, waitCrowdGone, type CrowdWait } from './slayer-crowd';
 import { watchFightTicks } from './swing-gaps';
 import { killWalk, watchNpcRespawns } from './npc-spot';
-import { ATOLL_GUARD_CAMP, ATOLL_STATUE_POINTS, atollGuardsPay, GREEGREE, GUARD_HEAL_HP, guardDodge, inAtollVillage, leaveAtoll, MSPEAK_AMULET, prayAtAtollStatue, type AtollTrip } from './atoll-guards';
+import { ATOLL_GUARD_CAMP, atollGuardsPay, GREEGREE, GUARD_HEAL_HP, guardDodge, inAtollVillage, leaveAtoll, MSPEAK_AMULET, prayAtAtollStatue, statueDue, type AtollTrip } from './atoll-guards';
 import { attackNpcNonBlocking, equipBatchFastOrBot, findAttackOp, isNpcTargetingMe, isNpcTargetingOtherPlayer, noTargetReason, rechargeCombatAltarIfLow, resolveSelfSlot, withdrawFastOrBot, type NoTargetReason } from './tick-combat';
 
 type Point = { x: number; z: number; level: number };
@@ -3996,10 +3996,11 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                 if (fought && op !== undefined) void s.direct?.({ type: 'interactNpc', npcIndex: fought.index, optionIndex: op, reason: 'SDK' });
                 continue;
             }
-            if (guards && (state.prayers?.prayerPoints ?? 0) <= ATOLL_STATUE_POINTS) {
+            if (guards && statueDue(state.prayers?.prayerPoints ?? 0, s.sdk.getSkill('Prayer')?.baseLevel ?? 43, victim !== undefined)) {
                 endPulse();
                 await prayAtAtollStatue(s, stop, dodge!.toStatue);
-                victim = lostAt = emptySince = undefined;
+                lostAt = emptySince = undefined;
+                if (victim !== undefined) victimLastProgress = s.tick();
                 continue;
             }
             // Not only after a kill: the points also fall on the walks and waits between two kills.

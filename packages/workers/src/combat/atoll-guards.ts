@@ -19,7 +19,10 @@ export const ATOLL_STATUE = { id: 4859, x: 2797, z: 2794, size: 2 };
 /** The smallest monkey task that pays for the trip: about 450 ticks there, against 250 to Karamja, and about 85 a guard. */
 export const ATOLL_MIN_TASK = 12;
 /** Three prayers take a point in less than 2 ticks, and the statue is at most 12 steps away. */
-export const ATOLL_STATUE_POINTS = 20;
+const ATOLL_STATUE_POINTS = 20;
+/** Top up between kills. Leaving a wounded guard lets it heal while the player prays. */
+export const statueDue = (points: number, level: number, fighting: boolean): boolean =>
+    points <= (fighting ? ATOLL_STATUE_POINTS : Math.min(48, level - 5));
 
 type Pos = { worldX: number; worldZ: number; level: number } | null | undefined;
 export const inAtollVillage = (p: Pos): boolean => !!p && p.worldX >= 2740 && p.worldX <= 2815 && p.worldZ >= 2750 && p.worldZ <= 2815;

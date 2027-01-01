@@ -1,5 +1,12 @@
 import { expect, test } from 'bun:test';
-import { ATOLL_MIN_TASK, ATOLL_STATUE, atollGuardsPay, GREEGREE, inAtollVillage, MSPEAK_AMULET, prayAtAtollStatue, statueStep, type AtollGuardsInput } from './atoll-guards';
+import { ATOLL_MIN_TASK, ATOLL_STATUE, atollGuardsPay, GREEGREE, inAtollVillage, MSPEAK_AMULET, prayAtAtollStatue, statueDue, statueStep, type AtollGuardsInput } from './atoll-guards';
+
+test('prefer the statue between kills and never loop at the lowest full Prayer level', () => {
+    expect(statueDue(40, 81, false)).toBe(true);
+    expect(statueDue(40, 81, true)).toBe(false);
+    expect(statueDue(20, 81, true)).toBe(true);
+    expect(statueDue(43, 43, false)).toBe(false);
+});
 
 const ready: AtollGuardsInput = { trip: true, questDone: true, owns: id => id === GREEGREE || id === MSPEAK_AMULET, level: () => 99, casts: 20, left: 30 };
 
