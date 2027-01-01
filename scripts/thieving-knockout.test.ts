@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { clickTile, followStep, leadStep, stepMap, stepsFrom, type CanStep } from './npc-lead';
-import { curtainWant, deputy, helperEnds, supplierAsks, KnockoutCrew, BANDIT_DEN, inDen, innerWant, MENAPHITE_DEN, openWhenFree, SLEEP_TICKS, planPocket, PlayerOrder, shutOut, Sleepers, southBandit, southEnd, southStep, townBase } from './thieving-knockout-lib';
+import { curtainWant, deputy, helperEnds, inPocketReach, supplierAsks, KnockoutCrew, BANDIT_DEN, inDen, innerWant, MENAPHITE_DEN, openWhenFree, SLEEP_TICKS, planPocket, PlayerOrder, shutOut, Sleepers, southBandit, southEnd, southStep, townBase } from './thieving-knockout-lib';
 import { knockoutHelperSaves } from './measure/specialist-gathering-cases';
 import { KNOCKOUT_THIEF_KIT, parseKnockoutArgs } from './thieving-knockout-specialist';
 import { nextStop, stepsTo, type Stop } from './thieving-market-lib';
@@ -314,4 +314,12 @@ test('The supplier does not ask in the same ticks as the thief again and again',
         expect(both.length).toBe(1);
     }
     expect(asks[0]).toBe(0);
+});
+
+test('The thief robs a thug who sleeps under the inner curtain, and none behind it', () => {
+    expect(inPocketReach(MENAPHITE_DEN, MENAPHITE_DEN.inner!)).toBe(true);
+    expect(inPocketReach(MENAPHITE_DEN, { x: 3350, z: 2951 })).toBe(false);
+    expect(inPocketReach(MENAPHITE_DEN, MENAPHITE_DEN.curtain)).toBe(false);
+    expect(inPocketReach(BANDIT_DEN, BANDIT_DEN.curtain)).toBe(false);
+    expect(inPocketReach(BANDIT_DEN, BANDIT_DEN.within)).toBe(true);
 });

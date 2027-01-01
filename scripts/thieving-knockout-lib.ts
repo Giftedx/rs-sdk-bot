@@ -875,6 +875,9 @@ export function planPocket(me: Tile, tick: number, sleepers: readonly Sleeper[],
 /** True when the thief stands in the street and the curtain can shut him out. A click on a thug in his own tile makes him step aside, also out of the door. */
 export const shutOut = (den: Den, me: Tile): boolean => !inDen(den, me) && !(den.back && inBox(me, den.back.min, den.back.max));
 
+/** True when the thief can rob a thug who stands here without leaving the room. One who sleeps under the inner curtain is beside the tile 3350,2953 of the room. */
+export const inPocketReach = (den: Den, thug: Tile): boolean => inDen(den, thug) || (!!den.inner && far(den.inner, thug) === 0);
+
 /** The thief: one pocket each two ticks, always from a thug that still sleeps when the server runs the click. */
 export function pickSleepers(s: Session, crew: KnockoutCrew, onPick: (tick: number) => void = () => {}): { stop: () => void } {
     let lastMessage = -1, last = -99, sent = -99, ate = -99, raced = -99, asked = -99, target: number | undefined;
@@ -903,7 +906,7 @@ export function pickSleepers(s: Session, crew: KnockoutCrew, onPick: (tick: numb
         }
         if (TRACE && asked === t) crew.note(`t=${t} asked: ${(state.gameMessages ?? []).slice(-3).map((m: any) => m.text).join(' / ')} dialog=${s.sdk.getDialog()?.isOpen}`);
         const me = { x: state.player.worldX, z: state.player.worldZ };
-        if (near.some(n => inDen(crew.den, npcTile(n)))) crew.note(`t=${t} thief ${me.x},${me.z} last=${last} sent=${sent}:${target} ${near.map(n => `${n.index}@${npcTile(n).x},${npcTile(n).z}/${n.animId}/${crew.sleep.until(n.index) ?? '-'}`).join(' ')}`);
+        if (near.some(n => inPocketReach(crew.den, npcTile(n)))) crew.note(`t=${t} thief ${me.x},${me.z} last=${last} sent=${sent}:${target} ${near.map(n => `${n.index}@${npcTile(n).x},${npcTile(n).z}/${n.animId}/${crew.sleep.until(n.index) ?? '-'}`).join(' ')}`);
         const out = shutOut(crew.den, me);
         if (out !== crew.guest) { crew.guest = out; if (out) crew.note(`t=${t} thief is out at ${me.x},${me.z}`); }
         // A pocket from a thug who is awake can cost 5 hitpoints.
@@ -920,8 +923,8 @@ export function pickSleepers(s: Session, crew: KnockoutCrew, onPick: (tick: numb
         const level = s.sdk.getSkill('Thieving')?.level ?? 1;
         // The clock of the thief can be one tick wrong until he has seen a blow together with a helper. A second click can come one tick late.
         const slack = crew.timed(s) && !again ? 0 : 1;
-        const race = !slack && state.player.hp >= RACE_HITPOINTS && crew.race(t, near.filter(n => inDen(crew.den, npcTile(n))).length);
-        const sleepers = near.filter(n => inDen(crew.den, npcTile(n)) && level >= (crew.den.pocketLevel[n.combatLevel] ?? 1)).map(n => ({
+        const race = !slack && state.player.hp >= RACE_HITPOINTS && crew.race(t, near.filter(n => inPocketReach(crew.den, npcTile(n))).length);
+        const sleepers = near.filter(n => inPocketReach(crew.den, npcTile(n)) && level >= (crew.den.pocketLevel[n.combatLevel] ?? 1)).map(n => ({
             index: n.index, tile: npcTile(n), worth: crew.den.worth[n.combatLevel] ?? 1,
             safe: (tick: number) => crew.sleep.sleeps(n.index, tick, next + 1, race) && (!slack || crew.sleep.sleeps(n.index, tick + 1, next + 1) && crew.sleep.sleeps(n.index, tick - 1, next + 1)),
         }));
@@ -929,7 +932,7 @@ export function pickSleepers(s: Session, crew: KnockoutCrew, onPick: (tick: numb
         if (!move) {
             idleAt = t;
             // The bandits have no Lure for a thief who works for neither side. Nothing else to do in the tick of the next blow, so he asks for his place in the order. When he comes first, a talk opens, and the next click ends it.
-            const one = near.filter(n => inDen(crew.den, npcTile(n))), options = one[0]?.optionsWithIndex ?? [], op = options.find(o => /^lure$/i.test(o.text)) ?? options.find(o => /^talk-to$/i.test(o.text));
+            const one = near.filter(n => inPocketReach(crew.den, npcTile(n))), options = one[0]?.optionsWithIndex ?? [], op = options.find(o => /^lure$/i.test(o.text)) ?? options.find(o => /^talk-to$/i.test(o.text));
             if (one.length === 1 && op && !slack && !race && crew.sleep.nextBlow(one[0]!.index) === next && beside(npcTile(one[0]!), me)) {
                 asked = next;
                 void s.direct({ type: 'interactNpc', npcIndex: one[0]!.index, optionIndex: op.opIndex, reason: 'SDK' });
