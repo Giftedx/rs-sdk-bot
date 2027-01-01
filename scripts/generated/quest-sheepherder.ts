@@ -9,7 +9,7 @@ import { openQuest } from './quest-lib';
 import { loadPathfinding } from '../../packages/core/src/pathcache';
 import { questFlags } from '../../packages/core/src/quest-status';
 import { declarePlannedWait } from '../../packages/core/src/status';
-import { herdStep, ownMove, PlayerWalls, pushCollision, pushPath, tileKey, type Dir, type Pending, type Tile } from '../../packages/workers/src/quest/sheepherder-plan';
+import { firedProd, herdStep, ownMove, PlayerWalls, pushCollision, pushPath, tileKey, type Dir, type Pending, type Tile } from '../../packages/workers/src/quest/sheepherder-plan';
 
 const HALGRIVE = { x: 2617, z: 3299 };
 const ORBON = { x: 2614, z: 3306 };
@@ -185,6 +185,7 @@ try {
             }
             noSheep = 0;
             const sheepAt: Tile = { x: cur.x, z: cur.z };
+            pending = firedProd(pending, lastTick, { x: x(), z: z() }, sheepAt);
             if (pending && pending.dir && pending.fireAt === lastTick - 1 && (sheepAt.x !== pending.from.x + pending.dir[0] || sheepAt.z !== pending.from.z + pending.dir[1])) missed++;
             const own = ownMove(lastTick, lastSeen, sheepAt, pending), wandering = own && ownBefore;
             ownBefore = own;
