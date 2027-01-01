@@ -75,6 +75,27 @@ export const FIREMAKING_JOGRE_CASES: BenchCase[] = [
     },
 ];
 
+/** One new Iron Man account buys and cuts the emeralds that a helper sells into the gem shop of Al Kharid (gem-shelf.ts), from Crafting 25. */
+export const IRON_GEM_CASES: BenchCase[] = (['', '-late'] as const).map((kind): BenchCase => ({
+    key: `extra:iron-crafting-gems${kind}`,
+    script: 'scripts/iron-crafting-gems.ts',
+    preset: 'fresh_lumbridge',
+    presetConfig: {
+        position: { x: 3287, z: 3211, level: 0 },
+        skills: { Crafting: 25 },
+        inventory: [{ id: 1755, count: 1 }, { id: 995, count: 60 }],
+    },
+    scriptArgs: ['HELPER={bot:g}', 'TRACE=3000'],
+    companions: [{
+        suffix: 'g', preset: 'fresh_lumbridge',
+        presetConfig: { position: { x: 3288, z: 3211, level: 0 }, inventory: [{ id: 1622, count: 650 }, { id: 1624, count: 3 }, { id: 995, count: 5000 }] },
+    }],
+    engineEnv: { SIM_LIVE_CROWD: '1', ...(kind === '-late' ? { SIM_LATE_CLICKS: '1' } : {}) },
+    pass: specialistPass,
+    timeoutMs: 600_000,
+    output: /\bgemTicks=(\d+)/,
+}));
+
 // One Iron Man account alone at the oaks south of Falador.
 export const IRON_WOOD_CASES: BenchCase[] = [
     ...(['', '-late', '-retry', '-alone'] as const).map((kind): BenchCase => ({
