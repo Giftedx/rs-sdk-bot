@@ -2,6 +2,7 @@ import type { Session } from '../../../core/src/inprocess';
 import { PRAYER_ALTARS } from '../../../core/src/altar-catalog';
 import { inWilderness } from '../../../core/src/danger';
 import { componentId } from '../../../core/src/logout';
+import { canSessionLootGroundItem } from '../../../core/src/loot';
 import type { PathOptions, PathPoint, PathResult } from '../../../core/src/walk';
 import { waitUntil } from '../../../core/src/ticks';
 import { resolveExitRuneTower, resolveOpenQuest, resolveWalkTargetPersist } from './runtime';
@@ -527,6 +528,12 @@ export async function runSeaslugLeave(cap = 600, account?: string, existingSessi
     }
 }
 
+/** A refused pile must not hide a drop from this login or prevent another kill. */
+export const ownDrop = (s: Pick<Session, 'sdk'>, id: number) =>
+    (s.sdk.getState()?.groundItems ?? [])
+        .filter(g => g.id === id && canSessionLootGroundItem(s, g))
+        .sort((a, b) => a.distance - b.distance)[0];
+
 /** Acquires the untradeable Dusty Key from Taverley Dungeon (Jailer -> Jail key -> Velrak -> Dusty key -> surface).
  *  `stay` ends the trip outside the cell, for a caller that goes on through the Dusty gate of the same dungeon. */
 export async function runDustyKey(cap = 3000, account?: string, existingSession?: Session, stay = false, stop?: () => boolean): Promise<void> {
@@ -569,10 +576,6 @@ export async function runDustyKey(cap = 3000, account?: string, existingSession?
             (q.st()?.nearbyNpcs ?? [])
                 .filter((n: any) => n.id === id)
                 .sort((a: any, b: any) => a.distance - b.distance)[0];
-        const ground = (id: number): any =>
-            (q.st()?.groundItems ?? [])
-                .filter((g: any) => g.id === id)
-                .sort((a: any, b: any) => a.distance - b.distance)[0];
 
         if (q.has(DUSTY_KEY)) {
             if (existingSession) return;
@@ -588,7 +591,7 @@ export async function runDustyKey(cap = 3000, account?: string, existingSession?
         await q.walk('to jailer', [{ x: JAILER.x - 3, z: JAILER.z - 1, tol: 3 }]);
         for (let t = 0; t < 200 && !q.has(JAIL_KEY); t++) {
             await q.guard('jailer');
-            const g = ground(JAIL_KEY);
+            const g = ownDrop(q.s, JAIL_KEY);
             const n = npc(JAILER.id);
             if (g) {
                 if (t % 3 === 0) await q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: g.id, reason: 'SDK' });

@@ -1195,6 +1195,10 @@ export function buildQuestSweepCases(): BenchCase[] {
       pass: (s: string) => ok(s) && s.includes(`DC_FROM {"stage":${read},"done":false}`) && reached.test(s) && /^MILESTONE 11 /m.test(s) && !skipped.test(s) } as BenchCase)),
     { key: 'quester:mode:dusty-key', script: 'scripts/aio-quester.ts', preset: 'fresh_lumbridge', scriptArgs: ['dusty-key'], pass: s => ok(s) && s.includes('dustyKey=1'), timeoutMs: 900_000,
       presetConfig: { position: { x: 2884, z: 3398, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99 }, equipment: [{ id: 1331, count: 1, slot: 3 }], inventory: Array.from({ length: 4 }, () => ({ id: 385, count: 1 })) } },
+    // A stop while the jail key lies on the ground: the loot guard of the next login refuses that key, so a second jailer dies.
+    { key: 'extra:dusty-key-relog', script: 'scripts/measure/cut-step.ts', preset: 'fresh_lumbridge', scriptArgs: ['ground:1591', 'scripts/aio-quester.ts dusty-key IRONMAN_ELIGIBLE=1'], timeoutMs: 300_000,
+      presetConfig: { position: { x: 2884, z: 3398, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99 }, equipment: [{ id: 1331, count: 1, slot: 3 }], inventory: Array.from({ length: 4 }, () => ({ id: 385, count: 1 })) },
+      pass: s => /^RESULT ok cut-step /m.test(s) && /^RESULT ok .*dustyKey=1/m.test(s), output: /RESULT ok cut-step .*"ticks":(\d+)/ },
     { key: 'quester:mode:seaslug-leave', script: 'scripts/aio-quester.ts', preset: 'fresh_lumbridge', scriptArgs: ['seaslug-leave', 'CAP=600'], pass: ok,
       presetConfig: { position: { x: 2782, z: 3273, level: 0 }, skills: { Hitpoints: 60 }, varps: { 159: 12 } } },
     // No spare blade or second vessel. The hand-in and the 20 fish must both fit.
