@@ -264,6 +264,10 @@ export async function receiveTradeFast(
     try {
         for (let i = 0; i < 60 && !stop(); i++) {
             const tMain = main.sdk.getTradeState();
+            if (i >= 12 && i < 26) for (const [w, s] of [['main', main], ['help', helper]] as const) if (s) {
+                const st = s.sdk.getState() as any;
+                console.log(`TRADE_DIAG i=${i} ${w} t=${s.tick()} at=${st?.player?.worldX},${st?.player?.worldZ} modal=${st?.modalOpen}/${st?.modalInterface} dlg=${st?.dialog?.isOpen}/${st?.dialog?.isWaiting}/${(st?.dialog?.text ?? '').slice(0, 60)} trade=${JSON.stringify(s.sdk.getTradeState()).slice(0, 120)} near=${JSON.stringify((st?.nearbyPlayers ?? []).map((q: any) => [q.name, q.index, q.x, q.z]))} inv=${(st?.inventory ?? []).length} msgs=${JSON.stringify((st?.gameMessages ?? []).slice(-4).map((m: any) => [m.tick, m.text]))}`);
+            }
             if (hasAllExpected() && !tMain.isOpen) {
                 return main.tick() - t0;
             }
