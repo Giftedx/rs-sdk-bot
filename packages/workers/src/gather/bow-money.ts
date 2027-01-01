@@ -8,7 +8,7 @@ import type { Session } from '../../../core/src/inprocess';
 import { countById } from '../../../core/src/inventory-count';
 import { componentId } from '../../../core/src/logout';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
-import { KNIFE, NORMAL_LOGS } from './knife-reset';
+import { KNIFE, NORMAL_LOGS, OAK_LOGS } from './knife-reset';
 
 type Stop = () => boolean;
 type Tile = { readonly x: number; readonly z: number };
@@ -94,20 +94,20 @@ export async function chopLogs(s: Session, want: number, toward: Tile, stop: Sto
 }
 
 /** Cut logs into bows until `keep` logs are left: shafts to Fletching 5, shortbows to Fletching 10, then longbows. */
-export async function cutBows(s: Session, keep: number, stop: Stop, trace: (l: string) => void = () => {}): Promise<number> {
-    const begin = s.tick();
-    while (!stop() && held(s, NORMAL_LOGS) > keep) {
+export async function cutBows(s: Session, keep: number, stop: Stop, trace: (l: string) => void = () => {}, logs = NORMAL_LOGS): Promise<number> {
+    const begin = s.tick(), oak = logs === OAK_LOGS;
+    while (!stop() && held(s, logs) > keep) {
         const level = s.sdk.getSkill('Fletching')?.baseLevel ?? 1, st = s.sdk.getState();
-        const kind = level >= 10 ? 'c' : level >= 5 ? 'b' : 'a';
+        const kind = oak ? (level >= 25 ? 'b' : 'a') : level >= 10 ? 'c' : level >= 5 ? 'b' : 'a';
         eatLow(s);
         // Each cut gives a level, and its dialog ends the queued cut. The timer of the cut stays (process_fletch_logs), so a new click in each
         // tick queues the cut again for the same tick.
-        const inv = s.sdk.getInventory(), knife = inv.find(i => i.id === KNIFE)?.slot, log = inv.find(i => i.id === NORMAL_LOGS)?.slot;
+        const inv = s.sdk.getInventory(), knife = inv.find(i => i.id === KNIFE)?.slot, log = inv.find(i => i.id === logs)?.slot;
         if (knife === undefined || log === undefined) throw Error('no knife or no logs to cut bows');
         if (st?.dialog?.isOpen || st?.modalOpen) void send(s, { type: 'closeModal' }).catch(() => undefined);
         void send(s, { type: 'useItemOnItem', sourceSlot: knife, targetSlot: log }).catch(() => undefined);
-        void send(s, { type: 'clickComponent', componentId: componentId(`skill_multi3:make10_${kind}` as never) }).catch(() => undefined);
-        trace(`BOWS t=${s.tick() - begin} logs=${held(s, NORMAL_LOGS)} fletching=${level} kind=${kind} dialog=${!!st?.dialog?.isOpen} ${(st?.gameMessages ?? []).filter(m => m.tick === s.tick()).map(m => m.text).join('|')}`);
+        void send(s, { type: 'clickComponent', componentId: componentId(`skill_multi${oak ? 2 : 3}:make10_${kind}` as never) }).catch(() => undefined);
+        trace(`BOWS t=${s.tick() - begin} logs=${held(s, logs)} fletching=${level} kind=${kind} dialog=${!!st?.dialog?.isOpen} ${(st?.gameMessages ?? []).filter(m => m.tick === s.tick()).map(m => m.text).join('|')}`);
         await waitTicks(s, 1);
     }
     // A step ends the cut that is still queued, so the last logs stay.

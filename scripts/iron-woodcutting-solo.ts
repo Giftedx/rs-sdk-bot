@@ -1,23 +1,27 @@
 // A new Iron Man account from level 1 to Woodcutting 99, played alone: bows pay for a steel axe, then the oaks south of Falador with one
 // rat that sets the rolls (packages/workers/src/gather/bow-money.ts and rat-oaks.ts). Nothing comes from another player.
-// Usage: bun scripts/iron-woodcutting-solo.ts <account> [CAP=ticks] [TRACE=ticks] [UNTIL=axe]
+// Usage: bun scripts/iron-woodcutting-solo.ts <account> [CAP=ticks] [TRACE=ticks] [UNTIL=axe] [BOARD=fletching]
+// BOARD=fletching: the oak logs become longbows, a pack at a time, to Fletching 99.
 import { existsSync } from 'node:fs';
 import { initPathfinding } from '../vendor/rs-sdk/sdk/pathfinding';
 import { finish, openBot } from '../packages/core/src/bot';
 import { attachOwnKillLootGuard } from '../packages/core/src/loot';
-import { RETALIATE_OFF } from '../packages/core/src/retaliate';
+import { RETALIATE_OFF, RETALIATE_ON } from '../packages/core/src/retaliate';
 import { waitTicks, waitUntil } from '../packages/core/src/ticks';
 import { xpForLevel } from '../packages/core/src/xp-curve';
 import {
     BRONZE_AXE, chopLogs, clearPack, cutBows, held, LONGBOW_LOGS, LONGBOW_U, longbowsFor, openShop, sellPack, SHAFT_LOGS, SHORTBOW_LOGS, STEEL_AXE, STEEL_AXE_PRICE, STORE_KEEPER, storePays,
 } from '../packages/workers/src/gather/bow-money';
-import { KNIFE, NORMAL_LOGS } from '../packages/workers/src/gather/knife-reset';
+import { KNIFE, NORMAL_LOGS, OAK_LOGS } from '../packages/workers/src/gather/knife-reset';
 import { readyBow, runRatOaks, takeRat } from '../packages/workers/src/gather/rat-oaks-run';
 import { attachIronmanShopGuard } from '../packages/workers/src/market/ironman-shop-guard';
 import { skipTutorialFast, walkWaypointsSafe } from './gathering-specialist-lib';
 
 const COINS = 995, SHORTBOW = 841, ARROWS = 882, SHAFTS = 52;
 const KNIFE_AT = { x: 3224, z: 3202 }, STORE = { x: 3211, z: 3245 }, BOB = { x: 3230, z: 3203 }, FARM_ROAD = { x: 3030, z: 3288 };
+const BOWS_BOARD = 'fletching', OAK_LONGBOW_U = 56, OAK_LONGBOW_XP = 625;
+/** Normal longbows that bring Fletching 17 to 25, the level of an oak longbow. */
+const FIRST_LONGBOWS = 11;
 /** Bob pays 60% of 16 gp for the bronze axe. */
 const BRONZE_AXE_PAYS = 9;
 
@@ -56,7 +60,7 @@ try {
         if (!held(s, KNIFE)) throw Error('no knife at its place in Lumbridge castle');
         mark('knife');
         const keep = new Set([STEEL_AXE, BRONZE_AXE, KNIFE, NORMAL_LOGS, SHORTBOW, ARROWS, SHAFTS]);
-        let want = SHAFT_LOGS + SHORTBOW_LOGS + LONGBOW_LOGS + 1;
+        let want = SHAFT_LOGS + SHORTBOW_LOGS + LONGBOW_LOGS + 1 + (args.BOARD === BOWS_BOARD ? FIRST_LONGBOWS : 0);
         for (let round = 0; round < 4 && !stop(); round++) {
             await chopLogs(s, want, STORE, stop, log);
             mark(`logs${round}`);
@@ -92,10 +96,28 @@ try {
         mark('farm');
         const goal = xpForLevel(99), taken = await takeRat(s, stop, log);
         mark('oaks');
-        const res = await runRatOaks(s, taken.index, { stop, done: (_rolls, xp) => xp >= goal, trace: TRACE });
-        mark('done');
-        ok = (s.sdk.getSkill('Woodcutting')?.baseLevel ?? 0) >= 99;
-        detail = JSON.stringify(res);
+        if (args.BOARD === BOWS_BOARD) {
+            const bowXp = () => s.sdk.getSkillXp('Fletching') ?? 0, over = () => stop() || bowXp() >= goal;
+            const sum = { packs: 0, oaks: 0, chopTicks: 0, cutTicks: 0, rolls: 0, damage: 0, noTree: 0, lost: 0 };
+            while (!over()) {
+                const res = await runRatOaks(s, taken.index, { stop, done: () => s.sdk.getInventory().length >= 28 || bowXp() + held(s, OAK_LOGS) * OAK_LONGBOW_XP >= goal, trace: TRACE, junk: OAK_LONGBOW_U });
+                // An answer to the rat would end the queued cut.
+                await s.direct({ type: 'clickComponent', componentId: RETALIATE_OFF, reason: 'SDK' });
+                sum.oaks += held(s, OAK_LOGS);
+                const cut = await cutBows(s, 0, over, log, OAK_LOGS);
+                await s.direct({ type: 'clickComponent', componentId: RETALIATE_ON, reason: 'SDK' });
+                sum.packs++; sum.chopTicks += res.ticks; sum.cutTicks += cut; sum.rolls += res.rolls; sum.damage += res.damage; sum.noTree += res.noTree; sum.lost += res.lost ? 1 : 0;
+                if (sum.packs % 10 === 1) mark(`pack${sum.packs}`);
+            }
+            mark('done');
+            ok = bowXp() >= goal;
+            detail = `fletching=${s.sdk.getSkill('Fletching')?.baseLevel} fletchXp=${bowXp()} ${JSON.stringify(sum)}`;
+        } else {
+            const res = await runRatOaks(s, taken.index, { stop, done: (_rolls, xp) => xp >= goal, trace: TRACE });
+            mark('done');
+            ok = (s.sdk.getSkill('Woodcutting')?.baseLevel ?? 0) >= 99;
+            detail = JSON.stringify(res);
+        }
     }
 } catch (e) {
     detail = `error=${e instanceof Error ? e.stack ?? e.message : String(e)}`;

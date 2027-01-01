@@ -111,6 +111,19 @@ export const IRON_WOOD_CASES: BenchCase[] = [
         timeoutMs: 600_000,
         output: /\bticks=(\d+)/,
     })),
+    ...(['', '-late'] as const).map((kind): BenchCase => ({
+        // The same account for Fletching 99: the oak logs become longbows at the trees.
+        key: `extra:iron-fletching-solo${kind}`,
+        script: 'scripts/iron-woodcutting-solo.ts',
+        preset: 'fresh_lumbridge',
+        presetConfig: FRESH_TUTORIAL_START,
+        scriptArgs: ['BOARD=fletching', 'CAP=12000'],
+        engineEnv: { SIM_LIVE_CROWD: '1', ...(kind === '-late' ? { SIM_LATE_CLICKS: '1' } : {}) },
+        solo: true,
+        pass: stdout => /^RESULT ok .* fletching=99 /m.test(stdout),
+        timeoutMs: 900_000,
+        output: /\bticks=(\d+)/,
+    })),
 ];
 
 // One Iron Man account alone on the logs of the top floor of Lumbridge castle (castle-fire.ts).
