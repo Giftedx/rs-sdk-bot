@@ -3572,12 +3572,14 @@ FAVOUR_CASES.push({
     bank: [{ id: 294, count: 1 }, { id: 564, count: 9 }, { id: 329, count: 6 }, { id: 313, count: 24 }, { id: 2327, count: 3 }, { id: 2323, count: 3 }, { id: 1755, count: 1 }] },
 });
 // The last stage of an Iron Man Slayer run, Slayer 89 to 99, with the goods, the quests and the open monkey task of a live run.
+// It plays through the live module, which attaches the shop guard and the loot guard.
 const SLAYER_89_QUESTS = new Set(['cookquest', 'runemysteries', 'doricquest', 'prieststart', 'imp', 'squire', 'waterfall_quest', 'arenaquest', 'treequest', 'grandtree', 'junglepotion', 'arthur', 'seaslugquest',
   'zombiequeen', 'druidquest', 'grail', 'mm_main']);
 const SLAYER_89_OPEN = (JSON.parse(readFileSync(new URL('../../knowledge/quests.json', import.meta.url), 'utf8')) as { varp: string }[])
   .map(q => q.varp).filter(varp => !SLAYER_89_QUESTS.has(varp));
 FAVOUR_CASES.push({
-  key: 'extra:slayer-89-99-row', script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge', solo: true, scriptArgs: ['99', 'CAP=45000'], timeoutMs: 2_400_000, bankSeen: true,
+  key: 'extra:slayer-89-99-row', script: 'scripts/ironman-live-run/run-module.ts', preset: 'fresh_lumbridge',
+  scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'slayer-99'], timeoutMs: 2_400_000, bankSeen: 'account',
   pass: (s: string) => /RESULT ok Slayer .*"level":99/.test(s),
   output: /Slayer .*"ticks":(\d+)/,
   presetConfig: { position: { x: 2375, z: 3432, level: 0 },
