@@ -753,7 +753,9 @@ test('a missed attack walks off the blocked side of a wizard and retries only fr
     const g = genericCombat();
     const wizard = { id: 13, index: 4312, x: 3108, z: 3161, tileX: 3111, tileZ: 3162,
         distance: 1, reachable: true, inCombat: false, targetIndex: -1, hp: 14 };
-    const state = { ...g.s.sdk.getState(), nearbyNpcs: [wizard] };
+    const state = { ...g.s.sdk.getState(), nearbyNpcs: [wizard], gameMessages: [
+        { type: 0, text: "I can't reach that!", sender: '', observationId: 2 },
+    ] };
     g.s.sdk.getState = () => state;
     const picker = combatTargetPicker(g.s, 'wizard');
     const walks: number[][] = [];
@@ -763,6 +765,7 @@ test('a missed attack walks off the blocked side of a wizard and retries only fr
     };
     const site = { x: 3110, z: 3162 };
     const skipped = new Set<string>();
+    expect(picker.refused(wizard.index, 1)).toEqual({ kind: 'recover' });
     await picker.recover(wizard.index, site, skipped, walk);
     expect(walks).toEqual([[3111, 3161, 0]]);
     expect(picker.pick(state)).toBeUndefined();

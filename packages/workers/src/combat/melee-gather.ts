@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { isStopFilePresent } from '../stop';
 import { resolve } from 'node:path';
 import { passingAltarPrayOp, PRAYER_ALTARS } from '../../../core/src/altar-catalog';
-import { attackMessageCursor, refusalStepSince, type AttackRefusalStep } from '../../../core/src/attack-refusal';
+import { attackMessageCursor, attackRefusalSince, attackRefusalStep, type AttackRefusalStep } from '../../../core/src/attack-refusal';
 import { hasFastBankDirect, withdrawBatchFast } from '../../../core/src/bank-trip';
 import { BOARD_PLANK_IDS, DISEMBARK_PLANK_IDS, disembark, type BoatSession } from '../../../core/src/boat';
 import { accountOf, countItems, finish, getWorld, openBot, sessionDied } from '../../../core/src/bot';
@@ -625,14 +625,16 @@ export function combatTargetPicker(s: CombatSession, target: string) {
     const retry = new Map<number, number>();
     return {
         /** The step after the game refused the attack on `index` since `cursor`, or null. A refused target rests here. */
-        refused(index: number, cursor: number): AttackRefusalStep | null {
+        refused(index: number, cursor: number): AttackRefusalStep | { kind: 'recover' } | null {
             const st = s.sdk.getState();
-            if (!st || attackMessageCursor(st.gameMessages ?? []) <= cursor) return null;
+            if (!st) return null;
+            const refusal = attackRefusalSince(st.gameMessages ?? [], cursor);
+            if (!refusal) return null;
+            if (refusal === 'unreachable') return { kind: 'recover' };
             const self = resolveSelfSlot(st, s.client);
-            const attacker = genericCombatNpc(target, st.nearbyNpcs.filter(n => n.index !== index && isNpcTargetingMe(st, n, self)), self, st);
-            const step = refusalStepSince({
-                messages: st.gameMessages ?? [],
-                cursor,
+            const attacker = refusal === 'under-attack'
+                ? genericCombatNpc(target, st.nearbyNpcs.filter(n => n.index !== index && isNpcTargetingMe(st, n, self)), self, st) : undefined;
+            const step = attackRefusalStep(refusal, {
                 attackerIndex: attacker?.index,
                 stateTick: st.tick,
                 lastDamageTick: st.player?.combat?.lastDamageTick ?? -1,
@@ -3127,7 +3129,7 @@ async function engageGenericCombatTarget(
         onlyLoot?: (id: number) => boolean;
         /** strikeOnSight sent the attack already, in the tick callback that showed the target. */
         sent?: boolean;
-        refused: (index: number, cursor: number) => AttackRefusalStep | null;
+        refused: ReturnType<typeof combatTargetPicker>['refused'];
     },
 ): Promise<{ dead: boolean; leaveFight: boolean; missed?: boolean }> {
     const startXp = combatTotalXp(s);
@@ -3168,6 +3170,7 @@ async function engageGenericCombatTarget(
         if (refusal) {
             // The fight of another player keeps the target `inCombat`, so the idle count below never ends this wait.
             clearPendingPostDelayAction(s);
+            if (refusal.kind === 'recover') return { dead: false, leaveFight: false, missed: true };
             // Recheck the stop and safety limits on each tick if the combat window is still open.
             const ticks = refusal.kind === 'wait' ? refusal.ticks : 1;
             for (let i = 0; i < ticks && !ctx.over() && !ctx.stopCheck() && !ctx.lifeDied(); i++) {
