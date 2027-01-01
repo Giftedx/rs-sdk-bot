@@ -1,6 +1,7 @@
 // A new Iron Man account from level 1 to Woodcutting 99, played alone: bows pay for a steel axe, then the oaks south of Falador with one
 // rat that sets the rolls (packages/workers/src/gather/bow-money.ts and rat-oaks.ts). Nothing comes from another player.
-// Usage: bun scripts/iron-woodcutting-solo.ts <account> [CAP=ticks] [TRACE=ticks] [UNTIL=axe]
+// Usage: bun scripts/iron-woodcutting-solo.ts <account> [CAP=ticks] [TRACE=ticks] [UNTIL=axe] [BOARD=fletching]
+// BOARD=fletching: oak logs are cut into oak bows between rolls, on walks, and during oak waits to Fletching 99.
 import { existsSync } from 'node:fs';
 import { initPathfinding } from '../vendor/rs-sdk/sdk/pathfinding';
 import { finish, openBot } from '../packages/core/src/bot';
@@ -11,13 +12,18 @@ import { xpForLevel } from '../packages/core/src/xp-curve';
 import {
     BRONZE_AXE, chopLogs, clearPack, cutBows, held, LONGBOW_LOGS, LONGBOW_U, longbowsFor, openShop, sellPack, SHAFT_LOGS, SHORTBOW_LOGS, STEEL_AXE, STEEL_AXE_PRICE, STORE_KEEPER, storePays,
 } from '../packages/workers/src/gather/bow-money';
-import { KNIFE, NORMAL_LOGS } from '../packages/workers/src/gather/knife-reset';
+import { KNIFE, NORMAL_LOGS, OAK_LOGS } from '../packages/workers/src/gather/knife-reset';
 import { readyBow, runRatOaks, takeRat } from '../packages/workers/src/gather/rat-oaks-run';
 import { attachIronmanShopGuard } from '../packages/workers/src/market/ironman-shop-guard';
 import { skipTutorialFast, walkWaypointsSafe } from './gathering-specialist-lib';
 
 const COINS = 995, SHORTBOW = 841, ARROWS = 882, SHAFTS = 52;
 const KNIFE_AT = { x: 3224, z: 3202 }, STORE = { x: 3211, z: 3245 }, BOB = { x: 3230, z: 3203 }, FARM_ROAD = { x: 3030, z: 3288 };
+const BOWS_BOARD = 'fletching', OAK_LONGBOW_XP = 625;
+/** All else goes at the oaks: each free slot makes the pack of logs bigger. */
+const BOWS_PACK = new Set([STEEL_AXE, KNIFE, NORMAL_LOGS, OAK_LOGS, SHORTBOW]), rest = (id: number) => !BOWS_PACK.has(id);
+/** Normal longbows that bring Fletching 17 to 20, the level of an oak shortbow. */
+const FIRST_LONGBOWS = 5;
 /** Bob pays 60% of 16 gp for the bronze axe. */
 const BRONZE_AXE_PAYS = 9;
 
@@ -88,14 +94,33 @@ try {
     mark('axe');
     if (args.UNTIL === 'axe') ok = true;
     else {
+        if (args.BOARD === BOWS_BOARD && (s.sdk.getSkill('Fletching')?.baseLevel ?? 1) < 20) {
+            await chopLogs(s, FIRST_LONGBOWS + 1, STORE, stop, log);
+            await cutBows(s, 1, stop, log);
+            mark('longbows');
+        }
         await Promise.all([walkWaypointsSafe(s, [[FARM_ROAD.x, FARM_ROAD.z, 1]], stop), waitTicks(s, 2).then(() => readyBow(s))]);
         mark('farm');
         const goal = xpForLevel(99), taken = await takeRat(s, stop, log);
         mark('oaks');
-        const res = await runRatOaks(s, taken.index, { stop, done: (_rolls, xp) => xp >= goal, trace: TRACE });
-        mark('done');
-        ok = (s.sdk.getSkill('Woodcutting')?.baseLevel ?? 0) >= 99;
-        detail = JSON.stringify(res);
+        if (args.BOARD === BOWS_BOARD) {
+            const bowXp = () => s.sdk.getSkillXp('Fletching') ?? 0;
+            const res = await runRatOaks(s, taken.index, {
+                stop,
+                done: () => bowXp() >= goal,
+                trace: TRACE,
+                junk: rest,
+                fletch: { goalXp: goal, longbowXp: OAK_LONGBOW_XP },
+            });
+            mark('done');
+            ok = bowXp() >= goal;
+            detail = `fletching=${s.sdk.getSkill('Fletching')?.baseLevel} fletchXp=${bowXp()} ${JSON.stringify(res)}`;
+        } else {
+            const res = await runRatOaks(s, taken.index, { stop, done: (_rolls, xp) => xp >= goal, trace: TRACE });
+            mark('done');
+            ok = (s.sdk.getSkill('Woodcutting')?.baseLevel ?? 0) >= 99;
+            detail = JSON.stringify(res);
+        }
     }
 } catch (e) {
     detail = `error=${e instanceof Error ? e.stack ?? e.message : String(e)}`;

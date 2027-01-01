@@ -240,6 +240,8 @@ describe('the cuts of an account order', () => {
         expect(parseStep(texts('magic-alch-lundail', []).find(t => t.includes('lundail-laws.ts'))!).env).not.toHaveProperty('LAPS_TO_AGILITY');
         // The gnome course trains what laps that failed left open, and costs nothing at Agility 99.
         expect(texts('qp-troll-chain', cuts).at(-1)).toBe(AGILITY_99_STEP.text);
+        // Its limit holds all laps of a run with no Wilderness lap: live HaggisLuck started here with 832,385 XP.
+        expect(Number(parseStep(AGILITY_99_STEP.text).env.AGI_MAX_TICKS)).toBeGreaterThan((998_458 - 832_385) / (2_162 / 59) + 300);
         expect(stepDecision(AGILITY_99_STEP, view({ Agility: xpForLevel(99) })).run).toBe(false);
         expect(stepDecision(AGILITY_99_STEP, view({ Agility: xpForLevel(99) - 1 })).run).toBe(true);
         // Troll Romance gives the last XP. The status file can be older than that, and the worker then refuses.
@@ -871,7 +873,7 @@ describe('the cuts of an account order', () => {
         expect(texts('wc-3t-draynor', cuts)[0]).toContain('gnome-mine.ts smith');
         expect(texts('wc-3t-draynor', cuts).slice(1)).toEqual(texts('wc-3t-draynor', ['early-lundail']));
         expect(() => texts('knights-sword', ['gnome-mine'])).toThrow('needs the kit of early-lundail');
-        expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('gnome-mine')).map(([name]) => name)).toEqual(['NextSafe', 'SmithOnly', 'SmithLamps', 'SlayOnly', 'RuneOnly', 'PrayOnly', 'CookOnly', 'MagicOnly', 'FishOnly', 'MineOnly', 'AttackOnly', 'SneakOnly', 'DefenceOnly', 'StrengthOnly', 'WoodOnly', 'RangeOnly', 'HerbOnly', 'FireOnly', 'AgilityOnly']);
+        expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('gnome-mine')).map(([name]) => name)).toEqual(['NextSafe', 'SmithOnly', 'SmithLamps', 'SlayOnly', 'RuneOnly', 'PrayOnly', 'CookOnly', 'MagicOnly', 'FishOnly', 'MineOnly', 'AttackOnly', 'SneakOnly', 'DefenceOnly', 'StrengthOnly', 'WoodOnly', 'RangeOnly', 'HerbOnly', 'FletchOnly', 'FireOnly', 'AgilityOnly']);
     });
     test('wood-board plays the first row from level 1 with no kit, coins or quest', () => {
         const cuts = loadIronmanAccountCuts('HaggisFeWood');
@@ -881,6 +883,14 @@ describe('the cuts of an account order', () => {
         const plan = simulateIronmanSchedule(loadIronmanAccountOrder('HaggisFeWood')!, loadIronmanActivities(), { takenAt: 'none', boards: new Map() }, 'realistic', undefined, cuts);
         expect(plan.unfinishedBoards).toBe(0);
         expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('wood-board')).map(([name]) => name)).toEqual(['WoodOnly']);
+    });
+    test('fletch-board plays one script to Fletching 99 in the start stage and in its row, for FletchOnly alone', () => {
+        const row = loadIronmanAccountOrder('HaggisIronFl')![0]!, cuts = loadIronmanAccountCuts('HaggisIronFl');
+        expect(row).toBe('fletch-10-unlock');
+        for (const id of ['start', row]) expect(texts(id, cuts)).toEqual(['scripts/iron-woodcutting-solo.ts -- BOARD=fletching CAP=12000']);
+        expect(Object.entries(seeds.cuts).filter(([, own]) => (own as string[]).includes('fletch-board')).map(([name]) => name)).toEqual(['FletchOnly']);
+        expect(loadIronmanAccountOrder('HaggisFletch')).toEqual(loadIronmanAccountOrder('HaggisIronFl'));
+        expect(simulateIronmanSchedule(loadIronmanAccountOrder('HaggisIronFl')!, loadIronmanActivities(), { takenAt: 'none', boards: new Map() }, 'realistic', undefined, cuts).unfinishedBoards).toBe(0);
     });
     test('fire-board plays one script to Firemaking 99 in the start stage and in its row, for FireOnly alone', () => {
         const row = loadIronmanAccountOrder('HaggisIronFm')![0]!, cuts = loadIronmanAccountCuts('HaggisIronFm');

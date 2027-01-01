@@ -64,6 +64,8 @@ export interface NeedFacts {
     /** failLoops and crossAccountFaults of fail-loops.ts. */
     loops?: readonly { name: string; runs: number; error: string }[] | null;
     repeats?: readonly { accounts: number; error: string }[] | null;
+    /** The deaths of the last hours, the newest first (recentDeaths of need-facts.ts). `text`: the DEATH line. */
+    deaths?: readonly { account: string; at: number; text: string }[] | null;
     /** The open pull requests. `own`: the owner of the repository opened it. */
     prs?: readonly { number: number; title: string; own: boolean; draft?: boolean; updatedAt: number }[] | null;
 }
@@ -152,6 +154,7 @@ export function needs(f: NeedFacts, now: number): Need[] {
     const out: Need[] = [], add = (id: string, panel: NeedPanel, text: string) => out.push({ id, text, panel });
     const runs = runsInPlay(f.runs ?? []), playing = runs.find(r => r.state === 'playing');
     for (const r of runs) out.push(...runNeeds(r));
+    for (const d of (f.deaths ?? []).slice(0, 3)) add(`death:${d.account}:${d.at}`, 'race', `${d.account} died ${age(now - d.at)} ago: ${quote(d.text, 160)}. Find the cause before it goes back there.`);
     const { cpu, cores, top = [], freeGB, floorGB, drive } = f.host ?? {}, busy = cpu != null && cpu >= CPU_HIGH;
     const low = freeGB != null && floorGB != null && freeGB < floorGB + FREE_MARGIN_GB, stopsAt = (floorGB ?? 0) + RUN_MARGIN_GB;
     if (low && playing) add('memory', 'machine', `Only ${freeGB.toFixed(1)} GiB of memory is free. ${playing.account} logs out at its next stage if that ${freeGB < stopsAt ? 'stays' : 'falls'} under ${stopsAt.toFixed(1)} GiB. Start nothing, and stop what you started and no longer need.`);
