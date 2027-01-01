@@ -31,10 +31,12 @@ describe('the gem shelf', () => {
         expect(buyerPlan(view({ open: false, held: { [UNCUT_EMERALD]: 3 } })).map(a => a.do)).toEqual(['cut', 'cut', 'trader']);
         expect(buyerPlan(view({ open: false, held: { [UNCUT_EMERALD]: 9 } })).map(a => a.do)).toEqual(['cut', 'cut', 'cut', 'cut', 'trader']);
         expect(buyerPlan(view({ shelf: {} }))).toEqual([]);
+        expect(buyerPlan(view({ shelf: {}, held: { [UNCUT_EMERALD]: 3 } })).map(a => a.do)).toEqual(['trader', 'cut', 'cut']);
+        expect(buyerPlan(view({ shelf: {}, held: { [UNCUT_EMERALD]: 1 } }))).toEqual([]);
     });
     test('a sale waits until no buy is on its way, and no buy goes out with it', () => {
         const full = { shelf: { [UNCUT_EMERALD]: 3 }, held: { [EMERALD]: 24, [UNCUT_EMERALD]: 1 }, free: 1 };
-        expect(buyerPlan(view(full)).map(a => a.do)).toEqual(['sell', 'sell', 'sell', 'trader', 'cut']);
+        expect(buyerPlan(view(full)).map(a => a.do)).toEqual(['sell', 'sell', 'sell']);
         expect(buyerPlan(view({ ...full, coming: 1 })).some(a => a.do === 'sell')).toBe(false);
     });
     test('the last emerald ends the run, and a low level starts with sapphires', () => {

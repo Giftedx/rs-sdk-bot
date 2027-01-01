@@ -67,14 +67,15 @@ export function buyerPlan(v: BuyerView, goal = xpForLevel(99)): GemAction[] {
     if (ready > 0 && v.coming === 0 && (v.free < SHELF_MAX || v.coins < SHELF_MAX * UNCUT_PRICE)) {
         const sells: GemAction[] = [];
         for (const id of [EMERALD, SAPPHIRE]) for (let left = n(v.held, id); left > 0 && sells.length < 3; left -= 10) sells.push({ do: 'sell', id, amount: left > 5 ? 10 : left > 1 ? 5 : 1 });
-        return [...sells, { do: 'trader' }, ...cuts(PACKETS - 1 - sells.length)];
+        return sells;
     }
     // More than SHELF_MAX units come from another player. Their price counts as a saving, so the buyer waits until the helper took them.
     const shown = n(v.shelf, gem.id) - v.coming;
     const buys = shown > SHELF_MAX ? 0 : Math.max(0, Math.min(shown, v.free, Math.floor(v.coins / (gem.id === UNCUT_SAPPHIRE ? UNCUT_PRICE / 2 : UNCUT_PRICE)), want - uncut));
     const buy = Array.from({ length: buys }, (): GemAction => ({ do: 'buy', id: gem.id, amount: 1 }));
-    // With nothing to cut the shop stays open.
-    return uncut ? [...buy, { do: 'trader' }, ...cuts(PACKETS - 1 - buys)] : buy;
+    // The gems of this tick's buys are in the pack at the next tick, so with a buy the last gem may go. With nothing to cut the shop stays open.
+    const count = Math.min(PACKETS - 1 - buys, buys ? uncut : uncut - 1);
+    return count > 0 ? [...buy, { do: 'trader' }, ...cuts(count)] : buy;
 }
 
 export interface HelperView {
