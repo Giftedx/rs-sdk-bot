@@ -6,7 +6,7 @@ import type { Session } from '../packages/core/src/inprocess';
 import { COOKING_SPECIALIST_SUPPLIES } from './cooking-specialist';
 import { FIREMAKING_SPECIALIST_SUPPLIES } from './firemaking-specialist';
 import { planFletchingActionCounts, pickNextFletchTier, FLETCHING_SPECIALIST_SUPPLIES, OBJ_HEADLESS_ARROW } from './fletching-specialist';
-import { FISHING_SPECIALIST_SUPPLIES } from './fishing-specialist';
+import { fishingCrew, FISHING_SPECIALIST_SUPPLIES } from './fishing-specialist';
 import { MINING_SPECIALIST_SUPPLIES, MINING_SPECIALIST_LIVE_SUPPLIES, remainingIronOresTo99, IRON_ORE_XP_25X } from './mining-specialist';
 import {
     isArdougneResumeState,
@@ -80,6 +80,14 @@ describe('gathering specialists supply & progression plans', () => {
         expect(pickNextFletchTier(xpForLevel(75), counts)?.name).toBe('rune');
         expect(pickNextFletchTier(xpForLevel(75), { ...counts, 44: 10 })?.name).toBe('adamant');
         expect(pickNextFletchTier(0, { ...counts, [OBJ_HEADLESS_ARROW]: 14 })).toBeNull();
+    });
+
+    test('the fishing crew is a caster and a guard together, or nobody', () => {
+        expect(fishingCrew(['2000'], {})).toBeUndefined();
+        expect(fishingCrew(['CASTER=a', 'GUARD=b'], {})).toEqual({ caster: 'a', guard: 'b' });
+        expect(fishingCrew(['CASTER=a'], { CASTER: 'c', GUARD: 'd' })).toEqual({ caster: 'a', guard: 'd' });
+        expect(() => fishingCrew(['CASTER=a'], {})).toThrow(/GUARD is missing/);
+        expect(() => fishingCrew([], { GUARD: 'b' })).toThrow(/CASTER is missing/);
     });
 
     test('supply inventories fit within companion 28 slots and main free space after drops', () => {
