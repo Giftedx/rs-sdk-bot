@@ -1,4 +1,20 @@
 import { expect, test } from 'bun:test';
+import { guardDodge, ATOLL_GUARD_CAMP } from './atoll-guards';
+
+test('players can cross a roaming guard or spider to pray, but cannot cross a trapdoor guard', () => {
+    const player = { worldX: 2798, worldZ: 2792 };
+    const npc = { index: 1, id: 1459, x: 2798, z: 2793, size: 2 };
+    const dodge = guardDodge({
+        client: { mapBuildBaseX: 2750, mapBuildBaseZ: 2750, collision: [{ flags: new Int32Array(104 * 104) }] },
+        sdk: { getState: () => ({ player, nearbyNpcs: [npc] }) },
+    } as unknown as Parameters<typeof guardDodge>[0]);
+    expect(dodge.toStatue()).toEqual({ x: 2798, z: 2793 });
+    npc.id = 1473;
+    expect(dodge.toStatue()).toEqual({ x: 2798, z: 2793 });
+    npc.id = 1460;
+    expect(dodge.toStatue()).not.toEqual({ x: 2798, z: 2793 });
+    expect(ATOLL_GUARD_CAMP.ids).not.toContain(1460);
+});
 import { ATOLL_MIN_TASK, ATOLL_STATUE, atollGuardsPay, GREEGREE, inAtollVillage, MSPEAK_AMULET, prayAtAtollStatue, statueDue, statueStep, type AtollGuardsInput } from './atoll-guards';
 
 test('prefer the statue between kills and never loop at the lowest full Prayer level', () => {

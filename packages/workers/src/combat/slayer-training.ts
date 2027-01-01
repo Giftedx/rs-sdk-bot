@@ -4145,7 +4145,6 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
             dodging = !!dodge && !!active && victimHit && (active.hp ?? 99) <= GUARD_HEAL_HP && !state.dialog?.isOpen;
             const toggled = pulse.tick();
             if (dodging) {
-                victimLastProgress = now;
                 const way = dodge!.tick(active!, findAttackOp(active!) ?? 2, inferWeaponSpeedTicks(weaponNow()?.id, weaponNow()?.name),
                     Math.max(-1, ...(state.combatEvents ?? []).filter(e => e.type === 'damage_dealt' && e.targetIndex === victim).map(e => e.tick)));
                 if (!way) {

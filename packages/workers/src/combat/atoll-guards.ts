@@ -10,10 +10,11 @@ import { canStepLocal } from '../../../core/src/reach';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import type { NearbyNpc } from '../../../../vendor/rs-sdk/sdk/types';
 import { kiteBeside, kiteStrike, kiteWay, type CanStep } from '../quest/kite';
+import { TEMPLE_TRAPDOOR_GUARD } from '../quest/mm-helpers';
 
 export const GREEGREE = 4031, MSPEAK_AMULET = 4021;
-/** Nine guards that walk about (m43_43.jm2), and three at the trapdoor that come back after 25 ticks. */
-export const ATOLL_GUARD_CAMP = { x: 2798, z: 2787, level: 0, ids: [1459, 1460] as readonly number[] };
+/** Hunt the roaming guards. Entering the trapdoor room can cut off the return to the statue. */
+export const ATOLL_GUARD_CAMP = { x: 2798, z: 2791, level: 0, ids: [1459] as readonly number[] };
 /** mm_gorillastatue1, category prayer_altar. */
 export const ATOLL_STATUE = { id: 4859, x: 2797, z: 2794, size: 2 };
 /** The smallest monkey task that pays for the trip: about 450 ticks there, against 250 to Karamja, and about 85 a guard. */
@@ -94,12 +95,27 @@ export function guardDodge(s: Session) {
     let swungAt = -Infinity, asked = -1;
     const stats = { ticks: 0, beside: 0, strikes: 0, around: 0, shut: 0 };
     const tile = (n: NearbyNpc) => ({ x: n.tileX ?? n.x, z: n.tileZ ?? n.z });
-    // A monster blocks the steps of the player and of the other monsters (PathingEntity.ts canTravel), and the client does not know it.
+    // Players can cross roaming guards. Only the trapdoor guards have blockwalk=all.
     const steps = () => {
+        (s.client as { ensureCollision?(): void }).ensureCollision?.();
         const taken = new Map<string, number>();
-        for (const n of s.sdk.getState()?.nearbyNpcs ?? []) for (let i = 0; i < (n.size ?? 1); i++) for (let j = 0; j < (n.size ?? 1); j++) taken.set(`${tile(n).x + i},${tile(n).z + j}`, n.index);
+        const blocked = new Set<string>();
+        for (const n of s.sdk.getState()?.nearbyNpcs ?? []) {
+            if (n.id !== 1459 && n.id !== TEMPLE_TRAPDOOR_GUARD) continue;
+            const at = tile(n);
+            for (let i = 0; i < (n.size ?? 2); i++) for (let j = 0; j < (n.size ?? 2); j++) {
+                const key = `${at.x + i},${at.z + j}`;
+                taken.set(key, n.index);
+                if (n.id === TEMPLE_TRAPDOOR_GUARD) blocked.add(key);
+            }
+        }
         return (self?: number): CanStep => (x, z, dx, dz) => {
-            const shut = (sx: number, sz: number) => { const by = taken.get(`${x + sx},${z + sz}`); return by !== undefined && by !== self; };
+            const shut = (sx: number, sz: number) => {
+                const key = `${x + sx},${z + sz}`;
+                if (self === undefined) return blocked.has(key);
+                const by = taken.get(key);
+                return by !== undefined && by !== self;
+            };
             return flagsAt(x, z, dx, dz) && !shut(dx, dz) && !(dx && dz && (shut(dx, 0) || shut(0, dz)));
         };
     };
