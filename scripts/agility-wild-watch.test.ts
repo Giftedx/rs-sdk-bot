@@ -11,6 +11,24 @@ function watchOf(rows: RosterRow[], now = { ms: 0 }) {
 }
 
 describe('the feed guard of the Wilderness course', () => {
+    test('solo checks the lever landing, web and east approach without blocking on a distant Edgeville hunter', () => {
+        const { w } = watchOf([row('landing', 3154, 3924, 35), row('web', 3158, 3951, 35),
+            row('ridge', 3096, 3957, 35), row('south', 3100, 3700, 35), row('strong', 3096, 3957, 126),
+            row('HaggisLuck', 3096, 3957, 35)]);
+        expect(w.soloHunters(null, 8).sort()).toEqual(['landing', 'ridge', 'web']);
+        expect(new WildWatch(new Set()).soloHunters(null, 8)).toEqual([]);
+    });
+    test('solo waits for a fresh quiet approach and stays offline if roster updates stop', async () => {
+        const { w, now, send } = watchOf([]);
+        await w.clear(8, 3000, 20_000, async () => {
+            now.ms += 1000;
+            send(now.ms <= 5000 ? [row('east', 3096, 3957, 35)] : []);
+        }, 'solo');
+        expect(now.ms).toBe(8000);
+        now.ms += 20_000;
+        expect(w.soloHunters(null, 8)).toEqual(['roster unavailable']);
+        await expect(w.clear(8, 3000, 5000, async () => { now.ms += 1000; }, 'solo')).rejects.toThrow('approach');
+    });
     test('a killer on the way counts before the account reaches the level where it can attack', () => {
         // The tiles of 31 December, 17:38:43: the account at level 33, Goondelf 5 tiles away.
         expect(watchOf([row('Goondelf', 3080, 3778, 126)]).w.wayHunters(null, 92)).toEqual(['Goondelf']);

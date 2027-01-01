@@ -885,7 +885,7 @@ async function pullArdyLeverAndEnterWildy(s: Session, tools: SoloTools, watch: W
     }
     await tools.walkNear(s, SOLO_TILES.ardyLever, 1, 100, { stop });
     const combat = (s.sdk.getState()?.player as { combatLevel?: number } | undefined)?.combatLevel ?? 3;
-    const hunters = watch ? watch.hunters(s.sdk.getState() as never, combat) : [];
+    const hunters = watch ? watch.soloHunters(s.sdk.getState() as never, combat) : [];
     if (hunters.length > 0) return hunters;
     for (let t = 0; t < 40 && !stop() && (s.sdk.getState()?.player?.worldZ ?? 0) < 3800; t++) {
         const dlg = s.sdk.getDialog();
@@ -1015,9 +1015,13 @@ export async function runSoloAgilitySetup(
                 if (hunters.length > 0) return { hunters };
                 break;
             }
-            case 'wilderness_walk_in':
+            case 'wilderness_walk_in': {
+                const state = s.sdk.getState();
+                const hunters = watch?.soloHunters(state as never, (state?.player as { combatLevel?: number } | undefined)?.combatLevel ?? 3);
+                if (hunters?.length) return { hunters };
                 await walkDesertedKeepToWildyGate(s, tools, stop);
                 break;
+            }
         }
     }
     throw Error('solo agility setup did not reach Wilderness laps within phase budget');
