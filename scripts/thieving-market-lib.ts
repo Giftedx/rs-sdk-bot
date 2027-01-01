@@ -187,5 +187,7 @@ export class MarketWatch {
             }));
         }
     }
+    /** The knight of a guard who is gone is free for the others. */
+    lose(s: Session): void { this.taken.delete(s); }
     stop(): void { for (const off of this.offs.splice(0)) off(); }
 }

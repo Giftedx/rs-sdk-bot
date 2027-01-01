@@ -366,9 +366,24 @@ export interface KnockoutStats { blows: number; glances: number; seen: number; l
 /** A helper leaves with this much food, so that he has some for the way out. */
 const LAST_FOOD = 3;
 const sharks = (s: Session): number => (s.sdk.getInventory() ?? []).filter((x: { id: number }) => x.id === SHARK).length;
+/** What a session of a helper does at its end. Without an `onStop` the stop of one helper ends the program, and all the others lose their connection with him. */
+export function helperEnds(o: { lost: (s: Session) => void; home: (s: Session) => Promise<unknown>; over: () => boolean; log: (line: string) => void }) {
+    return {
+        onStop: async (s: Session, detail: string): Promise<void> => {
+            o.log(`WARN helper ${s.name} stops: ${detail}`);
+            o.lost(s);
+            await o.home(s);
+        },
+        onSessionEnd: async (s: Session, detail: string): Promise<void> => {
+            if (!o.over()) o.log(`HELPER_END ${detail}`);
+            o.lost(s);
+        },
+    };
+}
+
 /** Who does the job of helper `i` in a crew of `count`: himself, or the last one who is there. */
 export function deputy(i: number, count: number, absent: ReadonlySet<number>): number {
-    if (!absent.has(i)) return i;
+    if (i < count && !absent.has(i)) return i;
     for (let k = count - 1; k >= 0; k--) if (!absent.has(k)) return k;
     return i;
 }
@@ -423,6 +438,7 @@ export class KnockoutCrew {
     private closed = false;
     /** Helpers who are not in the crew yet or left it, because their food ran low. */
     private readonly absent = new Set<number>();
+    private readonly ended = new Set<number>();
     private bothAwake = 0;
     private lines = 0;
     private readonly offs: (() => void)[] = [];
@@ -436,9 +452,16 @@ export class KnockoutCrew {
         for (const i of late) this.absent.add(i);
     }
     /** A late helper starts his work. */
-    join(i: number): void { this.absent.delete(i); }
+    join(i: number): void { if (!this.ended.has(i)) this.absent.delete(i); }
+    /** The session of a helper is over. The others do his work. */
+    lose(s: Session): void {
+        const i = this.helpers.indexOf(s);
+        if (i < 0) return;
+        this.ended.add(i); this.absent.add(i); this.outsiders.delete(i);
+    }
+    get left(): number { return this.helpers.length - this.ended.size; }
     /** The helper who does the job of helper `i`: himself, or else the last one of the crew. */
-    private worker(i: number): number { return deputy(i, this.helpers.length, this.absent); }
+    worker(i: number): number { return deputy(i, this.helpers.length, this.absent); }
 
     start(): void {
         initPathfinding();

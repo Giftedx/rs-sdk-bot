@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { clickTile, followStep, leadStep, stepMap, stepsFrom, type CanStep } from './npc-lead';
-import { curtainWant, deputy, BANDIT_DEN, inDen, innerWant, MENAPHITE_DEN, openWhenFree, SLEEP_TICKS, planPocket, PlayerOrder, shutOut, Sleepers, southBandit, southEnd, southStep, townBase } from './thieving-knockout-lib';
+import { curtainWant, deputy, helperEnds, KnockoutCrew, BANDIT_DEN, inDen, innerWant, MENAPHITE_DEN, openWhenFree, SLEEP_TICKS, planPocket, PlayerOrder, shutOut, Sleepers, southBandit, southEnd, southStep, townBase } from './thieving-knockout-lib';
 import { knockoutHelperSaves } from './measure/specialist-gathering-cases';
 import { KNOCKOUT_THIEF_KIT, parseKnockoutArgs } from './thieving-knockout-specialist';
 import { nextStop, stepsTo, type Stop } from './thieving-market-lib';
@@ -285,4 +285,23 @@ test('A helper login waits for a held claim for a bounded time, and no other err
     stop = true;
     await expect(openWhenFree(failing(99), io)).rejects.toThrow(held);
     expect([tries, at]).toEqual([2, 0]);
+});
+
+test('The stop of one helper sends him home and does not end the run', async () => {
+    const calls: string[] = [], s = { name: 'guard' } as never;
+    const ends = helperEnds({ lost: () => { calls.push('lost'); }, home: async () => { calls.push('home'); }, over: () => false, log: line => { calls.push(line); } });
+    await ends.onStop(s, 'stand: 25 ticks');
+    await ends.onSessionEnd(s, 'disconnected');
+    expect(calls).toEqual(['WARN helper guard stops: stand: 25 ticks', 'lost', 'home', 'HELPER_END disconnected', 'lost']);
+});
+
+test('The crew goes on without a helper whose session is over', () => {
+    const crewOf = [0, 1, 2, 3].map(i => ({ name: `h${i}` })) as never[];
+    const crew = new KnockoutCrew(MENAPHITE_DEN, crewOf, [0, 1, 2, 3]);
+    crew.lose(crewOf[0]!);
+    for (const i of [0, 1, 2, 3]) crew.join(i);
+    expect([0, 1, 2, 3].map(i => crew.worker(i))).toEqual([3, 1, 2, 3]);
+    expect(crew.left).toBe(3);
+    // One who did not log in at all leaves a crew of three, and the job of the fourth goes to the last one.
+    expect(new KnockoutCrew(MENAPHITE_DEN, crewOf.slice(1)).worker(3)).toBe(2);
 });

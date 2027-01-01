@@ -12,7 +12,7 @@ import {
     closeWithin, dropTutorialJunk, finish, logoutSession, OBJ_COINS, OBJ_DUELING_8, OBJ_SHARK, openBot, receiveTradeFast, RING_OF_DUELING_IDS,
     rubTeleport, settle, skipTutorialFast, startHelperTradeArm, waitTicks,
 } from './gathering-specialist-lib';
-import { BANDIT_DEN, KnockoutCrew, leadBanditSouth, MENAPHITE_DEN, openWhenFree, passCurtain, pickSleepers } from './thieving-knockout-lib';
+import { helperEnds, BANDIT_DEN, KnockoutCrew, leadBanditSouth, MENAPHITE_DEN, openWhenFree, passCurtain, pickSleepers } from './thieving-knockout-lib';
 import { completeTotem } from './generated/quest-totem';
 import { openQuest } from './generated/quest-lib';
 import { warmQuestWalks } from './quest-warm';
@@ -93,15 +93,24 @@ if (import.meta.main) {
     const keepInStep = async (s: Session, done: () => boolean): Promise<void> => {
         try { await waitUntil(s, done, { timeoutTicks: 2 * cap }); } catch { /* the session is over */ }
     };
+    const crews: KnockoutCrew[] = [], lost = new Set<Session>();
+    let market: MarketWatch | undefined;
+    const lostHelper = (s: Session): void => {
+        left(s); lost.add(s);
+        market?.lose(s);
+        for (const c of crews) c.lose(s);
+        // The run ends where nobody can do the work: without the kit, or without a crew.
+        if ((s === inProcess && !supplierDone) || crews.at(-1)?.left === 0) stopFlag = true;
+    };
+    const newCrew = (...args: ConstructorParameters<typeof KnockoutCrew>): KnockoutCrew => {
+        const c = new KnockoutCrew(...args);
+        crews.push(c);
+        for (const s of lost) c.lose(s);
+        return c;
+    };
     /** `inStep`: the session waits for ticks from its first one until this is true. */
     const openHelper = async (name: string, inStep: () => boolean = () => false): Promise<Session> => {
-        // Without an onStop the stop of one helper ends the program, and all the others lose their connection with him.
-        const onStop = async (ended: Session, detail: string) => {
-            console.log(`WARN helper ${ended.name} stops: ${detail}`);
-            if (ended === inProcess && !supplierDone) stopFlag = true;
-            await sendHome(ended);
-        };
-        const s = await openWhenFree(() => openBot(name, { onStop, onSessionEnd: async (ended, detail) => { left(ended); if (!over) console.log(`HELPER_END ${detail}`); } }),
+        const s = await openWhenFree(() => openBot(name, helperEnds({ lost: lostHelper, home: sendHome, over: () => over, log: line => console.log(line) })),
             { stopped: () => over || stopped(), log: line => console.log(line) });
         peak = Math.max(peak, ++online);
         void keepInStep(s, inStep);
@@ -121,10 +130,11 @@ if (import.meta.main) {
                 const sessions: Session[] = [];
                 for (const name of crewNames) {
                     if (over) throw Error('the run is over');
-                    const h = await openHelper(name);
-                    sessions.push(h); helpers.push(h);
+                    const h = await openHelper(name).catch(err => { console.log(`WARN no login of helper ${name}: ${String(err)}`); });
+                    if (h) { sessions.push(h); helpers.push(h); }
                 }
-                const crew = new KnockoutCrew(BANDIT_DEN, sessions, [], sendHome);
+                if (!sessions.length) throw Error('no helper for the bandits');
+                const crew = newCrew(BANDIT_DEN, sessions, [], sendHome);
                 crew.start();
                 return crew;
             })();
@@ -188,6 +198,7 @@ if (import.meta.main) {
         if (!fromQuest) for (const name of guards) fighters.push(await openHelper(name));
         helpers.push(...fighters);
         const watch = new MarketWatch(fighters);
+        market = watch;
         watch.start();
         marketDone = () => {
             watch.stop();
@@ -237,7 +248,7 @@ if (import.meta.main) {
             phase('bandits done');
             await passCurtain(main, crew, 'out');
             // The same four go on to the thugs. The last one first leads a bandit to the thief, until the bandits have their receipt.
-            const next = new KnockoutCrew(MENAPHITE_DEN, crew.helpers, crew.helpers.map((_, i) => i), sendHome), last = crew.helpers.length - 1;
+            const next = newCrew(MENAPHITE_DEN, crew.helpers, crew.helpers.map((_, i) => i), sendHome), last = crew.helpers.length - 1;
             thugCrew = next;
             closeThugs = () => next.retire(sendHome);
             next.start();
