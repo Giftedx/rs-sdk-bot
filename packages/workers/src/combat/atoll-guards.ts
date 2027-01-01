@@ -29,7 +29,7 @@ type Pos = { worldX: number; worldZ: number; level: number } | null | undefined;
 export const inAtollVillage = (p: Pos): boolean => !!p && p.worldX >= 2740 && p.worldX <= 2815 && p.worldZ >= 2750 && p.worldZ <= 2815;
 
 /** The trip from any place to the statue in the temple, as a monkey. */
-export type AtollTrip = (s: Session) => Promise<void>;
+export type AtollTrip = (s: Session, stop: () => boolean) => Promise<void>;
 
 export interface AtollGuardsInput {
     trip: boolean;

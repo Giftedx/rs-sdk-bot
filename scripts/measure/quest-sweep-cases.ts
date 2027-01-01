@@ -3579,9 +3579,9 @@ const SLAYER_89_QUESTS = new Set(['cookquest', 'runemysteries', 'doricquest', 'p
 const SLAYER_89_OPEN = (JSON.parse(readFileSync(new URL('../../knowledge/quests.json', import.meta.url), 'utf8')) as { varp: string }[])
   .map(q => q.varp).filter(varp => !SLAYER_89_QUESTS.has(varp));
 FAVOUR_CASES.push({
-  key: 'extra:slayer-89-99-row', script: 'scripts/ironman-live-run/run-module.ts', preset: 'fresh_lumbridge',
-  scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'slayer-99'], timeoutMs: 2_400_000, bankSeen: 'account',
-  pass: (s: string) => /RESULT ok Slayer .*"level":99/.test(s),
+  key: 'extra:slayer-89-99-row', script: 'scripts/chain.ts', preset: 'fresh_lumbridge',
+  scriptArgs: ['scripts/ironman-live-run/run-module.ts --script scripts/ironman-live-run/plan-row-live.ts --row slayer-99 IRONMAN_PLAN_ACCOUNT=SlayOnly IRONMAN_ELIGIBLE=1'], timeoutMs: 2_400_000, bankSeen: 'account',
+  pass: (s: string) => /RESULT ok Slayer .*"level":99/.test(s) && /PLAN_ROW_DONE /.test(s) && !/RESULT fail /.test(s),
   output: /Slayer .*"ticks":(\d+)/,
   presetConfig: { position: { x: 2375, z: 3432, level: 0 },
     skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 81, Magic: 76, Crafting: 69, Agility: 76, Thieving: 99, Herblore: 50, Mining: 61, Smithing: 84, Woodcutting: 40, Fishing: 74, Slayer: 89 },

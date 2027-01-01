@@ -3682,7 +3682,8 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                 if (lack.length && !await withdrawFromNearestBank(s, walk, stop, lack.map(id => ({ id, amount: 1 })), 'Slayer Ape Atoll')) throw Error('no greegree for Ape Atoll');
                 if (!near(s, STRONGHOLD_GROUND, 20)) await walk(STRONGHOLD_GROUND, 4);
                 if (stop()) return;
-                await crowd.atoll(s);
+                await crowd.atoll(s, stop);
+                if (stop()) return;
             }
             // The guards leave a monkey alone. The weapon takes the place of the greegree, so the protection comes first.
             prayer ??= forceProtect();
@@ -4278,7 +4279,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
     } finally {
         eater.eatAtHp = undefined;
         // The protection stays on until the teleport has left the temple.
-        if (guards && inAtollVillage(s.sdk.getState()?.player)) await leaveAtoll(s, () => !!s.sdk.getState()?.player?.isDead);
+        if (guards && inAtollVillage(s.sdk.getState()?.player)) await leaveAtoll(s, stop);
         endPulse();
         prayer?.release();
         if (pulse) console.log('SLAYER_PROTECT ' + JSON.stringify({ task: task.name, pulsed, ...pulse.stats(), maxHit, potionDoses }));
