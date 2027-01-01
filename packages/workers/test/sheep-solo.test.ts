@@ -36,6 +36,7 @@ import {
     starterDropSlots,
     TOLL_GATE_PLAN,
     WOOL,
+    shutDoorBy,
 } from '../src/gather/sheep-solo';
 
 type InvItem = { slot: number; id: number; name: string; count: number };
@@ -511,4 +512,13 @@ describe('sheep-solo in-memory step execution', () => {
         expect(relogWaits.length).toBe(1);
         expect(relogWaits[0]!).toBeGreaterThan(RELOG_PENALTY_TICKS + RELOG_LOGIN_TICKS);
     });
+});
+
+test('the door of the side room is the one to open when Fred stands behind it', () => {
+    const door = (x: number, z: number, text: string) => ({ x, z, name: 'Door', optionsWithIndex: [{ text }] });
+    const front = door(3189, 3275, 'Open'), side = door(3188, 3272, 'Open');
+    expect(shutDoorBy([front, side], { x: 3187, z: 3273 })).toBe(side);
+    expect(shutDoorBy([front, door(3188, 3272, 'Close')], { x: 3187, z: 3273 })).toBe(front);
+    expect(shutDoorBy([door(3188, 3272, 'Close')], { x: 3187, z: 3273 })).toBeUndefined();
+    expect(shutDoorBy([side], { x: 3187, z: 3280 })).toBeUndefined();
 });

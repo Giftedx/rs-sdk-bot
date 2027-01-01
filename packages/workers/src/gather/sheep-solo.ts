@@ -266,6 +266,14 @@ export async function openDoorAt(s: Session, x: number, z: number, stop: Stop, t
     return await waitUntil(s, () => stop() || !findClosed(), { timeoutTicks });
 }
 
+/** The shut door next to `at`, for a target that no route reaches: Fred walks into the side room of his house, and its door (3188,3272) can be
+ *  shut. Undefined when no shut door stands within 3 tiles. */
+export function shutDoorBy<L extends { x: number; z: number; name?: string; optionsWithIndex?: readonly { text: string }[] }>(locs: readonly L[], at: { x: number; z: number }): L | undefined {
+    const far = (l: L) => cheb(l.x, l.z, at.x, at.z);
+    return locs.filter(l => /door/i.test(l.name ?? '') && far(l) <= 3 && l.optionsWithIndex?.some(o => /^open$/i.test(o.text)))
+        .sort((a, b) => far(a) - far(b))[0];
+}
+
 export interface ShearResult {
     session: Session;
     wool: number;
@@ -545,6 +553,9 @@ export async function spinWoolFast(s: Session, stop: Stop, trace?: TraceFn): Pro
 
 /** Walk from Lumbridge Castle L0 to Fred's farmhouse via the SE pen gate and north pen stile (saves 16 run tiles vs road). */
 export async function walkToFredViaStile(s: Session, stop: Stop): Promise<void> {
+    const me = s.sdk.getState()?.player;
+    // In his house already, for example on a second start: completeSheepShearer opens the door between the rooms.
+    if (me && me.level === 0 && me.worldX >= 3184 && me.worldX <= 3192 && me.worldZ >= 3270 && me.worldZ <= 3275) return;
     if (s.sdk.getState()?.player?.level === 1) await climbSouthStairs(s, 0, stop);
     await walkPath(await sessionWalker(s), [
         { x: SHEEP_PEN_GATE_ENTRY.x, z: SHEEP_PEN_GATE_ENTRY.z, tol: 1 },
@@ -604,6 +615,8 @@ export async function completeSheepShearer(s: Session, stop: Stop, trace?: Trace
     const talkFred = async (): Promise<boolean> => {
         const fred = findFred();
         if (!fred) return false;
+        const shut = fred.reachable === false ? shutDoorBy(s.sdk.getState()?.nearbyLocs ?? [], fred) : undefined;
+        if (shut) { trace?.(`FRED door ${shut.x},${shut.z} t=${s.tick()}`); if (!(await openDoorAt(s, shut.x, shut.z, stop, 8))) return false; }
         const op = fred.optionsWithIndex?.find(o => /^talk-to$/i.test(o.text))?.opIndex ?? 1;
         await send(s, { type: 'interactNpc', npcIndex: fred.index, optionIndex: op });
         return true;

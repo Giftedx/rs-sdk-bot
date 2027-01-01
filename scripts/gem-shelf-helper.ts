@@ -14,6 +14,8 @@ const buyer = args.BUYER;
 if (!account || !buyer) throw Error('usage: bun scripts/gem-shelf-helper.ts <helper> BUYER=<account>');
 if (isProtectedIronmanName(account)) throw Error(`${account} is an Iron Man account and never serves another account`);
 const CAP = Number(args.CAP ?? 12_000), TRACE = Number(args.TRACE ?? 0), GEMS = Number(args.GEMS ?? 590);
+// The wait for the buyer is no stall: packages/core/src/bot/rules.ts ends a session after 900 ticks without progress. CAP ends this one.
+process.env.STALL_TICKS ??= '0';
 const s = await openBot(account);
 const t0 = s.tick(), stop = () => existsSync(`.practice/stop-${account}`) || existsSync('.practice/stop-all') || s.tick() - t0 >= CAP;
 let ok = false, detail = '';
