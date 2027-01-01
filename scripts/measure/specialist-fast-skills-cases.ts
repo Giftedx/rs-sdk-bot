@@ -8,7 +8,7 @@ import {
  HERBLORE_NOTED_SUPPLIES,
 } from '../herblore-specialist';
 import { LUMBRIDGE_SAFE_SPOT, MAGIC_BATCHES } from '../magic-specialist';
-import { PRAYER_RUNNER_COUNT } from '../prayer-specialist';
+import { CERT_DRAGON_BONES_ID, PRAYER_EDGEVILLE_KIT, PRAYER_HELPER_COUNT } from '../prayer-specialist';
 import { BODY_RUNNER_COUNT } from '../runecraft-specialist';
 import { CASTER_INDEX, CASTER_RUNES, deliveryOf, helperTotals, parseSmithStock, relayTotals, SEERS_BANK_SPOT, SMITH_GIVERS, smithLoads } from '../../packages/workers/src/logistics/smithing-relay';
 import type { BenchCase } from './bench-case-types';
@@ -31,6 +31,7 @@ const STACKABLE_IDS = new Set<number>([
  ...HERBLORE_NOTED_SUPPLIES.map(s => s.certId),
  ...CRAFTING_CW_NOTED_SUPPLIES.map(s => s.certId),
  ...MAGIC_ARENA_NOTED.map(s => s.certId),
+ CERT_DRAGON_BONES_ID,
 ]);
 
 export function expandInventory(items: readonly { id: number; count: number }[]): { id: number; count: number }[] {
@@ -94,19 +95,13 @@ export const SPECIALIST_FAST_SKILLS_CASES: readonly BenchCase[] = [
   script: 'scripts/aio-skiller.ts',
   preset: 'fresh_lumbridge',
   presetConfig: freshTutorialStart(),
-  scriptArgs: ['prayer', 'specialist', 'CAP=1350', helperArg(PRAYER_RUNNER_COUNT)],
+  scriptArgs: ['prayer', 'specialist', 'CAP=1350', helperArg(PRAYER_HELPER_COUNT)],
   pass: okSpecialist,
   output: /ticks=(\d+)/,
   timeoutMs: 600_000,
-  companions: Array.from({ length: PRAYER_RUNNER_COUNT }, (_, i) => ({
-   suffix: SUFFIXES[i]!,
-   preset: 'fresh_lumbridge',
-   presetConfig: {
-    position: { x: 3222, z: 3223, level: 0 },
-    inventory: expandInventory([{ id: ITEM_IDS.dragon_bones, count: 28 }]),
-    bank: [{ id: ITEM_IDS.dragon_bones, count: 250 }],
-   },
-  })),
+  companions: [
+   staticCompanion(0, { x: 3222, z: 3223, level: 0 }, PRAYER_EDGEVILLE_KIT.give),
+  ],
  },
  {
   key: 'skiller:smithing:specialist',

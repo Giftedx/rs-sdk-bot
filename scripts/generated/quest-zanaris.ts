@@ -7,7 +7,7 @@
 // areas/area_port_sarim/scripts/monk_of_entrana.rs2, areas/area_entrana/scripts/cave_monk.rs2 and entrana_dungeon.rs2,
 // drop tables/scripts/zombie.rs2:102-111 (the Entrana zombie drops a bronze axe 50/128).
 import { componentId } from '../../packages/core/src/logout';
-import { callSpiritAgain, ENTRANA_ALTAR, ENTRANA_VIAL, VIAL_IDS, entranaAltarWanted, lostCityRoute, wantsEntranaVial } from '../quest-zanaris-plan';
+import { callSpiritAgain, ENTRANA_ALTAR, ENTRANA_VIAL, VIAL_IDS, entranaAltarWanted, lostCityRoute, wantsEntranaVial, zombieTarget } from '../quest-zanaris-plan';
 import { questFlags } from '../../packages/core/src/quest-status';
 import { OWN_NPCS } from '../../packages/workers/src/quest/helpers';
 import { openQuest, readQuestJournalStage, type JournalQuestReader } from './quest-lib';
@@ -237,7 +237,7 @@ try {
                 const g = axeOnGround();
                 if (g) { if (t % 3 === 0) await q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: g.id, reason: 'SDK' }); }
                 else {
-                    const n = q.npc(/^zombie$/i);
+                    const n = zombieTarget<any>((q.st()?.nearbyNpcs ?? []).filter((z: any) => /^zombie$/i.test(z.name)), (q.s.client as any)?.selfSlot);
                     if (!n) { if (t % 10 === 0) await q.dash('to zombies', ZOMBIES.x, ZOMBIES.z, 3); }
                     else if (windBolt ? q.cnt(562) > axeRuneFloor && t % 5 === 0 :
                         t % 4 === 0 && !q.engaged(n)) {

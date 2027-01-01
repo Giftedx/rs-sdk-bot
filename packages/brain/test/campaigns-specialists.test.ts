@@ -73,9 +73,9 @@ describe('Declarative specialist Campaign specs & manifest loading', () => {
         const boardKeys = Object.keys(SPECIALIST_BOARDS).sort();
         const specKeys = SPECIALIST_CAMPAIGN_SPECS.map((s) => s.account).sort();
         expect(specKeys).toEqual(boardKeys);
-        expect(SPECIALIST_CAMPAIGN_SPECS).toHaveLength(44);
+        expect(SPECIALIST_CAMPAIGN_SPECS).toHaveLength(51);
         expect(RETIRED_SPECIALIST_CAMPAIGN_SPECS).toHaveLength(4);
-        expect(ALL_SPECIALIST_CAMPAIGN_SPECS).toHaveLength(48);
+        expect(ALL_SPECIALIST_CAMPAIGN_SPECS).toHaveLength(55);
 
         for (const name of RESERVED_ACCOUNTS) {
             expect(isReservedSpecialistAccount(name)).toBe(true);
@@ -150,7 +150,8 @@ describe('Declarative specialist Campaign specs & manifest loading', () => {
         for (const account of ['polevaulter', 'haggisagile', 'haggisrunner']) {
             const agility = SPECIALIST_CAMPAIGN_BY_ACCOUNT.get(account)!;
             expect(agility.planTicks).toBe(5034);
-            expect(agility.requiredSupplies.find((s) => s.itemId === 3032)?.count).toBe(6);
+            // Nobody sells an Agility potion(4), so the third trade holds sharks and prayer in its place.
+            expect([3032, 385, 1897, 2434].map((id) => agility.requiredSupplies.find((s) => s.itemId === id)?.count)).toEqual([undefined, 8, 5, 3]);
         }
 
         const lochnessrod = SPECIALIST_CAMPAIGN_BY_ACCOUNT.get('lochnessrod')!;
@@ -187,7 +188,10 @@ describe('Declarative specialist Campaign specs & manifest loading', () => {
 
         const bigboner = SPECIALIST_CAMPAIGN_BY_ACCOUNT.get('bigboner')!;
         expect(bigboner.defaultEnv).toEqual({ CAP: '1500' });
-        expect(bigboner.requiredSupplies).toEqual([{ itemId: 536, itemName: 'Dragon bones', count: 555, stage: 'Prayer' }]);
+        expect(bigboner.requiredSupplies).toEqual([
+            { itemId: 536, itemName: 'Dragon bones', count: 555, stage: 'Prayer' },
+            { itemId: 1706, itemName: 'Amulet of glory(1)', count: 1, stage: 'Prayer' },
+        ]);
 
         const castmyload = SPECIALIST_CAMPAIGN_BY_ACCOUNT.get('castmyload')!;
         expect(castmyload.defaultEnv).toEqual({ CAP: '2500' });
@@ -223,7 +227,7 @@ describe('Declarative specialist Campaign specs & manifest loading', () => {
         const manifests = loadCampaignManifests({ root: tempRoot, now: NOW });
         // Haggis plus the active specialists: a recycled specialist (it has logged in) gets no specialist campaign.
         expect(manifests).toHaveLength(1 + Object.keys(SPECIALIST_BOARDS).length - RECYCLED_SPECIALISTS.length);
-        expect(manifests).toHaveLength(34);
+        expect(manifests).toHaveLength(41);
         for (const name of RECYCLED_SPECIALISTS) expect(manifests.some((c) => c.account === name)).toBe(false);
 
         const blood = manifests.find((c) => c.account === 'fullblooded')!;
@@ -234,7 +238,7 @@ describe('Declarative specialist Campaign specs & manifest loading', () => {
         expect(blood.state).toBe('staging');
 
         const withRetired = loadCampaignManifests({ root: tempRoot, now: NOW, includeRetiredSpecialists: true });
-        expect(withRetired).toHaveLength(38);
+        expect(withRetired).toHaveLength(45);
         expect(withRetired.some((c) => c.account === 'justthetip' && c.protectedClock)).toBe(true);
         expect(withRetired.some((c) => c.account === 'nockandload' && c.stagingHolder === 'NabTheKnob')).toBe(true);
     });

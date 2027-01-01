@@ -6,9 +6,10 @@
 // against Protect from Magic and leaves 5 ticks of immunity (pvp_magic.rs2:11-36, 85-104, 156); the attackable
 // range is the lower Wilderness level (wilderness_levels.rs2:4-16, pvp_combat.rs2:32-48).
 // Usage: bun scripts/pk.ts <bot> <target name> [CAP ticks]; practice only until a live pilot is qualified.
+import { arenaOptions, duelEnd } from './duel-rules';
 import { loadGear } from '../../../knowledge/src/gear-query';
 import { gearByDebugname, itemsById } from '../../../knowledge/src/runtime-catalog';
-import { objPack } from '../../../core/src/obj-pack';
+import { objPack, wearForms } from '../../../core/src/obj-pack';
 import { isGameText, TELEPORT_REFUSED } from '../../../core/src/game-messages';
 import { readFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
@@ -26,7 +27,7 @@ import { tickWaits } from '../../../core/src/tick-stream';
 import { expandPath, sessionWalker, wildEscapeGoal } from '../../../core/src/walk';
 import { isOwnDamage } from '../../../core/src/combat-event-cursor';
 import { checkKillFeed, killFeed, settleKillFeed } from './pk-kill-feed';
-import { armourDefence, StyleArms, StylePredictor, weakestFirst, type StyleArm } from './pk-read';
+import { armourDefence, mainStyleOf, StyleArms, StylePredictor, weakestFirst, type StyleArm } from './pk-read';
 import { castable } from '../quest/teleport-runes';
 import { Spells } from '../../../../vendor/rs-sdk/sdk/spells';
 import type { NearbyPlayer } from '../../../../vendor/rs-sdk/sdk/types';
@@ -620,19 +621,38 @@ const TURN: Record<Style, number> = { magic: 5, ranged: 4, melee: 4 };
 // A crystal bow attacks each 5 ticks (attackrate in the gear data).
 export const rangedWeaponDelay = (ids: readonly number[] | undefined, rapid: boolean, names = getObjNames()) =>
     ((ids ?? []).some(id => /_(knife|dart)(_p)?$/.test(names.get(id) ?? '')) ? 3 : (ids ?? []).some(id => /crystal_bow/.test(names.get(id) ?? '')) ? 5 : TURN.ranged) - (rapid ? 1 : 0);
+const GRANITE_MAUL = 4153, RING_OF_RECOIL = 2550;
+/** True on the one tick in which the player at `index` starts an attack: an attack animation in its first frame. */
+export function startsAttack(client: unknown, index: number, isAttack: (anim: number) => boolean = isCombatAttackAnim): boolean {
+    const p = (client as { players?: ({ primaryAnim?: number; primaryAnimCycle?: number; primaryAnimFrame?: number } | null)[] } | undefined)?.players?.[index];
+    return !!p && (p.primaryAnim ?? -1) >= 0 && (p.primaryAnimCycle ?? 0) === 0 && (p.primaryAnimFrame ?? 0) === 0 && isAttack(p.primaryAnim!);
+}
+
 export const meleeWeaponDelay = (ids: readonly number[] | undefined, names = getObjNames()) => {
     let maxDelay = 4;
     for (const id of ids ?? []) {
         const n = names.get(id) ?? '';
-        if (/(2h_sword|halberd)/.test(n)) maxDelay = Math.max(maxDelay, 7);
-        else if (/(spear|battleaxe|warhammer)/.test(n)) maxDelay = Math.max(maxDelay, 6);
-        else if (/(longsword|mace)/.test(n)) maxDelay = Math.max(maxDelay, 5);
+        if (/(2h_sword|halberd|_maul|dharok_weapon)/.test(n)) maxDelay = Math.max(maxDelay, 7);
+        else if (/(spear|battleaxe|warhammer|ahrim_weapon)/.test(n)) maxDelay = Math.max(maxDelay, 6);
+        else if (/(longsword|mace|barrows_(verac|guthan|torag)_weapon)/.test(n)) maxDelay = Math.max(maxDelay, 5);
     }
     return maxDelay;
 };
 
+/**
+ * The switch kit by the ids that the account holds now. A Barrows weapon changes its id at its first hit, and a kit with
+ * the old id would never wield it again. Returns `kit` itself when nothing changed.
+ */
+export function heldKit(kit: Kit, held: (id: number) => boolean): Kit {
+    let changed = false;
+    const now = (id: number) => { const form = held(id) ? id : wearForms(id).find(held) ?? id; changed ||= form !== id; return form; };
+    const next: Kit = {};
+    for (const [style, ids] of Object.entries(kit) as [Style, number[] | undefined][]) if (ids) next[style] = ids.map(now);
+    return changed ? next : kit;
+}
+
 // Food best first by heal; any other item with an Eat option comes after these.
-export const FOOD_ORDER = [/^shark$/i, /^cooked karambwan$/i, /^swordfish$/i, /^lobster$/i, /^bass$/i, /^tuna$/i, /^salmon$/i, /^trout$/i, /^pike$/i];
+export const FOOD_ORDER = [/^manta ray$/i, /^sea turtle$/i, /^shark$/i, /^cooked karambwan$/i, /^swordfish$/i, /^lobster$/i, /^bass$/i, /^tuna$/i, /^salmon$/i, /^trout$/i, /^pike$/i];
 const EAT_OPT_RE = /^eat$/i;
 function hasEatOption(opts: readonly { text: string }[] | undefined): boolean {
     if (!opts) return false;
@@ -1093,13 +1113,15 @@ export async function fightPlayer(s: Session, targetName: string, o: FightOption
     const holdPrayers = () => { prayer.held ??= holdSessionPrayer(s.sdk); };
     // A gang or peace account (pk-names.ts) gets no first hit in any worker: the never-skull gate holds the attack until
     // it attacks this account.
-    const opts = !o.neverSkull && noFirstHit(targetName) ? { ...o, neverSkull: true, skullHeldOk: true } : o;
+    // A duel of the Duel Arena is agreed by both players and gives no skull, so it takes the arena's options instead.
+    const opts = o.arena ? arenaOptions(o) : !o.neverSkull && noFirstHit(targetName) ? { ...o, neverSkull: true, skullHeldOk: true } : o;
     try { return await fightLoop(s, targetName, opts, eater.ateAt + 3, holdPrayers); } finally { prayer.held?.release(); eater.release(); }
 }
 
 async function fightLoop(s: Session, targetName: string, o: FightOptions, guardFoodReady: number, holdPrayers: () => void): Promise<FightResult> {
     const log = o.log ?? ((line: string) => console.log(line));
     const rotation = kitRotation(o.rotation, o.kit);
+    const wears = Object.values(o.kit).some(ids => ids?.some(id => wearForms(id).length > 1));
     const eatAt = o.eatAt ?? 50, restoreAt = o.restorePrayerAt ?? 20, cap = o.cap ?? 600;
     const result: FightResult = { outcome: 'timeout', ticks: 0, dealt: 0, taken: 0, eaten: 0, attacks: { magic: 0, ranged: 0, melee: 0 }, freezes: 0, specs: 0 };
     const sdk = s.sdk, start = s.tick(), want = targetName.toLowerCase(), heads = o.heads ?? new Map<string, KillHead>();
@@ -1134,7 +1156,8 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
         if (!offThreadRouteWanted()) void loadPathfinding().then(async () => { (await import('../../../../vendor/rs-sdk/sdk/pathfinding')).initPathfinding(); })
             .catch(error => log(`PK no paths for the escape: ${error instanceof Error ? error.message : String(error)}`));
     }
-    const predictor = new StylePredictor();
+    const predictor = new StylePredictor(), oppShown: Style[] = [];
+    let maulAt = -10;
     let decoySeen = false;
     let oppStyle: Style | null = null, oppChangedAt = start, earlyFreezes = 0;
     // A bench run (BENCH_SEED) with no mixSeed seeds its random choices from the seed and the account name, so a route
@@ -1302,7 +1325,12 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
             const msgKey = `${id}:${m.text.trim().toLowerCase()}`;
             // A dead player stands at its respawn point, and an attack click that is still in hand would walk our account
             // after it: a walk to our own tile ends that click.
-            if (m.type === 0 && killMessage(m.text, targetName)) {
+            if (o.arena && isGameText(m)) {
+                const end = duelEnd(m.text, targetName);
+                // No kill receipt: a duel is no player kill, and the loser keeps its items.
+                if (end) { result.outcome = end; log(`PK duel ${end} against ${targetName} after ${result.ticks} ticks`); return result; }
+            }
+            if (m.type === 0 && !o.arena && killMessage(m.text, targetName)) {
                 if (o.seenKillKeys?.has(msgKey)) continue;
                 o.seenKillKeys?.add(msgKey);
                 if (typeof sdk.sendWalk === 'function') void sdk.sendWalk(at.x, at.z);
@@ -1422,6 +1450,7 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
         }
         if (result.ticks >= cap) { log(`PK timeout against ${targetName}`); return result; }
         const inv = state.inventory, slotOf = (ids: readonly number[]) => inv.find(i => ids.includes(i.id));
+        if (wears) { const kit = heldKit(o.kit, id => inv.some(i => i.id === id) || state.equipment.some(e => e.id === id)); if (kit !== o.kit) o = { ...o, kit }; }
         const oppCombat = Math.max(target?.combatLevel ?? 0, ...state.nearbyPlayers.filter(p => hits.some(h => h.src === p.index && now - h.tick <= 10)).map(p => p.combatLevel));
         const oppMax = estMaxHit(oppCombat || me.combatLevel);
         const danger = dangerReason({ hp: me.hp, maxHp: me.maxHp, food: !!bestFood(inv), prayer: state.prayers.prayerPoints, oppMax, hits, dealt: dealtLog, now, window: o.raceWindow, race: o.raceExit, noFoodAt: o.noFoodAt });
@@ -1587,6 +1616,7 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
         const hitter = !o.facedPrayer && lastHit && lastHit.src !== target?.index ? observePlayer(s.client, lastHit.src) : null;
         if (seen) {
             const shown = weaponStyle(seen.worn[3]);
+            if (o.mainStyle && oppShown.push(shown) > o.mainStyle) oppShown.shift();
             predictor.observe(shown);
             if (shown !== oppStyle) {
                 if (oppStyle === 'magic' && shown === 'melee' && now - oppChangedAt <= DECOY_TICKS && target && adjacent(at, target)) decoySeen = true;
@@ -1596,6 +1626,7 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
         const oppDue = oppChangedAt + (oppStyle === 'magic' ? 5 : oppStyle === 'ranged' ? 3 : 4);
         const shownGuard: Style | null = prayers.activePrayers[PRAYER.melee] ? 'melee' : prayers.activePrayers[PRAYER.missiles] ? 'ranged' : prayers.activePrayers[PRAYER.magic] ? 'magic' : null;
         let countered: Style | null = null;
+        const proven = o.mainStyle ? mainStyleOf(oppShown, o.mainStyle, o.mainShare) : null;
         if (o.counterRead && shownGuard && predictor.seen().size === 2) {
             let otherCount = 0;
             let otherStyle: Style | null = null;
@@ -1604,7 +1635,7 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
             }
             if (otherCount === 1) countered = otherStyle;
         }
-        const predicted = o.predictPrayer && !hitter && (!o.snapPrayer || now >= oppDue - (o.snapLead ?? 1)) ? countered ?? predictor.predict() : null;
+        const predicted = proven && !hitter ? proven : o.predictPrayer && !hitter && (!o.snapPrayer || now >= oppDue - (o.snapLead ?? 1)) ? countered ?? predictor.predict() : null;
         const pluralityStyle = (list: readonly NearbyPlayer[]) => {
             const n = new Map<Style, number>();
             for (const p of list) { const w = observePlayer(s.client, p.index); const st = weaponStyle(w?.worn[3]); n.set(st, (n.get(st) ?? 0) + 1); }
@@ -1761,7 +1792,7 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
             }
             continue;
         }
-        if (!attackable({ z: at.z, combatLevel: me.combatLevel }, target)) {
+        if (!o.arena && !attackable({ z: at.z, combatLevel: me.combatLevel }, target)) {
             if (wildernessLevel(target.z) === 0) { result.outcome = 'lost'; return result; }
             if (unattackableSince < 0) unattackableSince = now;
             else if (now - unattackableSince >= 6) { result.outcome = 'lost'; return result; }
@@ -1926,6 +1957,17 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
         });
         // Cooldown ticks: never send OpHeld/InvButton (which call clearPendingAction on the server), but configure
         // prayers and one-time combat-style settings once any melee approach walk has finished.
+        const maul = o.maulFollow !== undefined && lastStyle === 'melee' && now < nextAttack && now >= delayedUntil && now === Math.max(lastAttackAt + lastWalkTicks, maulAt) + 1
+            && energy.energy >= 500 && !dying && adjacent(at, target) && sentEvents <= 2 && lowHealth(seen, o.maulFollow)
+            ? state.equipment.some(e => e.id === GRANITE_MAUL) ? 'worn' : slotOf([GRANITE_MAUL]) : undefined;
+        if (maul) {
+            if (maul !== 'worn') use(maul, /^(Wield|Wear)$/i);
+            if (!energy.on) void sdk.sendClickComponent(componentId('combat_blunt:specbar'));
+            void sdk.sendInteractPlayer(target.index, 2);
+            log(`PK maul special energy ${energy.energy} target ${seen?.health}/${seen?.totalHealth}`);
+            maulAt = now; nextAttack = now + 7; result.specs++; result.attacks.melee++;
+            continue;
+        }
         if (now < nextAttack || unattackableSince >= 0) {
             let budget = 5 - sentEvents;
             const walkingToMelee = now <= lastAttackAt + lastWalkTicks;
@@ -2057,7 +2099,8 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
         // Charge goes out on an attack tick, in place of that attack: a button on a cooldown tick could clear an attack
         // that the server still has in hand. One try each 6 ticks, until the game confirms it or varp 272 > 0.
         const chargeVarp = chargeVarpTicks(s.client);
-        if (chargeVarp !== undefined) charged = chargeVarp > 0;
+        // The server keeps varp 272 to itself (all.varp has no transmit), so a 0 says nothing. The messages say when Charge starts and ends.
+        if (chargeVarp) charged = true;
         if (o.charge && !charged && now - chargeAt >= 6 && canCastChargeNow(magicLevel, inv, chargeVarp)) {
             log('PK cast Charge');
             void sdk.sendClickComponent(SPELLS.charge);
@@ -2207,7 +2250,9 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
             ? (o.freezeWear ? inv.filter(i => o.freezeWear!.includes(names.get(i.id) ?? '')).map(i => i.id) : autoMagicFreezeIds)
             : [];
         // Prioritize primary weapon and freeze switches ahead of tank pieces, then allocate overhead/Protect Item before style/strip.
-        const orderedWieldIds = [...freezeWear, ...(keepWeapon ? [] : [...turnIds, ...(turn.style === 'melee' ? tankIds : [])])];
+        const orderedWieldIds = [...freezeWear, ...(keepWeapon ? [] : [...turnIds, ...(turn.style === 'melee' ? tankIds : [])]),
+            // A ring of recoil breaks after 40 damage. A spare one costs a slot and no attack time.
+            ...(state.equipment.some(e => e.slot === 12) ? [] : [RING_OF_RECOIL])];
         for (const id of orderedWieldIds) {
             if (state.equipment.some(e => e.id === id)) continue;
             const item = slotOf([id]);

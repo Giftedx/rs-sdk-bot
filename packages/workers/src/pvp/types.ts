@@ -30,6 +30,7 @@ export const REPO_ROOT = resolve(import.meta.dir, '..', '..', '..', '..');
 export const PVP_MODES_LIST = [
     'fight',
     'spar',
+    'duel',
     'gang',
     'army',
     'squad',

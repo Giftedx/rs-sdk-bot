@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { agentWords, driveFact, idleNow, ownerHold, unsavedLogins } from '../src/need-facts';
+import { deathsIn, agentWords, driveFact, idleNow, ownerHold, unsavedLogins } from '../src/need-facts';
 
 const at = (iso: string) => Date.parse(iso);
 const OK = 'FLEET_AGENT sync RESULT ok fleet-sync side=local accounts=92 claims=0 lease=ours committed=true pushed=true adoption=none at 2026-12-25T01:08:47.342Z';
@@ -96,4 +96,10 @@ test('the accounts that play live here with no entry in the vault, with the newe
         put('swarm.json', 0, '{');
         expect(unsavedLogins(base)).toEqual(['BestRun', 'OldRun']);
     } finally { rmSync(base, { recursive: true, force: true }); }
+});
+
+test('a death is found between other lines, with the time of the next clock', () => {
+    const log = 'HP_FLOOR eat hp=15/89\nDEATH at=3067,3790,0 wild=34 hp=35/89 by=player:Hunter taken=111 hits=4 script=x.ts bot=a\nLOGOUT logged-out\nLEDGER ticks=337 at=1798738734195 bot=a\nRESULT fail\n';
+    expect(deathsIn('A', log, 5)).toEqual([{ account: 'A', at: 1798738734195, text: 'DEATH at=3067,3790,0 wild=34 hp=35/89 by=player:Hunter taken=111 hits=4' }]);
+    expect(deathsIn('A', '  | RESULT ok died=false\n', 5)).toEqual([]);
 });

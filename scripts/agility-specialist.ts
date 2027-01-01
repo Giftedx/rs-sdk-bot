@@ -1,7 +1,8 @@
 // Continuous fresh-clock 1 -> 99 Agility specialist runner for the Polevaulter board.
 // Supports composable A/B route levers via env/args:
-//   AGI_ROUTE=monkeybars|gnome|tourist|camp   (default: monkeybars)
+//   AGI_ROUTE=monkeybars|gnome|tourist|camp|solo   (default: monkeybars)
 //     camp needs AGI_CREW=<supplierA>,<supplierB>,<captainHelper>,<guardHelper> (scripts/agility-camp-route.ts)
+//     solo runs strict solo Iron Man (scripts/agility-solo-route.ts): Brimhaven Arena 1->52 + Ardougne cakes/lever + Wildy 52->99
 //   AGI_POTION=1|0                       (default: 1, continuous +3 Agility potion boost and 49+ Wildy gate boost)
 //   AGI_PRAY=1|0                         (default: 1, Protect from Melee for Mercenary Captain / safety)
 //   AGI_PIPE_ALIGN=1|0                   (default: 1, align to (3004,3937) before Wildy pipe to skip server walk delay)
@@ -28,9 +29,12 @@ import { fireSpell } from '../packages/workers/src/quest/fire-spells';
 import { fastTradeExternalReceive } from './fast-skills-lib';
 import { openQuest } from './generated/quest-lib';
 import { warmLastPages } from './generated/last-page';
-import { leaveRuneStarter } from './rune-starter';
+import { leaveRuneStarter, onStarterIsland } from './rune-starter';
 import type { CampCrew, Tools as CampTools } from './agility-camp-route';
 import { WildWatch } from './agility-wild-watch';
+import { chooseSoloFoodToEat, pickWildernessResumeStep } from './agility-solo-plan';
+import { attachOwnKillLootGuard } from '../packages/core/src/loot';
+import { attachIronmanShopGuard } from '../packages/workers/src/market/ironman-shop-guard';
 import { countById, exactNameRe } from '../packages/workers/src/logistics';
 import { resumeStep, weaveWhileRunning, type AgilityWeaveState } from '../packages/workers/src/agility';
 import { leaveSkeletons } from '../packages/workers/src/agility/course-exit';
@@ -38,7 +42,7 @@ import { bySkeletons } from '../packages/workers/src/agility/courses';
 import { countById as countRowsById, countWhere } from '../packages/core/src/inventory-count';
 
 /** 'laps' starts south of the pipe with a kit and runs only the Wilderness course, for the bench. */
-export type AgilityRoute = 'camp' | 'tourist' | 'monkeybars' | 'gnome' | 'laps';
+export type AgilityRoute = 'camp' | 'tourist' | 'monkeybars' | 'gnome' | 'laps' | 'solo';
 
 export interface AgilityRouteConfig {
     route: AgilityRoute;
@@ -231,15 +235,16 @@ export function resolveAgilityRouteConfig(
         else pos.push(a);
     }
     const get = (key: string, fallback?: string) => kv.get(key) ?? env[key] ?? fallback;
-    const rawRoute = (get('AGI_ROUTE', pos.find(p => /^(tourist|monkeybars|gnome)$/i.test(p)) ?? 'monkeybars') ?? 'monkeybars').toLowerCase();
-    const route: AgilityRoute = rawRoute === 'tourist' || rawRoute === 'gnome' || rawRoute === 'laps' || rawRoute === 'camp' ? rawRoute : 'monkeybars';
+    const rawRoute = (get('AGI_ROUTE', pos.find(p => /^(tourist|monkeybars|gnome|solo)$/i.test(p)) ?? 'monkeybars') ?? 'monkeybars').toLowerCase();
+    const route: AgilityRoute = rawRoute === 'tourist' || rawRoute === 'gnome' || rawRoute === 'laps' || rawRoute === 'camp' || rawRoute === 'solo' ? rawRoute : 'monkeybars';
     const supplierEnv = (env.PRACTICE_SUPPLIER ?? env.SUPPLIER ?? '').trim();
-    const supplierArg = pos.find(p => !/^(tourist|monkeybars|gnome|\d+)$/i.test(p));
+    const supplierArg = pos.find(p => !/^(tourist|monkeybars|gnome|solo|\d+)$/i.test(p));
     const capArg = pos.find(p => /^\d+$/.test(p));
+    const soloDefaults = route === 'solo' ? '0' : '1';
     return {
         route,
-        usePotion: get('AGI_POTION', '1') !== '0',
-        usePrayer: get('AGI_PRAY', '1') !== '0',
+        usePotion: get('AGI_POTION', soloDefaults) !== '0',
+        usePrayer: get('AGI_PRAY', soloDefaults) !== '0',
         alignPipe: get('AGI_PIPE_ALIGN', '1') !== '0',
         cap: Number(get('CAP', get('AGI_CAP', capArg ?? '9000'))),
         supplier: get('AGI_SUPPLIER', supplierArg ?? (supplierEnv || `${bot}b`))!,
@@ -493,7 +498,7 @@ async function walkNear(
     target: { x: number; z: number; level?: number },
     tol = 2,
     maxTicks = 200,
-    opts?: { ignoreHunters?: boolean; preDrinkAgility?: boolean; stop?: () => boolean; /** Closes an open page in the tick of the first step. */ quick?: boolean },
+    opts?: { ignoreHunters?: boolean; preDrinkAgility?: boolean; stop?: () => boolean; /** Closes an open page in the tick of the first step. */ quick?: boolean; /** The pack is the kit of another account: nothing of it is drunk or eaten. */ keepKit?: boolean },
 ): Promise<void> {
     const t0 = s.tick();
     const at = () => {
@@ -509,16 +514,18 @@ async function walkNear(
         let lastEat = -10;
         let lastPot = -10;
         const off = s.onTick(() => {
+            if (canClickRunOn(s)) {
+                lastRunClick.set(s, s.tick());
+                void s.direct({ type: 'clickComponent', componentId: 153, reason: 'SDK' });
+            }
+            // A helper without prayer points drank the player's potion on the way to its post, and the first trade had none.
+            if (opts?.keepKit) return;
             if (s.tick() - lastDrink >= 3 && (posOf(s)?.runEnergy ?? 100) < 78) {
                 const pot = invOf(s).find(i => ITEMS.superEnergy.includes(i.id));
                 if (pot) {
                     lastDrink = s.tick();
                     void s.direct({ type: 'useInventoryItem', slot: pot.slot, optionIndex: 1, reason: 'SDK' });
                 }
-            }
-            if (canClickRunOn(s)) {
-                lastRunClick.set(s, s.tick());
-                void s.direct({ type: 'clickComponent', componentId: 153, reason: 'SDK' });
             }
             if (opts?.preDrinkAgility && s.tick() - lastPot >= 3 && skillCur(s, 'Agility') < 52) {
                 const pNow = posOf(s);
@@ -1808,7 +1815,8 @@ async function runWildernessCourseTo99(s: Session, cfg: AgilityRouteConfig, stop
             }
         }
         if (skillCur(s, 'Hitpoints') <= 7) {
-            await drinkFirstMatching(s, [...ITEMS.chocolateCakeParts, ITEMS.shark]);
+            const meal = chooseSoloFoodToEat(s.sdk.getInventory(), skillCur(s, 'Hitpoints'), s.sdk.getSkill('Hitpoints')?.baseLevel ?? 10);
+            if (meal) await drinkFirstMatching(s, [meal.id]);
         }
         if (skillCur(s, 'Agility') >= 52) {
             await s.direct({ type: 'interactLoc', x: 2998, z: 3917, locId: 2309, optionIndex: 1, reason: 'SDK' });
@@ -1819,7 +1827,10 @@ async function runWildernessCourseTo99(s: Session, cfg: AgilityRouteConfig, stop
     await waitUntil(s, () => (posOf(s)?.worldZ ?? 0) >= 3931, { timeoutTicks: 8 });
     if (cfg.usePrayer && manualPrayer) await setProtectFromMelee(s, false);
 
-    if (cfg.alignPipe) {
+    const pInit = posOf(s);
+    const startIdx = pInit ? pickWildernessResumeStep(pInit) : 0;
+    const startInPit = (pInit?.worldZ ?? 0) > 9000;
+    if (cfg.alignPipe && !startInPit && startIdx === 0 && (pInit?.worldZ ?? 0) <= 3938) {
         await s.direct({ type: 'walkTo', x: 3004, z: 3937, running: true, reason: 'SDK' });
         await waitUntil(s, () => {
             const p = posOf(s);
@@ -1841,8 +1852,8 @@ async function runWildernessCourseTo99(s: Session, cfg: AgilityRouteConfig, stop
     const tStart = s.tick();
     const PIT = { id: 1755, x: 3005, z: 10363 };
     const LOG_IDX = 3;
-    let i = 0, prog = 0, laps = 0, fails = 0, preClicks = 0, closes = 0, energyMin = 100;
-    let stepXp = skillXp(s, 'Agility'), lastPos = '', still = 0, inPit = false, pitClicked = false, pitAt = -99, preBlock = -1, sentTick = -1, ropeBack = false;
+    let i = startIdx, prog = 0, laps = 0, fails = 0, preClicks = 0, closes = 0, energyMin = 100;
+    let stepXp = skillXp(s, 'Agility'), lastPos = '', still = 0, inPit = startInPit, pitClicked = false, pitAt = startInPit ? s.tick() : -99, preBlock = -1, sentTick = -1, ropeBack = false;
     let lastPotTick = -10, hunters: string[] = [];
     const allowWeave = process.env.AGI_WEAVE !== '0';
     const alchIds = process.env.AGI_ALCH_IDS ? process.env.AGI_ALCH_IDS.split(',').map(Number).filter(n => Number.isSafeInteger(n) && n > 0) : undefined;
@@ -1905,13 +1916,10 @@ async function runWildernessCourseTo99(s: Session, cfg: AgilityRouteConfig, stop
     };
 
     try {
-        const hpThreshold = () => {
-            const maxHp = skillLvl(s, 'Hitpoints');
-            return maxHp <= 15 ? 5 : Math.max(5, Math.floor(maxHp * 0.55));
-        };
         const maybeEat = async () => {
-            if (skillCur(s, 'Hitpoints') <= hpThreshold()) {
-                await drinkFirstMatching(s, [...ITEMS.chocolateCakeParts, ITEMS.shark]);
+            const pick = chooseSoloFoodToEat(invOf(s), skillCur(s, 'Hitpoints'), skillLvl(s, 'Hitpoints'));
+            if (pick) {
+                await s.direct({ type: 'useInventoryItem', slot: pick.slot, optionIndex: 1, reason: 'SDK' });
             }
         };
         const syncPrayer = async (stepIdx: number) => {
@@ -1934,12 +1942,12 @@ async function runWildernessCourseTo99(s: Session, cfg: AgilityRouteConfig, stop
             await maybeEat();
         };
 
-        // Top-of-course potion, energy, prayer & HP prep before clicking Pipe.
+        // Top-of-course potion, energy, prayer & HP prep before clicking the active step (skip if resumed inside pit).
         await sipAgilityPot();
         await maintainEnergy(s, 78);
-        await syncPrayer(0);
+        await syncPrayer(i);
         await maybeEat();
-        await clickStep(WILDERNESS_STEPS[0]!);
+        if (!inPit) await clickStep(WILDERNESS_STEPS[i]!);
 
         while (skillLvl(s, 'Agility') < 99 && s.tick() - tStart < cfg.cap && !stop?.()) {
             await waitTicks(s, 1);
@@ -1954,7 +1962,7 @@ async function runWildernessCourseTo99(s: Session, cfg: AgilityRouteConfig, stop
             }
             energyMin = Math.min(energyMin, p.runEnergy ?? 100);
             if (laps >= 6) tickTraceOff?.();
-            if (skillCur(s, 'Hitpoints') <= 5) await maybeEat();
+            if (skillCur(s, 'Hitpoints') <= 6) await maybeEat();
             const key = `${p.worldX},${p.worldZ},${p.level}`;
             const moved = key !== lastPos;
             still = moved ? 0 : still + 1;
@@ -2245,12 +2253,20 @@ export async function runAgilitySpecialist(bot: string, argv: readonly string[] 
     let watch: WildWatch | undefined;
     let supplier: SupplierAgent | null = null;
     let supplierTask: Promise<void> | null = null;
+    let releaseShopGuard: (() => void) | undefined;
+    const armSoloGuards = (ses: Session) => {
+        if (cfg.route !== 'solo') return;
+        releaseShopGuard?.();
+        attachOwnKillLootGuard(ses, { log: line => console.log(line) });
+        releaseShopGuard = attachIronmanShopGuard(ses, { account: bot });
+    };
     try {
+        armSoloGuards(spec);
         const supplierEnv = (process.env.PRACTICE_SUPPLIER ?? process.env.SUPPLIER ?? '').trim();
         const useBuiltInSupplier = process.env.SUPPLIER_EXTERNAL !== '1'
             && !supplierEnv
             && existsSync(resolveBotEnvPath(cfg.supplier, ROOT))
-            && cfg.route !== 'laps' && cfg.route !== 'camp';
+            && cfg.route !== 'laps' && cfg.route !== 'camp' && cfg.route !== 'solo';
         const trade1 = trade1ForConfig(cfg);
         if (useBuiltInSupplier) {
             supplier = new SupplierAgent(cfg.supplier);
@@ -2278,17 +2294,39 @@ export async function runAgilitySpecialist(bot: string, argv: readonly string[] 
                 let waited = false;
                 // A second login try after the wait must not wait again.
                 spec = await relogSession(spec, { beforeLogin: async () => { if (!waited) await watch!.clear(combat); waited = true; } });
+                armSoloGuards(spec);
                 t0 = spec.tick();
             }
         };
         if (cfg.route === 'laps') {
             const lapStats = await lapsTo99();
-            return await finish([spec], !stop() && skillLvl(spec, 'Agility') >= 99, `route=laps agility=${skillLvl(spec, 'Agility')} xp=${skillXp(spec, 'Agility')} ` +
+            return await finish([spec], !stop() && skillLvl(spec, 'Agility') >= 99, `route=laps level=${skillLvl(spec, 'Agility')} agility=${skillLvl(spec, 'Agility')} xp=${skillXp(spec, 'Agility')} ` +
                 `ticks=${before + spec.tick() - t0} relogs=${relogs} laps=${lapStats.laps} fails=${lapStats.fails} doses=${lapStats.doses} preClicks=${lapStats.preClicks} closes=${lapStats.closes}`);
         }
-        await leaveRuneStarter(spec, stop);
+        if (cfg.route !== 'solo' || onStarterIsland(posOf(spec))) {
+            await leaveRuneStarter(spec, stop);
+        }
         const tutorialTicks = spec.tick() - t0;
 
+        let setupTicks = 0;
+        let wildStats = { laps: 0, fails: 0, doses: 0, preClicks: 0, closes: 0, courseTicks: 0 };
+
+        if (cfg.route === 'solo') {
+            const { runSoloAgilitySetup } = await import('./agility-solo-route');
+            for (;;) {
+                const res = await runSoloAgilitySetup(spec, { ensureRunOn, walkNear, wearItem }, watch, stop);
+                if (!res.hunters.length || stop()) break;
+                const combat = (spec.sdk.getState()?.player as { combatLevel?: number } | undefined)?.combatLevel;
+                console.log(`WILD_WAY_HUNTERS ${res.hunters.join()} combat=${combat} t=${spec.tick()}`);
+                before += spec.tick() - t0 + RELOG_TICKS;
+                relogs++;
+                let waited = false;
+                spec = await relogSession(spec, { beforeLogin: async () => { if (!waited) await watch!.clear(combat); waited = true; } });
+                armSoloGuards(spec);
+                t0 = spec.tick();
+            }
+            trace(spec, 'solo setup');
+        } else {
         // Preserve tutorial Shrimps (315) + Bread (2309) on tourist route (Trade 1 = 26 slots, fits <=28) so pickpocketLumbridgeMen never stalls at low HP.
         const keepStarter = cfg.route === 'tourist' ? new Set([315, 2309]) : new Set<number>();
         await dropAllMatching(spec, new Set(invOf(spec).map(i => i.id).filter(id => !keepStarter.has(id))), 6);
@@ -2330,9 +2368,6 @@ export async function runAgilitySpecialist(bot: string, argv: readonly string[] 
         } else await receiveTradePhase(trade1, 1, 200, cfg.route !== 'tourist');
         trace(spec, 'trade 1');
         if (!crew) await spec.direct({ type: 'clickComponent', componentId: 153, reason: 'SDK' });
-
-        let setupTicks = 0;
-        let wildStats = { laps: 0, fails: 0, doses: 0, preClicks: 0, closes: 0, courseTicks: 0 };
 
         if (crew) {
             trace(spec, 'camp route');
@@ -2400,6 +2435,7 @@ export async function runAgilitySpecialist(bot: string, argv: readonly string[] 
                 await train1To49Gnome(spec, stop);
             }
         }
+        }
 
         setupTicks = spec.tick() - t0;
         wildStats = await lapsTo99();
@@ -2412,7 +2448,7 @@ export async function runAgilitySpecialist(bot: string, argv: readonly string[] 
             [spec],
             ok,
             `route=${cfg.route} potion=${cfg.usePotion ? 1 : 0} pray=${cfg.usePrayer ? 1 : 0} alignPipe=${cfg.alignPipe ? 1 : 0} ` +
-            `agility=1->${agiLvl} xp=${skillXp(spec, 'Agility')} ticks=${totalTicks} tutorial=${tutorialTicks} setup=${setupTicks} ` +
+            `level=${agiLvl} agility=1->${agiLvl} xp=${skillXp(spec, 'Agility')} ticks=${totalTicks} tutorial=${tutorialTicks} setup=${setupTicks} ` +
             `wildy=${wildStats.courseTicks} laps=${wildStats.laps} fails=${wildStats.fails} doses=${wildStats.doses} ` +
             `preClicks=${wildStats.preClicks} closes=${wildStats.closes} relogs=${relogs}`,
         );
@@ -2423,6 +2459,7 @@ export async function runAgilitySpecialist(bot: string, argv: readonly string[] 
         await crew?.close().catch(() => {});
         return await finish([spec], false, `${e instanceof Error ? e.message : String(e)} ticks=${spec.tick()}`);
     } finally {
+        releaseShopGuard?.();
         watch?.stop();
     }
 }
@@ -2430,7 +2467,7 @@ export async function runAgilitySpecialist(bot: string, argv: readonly string[] 
 if (import.meta.main) {
     const [bot, ...rest] = process.argv.slice(2);
     if (!bot) {
-        console.log('usage: bun scripts/agility-specialist.ts <bot> [supplierBot] [AGI_ROUTE=tourist|monkeybars|gnome]');
+        console.log('usage: bun scripts/agility-specialist.ts <bot> [supplierBot] [AGI_ROUTE=tourist|monkeybars|gnome|camp|solo]');
         process.exit(2);
     }
     await runAgilitySpecialist(bot, rest);

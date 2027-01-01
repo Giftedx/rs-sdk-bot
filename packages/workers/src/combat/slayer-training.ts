@@ -199,6 +199,19 @@ export const VANNAKA_CAMPS = {
 export const GROWN_DRAGON_CAMP: Camp = { ...camp(2901, 9800, [55, 52]), first: [55] };
 /** HP at which a hunt with no food left moves from the grown dragons to the babies: three fires and the walk out. */
 export const GROWN_DRAGON_LEAVE_HP = 45;
+/** Antifire potion (4),(3),(2),(1). A dose lasts 600 ticks and takes 15 from the largest fire hit (dragon.rs2), so with the anti-dragon shield
+ *  the fire does no damage. */
+export const ANTIFIRE_IDS = [2452, 2454, 2456, 2458] as const;
+const FALADOR_WEST_BANK: Point = { x: 2946, z: 3368, level: 0 };
+const ANTIFIRE_NEXT: Record<number, number> = { 2452: 2454, 2454: 2456, 2456: 2458, 2458: 229 }, ANTIFIRE_TICKS = 600, ANTIFIRE_VIALS = 2, ANTIFIRE_LOW = 4;
+export const antifireDoses = (rows: Stock): number => ANTIFIRE_IDS.reduce((n, id, i) => n + countById(rows, id) * (4 - i), 0);
+/** With SLAYER_GROWN_DRAGONS=1 a whip and Antifire potions take the blue dragon tasks to the grown dragons: 77 rows gave 15 Slayer XP a tick at
+ *  the babies, against 19 for the whole row. Without a dose the task goes on at the babies. */
+export const grownDragonsPay = (o: { on?: boolean; whip: boolean; doses: number; proofTicks?: number }): boolean =>
+    (o.on ?? process.env.SLAYER_GROWN_DRAGONS === '1') && o.whip && (o.doses > 0 || (o.proofTicks ?? 0) > 0);
+/** The next dose is due: before the way through the gate, early between two kills because a drink ends the attack, and in a fight with time for a
+ *  second click after a lost one. */
+export const antifireDue = (proofTicks: number, at: 'gate' | 'idle' | 'fight'): boolean => proofTicks <= { gate: 200, idle: 40, fight: 14 }[at];
 export const ALL_SLAYER_CAMPS = { ...SLAYER_CAMPS, ...VANNAKA_CAMPS };
 // A task fixes the number of kills, and a kill gives 10 XP per hitpoint. So a stronger monster of the same slayer_category
 // turns a short task that gives almost no XP into a task at the normal rate. A strong account uses these camps.
@@ -264,6 +277,8 @@ const PRAYER_POTION_DRINK_ORDER = [143, 141, 139, 2434] as const;
 const PRAYER_POTION_NEXT: Record<number, number> = { 2434: 139, 139: 141, 141: 143, 143: 229 };
 /** Prayer potions pay from this XP to the goal: one bank stop takes about 80 ticks. */
 const SLAYER_POTION_MIN_XP = 60_000;
+/** With SLAYER_VIALS_FIRST=1: four last tasks with no dose gave 0 to 28% less XP a tick (hosted seeds 7 and 23), so the stop pays from here. */
+const VIALS_FIRST_MIN_XP = 15_000;
 /** A pack with fewer doses goes to the bank before the next assignment. A long task takes about 12. */
 const SLAYER_LOW_PRAYER_DOSES = 8;
 const SLAYER_PRAYER_VIALS = 7, SLAYER_POTION_PACK = 26;
@@ -278,7 +293,7 @@ export const slayerPrayerDrinkDue = (points: number, base: number, fighting: boo
     points < (fighting ? 10 : base - prayerDosePoints(base) + 1);
 /** The pack is short of Prayer doses and the bank has vials: worth a bank stop before the next assignment. */
 export const slayerPotionStopDue = (pack: Stock, bank: Stock, remainingXp: number): boolean =>
-    remainingXp >= SLAYER_POTION_MIN_XP && prayerDoses(pack) < SLAYER_LOW_PRAYER_DOSES && prayerDoses(bank) >= SLAYER_LOW_PRAYER_DOSES;
+    remainingXp >= (vialsFirst() ? VIALS_FIRST_MIN_XP : SLAYER_POTION_MIN_XP) && prayerDoses(pack) < SLAYER_LOW_PRAYER_DOSES && prayerDoses(bank) >= SLAYER_LOW_PRAYER_DOSES;
 const SLAYER_BOOST_REDRINK_DELTA = 6;
 const SLAYER_MAX_AIR_RUNES = 450;
 const SLAYER_MAX_WATER_RUNES = 60;
@@ -2076,8 +2091,14 @@ const KIT_OF_TASK: Partial<Record<SlayerTaskName, readonly number[]>> = {
 export const spareForTask = (name: SlayerTaskName, id: number): boolean =>
     id === 229 || BOOST_POTION_IDS.has(id) || (PRAYER_POTION_IDS as readonly number[]).includes(id) || (TASK_KIT.includes(id) && !KIT_OF_TASK[name]?.includes(id));
 
+const isVial = (id: number): boolean => BOOST_POTION_IDS.has(id) || (PRAYER_POTION_IDS as readonly number[]).includes(id);
+/** With SLAYER_VIALS_FIRST=1 the Prayer and boost vials stay in the pack when the other spare items make the room for `want` more. A stop for
+ *  antipoison put them all in the bank, and the hellhound task after it took 5,753 ticks for 95,120 XP (hosted run 52961038193, seed 7). */
+export const keepsVials = (name: SlayerTaskName, pack: Stock, want: number): boolean =>
+    vialsFirst() && pack.filter(i => isVial(i.id) || !spareForTask(name, i.id)).length + want <= 28;
+
 /** Makes room for a purchase: banks the boosts, the empty vials, the food above six and the kit that task `name` does not use. */
-async function bankSpareKit(s: Session, name: SlayerTaskName, walk: Walk, stop: () => boolean) {
+async function bankSpareKit(s: Session, name: SlayerTaskName, walk: Walk, stop: () => boolean, want: number) {
     await leaveCamp(s, walk, stop);
     const p = s.sdk.getState()?.player;
     if (!p || stop()) throw Error('Slayer spare kit bank start unknown or stopped');
@@ -2085,7 +2106,8 @@ async function bankSpareKit(s: Session, name: SlayerTaskName, walk: Walk, stop: 
     if (!(await ensureBankOpen(s, { requireObservation: true, stop })).ok || stop()) throw Error('Slayer spare kit bank unavailable');
     try {
         const foods = s.sdk.getInventory().filter(i => PLAIN_FOOD.includes(i.id));
-        await depositPack(s, i => !spareForTask(name, i.id) && !(foods.length > 6 && PLAIN_FOOD.includes(i.id)));
+        const vials = keepsVials(name, s.sdk.getInventory(), want);
+        await depositPack(s, i => (vials && isVial(i.id)) || (!spareForTask(name, i.id) && !(foods.length > 6 && PLAIN_FOOD.includes(i.id))));
         if (foods.length > 6) await withdrawFastOrBot(s, [{ id: foods[0]!.id, amount: 6 }]);
     } finally { if (s.sdk.getState()?.bank.isOpen) await s.bot.closeBank(); }
 }
@@ -2159,7 +2181,7 @@ export async function slayerSupplies(s: Session, name: SlayerTaskName, walk: Wal
         const before = held(id);
         const want = total - before;
         if (want <= 0) return;
-        if (s.sdk.getInventory().length + want > 28) await bankSpareKit(s, name, walk, stop);
+        if (s.sdk.getInventory().length + want > 28) await bankSpareKit(s, name, walk, stop, want);
         await walk(where, 3);
         const opened = await openShopAgain(s, shop, stop);
         if (!opened.success) throw Error('Slayer supply shop unavailable ' + shop.source + ': ' + opened.message);
@@ -2283,23 +2305,37 @@ export async function slayerSupplies(s: Session, name: SlayerTaskName, walk: Wal
         const canTeleExit = canTeleportOutOfMorytania(s.sdk.getInventory(), s.sdk.getSkill('Magic')?.level ?? 1);
         const antiBudget = taverleyAntipoisonBudget(name, canTeleExit, inHellhoundChambers(s.sdk.getState()?.player));
         const needAntipoison = () => antiBudget > 0 && cover(s.sdk.getInventory()) < antiBudget;
-        if (needKey || needShield || (needAntipoison() && (cover(s.bankView?.() ?? []) > 0 || s.sdk.getInventory().length > 24))) {
-            await leaveCamp(s, walk, stop);
+        // The west bank of Falador is on the way from Chaeldar to Taverley. The pack takes the vials that fit.
+        const antifires = name === 'blue dragons' && antifireDoses(s.sdk.getInventory()) < ANTIFIRE_LOW && s.sdk.getInventory().length < 28 && grownDragonsPay({ whip: worn(WHIP), doses: antifireDoses(s.bankView?.() ?? []) });
+        if (needKey || needShield || antifires || (needAntipoison() && (cover(s.bankView?.() ?? []) > 0 || s.sdk.getInventory().length > 24))) {
+            const onlyFire = antifires && !needKey && !needShield && !needAntipoison();
+            await leaveCamp(s, walk, stop, false, onlyFire);
             const p = s.sdk.getState()?.player;
             if (!p) throw Error('Slayer Taverley bank start unknown');
-            if (!s.sdk.getState()?.bank.isOpen) await walk(slayerBank(p, () => accountOf(s)), 4);
+            if (!s.sdk.getState()?.bank.isOpen) await walk(onlyFire ? FALADOR_WEST_BANK : slayerBank(p, () => accountOf(s)), 4);
             if (!(await ensureBankOpen(s, { requireObservation: true, stop })).ok || stop()) throw Error('Slayer Taverley bank unavailable');
             try {
                 const reqs: { id: number; amount: number }[] = [];
+                const bottles = needAntipoison() ? Math.ceil((antiBudget - cover(s.sdk.getInventory())) / bottle) : 0;
+                const vials = keepsVials(name, s.sdk.getInventory(), Number(needKey) + Number(needShield) + bottles + (antifires ? ANTIFIRE_VIALS : 0));
                 // One-dose bottles and the kit of other tasks leave no room for the key, the shield and full bottles.
-                if (s.sdk.getInventory().length > 20) {
-                    await depositPack(s, i => !spareForTask(name, i.id) && !(needAntipoison() && antidotes.some(d => d.id === i.id)));
+                if ((needKey || needShield || needAntipoison()) && s.sdk.getInventory().length > 20) {
+                    await depositPack(s, i => (vials && isVial(i.id)) || (!spareForTask(name, i.id) && !(needAntipoison() && antidotes.some(d => d.id === i.id))));
                 }
                 if (needKey) reqs.push({ id: DUSTY_KEY, amount: 1 });
                 if (needShield) reqs.push({ id: ANTI_DRAGON_SHIELD, amount: 1 });
                 if (needAntipoison()) {
                     const bank = s.bankObservation?.()?.items ?? s.sdk.getState()?.bank.items ?? [];
-                    reqs.push(...antidoteWithdrawals(s.sdk.getInventory(), bank, antiBudget, Math.min(4, Math.max(0, 24 - s.sdk.getInventory().length))));
+                    reqs.push(...antidoteWithdrawals(s.sdk.getInventory(), bank, antiBudget, Math.min(4, Math.max(0, (vials ? 28 - Number(needKey) - Number(needShield) : 24) - s.sdk.getInventory().length))));
+                }
+                if (antifires) {
+                    const bank = s.bankObservation?.()?.items ?? s.sdk.getState()?.bank.items ?? [];
+                    let room = Math.min(ANTIFIRE_VIALS, 28 - s.sdk.getInventory().length - reqs.reduce((n, r) => n + r.amount, 0));
+                    for (const id of ANTIFIRE_IDS) {
+                        const amount = Math.min(room, countById(bank, id));
+                        if (amount > 0) { reqs.push({ id, amount }); room -= amount; }
+                    }
+                    console.log('SLAYER_ANTIFIRE_PACK ' + JSON.stringify({ reqs, pack: s.sdk.getInventory().length, bank: antifireDoses(bank) }));
                 }
                 if (reqs.length) await withdrawFastOrBot(s, reqs);
             } finally { if (s.sdk.getState()?.bank.isOpen) await s.bot.closeBank(); }
@@ -2816,6 +2852,15 @@ async function maybeDrinkSlayerPrayer(s: Session, fighting: boolean): Promise<bo
     return id !== undefined && drinkSlayerPotion(s, { slot: inv.find(i => i.id === id)!.slot, id, next: PRAYER_POTION_NEXT[id]! });
 }
 
+/** Drinks the next Antifire dose. Returns the first tick without its protection, or null. */
+async function drinkAntifire(s: Session): Promise<number | null> {
+    const inv = s.sdk.getInventory(), id = [...ANTIFIRE_IDS].reverse().find(p => inv.some(i => i.id === p)), at = s.tick();
+    if (id === undefined || !await drinkSlayerPotion(s, { slot: inv.find(i => i.id === id)!.slot, id, next: ANTIFIRE_NEXT[id]! })) return null;
+    const until = at + ANTIFIRE_TICKS;
+    console.log('SLAYER_ANTIFIRE ' + JSON.stringify({ at, until, doses: antifireDoses(s.sdk.getInventory()), hp: s.sdk.getState()?.player?.hp }));
+    return until;
+}
+
 async function maybeDrinkSlayerBoost(s: Session, taskName: string): Promise<boolean> {
     const pick = pickSlayerBoostPotion(taskName, s.sdk.getSkill('Attack'), s.sdk.getSkill('Strength'), s.sdk.getInventory());
     return !!pick && drinkSlayerPotion(s, pick);
@@ -2923,6 +2968,10 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
     const mirror = MIRROR_TASKS.has(task.name);
     const leafBlade = LEAF_BLADE_TASKS.has(task.name);
     await slayerSupplies(s, task.name, walk, stop, task.left, poison);
+    let proofUntil = 0, antifireTry = 0;
+    const grownPay = () => task.name === 'blue dragons' && grownDragonsPay({ whip: s.sdk.getEquipment().some(i => i.id === WHIP),
+        doses: antifireDoses(s.sdk.getInventory()), proofTicks: proofUntil - s.tick() });
+    if (grownPay()) site = GROWN_DRAGON_CAMP;
     const muffs = () => s.sdk.getEquipment().some(i => i.id === EARMUFFS);
     const mirrorWorn = () => s.sdk.getEquipment().some(i => i.id === MIRROR_SHIELD);
     const leafBladeWorn = () => s.sdk.getEquipment().some(i => i.id === LEAF_BLADED_SPEAR);
@@ -2983,6 +3032,12 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
         } else if (task.name === 'dagannoth') {
             await enterLighthouseCavern(s, walk, stop);
         } else if (taverleyTask) {
+            if (site === GROWN_DRAGON_CAMP && grownPay()) {
+                await enterTaverleyLadder(s, walk, stop);
+                for (let i = 0; i < 3 && !stop() && antifireDue(proofUntil - s.tick(), 'gate') && antifireDoses(s.sdk.getInventory()) > 0; i++) proofUntil = await drinkAntifire(s) ?? proofUntil;
+                // No protection, no grown dragon.
+                if (proofUntil <= s.tick()) site = crowd.site;
+            }
             await enterTaverleyCamp(s, site, walk, stop, poison);
         } else if (task.name === 'ghosts') {
             await enterTaverleyLadder(s, walk, stop);
@@ -3003,7 +3058,8 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
     };
     // A melee camp gets the protection on the attack ticks only (prayer-guard/pulse.ts), and the guard protects the ways by
     // the monsters in view. The other camps hold the protection: Magic for the infernal mages, Missiles for the dagannoths.
-    const pulsed = slayerPulses(protection, site.ids);
+    // No prayer stops the fire of a grown dragon: the shield and the Antifire potion do. The prayer is only for the bite.
+    const pulsed = slayerPulses(protection, grownPay() ? site.ids.filter(id => !GROWN_DRAGON_CAMP.first!.includes(id)) : site.ids);
     const forceProtect = () => (pulsed ? null : protectSessionPrayer(s.sdk, protection, 'steady'));
     let prayer = deferProtect ? null : forceProtect();
     let lastSpecAt = -99;
@@ -3152,7 +3208,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                     continue;
                 }
             }
-            if (site === GROWN_DRAGON_CAMP && ((player.hp ?? 99) <= GROWN_DRAGON_LEAVE_HP && !slayerFoodHeal(s.sdk.getInventory()) || !bones.pay())) {
+            if (site === GROWN_DRAGON_CAMP && ((player.hp ?? 99) <= GROWN_DRAGON_LEAVE_HP && !slayerFoodHeal(s.sdk.getInventory()) || !bones.pay() && !grownPay())) {
                 console.log('SLAYER_GROWN_DRAGONS ' + JSON.stringify({ kills: credited, left: task.left - credited, hp: player.hp }));
                 endPulse();
                 site = crowd.site;
@@ -3165,8 +3221,15 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                 continue;
             }
             if (credited < task.left && foodTrip(!near(s, site, 60))) return credited;
-            if (!state.dialog?.isOpen && !isInputDelayed(s, s.tick()) && await maybeDrinkSlayerPrayer(s, victim !== undefined)) {
-                potionDoses++;
+            const free = !state.dialog?.isOpen && !isInputDelayed(s, s.tick());
+            let drank = free && await maybeDrinkSlayerPrayer(s, victim !== undefined);
+            if (drank) potionDoses++;
+            else if (free && site === GROWN_DRAGON_CAMP && s.tick() >= antifireTry && grownPay() && antifireDue(proofUntil - s.tick(), victim === undefined ? 'idle' : 'fight')) {
+                const until = await drinkAntifire(s);
+                if (until === null) antifireTry = s.tick() + 2;
+                else { proofUntil = until; drank = true; }
+            }
+            if (drank) {
                 // The drink ends the attack.
                 const fought = victim === undefined ? undefined : s.sdk.getState()?.nearbyNpcs.find(n => n.index === victim && n.hp !== 0);
                 const op = fought && findAttackOp(fought);

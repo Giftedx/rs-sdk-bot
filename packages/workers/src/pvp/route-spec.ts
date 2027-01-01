@@ -37,6 +37,7 @@ export function wildernessLevel(z: number): number {
 export const PVP_MODES: readonly PvpModeSpec[] = [
     { mode: 'fight', script: 'scripts/pk.ts', description: '1v1 tribrid PK fight loop (overhead prayer reading, 1-tick gear switch, MSB/DDS spec, entangle, glory escape)' },
     { mode: 'spar', script: 'scripts/aio-pvp.ts', defaultArgs: ['spar'], description: 'Practice spar: two own accounts fight each other, each with a named fight profile; prints a score for side A' },
+    { mode: 'duel', script: 'scripts/aio-pvp.ts', defaultArgs: ['duel'], description: 'Duel Arena: fights one named player again and again with no stake, refits at the bank chest, reads its fight options before each duel' },
     { mode: 'gang', script: 'scripts/aio-pvp.ts', defaultArgs: ['gang'], description: 'Practice meeting: one own account against a gang of own accounts that all attack it; prints the kills and the end' },
     { mode: 'army', script: 'scripts/aio-pvp.ts', defaultArgs: ['army'], description: 'PK army: a roaming leader and followers that keep with it and fight its target together, then leave together' },
     { mode: 'squad', script: 'scripts/pk-squad.ts', description: 'Gang squad: own accounts hold a multi-way post, focus the named targets (default the dagger gang), pick up, bank and return' },

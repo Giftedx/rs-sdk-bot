@@ -386,7 +386,7 @@ try {
             // An urchin looks 10 tiles around for a villager in his sight, and refuses the job without one.
             const refused = new Set<number>();
             initPathfinding();
-            const hire = () => urchinToHire(npcs(NPC.urchin), npcs(NPC.villager), refused, inSight);
+            const hire = () => urchinToHire(npcs(NPC.urchin).filter(n => !inThugHouse(n)), npcs(NPC.villager), refused, inSight);
             for (let i = 0; i < 3 * URCHINS.length && stage() === 7; i++) {
                 if (!hire()) {
                     refused.clear();
@@ -395,7 +395,10 @@ try {
                 }
                 const urchin = hire();
                 if (!urchin) continue;
-                await k.npcOp('street urchin', n => n.index === urchin.index, /^talk/i, () => q.dialogOpen(), 12);
+                // One who walks into the house of the thugs on the way there is no longer the one to talk to.
+                const gone = () => npcs(NPC.urchin).some(n => n.index === urchin.index && inThugHouse(n));
+                await k.npcOp('street urchin', n => n.index === urchin.index, /^talk/i, () => q.dialogOpen() || gone(), 12);
+                if (!q.dialogOpen()) continue;
                 // A refusal ends the talk without a new stage: five ticks without a page say so.
                 let spoke = q.T();
                 const over = () => { if (q.dialogOpen()) spoke = q.T(); return stage() > 7 || q.T() - spoke > 5; };

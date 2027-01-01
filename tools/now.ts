@@ -22,7 +22,7 @@ import {readStageAudits,stageAuditAlert,stageAuditDir,type StageAuditSummary} fr
 import {age,CPU_HIGH,isOwnPr,needs,needsTitle,PAGE_WAIT_MS,type NeedFacts,type NeedRun} from '../packages/core/src/needs';
 import {mainCheckout} from '../packages/core/src/heavy-admission';
 import {FREE_FLOOR_GB,freeCommitGB} from '../packages/core/src/memory';
-import {agentWords,driveFact,idleNow,liveFolders,ownerHold,unsavedLogins} from '../packages/core/src/need-facts';
+import {agentWords,driveFact,idleNow,liveFolders,ownerHold,recentDeaths,unsavedLogins} from '../packages/core/src/need-facts';
 import {isAutoStopText} from '../packages/core/src/stop-text';
 import type {Race} from '../packages/planner/src/race-splits';
 import {coordinationView} from '../packages/dashboard/coordination';
@@ -544,6 +544,7 @@ if(import.meta.main){
     const control=procs&&CONTROLLERS.map(name=>({name,up:procs.find(p=>p.scripts.includes(name))?.up??null}));
     const waiting=github?.waiting??null,since=waiting?.oldestAt??Infinity;
     const facts:NeedFacts={
+        deaths:recentDeaths(main,now),
         runs,controllers:control&&control.map(c=>({name:c.name,up:c.up!==null})),saves:words.saves,
         stops:stops.map(s=>({...s,owner:!isAutoStopText(s.text)})),loginsRefusedBy:logins?.map(b=>b.name)??null,
         host:{cpu:cpuSince(cpuStart),cores:cpus().length,top,freeGB:freemem()/2**30,commitGB:freeCommitGB(),floorGB:Math.max(FREE_FLOOR_GB,Number(swarmState?.minFreeGB)||0),drive:driveFact(...liveFolders(main))},

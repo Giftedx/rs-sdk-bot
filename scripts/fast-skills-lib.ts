@@ -244,7 +244,7 @@ function isOffTutorialIsland(p: { worldX: number; worldZ: number } | null | unde
  return !!p && !onStarterIsland(p);
 }
 
-function currentDialogText(client: TutorialBurstClient | undefined, st: any): string {
+export function currentDialogText(client: TutorialBurstClient | undefined, st: any): string {
  if (typeof client?.getDialogText === 'function') {
   const lines = client.getDialogText();
   if (Array.isArray(lines)) return lines.join(' ');
