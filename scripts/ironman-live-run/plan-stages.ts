@@ -895,6 +895,9 @@ export const SECOND_MELEE_WEAPON_STEP: RowStep = {
 /** Mining 1 to 99 alone, from the tutorial or from where the account stands. */
 const MINING_BOARD_STEP: RowStep = { text: 'scripts/iron-mining-solo.ts -- CAP=4095', trains: { skill: 'Mining', level: 99 }, tries: 4, mustPass: true };
 
+/** Fletching 1 to 99 alone, from the tutorial or from where the account stands. */
+const FLETCH_BOARD_STEP: RowStep = { text: 'scripts/iron-woodcutting-solo.ts -- BOARD=fletching CAP=12000', trains: { skill: 'Fletching', level: 99 }, tries: 4, mustPass: true };
+
 const FIRE_BOARD_STEP: RowStep = { text: 'scripts/iron-firemaking-solo.ts -- CAP=6200', trains: { skill: 'Firemaking', level: 99 }, tries: 8, mustPass: true };
 
 /** Agility 1 to 99 alone, from the tutorial or from where the account stands. */
@@ -2581,6 +2584,12 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
     // and the Wilderness course. It goes on after a lost login from the level and the place of the account.
     'agility-board': {
         [START_ROW]: spec => ({ ...spec, steps: [AGILITY_BOARD_STEP], evidence: 'extra:iron-agility-solo' }),
+    },
+    // An account for the Fletching board alone (ORDER_CUTS fletch-board): one script from the tutorial to 99, on the oaks south of
+    // Falador. It goes on after a lost login with the axe, the knife and the bow of its pack.
+    'fletch-board': {
+        [START_ROW]: spec => ({ ...spec, steps: [FLETCH_BOARD_STEP], evidence: 'extra:iron-fletching-solo' }),
+        'fletch-10-unlock': ({ checkSaves: _, ...spec }) => ({ ...spec, steps: [FLETCH_BOARD_STEP], evidence: 'extra:iron-fletching-solo' }),
     },
     // An account for the Firemaking board alone (ORDER_CUTS fire-board): one script from the tutorial to 99, on the logs that lie on
     // the top floor of Lumbridge castle. It goes on after a lost login from the XP and the place of the account.
