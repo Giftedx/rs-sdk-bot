@@ -353,6 +353,15 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { position: { x: 3222, z: 3218, level: 0 }, inventory: [{ id: 1351, count: 1 }] },
       pass: s => ok(s) && /FLETCH_RESULT mode=shafts fletching=(?:1\d|[2-9]\d) /.test(s) && / died=false /.test(s),
     }),
+    // A new Iron Man account with its steel axe and its knife (iron-woodcutting-solo.ts UNTIL=axe) plays for Fletching 99 with
+    // willow longbows at Draynor: cut only, or cut and strung with a string for each bow.
+    ...([['cut', 0], ['strung', 476]] as const).map(([kind, strings]) =>
+      skiller('woodcutting', 'fresh45', 'wc_fresh', ['TARGET=1', 'WC_SITE=draynor', 'WC_TREE=willow', 'WC_BURY=0', 'WC_FLETCH=longbow', ...(strings ? ['WC_FLETCH_BANK=1', 'FLETCH_USE_BANK_STRINGS=1'] : []), 'FLETCH_TARGET=99', 'CAP=12000'], {
+        key: `extra:iron-bows-${kind}`, timeoutMs: 900_000, output: /fletchXp=(\d+)/,
+        presetConfig: { position: { x: 3231, z: 3203, level: 0 }, skills: { Woodcutting: 32, Fletching: 17 }, inventory: [{ id: 1353, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }],
+          ...(strings ? { bank: [{ id: 1777, count: strings }] } : {}) },
+        pass: s => ok(s) && / died=false /.test(s),
+      })),
     // The ironman row fletch-40-unlock: Fletching 12 -> 40 for fletch-willow's gate, from HaggisIron's own kit (mithril
     // axe, knife, 105 feathers). Normal logs into 15 shafts, and the held feathers make headless arrows until they run
     // out. The trees east of Lumbridge castle: a normal tree falls after one log, and Draynor's few trees cost about 43
