@@ -45,6 +45,20 @@ test('between two swings the monster stands beside the player for two ticks of f
     expect(touched).toBe(20);
 });
 
+test('ten dodges keep the player near the refill tile and still leave all ten swings in reach', () => {
+    const home = { x: 10, z: 10 };
+    let me = home, foe = { x: 11, z: 10 }, touched = 0;
+    for (let swing = 0; swing < 10; swing++) for (let ready = 4; ready >= 1; ready--) {
+        const to = kiteStrike({ me, foe, size: 2, ready, canStep: open, home });
+        foe = kiteFoeStep(me, foe, 2, open);
+        if (kiteTouches(me, foe, 2)) touched++;
+        if (ready === 1) expect(kiteBeside(me, foe, 2, open)).toBe(true);
+        me = to ?? me;
+    }
+    expect(touched).toBe(20);
+    expect(kiteGap(me, home, 1)).toBeLessThanOrEqual(1);
+});
+
 test('beside the monster with a shot ready the player steps away first', () => {
     const me = { x: 10, z: 10 }, foe = { x: 11, z: 10 };
     expect(kiteShotSafe({ me, foe, size: 1, canStep: open })).toBe(false);

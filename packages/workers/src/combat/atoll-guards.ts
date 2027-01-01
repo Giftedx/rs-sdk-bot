@@ -149,7 +149,7 @@ export function guardDodge(s: Session) {
             if (splatAt - 1 > swungAt) swungAt = splatAt - 1;
             if (asked === now - 1 && SWING_ANIMS.has(p.animId ?? -1)) { swungAt = now; stats.strikes++; }
             const ready = Math.max(1, swungAt + speed - now);
-            let to = kiteStrike({ me, foe: at, size, ready, canStep, foeStep });
+            let to = kiteStrike({ me, foe: at, size, ready, canStep, foeStep, home: ATOLL_STATUE });
             if (!to && !beside) {
                 const way = kiteWay({ me, foe: at, size, canStep, foeStep, singleStep: true });
                 if (!way) { stats.shut++; return false; }

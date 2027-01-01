@@ -95,7 +95,7 @@ export function kiteShotSafe(o: { me: KiteTile; foe: KiteTile; size: number; can
  * two swings. The monster comes back to the player in the swing tick: a player that runs to it meets it on the way, stands inside it
  * and strikes nothing, because the client takes the way to its old tile. Undefined: strike now.
  */
-export function kiteStrike(o: { me: KiteTile; foe: KiteTile; size: number; ready: number; canStep: CanStep; foeStep?: CanStep }): KiteTile | undefined {
+export function kiteStrike(o: { me: KiteTile; foe: KiteTile; size: number; ready: number; canStep: CanStep; foeStep?: CanStep; home?: KiteTile }): KiteTile | undefined {
     if (o.ready <= 1) return undefined;
     type Way = { first: KiteTile; me: KiteTile; foe: KiteTile; cost: number };
     let ways: Way[] = [{ first: o.me, me: o.me, foe: o.foe, cost: 0 }];
@@ -113,7 +113,9 @@ export function kiteStrike(o: { me: KiteTile; foe: KiteTile; size: number; ready
                 if (!old || far < old.cost) next.set(key, { first: t === 1 ? me : w.first, me, foe, cost: far });
             }
         }
-        ways = [...next.values()].sort((a, b) => a.cost - b.cost).slice(0, KITE_WIDTH * 8);
+        // Prefer an extra step towards the refill point, but never at the cost of another tick beside the monster.
+        const score = (w: Way) => w.cost + (o.home ? Math.min(5, (Math.abs(w.me.x - o.home.x) + Math.abs(w.me.z - o.home.z)) * 0.2) : 0);
+        ways = [...next.values()].sort((a, b) => score(a) - score(b)).slice(0, KITE_WIDTH * 8);
     }
     return ways[0]!.first;
 }
