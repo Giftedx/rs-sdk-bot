@@ -1,6 +1,7 @@
 // Practice measurement: the server's own lines for the trades and crafts at the Nature altar.
 //
-// bun scripts/measure/runecraft-ticks.ts [--seeds 7,9]   hosted: gh workflow run CI -f measure_script=scripts/measure/runecraft-ticks.ts
+// bun scripts/measure/runecraft-ticks.ts --seeds 7
+// Hosted comparison: gh workflow run CI -f measure_script=scripts/measure/runecraft-ticks.ts
 import { existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -25,13 +26,24 @@ export function slowCrafts(text: string, show = SHOW_SLOW): string[] {
     return out;
 }
 
+export function craftMeasurements(args: string[], hosted: boolean) {
+    const at = args.indexOf('--seeds');
+    const seeds = at >= 0 ? (args[at + 1] ?? '').split(',') : hosted ? ['7', '9'] : ['7'];
+    if (seeds.some(seed => !/^\d+$/.test(seed)) || new Set(seeds).size !== seeds.length) throw Error('expected distinct numeric seeds');
+    if (!hosted && seeds.length !== 1) throw Error('use one seed locally');
+    return seeds.map(seed => ({
+        seed,
+        command: ['bun', 'scripts/measure/aio-practice-bench.ts', `^${CASE}$`, '--seed', seed, '--parallel', '1', '--no-keep', ...(hosted ? ['--force'] : [])],
+    }));
+}
+
 if (import.meta.main) {
-    const at = process.argv.indexOf('--seeds'), seeds = at > 0 ? process.argv[at + 1]!.split(',') : ['7', '9'];
+    const runs = craftMeasurements(process.argv.slice(2), process.env.GITHUB_ACTIONS === 'true');
     let bad = 0;
-    await Promise.all(seeds.map(async (seed, slot) => {
+    await Promise.all(runs.map(async ({ seed, command }, slot) => {
         const dir = join('.practice/hosted-rehearse/runecraft-ticks', `seed-${seed}`);
         mkdirSync(dir, { recursive: true });
-        const run = Bun.spawn(['bun', 'scripts/measure/aio-practice-bench.ts', `^${CASE}$`, '--seed', seed, '--parallel', '1', '--no-keep', '--force'],
+        const run = Bun.spawn(command,
             { env: { ...process.env, BENCH_TRACE: dir, BENCH_OUT: join(dir, 'out.json'), BENCH_OUTPUT_DIR: join(dir, 'output'), BENCH_SLOT_BASE: String(slot * 8) }, stdout: 'pipe', stderr: 'pipe', windowsHide: true });
         const [out, err, code] = await Promise.all([new Response(run.stdout).text(), new Response(run.stderr).text(), run.exited]);
         if (code) { bad++; console.log(`seed=${seed} exit=${code}\n${out.slice(-1500)}\n${err.slice(-1500)}`); }
