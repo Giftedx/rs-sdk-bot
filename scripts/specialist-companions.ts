@@ -82,12 +82,14 @@ export function findHolderStatusFile(root: string, holder: string): string | nul
     return null;
 }
 
+/** A packed helper must show the current load. Its bank proof can predate withdrawal only if the items are still there. */
 export function loadHolderBankSnapshot(
     root: string,
     account: string,
     holder: string,
     now: number,
     explicitBankPath?: string,
+    packedLines?: readonly SupplyRequirement[],
 ): HolderBankSnapshot {
     if (explicitBankPath) {
         const rel = toRepoRel(root, explicitBankPath);
@@ -115,6 +117,10 @@ export function loadHolderBankSnapshot(
     const statusFile = findHolderStatusFile(root, holder);
     if (statusFile) {
         const raw = JSON.parse(readFileSync(statusFile, 'utf8')) as Record<string, unknown>;
+        if (packedLines && (typeof raw.name !== 'string' || raw.name.toLowerCase() !== holder.toLowerCase()
+            || !fresh(raw.at, now, HOUR_MS) || Number(raw.at) < Number(raw.bankAt) || !Array.isArray(raw.inventory))) {
+            throw Error(`no fresh pack observation for holder ${holder}`);
+        }
         if (raw.server === LIVE_SERVER && fresh(raw.bankAt, now, HOUR_MS) && Array.isArray(raw.bank)) {
             candidates.push({
                 name: typeof raw.name === 'string' && raw.name ? raw.name : holder,
@@ -125,6 +131,9 @@ export function loadHolderBankSnapshot(
             });
         }
     }
+    const current = candidates[0];
+    if (packedLines && !current) throw Error(`no fresh pack and bank observation for holder ${holder}`);
+    if (current && packedLines?.length === 0) return current;
     for (const rel of [
         `.practice/specialist-launch/${account}/bank.json`,
         `.practice/specialist-launch/${account}/${holder.toLowerCase()}/bank.json`,
@@ -158,7 +167,13 @@ export function loadHolderBankSnapshot(
         throw Error(`no fresh live bank observation (< 1 h old) found for holder ${holder}`);
     }
     candidates.sort((a, b) => b.bankAt - a.bankAt);
-    return candidates[0]!;
+    if (!packedLines || !current) return candidates[0]!;
+    return candidates.find(s => s.bankAt <= current.bankAt && packedLines.every(({ itemId, count }) => {
+        if (itemId === undefined) return false;
+        const staged = sumItemId(s.bank, itemId);
+        const inPack = current.inventory.reduce((n, item) => n + (item.id === itemId ? item.count : 0), 0);
+        return staged >= count && sumItemId(current.bank, itemId) + inPack >= staged;
+    })) ?? current;
 }
 
 // The supplier kit whose items and counts equal the rehearsed external supplies: the kit that the holder hands over.
