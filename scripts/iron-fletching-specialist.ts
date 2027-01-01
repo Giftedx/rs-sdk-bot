@@ -21,6 +21,7 @@ import { countById } from '../packages/core/src/inventory-count';
 import { RELOG_PENALTY_TICKS } from '../packages/core/src/relog-cost';
 import { levelForXp, xpForLevel } from '../packages/core/src/xp-curve';
 import type { Session } from '../packages/core/src/inprocess';
+import type { NormalizedGatherConfig } from '../packages/workers/src/gather/types';
 
 export const TICK_MS = 400;
 export const USER_EVENT_CAP = 5;
@@ -375,7 +376,8 @@ export interface ProgressTrackerState {
 }
 
 export function progressKeyOf(s: ProgressSnapshot): string {
-    return `${s.phase}|${s.fletchingXp}|${s.thievingXp}|${s.woodcuttingXp}|${s.coins}|${s.shafts}|${s.feathers}|${s.headless}|${s.totalTips}|${s.x},${s.z},${s.level}`;
+    const core = `${s.phase}|${s.fletchingXp}|${s.thievingXp}|${s.woodcuttingXp}|${s.coins}|${s.shafts}|${s.feathers}|${s.headless}|${s.totalTips}`;
+    return s.phase === 'earn_coins' ? core : `${core}|${s.x},${s.z},${s.level}`;
 }
 
 /** Pure 200-tick no-progress watchdog: returns clear error text when stalled >= limit, else null. */
@@ -396,6 +398,97 @@ export function checkProgress(
         return `no progress for ${stalled} ticks in phase=${snap.phase} at=${snap.x},${snap.z},${snap.level} fletchXp=${snap.fletchingXp} thievXp=${snap.thievingXp} coins=${snap.coins} feathers=${snap.feathers} headless=${snap.headless}`;
     }
     return null;
+}
+
+export interface EarnCoinsWatchdogState {
+    lastXp: number;
+    lastCoins: number;
+    lastProgressTick: number;
+    stalledError: string | null;
+}
+
+export function createEarnCoinsWatchdog(xp: number, coins: number, tick: number): EarnCoinsWatchdogState {
+    return { lastXp: xp, lastCoins: coins, lastProgressTick: tick, stalledError: null };
+}
+
+/** Fails fast when `limit` logged-in ticks pass in `earn_coins` without Thieving XP or coin growth (walking does not reset it). */
+export function stepEarnCoinsWatchdog(
+    state: EarnCoinsWatchdogState,
+    sample: { readonly thievingXp: number; readonly coins: number; readonly tick: number; readonly x: number; readonly z: number },
+    limit = NO_PROGRESS_LIMIT_TICKS,
+): string | null {
+    if (sample.thievingXp > state.lastXp || sample.coins > state.lastCoins) {
+        state.lastXp = Math.max(state.lastXp, sample.thievingXp);
+        state.lastCoins = Math.max(state.lastCoins, sample.coins);
+        state.lastProgressTick = sample.tick;
+        return null;
+    }
+    const stalled = sample.tick - state.lastProgressTick;
+    if (stalled >= limit) {
+        state.stalledError = `earn_coins no progress for ${stalled} ticks without xp or coins at=${sample.x},${sample.z} thievXp=${sample.thievingXp} coins=${sample.coins}`;
+        return state.stalledError;
+    }
+    return null;
+}
+
+export function parseRelogCount(text: string | undefined): number {
+    if (!text) return 0;
+    const m = /\brelogs=(\d+)\b/.exec(text);
+    return m ? Number(m[1]) : 0;
+}
+
+/** Edible food item IDs counted by `runGoldfarmKnights` (`FOOD_ORDER`). */
+export const KNIGHT_FOOD_IDS: ReadonlySet<number> = new Set([
+    OBJ.CAKE,
+    OBJ.CAKE_2_3,
+    OBJ.CAKE_SLICE,
+    OBJ.CHOCOLATE_SLICE,
+    OBJ.BREAD,
+    333,
+    329,
+    379,
+    385,
+]);
+
+/** Non-food stall loot dropped after `runArdougneStunRelogThieving` reaches level 55. */
+export const STALL_CLUTTER_IDS: ReadonlySet<number> = new Set([950, 958, 442]);
+
+/** Food reserve kept before entering `runGoldfarmKnights` on a 10 HP account (`FRAIL_RESERVE`). */
+export const KNIGHT_MIN_FOOD_ITEMS = 6;
+
+export function countKnightFoodItems(inv: readonly { id: number; count?: number }[]): number {
+    let n = 0;
+    for (const item of inv) {
+        if (KNIGHT_FOOD_IDS.has(item.id)) n += item.count ?? 1;
+    }
+    return n;
+}
+
+/** Builds the `NormalizedGatherConfig` passed to shared `runThievingSession` (`knights`) for `earn_coins`. */
+export function buildKnightGatherConfig(input: {
+    readonly coinsShort: number;
+    readonly targetCoins: number;
+    readonly remainingTicks: number;
+    readonly knightStunRelog: boolean;
+    readonly demoOk?: string;
+}): NormalizedGatherConfig {
+    const capTicks = Math.max(1, Math.floor(input.remainingTicks));
+    return {
+        skill: 'thieving',
+        method: 'knights',
+        target: { capTicks },
+        args: [],
+        env: {
+            TARGET_COINS: String(Math.max(1, Math.ceil(input.coinsShort))),
+            TICKS: String(capTicks),
+            BANK_AT: String(Math.max(25_000, Math.ceil(input.targetCoins) + 5_000)),
+            KNIGHT_BANK_FIRST: '0',
+            KNIGHT_REFUGE: `${SPOTS.ARDY_WEST_KNIGHT.x},${SPOTS.ARDY_WEST_KNIGHT.z}`,
+            STUN_RELOG: input.knightStunRelog ? 'auto' : '0',
+            THIEVING_STUN_MUX: '0',
+            ...(input.demoOk !== undefined ? { DEMO_OK: input.demoOk } : {}),
+        },
+    };
 }
 
 // ============================================================================
@@ -1472,6 +1565,10 @@ export interface RuntimeDeps {
     skipTutorialFast: typeof import('./gathering-specialist-lib').skipTutorialFast;
     attachIronmanShopGuard?: (s: Session) => () => void;
     stealAtBakerTuck?: typeof import('../packages/workers/src/gather/baker-tuck').stealAtBakerTuck;
+    runArdougneStunRelogThieving?: typeof import('./thieving-specialist').runArdougneStunRelogThieving;
+    runThievingSession?: typeof import('../packages/workers/src/gather/thieving').runThievingSession;
+    latestSession?: typeof import('../packages/core/src/bot').latestSession;
+    chainTick?: typeof import('../packages/core/src/bot').chainTick;
     accountOf?: typeof import('../packages/core/src/bot').accountOf;
 }
 
@@ -1494,22 +1591,25 @@ async function loadRuntime(): Promise<RuntimeDeps> {
         import('../packages/core/src/ironman-loss-gate'),
         import('./gathering-specialist-lib'),
     ]);
-    const [shopGuard, loot, tuck] = await Promise.all([
+    const [shopGuard, loot, tuck, thievingMod, thievingSpecMod] = await Promise.all([
         import('../packages/workers/src/market/ironman-shop-guard'),
         import('../packages/core/src/loot'),
         import('../packages/workers/src/gather/baker-tuck'),
+        import('../packages/workers/src/gather/thieving'),
+        import('./thieving-specialist'),
     ]);
     // The two guards of a solo run: only spawns and own piles from the ground, and no shop buy that ends the status.
     const attachIronmanShopGuard = (s: Session): (() => void) => {
         loot.attachOwnKillLootGuard(s);
         return gateMod.hasIronmanLossGate(s.client) ? shopGuard.attachIronmanShopGuard(s, { account: s.name }) : () => {};
     };
-    const stealAtBakerTuck = tuck.stealAtBakerTuck;
     return {
         openBot: bot.openBot,
         finish: bot.finish,
         relogSession: bot.relogSession,
         logoutSession: bot.logoutSession,
+        latestSession: bot.latestSession,
+        chainTick: bot.chainTick,
         getWorld: bot.getWorld,
         accountOf: bot.accountOf,
         waitTicks: ticks.waitTicks,
@@ -1522,7 +1622,9 @@ async function loadRuntime(): Promise<RuntimeDeps> {
         approveShopBuy: gateMod.approveShopBuy,
         skipTutorialFast: gatherLib.skipTutorialFast,
         attachIronmanShopGuard,
-        stealAtBakerTuck,
+        stealAtBakerTuck: tuck.stealAtBakerTuck,
+        runArdougneStunRelogThieving: thievingSpecMod.runArdougneStunRelogThieving,
+        runThievingSession: thievingMod.runThievingSession,
     };
 }
 
@@ -1611,20 +1713,10 @@ export async function runIronFletchingSpecialist(
     let sessStartTick = s.tick();
     let relogs = 0;
     let offlineWaitTicksTotal = 0;
-    let marketKnightMissingTicks = 0;
-    let westKnightMissingTicks = 0;
-    let atWestKnight = false;
     let ironAxeUnavailable = false;
     let visit0Done = false;
-    let armedStunCheck = false;
-    let lastMsgMark = -1;
+    let earnWatchdog: EarnCoinsWatchdogState | null = null;
     let pendingShopOps: Promise<unknown>[] = [];
-
-    const syncMsgMark = () => {
-        const msgs = (s.sdk.getState()?.gameMessages ?? []) as { observationId?: number; tick: number; text: string }[];
-        for (const m of msgs) lastMsgMark = Math.max(lastMsgMark, m.observationId ?? m.tick);
-    };
-    syncMsgMark();
 
     const dispatcher = new TickAheadDispatcher();
     const tracker: ProgressTrackerState = { lastKey: '', lastProgressTick: 0 };
@@ -1637,10 +1729,10 @@ export async function runIronFletchingSpecialist(
         const simElapsed = (onlineTicksNow() + offlineWaitTicksTotal) * TICK_MS;
         return Math.max(0, cfg.maxWallMs - Math.max(elapsed, simElapsed));
     };
-    const isStopped = () =>
+    const stopFilePresent = () =>
         existsSync(`.practice/stop-${account}`)
-        || existsSync('.practice/stop-all')
-        || boardTicksNow() >= cfg.capTicks;
+        || existsSync('.practice/stop-all');
+    const isStopped = () => stopFilePresent() || boardTicksNow() >= cfg.capTicks;
 
     const flushHandler = () => {
         dispatcher.flushOnTick(pkt => {
@@ -1651,17 +1743,16 @@ export async function runIronFletchingSpecialist(
 
     let offTick = s.onTick(flushHandler);
 
-    const rebindSession = (next: Session) => {
+    const rebindSession = (next: Session, startAtCurrent = false) => {
+        const prevTick = s.tick();
+        const switched = next !== s;
         offTick();
         detachShopGuard?.();
         dispatcher.clear();
         pendingShopOps = [];
         s = next;
-        sessStartTick = s.tick();
+        sessStartTick = startAtCurrent || !switched || s.tick() >= prevTick ? s.tick() : 0;
         detachShopGuard = rt.attachIronmanShopGuard?.(s);
-        lastMsgMark = -1;
-        armedStunCheck = false;
-        syncMsgMark();
         offTick = s.onTick(flushHandler);
     };
 
@@ -1937,12 +2028,7 @@ export async function runIronFletchingSpecialist(
             const phase = determinePhase(snap, activeCfg, { visit0Done });
             if (phase !== tracedPhase) {
                 tracedPhase = phase;
-                if (phase === 'earn_coins') {
-                    syncMsgMark();
-                    armedStunCheck = false;
-                } else {
-                    armedStunCheck = false;
-                }
+                if (phase !== 'earn_coins') earnWatchdog = null;
                 trace(`phase=${phase} at=${snap.x},${snap.z},${snap.level} tick=${onlineTicksNow()} relogs=${relogs} wait=${offlineWaitTicksTotal} fl=${snap.fletchingLevel} th=${snap.thievingLevel} coins=${countById(snap.inv, OBJ.COINS)}`);
             }
             assertProgressOrThrow(phase, snap);
@@ -2058,157 +2144,234 @@ export async function runIronFletchingSpecialist(
             if (phase === 'earn_coins') {
                 if (onEastMainland(snap.x, snap.z) || onKaramja(snap.x, snap.z)) {
                     await sailEastToArdougne();
-                    syncMsgMark();
-                    armedStunCheck = false;
+                    earnWatchdog = null;
                     continue;
                 }
+                const coinsOf = (sess: Session): number => {
+                    const sn = readSnapshot(sess);
+                    return countById(sn.inv, OBJ.COINS) + countById(sn.bank, OBJ.COINS);
+                };
                 const needs = estimateRemainingNeeds(snap, activeCfg);
-                const targetCoins = countById(snap.inv, OBJ.COINS) + needs.coinsShort;
-                const st = s.sdk.getState();
-                const msgs = (st?.gameMessages ?? []) as { observationId?: number; tick: number; text: string }[];
-                const newMsgs = msgs.filter(m => (m.observationId ?? m.tick) > lastMsgMark);
-                for (const m of msgs) lastMsgMark = Math.max(lastMsgMark, m.observationId ?? m.tick);
+                if (needs.coinsShort <= 0) {
+                    earnWatchdog = null;
+                    continue;
+                }
+                const targetCoins = coinsOf(s) + needs.coinsShort;
+                if (!earnWatchdog) {
+                    earnWatchdog = createEarnCoinsWatchdog(snap.thievingXp, coinsOf(s), onlineTicksNow());
+                }
+                const stepEarnWatchdog = (sess: Session, tickNow: number): string | null => {
+                    const sn = readSnapshot(sess);
+                    return stepEarnCoinsWatchdog(
+                        earnWatchdog!,
+                        {
+                            thievingXp: sn.thievingXp,
+                            coins: countById(sn.inv, OBJ.COINS) + countById(sn.bank, OBJ.COINS),
+                            tick: tickNow,
+                            x: sn.x,
+                            z: sn.z,
+                        },
+                        NO_PROGRESS_LIMIT_TICKS,
+                    );
+                };
+                const earlyErr = stepEarnWatchdog(s, onlineTicksNow());
+                if (earlyErr) throw Error(earlyErr);
 
-                // Relog immediately on stun fail message after an Ardougne pickpocket to skip 8t stun & abort ~damage_self:
-                if (armedStunCheck && newMsgs.some(m => /you fail to pick|you've been stunned/i.test(m.text)) && shouldRelogForStun(cfg.knightStunRelog, snap.inCombat)) {
-                    armedStunCheck = false;
-                    try {
-                        await doRelog(0);
-                    } catch {
-                        syncMsgMark();
-                        await rt.waitTicks(s, 8);
+                if (snap.thievingLevel < 55) {
+                    if (!rt.runArdougneStunRelogThieving) {
+                        throw Error('earn_coins requires shared worker runArdougneStunRelogThieving');
                     }
+                    await ensureFreeSpace(3, { keepFood: true });
+                    let relogsViaCallback = 0;
+                    const startOnline = onlineTicksNow();
+                    let offWatch = s.onTick(() => {
+                        stepEarnWatchdog(s, onlineTicksNow());
+                    });
+                    const res = await (async () => {
+                        try {
+                            return await rt.runArdougneStunRelogThieving!({
+                                main: s,
+                                cap: cfg.capTicks,
+                                initialTicks: startOnline,
+                                goalLevel: 55,
+                                dropLoot: true,
+                                relogSession: async (current: Session) => {
+                                    offWatch();
+                                    if (current !== s) rebindSession(current, true);
+                                    await doRelog(0);
+                                    relogsViaCallback++;
+                                    offWatch = s.onTick(() => {
+                                        stepEarnWatchdog(s, onlineTicksNow());
+                                    });
+                                    return s;
+                                },
+                                isStopped: () => {
+                                    stepEarnWatchdog(s, onlineTicksNow());
+                                    return isStopped() || coinsOf(s) >= targetCoins || earnWatchdog!.stalledError !== null;
+                                },
+                            });
+                        } finally {
+                            offWatch();
+                        }
+                    })();
+                    if (res.relogs > relogsViaCallback) {
+                        const extraRelogs = res.relogs - relogsViaCallback;
+                        const deltaOnline = Math.max(0, res.totalTicks - startOnline);
+                        relogs += extraRelogs;
+                        onlineBeforeRelog = Math.max(onlineTicksNow(), startOnline + deltaOnline);
+                        rebindSession(res.session, true);
+                    } else if (res.session !== s) {
+                        rebindSession(res.session, true);
+                    }
+                    const postErr = earnWatchdog.stalledError ?? stepEarnWatchdog(s, onlineTicksNow());
+                    if (postErr) throw Error(postErr);
+
+                    // Drop non-food stall clutter so Knight food trips keep pack space.
+                    const clutter = readSnapshot(s).inv.filter(i => STALL_CLUTTER_IDS.has(i.id));
+                    for (let i = 0; i < clutter.length && !isStopped(); i += USER_EVENT_CAP) {
+                        dispatcher.stage(clutter.slice(i, i + USER_EVENT_CAP).map(it => ({ type: 'dropItem' as const, slot: it.slot })));
+                        await rt.waitTicks(s, 1);
+                    }
+                    if (clutter.length > 0) await rt.waitTicks(s, 1);
                     continue;
                 }
 
-                const act = chooseThievingAction({
-                    thievingLevel: snap.thievingLevel,
-                    hp: snap.hp,
-                    maxHp: snap.maxHp,
-                    inCombat: snap.inCombat,
-                    inv: snap.inv,
-                    coins: countById(snap.inv, OBJ.COINS),
-                    targetCoins,
-                    marketKnightMissingTicks,
-                    atWestKnight,
+                // Frail 10 HP accounts need >= KNIGHT_MIN_FOOD_ITEMS before entering runGoldfarmKnights.
+                const curBeforeKnights = readSnapshot(s);
+                if (curBeforeKnights.maxHp < 20 && countKnightFoodItems(curBeforeKnights.inv) < KNIGHT_MIN_FOOD_ITEMS && rt.stealAtBakerTuck) {
+                    if (28 - curBeforeKnights.inv.length < 2) await ensureFreeSpace(2, { keepFood: true });
+                    const offWatch = s.onTick(() => {
+                        stepEarnWatchdog(s, onlineTicksNow());
+                    });
+                    try {
+                        const r = await rt.stealAtBakerTuck(s, {
+                            done: () => {
+                                stepEarnWatchdog(s, onlineTicksNow());
+                                return isStopped()
+                                    || coinsOf(s) >= targetCoins
+                                    || countKnightFoodItems(readSnapshot(s).inv) >= KNIGHT_MIN_FOOD_ITEMS
+                                    || earnWatchdog!.stalledError !== null;
+                            },
+                            keep: () => {
+                                const curInv = readSnapshot(s).inv;
+                                return curInv.length < 24 && countKnightFoodItems(curInv) < KNIGHT_MIN_FOOD_ITEMS;
+                            },
+                            deadline: s.tick() + Math.min(120, Math.max(1, cfg.capTicks - boardTicksNow())),
+                            hpLow: () => {
+                                const cur = readSnapshot(s);
+                                return bestFoodSlot(cur.inv) !== undefined && needsEat(cur.hp, cur.maxHp, 3);
+                            },
+                            eat: async () => {
+                                const slot = bestFoodSlot(readSnapshot(s).inv);
+                                if (slot === undefined) return false;
+                                dispatcher.stage([{ type: 'useInventoryItem', slot, optionIndex: 1 }]);
+                                await rt.waitTicks(s, 2);
+                                return true;
+                            },
+                            walkTo: (t: Tile) => walkSafe(t, "baker's stall tuck", 0),
+                        });
+                        if (r?.why === 'combat' && !isStopped() && earnWatchdog.stalledError === null) {
+                            await walkSafe({ x: 2653, z: 3284 }, 'baker guard retreat', 2);
+                            await rt.waitTicks(s, 6);
+                        }
+                    } finally {
+                        offWatch();
+                    }
+                    const postBakerErr = earnWatchdog.stalledError ?? stepEarnWatchdog(s, onlineTicksNow());
+                    if (postBakerErr) throw Error(postBakerErr);
+                    continue;
+                }
+
+                if (!rt.runThievingSession) {
+                    throw Error('earn_coins requires shared worker runThievingSession');
+                }
+                await ensureFreeSpace(3, { keepFood: true });
+                const snapForKnights = readSnapshot(s);
+                const needsForKnights = estimateRemainingNeeds(snapForKnights, activeCfg);
+                if (needsForKnights.coinsShort <= 0) {
+                    earnWatchdog = null;
+                    continue;
+                }
+                const knightTargetCoins = coinsOf(s) + needsForKnights.coinsShort;
+                const knightCfg = buildKnightGatherConfig({
+                    coinsShort: needsForKnights.coinsShort,
+                    targetCoins: knightTargetCoins,
+                    remainingTicks: Math.max(1, cfg.capTicks - boardTicksNow()),
+                    knightStunRelog: cfg.knightStunRelog,
+                    demoOk: process.env.DEMO_OK,
                 });
 
-                if (act.kind === 'done') continue;
-                if (act.kind === 'eat') {
-                    armedStunCheck = false;
-                    dispatcher.stage([{ type: 'useInventoryItem', slot: act.slot, optionIndex: 1 }]);
-                    await rt.waitTicks(s, 1);
-                    continue;
-                }
-                if (act.kind === 'retreat') {
-                    armedStunCheck = false;
-                    await walkSafe({ x: 2653, z: 3284 }, 'combat retreat', 2);
-                    await rt.waitTicks(s, 6);
-                    syncMsgMark();
-                    continue;
-                }
-                if (act.kind === 'move_west_knight') {
-                    armedStunCheck = false;
-                    atWestKnight = true;
-                    westKnightMissingTicks = 0;
-                    await walkSafe(SPOTS.ARDY_WEST_KNIGHT, 'West Knight refuge', 2);
-                    continue;
-                }
-                if (act.kind === 'steal_bakery') {
-                    armedStunCheck = false;
-                    if (28 - snap.inv.length < 2) await ensureFreeSpace(2);
-                    if (rt.stealAtBakerTuck) {
-                        // Below 25 the visit is for the level, so food does not end it. From 25 it is for the food.
-                        const forLevel = readSnapshot(s).thievingLevel < 25;
-                        try {
-                            const r = await rt.stealAtBakerTuck(s, {
-                                done: () => isStopped() || (forLevel ? readSnapshot(s).thievingLevel >= 25 : countFoodBites(readSnapshot(s).inv) >= act.targetBites),
-                                keep: () => {
-                                    const curInv = readSnapshot(s).inv;
-                                    return curInv.length < 24 && countFoodBites(curInv) < act.targetBites;
-                                },
-                                deadline: s.tick() + 120,
-                                hpLow: () => {
-                                    const cur = readSnapshot(s);
-                                    return bestFoodSlot(cur.inv) !== undefined && needsEat(cur.hp, cur.maxHp, 3);
-                                },
-                                eat: async () => {
-                                    const slot = bestFoodSlot(readSnapshot(s).inv);
-                                    if (slot === undefined) return;
-                                    dispatcher.stage([{ type: 'useInventoryItem', slot, optionIndex: 1 }]);
-                                    await rt.waitTicks(s, 2);
-                                },
-                                walkTo: (t: Tile) => walkSafe(t, "baker's stall tuck", 0),
-                            });
-                            syncMsgMark();
-                            if (r?.why === 'combat') {
-                                await walkSafe({ x: 2653, z: 3284 }, 'baker guard retreat', 2);
-                                await rt.waitTicks(s, 6);
-                                syncMsgMark();
-                            }
-                        } catch {
-                            syncMsgMark();
-                            await walkSafe({ x: 2653, z: 3284 }, 'baker tuck recovery', 2);
-                            await rt.waitTicks(s, 4);
-                        }
-                    } else {
-                        await walkSafe(SPOTS.ARDY_BAKER_TUCK, "baker's stall tuck", 0);
-                        const stall = s.sdk.getState()?.nearbyLocs.find(l => /baker'?s stall/i.test(l.name) && l.distance <= 3);
-                        const op = stall?.optionsWithIndex.find(o => /^steal/i.test(o.text))?.opIndex;
-                        if (stall && op) {
-                            dispatcher.stage([{ type: 'interactLoc', x: stall.x, z: stall.z, locId: stall.id, optionIndex: op }]);
-                        }
-                        await rt.waitTicks(s, 3);
+                const startSess = s;
+                const startTick = startSess.tick();
+                const baseOnline = onlineTicksNow();
+                let watchedSess = startSess;
+                let watchedStartTick = startTick;
+                let observedElapsed = 0;
+                let observedRelogs = 0;
+
+                const liveElapsedNow = () => {
+                    const direct = observedElapsed + Math.max(0, watchedSess.tick() - watchedStartTick);
+                    const chained = rt.chainTick ? Math.max(0, rt.chainTick(startSess) - startTick) : 0;
+                    return Math.max(direct, chained);
+                };
+                const liveOnlineNow = () => baseOnline + liveElapsedNow();
+                const liveBoardTicksNow = () => liveOnlineNow() + (relogs + observedRelogs) * RELOG_PENALTY_TICKS;
+
+                let offKnightWatch = () => {};
+                const syncWatched = () => {
+                    const cur = rt.latestSession ? rt.latestSession(startSess) : startSess;
+                    if (cur !== watchedSess) {
+                        const prevTick = watchedSess.tick();
+                        observedElapsed += Math.max(0, prevTick - watchedStartTick);
+                        observedRelogs++;
+                        offKnightWatch();
+                        watchedSess = cur;
+                        watchedStartTick = cur.tick() < prevTick ? 0 : cur.tick();
+                        offKnightWatch = cur.onTick(() => {
+                            syncWatched();
+                            stepEarnWatchdog(watchedSess, liveOnlineNow());
+                        });
                     }
-                    continue;
+                    stepEarnWatchdog(watchedSess, liveOnlineNow());
+                };
+                offKnightWatch = watchedSess.onTick(() => {
+                    syncWatched();
+                });
+
+                let outcome: Awaited<ReturnType<NonNullable<RuntimeDeps['runThievingSession']>>>;
+                try {
+                    outcome = await rt.runThievingSession(startSess, knightCfg, () => {
+                        syncWatched();
+                        return stopFilePresent()
+                            || liveBoardTicksNow() >= cfg.capTicks
+                            || coinsOf(watchedSess) >= knightTargetCoins
+                            || earnWatchdog!.stalledError !== null;
+                    });
+                } finally {
+                    syncWatched();
+                    offKnightWatch();
                 }
 
-                if (countById(snap.inv, OBJ.COINS) === 0 && snap.inv.length >= 28) {
-                    await ensureFreeSpace(1);
-                }
+                const finalSess = rt.latestSession ? rt.latestSession(startSess) : watchedSess;
+                const parsedRelogs = parseRelogCount(outcome.resultLine ?? outcome.detail);
+                const deltaRelogs = Math.max(observedRelogs, parsedRelogs);
+                const outcomeElapsed = typeof outcome.delta?.elapsedTicks === 'number' && Number.isFinite(outcome.delta.elapsedTicks)
+                    ? Math.max(0, outcome.delta.elapsedTicks)
+                    : 0;
+                const deltaOnline = Math.max(liveElapsedNow(), outcomeElapsed);
+                relogs += deltaRelogs;
+                onlineBeforeRelog = baseOnline + deltaOnline;
+                rebindSession(finalSess, true);
 
-                const anchor = act.tier.name === 'knight' && atWestKnight
-                    ? SPOTS.ARDY_WEST_KNIGHT
-                    : act.tier.name === 'man' && !onEastMainland(snap.x, snap.z)
-                        ? SPOTS.ARDY_MEN
-                        : act.tier.anchor;
-                const matchingNpcs = (st?.nearbyNpcs ?? [])
-                    .filter(n => act.tier.pattern.test(n.name) && n.optionsWithIndex.some(o => /^pickpocket$/i.test(o.text)))
-                    .sort((a, b) => a.distance - b.distance);
-                const npc = matchingNpcs.find(n => n.reachable !== false);
-                if (!npc) {
-                    const blocked = matchingNpcs[0];
-                    if (blocked && cheb(snap, blocked) <= 20) {
-                        // tol=0 so walkPath opens a closed door even when standing 1 tile away from the blocked NPC:
-                        await walkSafe({ x: blocked.x, z: blocked.z }, `thieve ${act.tier.name} door`, 0, false);
-                        continue;
-                    }
-                    if (act.tier.name === 'knight') {
-                        if (!atWestKnight) {
-                            marketKnightMissingTicks++;
-                        } else {
-                            westKnightMissingTicks++;
-                            if (westKnightMissingTicks >= 20) {
-                                atWestKnight = false;
-                                westKnightMissingTicks = 0;
-                                marketKnightMissingTicks = 0;
-                                await walkSafe(SPOTS.ARDY_KNIGHTS, 'return to market knights', 3);
-                                continue;
-                            }
-                        }
-                    }
-                    if (cheb(snap, anchor) > 5) await walkSafe(anchor, `thieve ${act.tier.name}`, 3);
-                    else await rt.waitTicks(s, 1);
+                const postKnightErr = earnWatchdog.stalledError ?? stepEarnWatchdog(s, onlineTicksNow());
+                if (postKnightErr) throw Error(postKnightErr);
+                if (coinsOf(s) >= knightTargetCoins || estimateRemainingNeeds(readSnapshot(s), activeCfg).coinsShort <= 0) {
+                    earnWatchdog = null;
                     continue;
                 }
-                if (act.tier.name === 'knight') {
-                    marketKnightMissingTicks = 0;
-                    westKnightMissingTicks = 0;
+                if (!outcome.ok && !isStopped() && !/no food \(frail:/i.test(outcome.detail)) {
+                    throw Error(`earn_coins knights failed: ${outcome.detail}`);
                 }
-                const op = npc.optionsWithIndex.find(o => /^pickpocket$/i.test(o.text))!.opIndex;
-                armedStunCheck = true;
-                dispatcher.stage([{ type: 'interactNpc', npcIndex: npc.index, optionIndex: op }]);
-                await rt.waitTicks(s, 2);
                 continue;
             }
 

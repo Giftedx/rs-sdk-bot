@@ -10,9 +10,11 @@ import {
     GERRANT_FEATHER,
     HICKTON_SHOP,
     HICKTON_TIERS,
+    KNIGHT_MIN_FOOD_ITEMS,
     NO_PROGRESS_LIMIT_TICKS,
     OBJ,
     SPOTS,
+    STALL_CLUTTER_IDS,
     TICK_MS,
     TickAheadDispatcher,
     USER_EVENT_CAP,
@@ -21,10 +23,13 @@ import {
     bankItemsToWithdraw,
     bestFoodSlot,
     buildHicktonShopQueue,
+    buildKnightGatherConfig,
     checkProgress,
     chooseNextCatherbyTree,
     chooseThievingAction,
     countFoodBites,
+    countKnightFoodItems,
+    createEarnCoinsWatchdog,
     determinePhase,
     eatThresholdFor,
     estimateRemainingNeeds,
@@ -37,6 +42,7 @@ import {
     onEastMainland,
     onKaramja,
     parseIronFletchingArgs,
+    parseRelogCount,
     pickExitGangplank,
     planArrowAttachBurst,
     planChopTick,
@@ -52,6 +58,7 @@ import {
     shopSellRevenue,
     shouldRelogForStun,
     slotsToFreeForSpace,
+    stepEarnCoinsWatchdog,
     type AccountSnapshot,
     type InvItem,
     type PlannedPacket,
@@ -1093,27 +1100,22 @@ describe('repaired fault regressions', () => {
         expect(d.pendingCount()).toBe(0);
     });
 
-    test('earn_coins: walks to blocked NPC door, ignores stale Lumbridge stun msg, falls back on stun relog error, handles low-HP bakery & combat retreat', async () => {
+    test('earn_coins delegates <55 to runArdougneStunRelogThieving, frail food to stealAtBakerTuck, and >=55 to runThievingSession without combat-retreat walking', async () => {
         let tick = 100;
-        let x = SPOTS.ARDY_WARRIORS.x;
-        let z = SPOTS.ARDY_WARRIORS.z;
+        let x = SPOTS.ARDY_KNIGHTS.x;
+        let z = SPOTS.ARDY_KNIGHTS.z;
         let hp = 4;
         let thievingLevel = 15;
-        let coins = 15;
-        let warriorReachable = false;
-        let relogAttempts = 0;
+        let thievingXp = xpForLevel(15);
+        let fletchingXp = 0;
         const walkedTo: { x: number; z: number }[] = [];
-        const pickpockets: number[] = [];
+        const droppedIds: number[] = [];
         const ateSlots: number[] = [];
-        let bakeryHpLowWithNoFood: boolean | undefined;
-        let bakeryHpLowWithFood: boolean | undefined;
-        let bakeryKeepAt24: boolean | undefined;
-        let bakeryCalls = 0;
         const listeners = new Set<() => void>();
-        const inv: InvItem[] = [{ id: OBJ.COINS, slot: 0, count: coins }, { id: OBJ.KNIFE, slot: 1, count: 1 }];
-        const gameMessages: { observationId: number; tick: number; text: string }[] = [
-            // Stale Lumbridge stun message from before entering earn_coins:
-            { observationId: 12, tick: 12, text: "You fail to pick the man's pocket." },
+        const inv: InvItem[] = [
+            { id: OBJ.COINS, slot: 0, count: 60 },
+            { id: OBJ.KNIFE, slot: 1, count: 1 },
+            { id: OBJ.BRONZE_AXE, slot: 2, count: 1 },
         ];
 
         const advance = (n: number) => {
@@ -1124,55 +1126,67 @@ describe('repaired fault regressions', () => {
         };
 
         const sess: any = {
-            name: 'testthief',
+            name: 'sharedthief',
             client: {},
             tick: () => tick,
             onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); },
             bankView: () => [],
             sdk: {
                 getState: () => ({
-                    player: { worldX: x, worldZ: z, level: 0, hp, maxHp: 10 },
+                    // inCombat=true stays active on pickpocket chases and stun damage; shared workers handle it without retreating to 2653,3284.
+                    player: { worldX: x, worldZ: z, level: 0, hp, maxHp: 10, combat: { inCombat: true } },
                     equipment: [],
-                    nearbyNpcs: [
-                        { index: 42, name: 'Warrior woman', x: 2630, z: 3296, distance: 2, reachable: warriorReachable, optionsWithIndex: [{ text: 'Pickpocket', opIndex: 3 }] },
-                    ],
+                    nearbyNpcs: [],
                     nearbyLocs: [],
                     shop: { isOpen: false, shopItems: [] },
-                    gameMessages,
+                    gameMessages: [],
                 }),
                 getInventory: () => inv.map(i => ({ ...i })),
                 getSkill: (name: string) => name === 'Thieving'
                     ? { level: thievingLevel, baseLevel: thievingLevel }
-                    : name === 'Hitpoints'
-                        ? { level: hp, baseLevel: 10 }
-                        : { level: 1, baseLevel: 1 },
-                getSkillXp: (name: string) => name === 'Thieving' ? xpForLevel(thievingLevel) : 0,
+                    : name === 'Fletching'
+                        ? { level: levelForXp(fletchingXp), baseLevel: levelForXp(fletchingXp) }
+                        : name === 'Hitpoints'
+                            ? { level: hp, baseLevel: 10 }
+                            : { level: 1, baseLevel: 1 },
+                getSkillXp: (name: string) => name === 'Thieving' ? thievingXp : name === 'Fletching' ? fletchingXp : 0,
                 getDialog: () => ({ isOpen: false, isWaiting: false, options: [] }),
                 findNearbyLoc: () => undefined,
                 findGroundItem: () => undefined,
             },
-            bot: { openShop: async () => ({ success: false }), openBank: async () => ({ success: false }), withdrawItem: async () => ({ success: false }), pickupItem: async () => ({ success: false }) },
+            bot: {
+                openShop: async () => ({ success: false }),
+                openBank: async () => ({ success: false }),
+                withdrawItem: async () => ({ success: false }),
+                pickupItem: async () => ({ success: false }),
+            },
             direct: async (act: any) => {
                 if (act.type === 'useInventoryItem') { ateSlots.push(act.slot); hp = 10; }
-                if (act.type === 'interactNpc' && act.npcIndex === 42) {
-                    pickpockets.push(tick);
-                    if (pickpockets.length === 1) {
-                        // First pickpocket triggers a real stun whose relog throws -> must fall back without crashing:
-                        gameMessages.push({ observationId: tick, tick, text: "You've been stunned!" });
-                    } else {
-                        // Second pickpocket completes the run so the test terminates cleanly:
-                        coins = 90_000;
-                        inv[0] = { id: OBJ.COINS, slot: 0, count: coins };
+                if (act.type === 'dropItem') {
+                    const idx = inv.findIndex(i => i.slot === act.slot);
+                    if (idx >= 0) {
+                        droppedIds.push(inv[idx]!.id);
+                        inv.splice(idx, 1);
                     }
                 }
                 return { success: true };
             },
         };
 
+        let ladderCalls = 0;
+        let ladderGoal = 0;
+        let ladderDropLoot = false;
+        let bakeryCalls = 0;
+        let bakeryEatResult: boolean | undefined;
+        let knightCalls = 0;
+        let knightCfgSeen: any = null;
+        let knightStoppedAtExactTarget = false;
+        let leftEarnCoinsForAxe = false;
+
         const deps: RuntimeDeps = {
             openBot: async () => sess,
             finish: (async () => true) as any,
-            relogSession: (async () => { relogAttempts++; throw Error('combat-lock logout rejected'); }) as any,
+            relogSession: (async () => sess) as any,
             logoutSession: async () => 'logged-out',
             waitTicks: async (_s, n) => advance(n),
             waitUntil: async () => true,
@@ -1181,9 +1195,12 @@ describe('repaired fault regressions', () => {
             walkPath: (async (_w: any, pts: any[]) => {
                 const pt = pts[0];
                 walkedTo.push({ x: pt.x, z: pt.z });
+                if (pt.x === SPOTS.AEMAD_SHOP.x && pt.z === SPOTS.AEMAD_SHOP.z) {
+                    leftEarnCoinsForAxe = true;
+                    fletchingXp = XP_99; // terminate cleanly once earn_coins hands off to buy_axe
+                }
                 x = pt.x;
                 z = pt.z;
-                if (pt.x === 2630 && pt.z === 3296) warriorReachable = true; // door opened!
                 advance(1);
                 return { ok: true };
             }) as any,
@@ -1192,40 +1209,413 @@ describe('repaired fault regressions', () => {
             componentId: () => 8889,
             approveShopBuy: () => true,
             skipTutorialFast: async () => 1,
+            runArdougneStunRelogThieving: (async (opts: any) => {
+                ladderCalls++;
+                ladderGoal = opts.goalLevel;
+                ladderDropLoot = Boolean(opts.dropLoot);
+                thievingLevel = 55;
+                thievingXp = xpForLevel(55);
+                // Stall loot left over from silk/fur/silver stalls must be cleared before Knights:
+                inv.push({ id: 950, slot: 3, count: 1 }, { id: 958, slot: 4, count: 1 }, { id: 442, slot: 5, count: 1 });
+                advance(20);
+                return { session: opts.main, totalTicks: opts.initialTicks + 20, relogs: 0, stuns: 0, attempts: 10, ok: true, finalLevel: 55, finalXp: thievingXp };
+            }) as any,
             stealAtBakerTuck: (async (_s: any, opts: any) => {
                 bakeryCalls++;
-                // Check 1: low HP with 0 food must NOT trigger hpLow deadlock:
-                bakeryHpLowWithNoFood = opts.hpLow();
-                // Check 2: once a cake slice is held at low HP, hpLow() is true and eat() eats it:
-                inv.push({ id: OBJ.CAKE_SLICE, slot: 2, count: 1 });
-                bakeryHpLowWithFood = opts.hpLow();
-                await opts.eat();
-                // Check 3: keep() must stop at 24 slots:
-                const saved = [...inv];
-                while (inv.length < 24) inv.push({ id: OBJ.CAKE, slot: inv.length, count: 1 });
-                bakeryKeepAt24 = opts.keep();
-                inv.length = 0;
-                inv.push(...saved, { id: OBJ.CAKE, slot: 3, count: 1 }, { id: OBJ.CAKE, slot: 4, count: 1 });
-                // Promote to level 25 (Warriors) and return 'combat' to verify retreat:
-                thievingLevel = 25;
-                advance(2);
-                return { why: 'combat' };
+                expect(opts.hpLow()).toBe(false);
+                inv.push({ id: OBJ.CAKE_SLICE, slot: 6, count: 1 });
+                expect(opts.hpLow()).toBe(true);
+                bakeryEatResult = await opts.eat();
+                for (let k = 0; k < KNIGHT_MIN_FOOD_ITEMS; k++) {
+                    inv.push({ id: OBJ.CAKE, slot: 7 + k, count: 1 });
+                }
+                thievingXp += 400;
+                advance(5);
+                return { stolen: KNIGHT_MIN_FOOD_ITEMS, refused: 0, guardTicks: 0, ticks: 5, why: 'done' };
+            }) as any,
+            runThievingSession: (async (_s: any, cfg: any, stop: () => boolean) => {
+                knightCalls++;
+                knightCfgSeen = cfg;
+                const needCoins = Number(cfg.env.TARGET_COINS);
+                expect(stop()).toBe(false);
+                inv[0] = { id: OBJ.COINS, slot: 0, count: inv[0]!.count + needCoins };
+                thievingXp += 20_000;
+                advance(15);
+                knightStoppedAtExactTarget = stop();
+                return { ok: true, kind: 'completed', detail: 'target-coins relogs=0', resultLine: 'ticks=15 relogs=0', delta: { coins: needCoins, elapsedTicks: 15 } };
+            }) as any,
+            latestSession: ((cur: any) => cur) as any,
+            chainTick: ((cur: any) => cur.tick()) as any,
+        };
+
+        const res = await runIronFletchingSpecialist('sharedthief', { ...DEFAULT_ROUTE_CONFIG, capTicks: 300 }, deps);
+        expect(res.ok).toBe(true);
+        expect(ladderCalls).toBe(1);
+        expect(ladderGoal).toBe(55);
+        expect(ladderDropLoot).toBe(true);
+        expect(droppedIds.filter(id => STALL_CLUTTER_IDS.has(id)).sort()).toEqual([442, 950, 958]);
+        expect(bakeryCalls).toBe(1);
+        expect(bakeryEatResult).toBe(true);
+        expect(ateSlots).toEqual([6]);
+        expect(knightCalls).toBe(1);
+        expect(knightCfgSeen?.skill).toBe('thieving');
+        expect(knightCfgSeen?.method).toBe('knights');
+        expect(knightCfgSeen?.env?.KNIGHT_BANK_FIRST).toBe('0');
+        expect(knightCfgSeen?.env?.KNIGHT_REFUGE).toBe('2582,3297');
+        expect(knightStoppedAtExactTarget).toBe(true);
+        expect(leftEarnCoinsForAxe).toBe(true);
+        // Must never walk to the combat-retreat tile (2653,3284) when inCombat is true:
+        expect(walkedTo).not.toContainEqual({ x: 2653, z: 3284 });
+    });
+
+    test('earn_coins keeps board clock exact (+6 ticks per relog) across relogs of both shared workers', async () => {
+        let thievingLevel = 20;
+        let thievingXp = xpForLevel(20);
+        let fletchingXp = 0;
+        const inv: InvItem[] = [
+            { id: OBJ.COINS, slot: 0, count: 60 },
+            { id: OBJ.KNIFE, slot: 1, count: 1 },
+            { id: OBJ.IRON_AXE, slot: 2, count: 1 },
+            ...Array.from({ length: KNIGHT_MIN_FOOD_ITEMS }, (_, i) => ({ id: OBJ.CAKE, slot: 3 + i, count: 1 })),
+        ];
+
+        const successors = new Map<any, any>();
+        const shopGuardBound: any[] = [];
+        const makeSession = (initialTick: number) => {
+            let t = initialTick;
+            const cbs = new Set<() => void>();
+            const sess: any = {
+                name: 'clockthief',
+                client: {},
+                tick: () => t,
+                advance: (n: number) => {
+                    for (let i = 0; i < n; i++) {
+                        t++;
+                        for (const cb of [...cbs]) cb();
+                    }
+                },
+                onTick: (cb: () => void) => { cbs.add(cb); return () => cbs.delete(cb); },
+                bankView: () => [],
+                sdk: {
+                    getState: () => ({
+                        player: { worldX: SPOTS.ARDY_KNIGHTS.x, worldZ: SPOTS.ARDY_KNIGHTS.z, level: 0, hp: 10, maxHp: 10 },
+                        equipment: [],
+                        nearbyNpcs: [],
+                        nearbyLocs: [],
+                        shop: { isOpen: false, shopItems: [] },
+                        gameMessages: [],
+                    }),
+                    getInventory: () => inv.map(i => ({ ...i })),
+                    getSkill: (name: string) => name === 'Thieving'
+                        ? { level: thievingLevel, baseLevel: thievingLevel }
+                        : name === 'Fletching'
+                            ? { level: levelForXp(fletchingXp), baseLevel: levelForXp(fletchingXp) }
+                            : { level: 10, baseLevel: 10 },
+                    getSkillXp: (name: string) => name === 'Thieving' ? thievingXp : name === 'Fletching' ? fletchingXp : 0,
+                    getDialog: () => ({ isOpen: false, isWaiting: false, options: [] }),
+                    findNearbyLoc: () => undefined,
+                    findGroundItem: () => undefined,
+                },
+                bot: { openShop: async () => ({ success: false }), openBank: async () => ({ success: false }), withdrawItem: async () => ({ success: false }), pickupItem: async () => ({ success: false }) },
+                direct: async () => ({ success: true }),
+            };
+            return sess;
+        };
+
+        const s0 = makeSession(10);
+        const latestOf = (s: any) => {
+            let cur = s;
+            while (successors.has(cur)) cur = successors.get(cur);
+            return cur;
+        };
+        const chainTickOf = (s: any) => {
+            let sum = 0;
+            let cur = s;
+            while (successors.has(cur)) {
+                sum += cur.tick();
+                cur = successors.get(cur);
+            }
+            return sum + cur.tick();
+        };
+
+        let finalKnightSess: any = null;
+        const deps: RuntimeDeps = {
+            openBot: async () => s0,
+            finish: (async () => true) as any,
+            relogSession: (async (cur: any) => {
+                // Real sessions reset tick() near 0 on login (2 login ticks):
+                const next = makeSession(2);
+                successors.set(cur, next);
+                return next;
+            }) as any,
+            logoutSession: async () => 'logged-out',
+            waitTicks: async (cur: any, n: number) => cur.advance(n),
+            waitUntil: async () => true,
+            offlineClock: () => ({ elapsed: () => 0, wait: async () => {}, dialTicks: 3 }),
+            sessionWalker: async () => ({}) as any,
+            walkPath: async () => ({ ok: true }) as any,
+            goTo: async () => ({ ok: true }) as any,
+            getWorld: async () => ({}) as any,
+            componentId: () => 8889,
+            approveShopBuy: () => true,
+            skipTutorialFast: async () => 1,
+            attachIronmanShopGuard: (sess: any) => { shopGuardBound.push(sess); return () => {}; },
+            latestSession: latestOf as any,
+            chainTick: chainTickOf as any,
+            runArdougneStunRelogThieving: (async (opts: any) => {
+                // 2 relogs via callback:
+                // s0: 10 -> 20 (+10t) -> relog -> s1 (starts at 2, +10t -> 12) -> relog -> s2 (starts at 2, +8t -> 10)
+                // Logged-in ticks: 10 + 12 + 10 = 32t, relogs = 2
+                let cur = opts.main;
+                cur.advance(10);
+                thievingXp += 5_000;
+                cur = await opts.relogSession(cur);
+                cur.advance(10);
+                thievingXp += 15_000;
+                cur = await opts.relogSession(cur);
+                cur.advance(8);
+                thievingLevel = 55;
+                thievingXp = xpForLevel(55);
+                return { session: cur, totalTicks: opts.initialTicks + 32, relogs: 2, stuns: 2, attempts: 20, ok: true, finalLevel: 55, finalXp: thievingXp };
+            }) as any,
+            runThievingSession: (async (startSess: any, cfg: any, stop: () => boolean) => {
+                // 3 internal stun relogs inside runGoldfarmKnights:
+                // s2: 10 -> 30 (+20t) -> s3: 0 -> 25 (+25t) -> s4: 0 -> 20 (+20t) -> s5: 0 -> 15 (+15t) = 80t, 3 relogs
+                let cur = startSess;
+                cur.advance(20);
+                thievingXp += 10_000;
+                for (const dur of [25, 20, 15]) {
+                    const next = makeSession(0);
+                    successors.set(cur, next);
+                    cur = next;
+                    cur.advance(dur);
+                    thievingXp += 10_000;
+                    if (dur === 15) {
+                        inv[0] = { id: OBJ.COINS, slot: 0, count: inv[0]!.count + Number(cfg.env.TARGET_COINS) };
+                        fletchingXp = XP_99; // end run cleanly right after earn_coins returns
+                    }
+                    stop();
+                }
+                finalKnightSess = cur;
+                return { ok: true, kind: 'completed', detail: 'target-coins ticks=80 relogs=3', resultLine: 'ticks=80 relogs=3', delta: { coins: Number(cfg.env.TARGET_COINS), elapsedTicks: 80 } };
             }) as any,
         };
 
-        const res = await runIronFletchingSpecialist('testthief', { ...DEFAULT_ROUTE_CONFIG, capTicks: 180, targetLevel: 2, targetXp: xpForLevel(2), buyIronAxe: false }, deps);
-        expect(bakeryCalls).toBe(1);
-        expect(bakeryHpLowWithNoFood).toBe(false);
-        expect(bakeryHpLowWithFood).toBe(true);
-        expect(ateSlots).toEqual([2]);
-        expect(bakeryKeepAt24).toBe(false);
-        // Must retreat to (2653, 3284) after 'combat' return, then walk to blocked warrior door (2630, 3296):
-        expect(walkedTo).toContainEqual({ x: 2653, z: 3284 });
-        expect(walkedTo).toContainEqual({ x: 2630, z: 3296 });
-        // Stale Lumbridge message caused 0 relogs; only the real post-pickpocket stun triggered 1 relog attempt (caught gracefully!):
-        expect(relogAttempts).toBe(1);
-        expect(pickpockets.length).toBeGreaterThanOrEqual(2);
-        expect(res.detail).not.toContain('combat-lock');
+        const res = await runIronFletchingSpecialist('clockthief', { ...DEFAULT_ROUTE_CONFIG, capTicks: 500 }, deps);
+        expect(res.ok).toBe(true);
+        expect(res.relogs).toBe(5);
+        expect(res.onlineTicks).toBe(32 + 80);
+        expect(res.boardTicks).toBe(res.onlineTicks + 5 * RELOG_PENALTY_TICKS);
+        expect(shopGuardBound.at(-1)).toBe(finalKnightSess);
+    });
+
+    test('earn_coins fails fast at 200 ticks without XP or coins even while walking back and forth', async () => {
+        // Pure checkProgress in earn_coins must ignore walking between 2651,3284 and 2661,3306:
+        const tracker: ProgressTrackerState = { lastKey: '', lastProgressTick: 0 };
+        const snapAt = (x: number, z: number) => ({
+            phase: 'earn_coins', fletchingXp: 0, thievingXp: 48_777, woodcuttingXp: 0,
+            coins: 60, shafts: 0, feathers: 0, headless: 0, totalTips: 0, x, z, level: 0,
+        });
+        expect(checkProgress(tracker, snapAt(2651, 3284), 100)).toBeNull();
+        expect(checkProgress(tracker, snapAt(2661, 3306), 299)).toBeNull();
+        expect(checkProgress(tracker, snapAt(2651, 3284), 300)).toContain('no progress for 200 ticks');
+
+        // Pure stepEarnCoinsWatchdog ignores movement, resets on XP or coins, and fails at 200 ticks:
+        const wd = createEarnCoinsWatchdog(48_777, 60, 100);
+        expect(stepEarnCoinsWatchdog(wd, { thievingXp: 48_777, coins: 60, tick: 299, x: 2661, z: 3306 })).toBeNull();
+        expect(stepEarnCoinsWatchdog(wd, { thievingXp: 48_777, coins: 60, tick: 300, x: 2651, z: 3284 })).toContain('earn_coins no progress for 200 ticks without xp or coins');
+        const wd2 = createEarnCoinsWatchdog(48_777, 60, 100);
+        expect(stepEarnCoinsWatchdog(wd2, { thievingXp: 48_777, coins: 110, tick: 250, x: 2661, z: 3306 })).toBeNull();
+        expect(stepEarnCoinsWatchdog(wd2, { thievingXp: 48_777, coins: 110, tick: 449, x: 2651, z: 3284 })).toBeNull();
+        expect(stepEarnCoinsWatchdog(wd2, { thievingXp: 48_777, coins: 110, tick: 450, x: 2661, z: 3306 })).toContain('200 ticks without xp or coins');
+
+        // End-to-end fake session: shared knight worker walks back and forth with 0 XP/coins -> stops at 200t!
+        let tick = 10;
+        let x = 2651;
+        let z = 3284;
+        const listeners = new Set<() => void>();
+        const inv: InvItem[] = [
+            { id: OBJ.COINS, slot: 0, count: 60 },
+            { id: OBJ.KNIFE, slot: 1, count: 1 },
+            ...Array.from({ length: KNIGHT_MIN_FOOD_ITEMS }, (_, i) => ({ id: OBJ.CAKE, slot: 2 + i, count: 1 })),
+        ];
+        const sess: any = {
+            name: 'walkstall',
+            client: {},
+            tick: () => tick,
+            onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); },
+            bankView: () => [],
+            sdk: {
+                getState: () => ({
+                    player: { worldX: x, worldZ: z, level: 0, hp: 10, maxHp: 10 },
+                    equipment: [],
+                    nearbyNpcs: [],
+                    nearbyLocs: [],
+                    shop: { isOpen: false, shopItems: [] },
+                    gameMessages: [],
+                }),
+                getInventory: () => inv.map(i => ({ ...i })),
+                getSkill: (name: string) => name === 'Thieving' ? { level: 55, baseLevel: 55 } : { level: 10, baseLevel: 10 },
+                getSkillXp: (name: string) => name === 'Thieving' ? 48_777 : 0,
+                getDialog: () => ({ isOpen: false, isWaiting: false, options: [] }),
+                findNearbyLoc: () => undefined,
+                findGroundItem: () => undefined,
+            },
+            bot: { openShop: async () => ({ success: false }), openBank: async () => ({ success: false }), withdrawItem: async () => ({ success: false }), pickupItem: async () => ({ success: false }) },
+            direct: async () => ({ success: true }),
+        };
+
+        let loopSteps = 0;
+        const deps: RuntimeDeps = {
+            openBot: async () => sess,
+            finish: (async () => false) as any,
+            relogSession: (async () => sess) as any,
+            logoutSession: async () => 'logged-out',
+            waitTicks: async (_s, n) => {
+                for (let i = 0; i < n; i++) {
+                    tick++;
+                    for (const cb of [...listeners]) cb();
+                }
+            },
+            waitUntil: async () => true,
+            offlineClock: () => ({ elapsed: () => 0, wait: async () => {}, dialTicks: 3 }),
+            sessionWalker: async () => ({}) as any,
+            walkPath: async () => ({ ok: true }) as any,
+            goTo: async () => ({ ok: true }) as any,
+            getWorld: async () => ({}) as any,
+            componentId: () => 8889,
+            approveShopBuy: () => true,
+            skipTutorialFast: async () => 1,
+            latestSession: ((c: any) => c) as any,
+            chainTick: ((c: any) => c.tick()) as any,
+            runThievingSession: (async (_s: any, _cfg: any, stop: () => boolean) => {
+                while (!stop() && loopSteps < 500) {
+                    loopSteps++;
+                    // Alternate walking between 2651,3284 and 2661,3306 with zero XP/coin gain:
+                    x = loopSteps % 2 === 0 ? 2651 : 2661;
+                    z = loopSteps % 2 === 0 ? 3284 : 3306;
+                    tick++;
+                    for (const cb of [...listeners]) cb();
+                }
+                return { ok: false, kind: 'aborted', detail: 'stopped relogs=0', delta: { coins: 0, elapsedTicks: loopSteps } };
+            }) as any,
+        };
+
+        const res = await runIronFletchingSpecialist('walkstall', { ...DEFAULT_ROUTE_CONFIG, capTicks: 10_125 }, deps);
+        expect(res.ok).toBe(false);
+        expect(loopSteps).toBe(NO_PROGRESS_LIMIT_TICKS);
+        expect(res.onlineTicks).toBeLessThanOrEqual(NO_PROGRESS_LIMIT_TICKS + 5);
+        expect(res.detail).toContain(`earn_coins no progress for ${NO_PROGRESS_LIMIT_TICKS} ticks without xp or coins`);
+    });
+
+    test('earn_coins recovers from frail no-food knight exit via stealAtBakerTuck and verifies 80,311 gp coin target', async () => {
+        // Exact coin target from fresh post-Lumbridge state:
+        const freshNeeds = estimateRemainingNeeds(makeSnap({
+            x: SPOTS.ARDY_KNIGHTS.x,
+            z: SPOTS.ARDY_KNIGHTS.z,
+            thievingLevel: 5,
+            inv: [{ id: OBJ.KNIFE, slot: 0, count: 1 }, { id: OBJ.BRONZE_AXE, slot: 1, count: 1 }],
+        }));
+        expect(freshNeeds.feathersShort).toBe(8_301);
+        expect(freshNeeds.shaftsShort).toBe(8_301);
+        expect(freshNeeds.estimatedTipNetGp).toBe(51_467);
+        expect(freshNeeds.estimatedFeatherGp).toBe(26_149);
+        expect(freshNeeds.coinsShort).toBe(80_311);
+        expect(parseRelogCount('ticks=400 relogs=7 thievingLevel=72')).toBe(7);
+        expect(parseRelogCount(undefined)).toBe(0);
+        const kCfg = buildKnightGatherConfig({ coinsShort: 80_311, targetCoins: 80_311, remainingTicks: 9000, knightStunRelog: true });
+        expect(kCfg.env.TARGET_COINS).toBe('80311');
+        expect(kCfg.env.STUN_RELOG).toBe('auto');
+
+        // Frail 10 HP account enters Knights with 6 cakes -> runThievingSession drains food and returns 'no food (frail: 10 Hitpoints)' ->
+        // earn_coins restocks via stealAtBakerTuck and retries runThievingSession to finish coins!
+        let tick = 20;
+        let thievingXp = xpForLevel(55);
+        let fletchingXp = 0;
+        const listeners = new Set<() => void>();
+        const inv: InvItem[] = [
+            { id: OBJ.COINS, slot: 0, count: 500 },
+            { id: OBJ.KNIFE, slot: 1, count: 1 },
+            { id: OBJ.IRON_AXE, slot: 2, count: 1 },
+            ...Array.from({ length: KNIGHT_MIN_FOOD_ITEMS }, (_, i) => ({ id: OBJ.CAKE, slot: 3 + i, count: 1 })),
+        ];
+        const sess: any = {
+            name: 'frailretry',
+            client: {},
+            tick: () => tick,
+            onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); },
+            bankView: () => [],
+            sdk: {
+                getState: () => ({
+                    player: { worldX: SPOTS.ARDY_KNIGHTS.x, worldZ: SPOTS.ARDY_KNIGHTS.z, level: 0, hp: 10, maxHp: 10 },
+                    equipment: [],
+                    nearbyNpcs: [],
+                    nearbyLocs: [],
+                    shop: { isOpen: false, shopItems: [] },
+                    gameMessages: [],
+                }),
+                getInventory: () => inv.map(i => ({ ...i })),
+                getSkill: (name: string) => name === 'Thieving'
+                    ? { level: 55, baseLevel: 55 }
+                    : name === 'Fletching'
+                        ? { level: levelForXp(fletchingXp), baseLevel: levelForXp(fletchingXp) }
+                        : { level: 10, baseLevel: 10 },
+                getSkillXp: (name: string) => name === 'Thieving' ? thievingXp : name === 'Fletching' ? fletchingXp : 0,
+                getDialog: () => ({ isOpen: false, isWaiting: false, options: [] }),
+                findNearbyLoc: () => undefined,
+                findGroundItem: () => undefined,
+            },
+            bot: { openShop: async () => ({ success: false }), openBank: async () => ({ success: false }), withdrawItem: async () => ({ success: false }), pickupItem: async () => ({ success: false }) },
+            direct: async () => ({ success: true }),
+        };
+        let knightRuns = 0;
+        let bakerRuns = 0;
+        const deps: RuntimeDeps = {
+            openBot: async () => sess,
+            finish: (async () => true) as any,
+            relogSession: (async () => sess) as any,
+            logoutSession: async () => 'logged-out',
+            waitTicks: async (_s, n) => { for (let i = 0; i < n; i++) { tick++; for (const cb of [...listeners]) cb(); } },
+            waitUntil: async () => true,
+            offlineClock: () => ({ elapsed: () => 0, wait: async () => {}, dialTicks: 3 }),
+            sessionWalker: async () => ({}) as any,
+            walkPath: async () => ({ ok: true }) as any,
+            goTo: async () => ({ ok: true }) as any,
+            getWorld: async () => ({}) as any,
+            componentId: () => 8889,
+            approveShopBuy: () => true,
+            skipTutorialFast: async () => 1,
+            latestSession: ((c: any) => c) as any,
+            chainTick: ((c: any) => c.tick()) as any,
+            stealAtBakerTuck: (async () => {
+                bakerRuns++;
+                for (let i = 0; i < KNIGHT_MIN_FOOD_ITEMS; i++) inv.push({ id: OBJ.CAKE, slot: 3 + i, count: 1 });
+                thievingXp += 800;
+                tick += 10;
+                return { stolen: KNIGHT_MIN_FOOD_ITEMS, refused: 0, guardTicks: 0, ticks: 10, why: 'done' };
+            }) as any,
+            runThievingSession: (async (_s: any, cfg: any) => {
+                knightRuns++;
+                if (knightRuns === 1) {
+                    // Drain cakes and abort with frail no-food error after earning partial coins:
+                    inv.splice(3);
+                    inv[0] = { id: OBJ.COINS, slot: 0, count: 20_000 };
+                    thievingXp += 20_000;
+                    tick += 30;
+                    return { ok: false, kind: 'failed', detail: 'no food (frail: 10 Hitpoints) ticks=30 relogs=0', delta: { coins: 19_500, elapsedTicks: 30 } };
+                }
+                inv[0] = { id: OBJ.COINS, slot: 0, count: inv[0]!.count + Number(cfg.env.TARGET_COINS) };
+                fletchingXp = XP_99;
+                tick += 40;
+                return { ok: true, kind: 'completed', detail: 'target-coins ticks=40 relogs=0', delta: { coins: Number(cfg.env.TARGET_COINS), elapsedTicks: 40 } };
+            }) as any,
+        };
+
+        const res = await runIronFletchingSpecialist('frailretry', { ...DEFAULT_ROUTE_CONFIG, capTicks: 500 }, deps);
+        expect(res.ok).toBe(true);
+        expect(knightRuns).toBe(2);
+        expect(bakerRuns).toBe(1);
+        expect(countKnightFoodItems(inv)).toBe(KNIGHT_MIN_FOOD_ITEMS);
     });
 
     test('chop_shafts: cut_logs waits for weakqueue(fletch_logs) without self-cancelling and dismisses level-up dialog', async () => {
@@ -1433,8 +1823,8 @@ describe('repaired fault regressions', () => {
     test('shop split-buy awaits async guard, Visit 0 empty shelf advances, Hickton skips relog at 0 headless, doRelog waits once on retry, cross-level bank uses goTo & closes bank', async () => {
         let tick = 10;
         let level = 1; // start on Musa ship deck to also prove deck disembark!
-        let x = SPOTS.MUSA_DECK.x;
-        let z = SPOTS.MUSA_DECK.z;
+        let x: number = SPOTS.MUSA_DECK.x;
+        let z: number = SPOTS.MUSA_DECK.z;
         let fletchingXp = XP_99 - 20_000;
         let shopOpen = false;
         let bankOpen = false;
