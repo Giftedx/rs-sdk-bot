@@ -753,7 +753,9 @@ test('a missed attack walks off the blocked side of a wizard and retries only fr
     const g = genericCombat();
     const wizard = { id: 13, index: 4312, x: 3108, z: 3161, tileX: 3111, tileZ: 3162,
         distance: 1, reachable: true, inCombat: false, targetIndex: -1, hp: 14 };
-    const state = { ...g.s.sdk.getState(), nearbyNpcs: [wizard] };
+    const state = { ...g.s.sdk.getState(), nearbyNpcs: [wizard], gameMessages: [
+        { type: 0, text: "I can't reach that!", sender: '', observationId: 2 },
+    ] };
     g.s.sdk.getState = () => state;
     const picker = combatTargetPicker(g.s, 'wizard');
     const walks: number[][] = [];
@@ -763,6 +765,7 @@ test('a missed attack walks off the blocked side of a wizard and retries only fr
     };
     const site = { x: 3110, z: 3162 };
     const skipped = new Set<string>();
+    expect(picker.refused(wizard.index, 1)).toEqual({ kind: 'recover' });
     await picker.recover(wizard.index, site, skipped, walk);
     expect(walks).toEqual([[3111, 3161, 0]]);
     expect(picker.pick(state)).toBeUndefined();
@@ -796,6 +799,39 @@ test('a rejected attack lets another wizard fight, then retries the first withou
     expect(picker.pick({ ...state, nearbyNpcs: [first] })).toBeUndefined();
     g.setTick(12);
     expect(picker.pick(state)?.index).toBe(first.index);
+});
+
+test('an attack that the game refuses gives up its target at once', () => {
+    const g = genericCombat();
+    const first = { id: 13, index: 4312, distance: 1, reachable: true, inCombat: true, targetIndex: -1, hp: 14 };
+    const other = { ...first, index: 4313, distance: 3, inCombat: false };
+    const messages: { type: number; text: string; sender: string; observationId: number }[] = [];
+    const state = { ...g.s.sdk.getState(), tick: 20, nearbyNpcs: [first, other], gameMessages: messages };
+    g.s.sdk.getState = () => state;
+    const picker = combatTargetPicker(g.s, 'wizard');
+    const say = (text: string) => messages.push({ type: 0, text, sender: '', observationId: messages.length + 1 });
+    say('Someone else is fighting that.');
+    const cursor = 1;
+    // A message from before the attack is no answer to it.
+    expect(picker.refused(first.index, cursor)).toBeNull();
+    say('Someone else is fighting that.');
+    expect(picker.refused(first.index, cursor)).toEqual({ kind: 'block', ticks: 8 });
+    first.inCombat = false;
+    expect(picker.pick(state)?.index).toBe(other.index);
+    g.setTick(8);
+    expect(picker.pick(state)?.index).toBe(first.index);
+    // A wizard that hits the account is the next target, and the refused one stays free.
+    other.targetIndex = 32769;
+    say("I'm already under attack!");
+    expect(picker.refused(first.index, 2)).toEqual({ kind: 'fight-attacker', npcIndex: other.index });
+    expect(picker.pick(state)?.index).toBe(other.index);
+    // An attacker that this run does not fight: wait out the rest of the eight ticks after its last hit.
+    g.player.combat.lastDamageTick = 17;
+    other.distance = 16;
+    expect(picker.refused(first.index, 2)).toEqual({ kind: 'wait', ticks: 5 });
+    other.distance = 3;
+    other.id = 9999;
+    expect(picker.refused(first.index, 2)).toEqual({ kind: 'wait', ticks: 5 });
 });
 
 test('a death skips the bank return that every input of the new life refuses, and the result says died=true',async()=>{

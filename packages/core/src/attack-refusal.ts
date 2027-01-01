@@ -46,14 +46,21 @@ export function attackMessageCursor(messages: readonly { observationId?: number;
     return c;
 }
 
+/** The first refusal from the game after the attack, excluding player chat. */
+export function attackRefusalSince(messages: readonly MessageLike[], cursor: number): AttackRefusal | null {
+    for (const m of messages) {
+        if ((m.observationId ?? m.tick ?? -1) <= cursor || !isGameText(m)) continue;
+        const refusal = classifyAttackRefusal(m.text);
+        if (refusal) return refusal;
+    }
+    return null;
+}
+
 /** The step after the first refusal that the game sent after `cursor`, or null when it sent none. */
 export function refusalStepSince(o: {
     messages: readonly MessageLike[];
     cursor: number; attackerIndex?: number; stateTick: number; lastDamageTick: number;
 }): AttackRefusalStep | null {
-    for (const m of o.messages) {
-        const refusal = (m.observationId ?? m.tick ?? -1) > o.cursor && isGameText(m) ? classifyAttackRefusal(m.text) : null;
-        if (refusal) return attackRefusalStep(refusal, o);
-    }
-    return null;
+    const refusal = attackRefusalSince(o.messages, o.cursor);
+    return refusal ? attackRefusalStep(refusal, o) : null;
 }
