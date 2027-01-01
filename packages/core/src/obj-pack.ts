@@ -54,13 +54,16 @@ export const objPack = (): Map<number, string> => ensureObjPack().names;
 /** Shared read-only map of rev-289 debugname -> item id from `pack/obj.pack`. */
 export const objPackIds = (): Map<string, number> => ensureObjPack().ids;
 
+const GLORY = /^amulet_of_glory(?:_[1-4])?$/;
 const BARROWS_WEAR = /^(barrows_\w+?)(?:_(?:100|75|50|25))?$/;
 /**
  * The ids that do the work of `id`, the best first. Barrows gear changes its id at the first hit and three times more as
  * it wears out (barrows_gear_wear.rs2), and stays as good until it is broken. The broken id is not in the list.
+ * An amulet of glory changes its id at each teleport and keeps its bonuses, also with no charge left.
  */
 export function wearForms(id: number): readonly number[] {
     const name = objPack().get(id), base = name && !name.endsWith('_broken') ? BARROWS_WEAR.exec(name)?.[1] : undefined, ids = objPackIds();
+    if (name && GLORY.test(name)) return ['_4', '_3', '_2', '_1', ''].flatMap(end => ids.get(`amulet_of_glory${end}`) ?? []);
     return base === undefined || !ids.has(`${base}_100`) ? [id] : ['', '_100', '_75', '_50', '_25'].flatMap(end => ids.get(base + end) ?? []);
 }
 

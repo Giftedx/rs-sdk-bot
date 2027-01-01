@@ -1,12 +1,12 @@
 import { expect, test } from 'bun:test';
 import { itemId } from '../../core/src/pk-kits/model';
-import { objPackIds } from '../../core/src/obj-pack';
+import { objPackIds, wearForms } from '../../core/src/obj-pack';
 import { agree, CHAMPION_PROFILE, duelGearLost, duelNeeds, duelPlan, fullPrayer, ownEating, readDuelProfile, readDuelScreen } from '../src/pvp/duel';
 import { arenaOptions, DUEL_OPTIONS_VARP, DUEL_UI, duelEnd, duelRefusal, duelScore, inReturnArea, NOTHING_STAKED, pitMiddle } from '../src/pvp/duel-rules';
-import { kitItems } from '../../core/src/pk-kits/kits';
-import { armourOf, chooseBuild, DUEL_BUILDS } from '../src/pvp/duel-book';
+import { kitItems, kitOf, kitSwitches } from '../../core/src/pk-kits/kits';
+import { armourOf, canBring, chooseBuild, DUEL_BUILDS } from '../src/pvp/duel-book';
 import { mainStyleOf } from '../src/pvp/pk-read';
-import { bestFood, fightPlayer, heldKit, meleeWeaponDelay, type FightOptions } from '../src/pvp/fight';
+import { bestFood, fightPlayer, gearBonus, heldKit, meleeWeaponDelay, type FightOptions } from '../src/pvp/fight';
 
 test('the end of a duel comes from the arena texts about this rival', () => {
     expect(duelEnd('Well done! You have defeated Some Rival!', 'some_rival')).toBe('kill');
@@ -238,4 +238,19 @@ test('the wait for a rival returns from the altar to the chest, and ends there o
     expect(await wait(altar, [])).toEqual({ end, walks: ['3381,3268'], challenges: false });
     expect(await wait({ worldX: 3381, worldZ: 3268 }, [])).toEqual({ end, walks: [], challenges: false });
     expect(await wait(altar, [{ name: 'some_rival', index: 7 }])).toEqual({ end, walks: [], challenges: true });
+});
+
+test('an amulet of glory counts for a duel with any number of charges', () => {
+    const forms = [1712, 1710, 1708, 1706, 1704];
+    for (const id of forms) expect(wearForms(id)).toEqual(forms);
+    // The forms are equal only while the server gives each of them the same bonuses.
+    for (const key of ['stabAttack', 'slashAttack', 'crushAttack', 'magicAttack', 'rangeAttack', 'stabDefence', 'slashDefence', 'crushDefence', 'magicDefence', 'rangeDefence', 'strength', 'prayer'])
+        expect(forms.map(id => gearBonus(id, key))).toEqual(forms.map(() => gearBonus(1712, key)));
+    expect(gearBonus(1704, 'stabAttack')).toBe(10);
+    for (const b of DUEL_BUILDS) {
+        const held = new Map(DUEL_BUILDS.flatMap(x => { const { equipment, inventory } = kitItems(x.kit); return [...equipment, ...inventory]; }).map(i => [i.id, 20_000] as [number, number]));
+        for (const id of [...Object.values(kitSwitches(b.kit)).flat(), ...(b.options.spec?.kit ?? [])]) held.set(id, 1);
+        held.delete(1712); held.set(1704, 1);
+        expect(canBring(b, held, kitOf(b.kit).varps?.[439] === 1)).toBe(true);
+    }
 });
