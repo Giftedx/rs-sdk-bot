@@ -82,7 +82,8 @@ const mark = (name: string) => {
     const p = s.sdk.getState()?.player;
     console.log(`MARK ${name} t=${t} board=${scored()} at=${p?.worldX},${p?.worldZ},${p?.level} craft=${s.sdk.getSkill('Crafting')?.baseLevel} xp=${s.sdk.getSkillXp('Crafting')} coins=${held(s, COINS)} wool=${held(s, WOOL)} balls=${held(s, BALL_OF_WOOL)} chisel=${held(s, CHISEL)} e=${p?.runEnergy}`);
 };
-const trace = (line: string) => { if (loggedIn() < TRACE) console.log(line); };
+// The helper starts before the buyer has a session.
+const trace = (line: string) => { if (!s || loggedIn() < TRACE) console.log(line); };
 
 let ok = false;
 let detail = '';
