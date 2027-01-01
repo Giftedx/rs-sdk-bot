@@ -821,11 +821,17 @@ export function loadIronmanAccountOrder(account: string, path = IRONMAN_SEEDS_FI
     return order ? [...order] : undefined;
 }
 
+/** The name whose cuts `account` plays: its own when the seeds file has a list for it, else the name of its order. */
+export function ironmanCutsName(account: string, path = IRONMAN_SEEDS_FILE): string {
+    const raw = JSON.parse(pinnedSource(path)) as { cuts?: Record<string, string[]> };
+    return raw.cuts?.[account] ? account : ironmanOrderName(account, path);
+}
+
 /** The cuts of `account`'s order (the seeds file's `cuts`, keys of ORDER_CUTS); none for an account that names none. */
 export function loadIronmanAccountCuts(account: string | undefined, path = IRONMAN_SEEDS_FILE): string[] {
     if (!account || !existsSync(path)) return [];
     const raw = JSON.parse(pinnedSource(path)) as { cuts?: Record<string, string[]> };
-    return [...raw.cuts?.[ironmanOrderName(account, path)] ?? []];
+    return [...raw.cuts?.[ironmanCutsName(account, path)] ?? []];
 }
 
 /** The fresh order uses a separate cut list. The dollar sign cannot occur in an account name. */
