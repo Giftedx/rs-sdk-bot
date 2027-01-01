@@ -1006,13 +1006,20 @@ export async function mineRock(s: Session, rock: NearbyLoc, over: () => boolean,
             await s.direct({ type: 'closeModal', reason: 'SDK' });
         }
         sent = await s.sdk.sendInteractLoc(rock.x, rock.z, rock.id, option.opIndex);
-        for (let closes = 0; sent.success; closes++) {
+        // Eating clears the pending rock interaction (OpHeldHandler). Resume once per new meal within the same deadline.
+        let mealCursor = cursor;
+        const ate = () => s.sdk.getState()?.gameMessages.some(m => (m.observationId ?? m.tick) > mealCursor && /^You eat /i.test(m.text));
+        for (let closes = 0; sent.success;) {
             const sentTick = s.tick();
-            await waitUntil(s, () => over() || progress() || !!refusal() || !active() || (s.tick() > sentTick && windowOpen()), {
+            await waitUntil(s, () => over() || progress() || !!refusal() || !active() || (s.tick() > sentTick && (windowOpen() || !!ate())), {
                 timeoutTicks: Math.max(1, timeoutTicks - (s.tick() - start)),
             });
-            if (over() || progress() || refusal() || !active() || !windowOpen() || closes >= 3 || s.tick() - start >= timeoutTicks) break;
-            if (typeof s.direct === 'function') await s.direct({ type: 'closeModal', reason: 'SDK' });
+            if (over() || progress() || refusal() || !active() || s.tick() - start >= timeoutTicks) break;
+            if (windowOpen()) {
+                if (closes++ >= 3) break;
+                if (typeof s.direct === 'function') await s.direct({ type: 'closeModal', reason: 'SDK' });
+            } else if (!ate()) break;
+            mealCursor = Math.max(mealCursor, ...(s.sdk.getState()?.gameMessages ?? []).map(m => m.observationId ?? m.tick));
             if (over() || !active()) break;
             sent = await s.sdk.sendInteractLoc(rock.x, rock.z, rock.id, option.opIndex);
         }
