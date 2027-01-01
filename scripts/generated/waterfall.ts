@@ -16,6 +16,7 @@ import { canStepLocal, type FlagsAt } from '../../packages/core/src/reach';
 import { applyKnownDoorBlocks, goTo, sessionWalker, walkPath, type PathPoint } from '../../packages/core/src/walk';
 import { withDoorPolicy } from '../../packages/core/src/door-policy';
 import { messageTally } from '../../packages/core/src/message-tally';
+import { isEdible } from '../../packages/workers/src/quest/sweep-needs';
 import { tombShield } from '../../packages/workers/src/quest/tomb-shield';
 import { countById, countWhere } from '../../packages/core/src/inventory-count';
 import { ClientProt } from '../../vendor/rs-sdk/server/webclient/src/io/ClientProt';
@@ -1725,10 +1726,10 @@ try {
     milestone(8);
 
     // 10. Urn on the chalice (never op1: that floods the cavern). The reward queue sets 10 and grants the XP.
-    // The reward needs 5 free slots. The danger is over here, so spare lobsters go first.
-    if (!MIGHTY && inv().length > 23 && has(FOOD.id)) {
+    // The reward needs 5 free slots. The danger is over here, so spare food goes first. A quest sweep brings its own kind, such as sharks.
+    if (!MIGHTY && inv().length > 23) {
         const dropCount = inv().length - 23;
-        const foods = inv().filter(x => x.id === FOOD.id).slice(0, dropCount);
+        const foods = inv().filter(x => isEdible(x.id)).slice(0, dropCount);
         for (const l of foods) void s.direct({ type: 'dropItem', slot: l.slot, reason: 'SDK' });
         await waitUntil(s, () => inv().length <= 23 || died, { timeoutTicks: 3 });
     }

@@ -21,7 +21,7 @@ import { messageTally, questEndTally } from '../../packages/core/src/message-tal
 import { ClientProt } from '../../vendor/rs-sdk/server/webclient/src/io/ClientProt';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
-import { castable, countAboveKeep, isArdougneTeleportUnlocked } from '../../packages/workers/src/quest/teleport-runes';
+import { castable, countAboveKeep, isTeleportUnlocked } from '../../packages/workers/src/quest/teleport-runes';
 import { questFlags } from '../../packages/core/src/quest-status';
 import { fireCast } from '../../packages/workers/src/quest/fire-spells';
 import { castsWithStaff, staffToWield, wornStaffRunes } from '../../packages/workers/src/quest/cast-staff';
@@ -1869,7 +1869,8 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
         castable(comp, cnt, wornIds(), magic()) ? undefined : packIds().find((id) => wornStaffRunes([id]).size > 0 && castable(comp, cnt, [id], magic()));
     const canCast = (comp: string): boolean => {
         if (!castable(comp, cnt, wornIds(), magic()) && packCastStaff(comp) === undefined) return false;
-        return comp !== 'magic:ardougne_teleport' || (!ardyScrollLocked && isArdougneTeleportUnlocked(questFlags(s.client)));
+        if (comp === 'magic:ardougne_teleport' && ardyScrollLocked) return false;
+        return isTeleportUnlocked(comp, questFlags(s.client));
     };
     const teleport = async (label: string, comp: string, x: number, z: number, teleportOpts?: { walkTo?: { x: number; z: number }; noWalkFallback?: boolean }): Promise<void> => {
         const walkFallback = async (reason?: string): Promise<void> => {
