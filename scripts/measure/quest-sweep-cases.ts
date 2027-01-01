@@ -1207,6 +1207,10 @@ export function buildQuestSweepCases(): BenchCase[] {
     // Tai Bwo Wannai Trio's spear loop alone: the quest_tbwt kit without its iron spear (1239), at the north end of the
     // Crafting Guild peninsula hobgoblins where the live run arrives. The run kills hobgoblins until an iron or steel
     // spear drops (4 of 128, hobgoblin.rs2) and prints TBWT_SPEAR with the loop's ticks and kills.
+    // Both Ah Za Rhoon scrolls are read. One fall at the Cairn Isle rocks can put this account below its eating threshold.
+    { key: 'extra:zombiequeen-cairn-bites', script: 'scripts/aio-quester.ts', preset: 'quest_zombiequeen_cairn', scriptArgs: ['zombiequeen', 'ZQ_FROM=73'], timeoutMs: 600_000,
+      presetConfig: { ...PRESETS.quest_zombiequeen_cairn!, skills: { ...PRESETS.quest_zombiequeen_cairn!.skills, Agility: 32, Hitpoints: 46 } },
+      pass: s => ok(s) && /RESULT ok qp=2\b/.test(s) },
     // Tai Bwo Wannai Trio's Cairn Isle crossing as HaggisIron plan-66 came to it: on the mainland east of the climbing
     // rocks (the corridor end, 2797,2981), to Tinsay and back. Before the fix the bot climbed west and back east 4 times.
     { key: 'extra:tbwt-cairn-climb', script: 'scripts/aio-quester.ts', preset: 'quest_tbwt', scriptArgs: ['tbwt', 'TBWT_FROM=3', 'TBWT_UNTIL=cairn'], timeoutMs: 600_000,
