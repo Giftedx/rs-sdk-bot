@@ -6,6 +6,22 @@ import { barcrawlTeleportOrder } from '../../../scripts/generated/quest-barcrawl
 
 const sweep = () => import('../src/quest/sweep');
 
+test('a gather added after the preset uses banked and worn tools without buying bronze', async () => {
+    const { ownedGatherTools, toolPlan } = await import('../src/quest/sweep-plan');
+    const tools = [{ id: 1265, count: 1 }, { id: 1351, count: 1 }, { id: 1925, count: 2 }];
+    const bank = [{ id: 1275, count: 1 }, { id: 1267, count: 1 }, { id: 1359, count: 0 }, tools[2]!];
+    const worn = [{ id: 1355, count: 1 }];
+    const owned = [...bank, ...worn];
+    const selected = ownedGatherTools(tools, owned, 41, 41, 'doric');
+    expect(selected.map(t => t.id)).toEqual([1275, 1355, 1925]);
+    const plan = toolPlan(selected, new Map(), [], worn, bank, []);
+    expect(plan.missing).toEqual([]);
+    expect(plan.withdraw).toEqual([bank[0]!, bank[3]!]);
+    expect(ownedGatherTools(tools, owned, 1, 1, 'doric').map(t => t.id)).toEqual([1267, 1351, 1925]);
+    expect(ownedGatherTools(tools, owned, 41, 41, 'zanaris')[1]).toEqual(tools[1]!);
+    expect(ownedGatherTools(tools, [], 99, 99, 'doric')).toEqual(tools);
+});
+
 test('Elena approach preserves a guild timeout for offline preparation', async () => {
     const { enterElenaHouse } = await import('../src/quest/sweep-travel');
     const s = {sdk:{getState:()=>({player:{worldX:2595,worldZ:3088,level:1}})}} as unknown as Parameters<typeof enterElenaHouse>[0];

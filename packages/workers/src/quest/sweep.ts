@@ -183,6 +183,7 @@ import {
     questGatherPlan,
     creditFilledInputs,
     creditSpawnInputs,
+    ownedGatherTools,
     withOwnedAxe,
     withOwnedIkovBow,
     withOwnedPickaxe,
@@ -2667,7 +2668,8 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 }
             }
             const filled = creditFilledInputs(gather, need, pack(), viewRows ? [] : rows(), p.withdraw);
-            gather = { ...gather, gathers: filled.gathers, still: filled.still };
+            gather = { ...gather, gathers: filled.gathers, still: filled.still,
+                tools: ownedGatherTools(gather.tools, ownedAll, baseLevel('Mining'), baseLevel('Woodcutting'), quest) };
             p.withdraw.push(...filled.withdraw);
             let killWeapon = armMeleeKills(gather.gathers, owned, worn(), skill);
             gatherWeapon = killWeapon;
