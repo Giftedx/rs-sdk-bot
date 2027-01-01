@@ -134,10 +134,12 @@ export function planLure(me: Tile, rat: Tile, gate: Gate, runs = false, busy?: R
             for (let k: number | undefined = key; k !== undefined; k = from.get(k)) path.unshift(tileOf(Math.floor(k / N)));
             return path;
         }
-        const moved = ratStep(r, m, gate, spent < BUSY_STEPS ? busy : undefined), [rx, rz] = tileOf(moved);
+        const moved = ratStep(r, m, gate, spent < BUSY_STEPS ? busy : undefined), [rx, rz] = tileOf(moved), [mx, mz] = tileOf(m);
         for (const n of runs ? run[m]! : [m, ...near[m]!]) {
             const [x, z] = tileOf(n);
-            if (!keepsRat(x, z) || Math.max(Math.abs(rx - x), Math.abs(rz - z)) > 9) continue;
+            // A rat that an animal held can be farther away at the start: then no step away from it counts.
+            const gap = Math.max(Math.abs(rx - x), Math.abs(rz - z));
+            if (!keepsRat(x, z) || (gap > 9 && gap > Math.max(Math.abs(rx - mx), Math.abs(rz - mz)))) continue;
             const k = n * N + moved;
             if ((cost.get(k) ?? 1e9) <= spent + 1) continue;
             cost.set(k, spent + 1);
@@ -155,6 +157,11 @@ export interface RatInput { readonly knife?: boolean; readonly bow?: boolean; re
 /** Value of one oak bow cut in the same units as `worth`, and the oak logs available to cut. */
 export interface BowPlan { readonly worth: number; readonly logs: number }
 export const NO_RAT = 99;
+
+/** The rat that `index` names, or else the one that faces the player (`face`): a rat that the player left on the way can still follow and hit him. */
+export function ownRat<T extends { readonly npc: { readonly index: number; readonly targetIndex: number } }>(rats: readonly T[], index: number, face: number | undefined): T | undefined {
+    return rats.find(r => r.npc.index === index) ?? (face === undefined ? undefined : rats.find(r => r.npc.targetIndex === face));
+}
 
 /** The rat had to step or to swing in the last tick and did neither: another animal stands in its way, so no hit comes. */
 export function ratHeld(was: RatBeat, now: { readonly me: number; readonly rat: number; readonly hit: boolean }): boolean {

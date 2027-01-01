@@ -20,8 +20,8 @@ import { skipTutorialFast, walkWaypointsSafe } from './gathering-specialist-lib'
 const COINS = 995, SHORTBOW = 841, ARROWS = 882, SHAFTS = 52;
 const KNIFE_AT = { x: 3224, z: 3202 }, STORE = { x: 3211, z: 3245 }, BOB = { x: 3230, z: 3203 }, FARM_ROAD = { x: 3030, z: 3288 };
 const BOWS_BOARD = 'fletching', OAK_LONGBOW_XP = 625;
-/** All else goes at the oaks: each free slot makes the pack of logs bigger. */
-const BOWS_PACK = new Set([STEEL_AXE, KNIFE, NORMAL_LOGS, OAK_LOGS, SHORTBOW]), rest = (id: number) => !BOWS_PACK.has(id);
+/** All else goes at the oaks: each free slot makes the pack of logs bigger. The arrows stay for a second start, which needs the rat again. */
+const BOWS_PACK = new Set([STEEL_AXE, KNIFE, NORMAL_LOGS, OAK_LOGS, SHORTBOW, ARROWS]), rest = (id: number) => !BOWS_PACK.has(id);
 /** Normal longbows that bring Fletching 17 to 20, the level of an oak shortbow. */
 const FIRST_LONGBOWS = 5;
 /** Bob pays 60% of 16 gp for the bronze axe. */

@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, test } from 'bun:test';
 import { initPathfinding } from '../../../vendor/rs-sdk/sdk/pathfinding';
 import { longbowsFor, storePays, treeSteps } from '../src/gather/bow-money';
-import { FARM_TREES, bowPlanFor, firstGuess, follow, idOf, keepsRat, nearTree, NO_RAT, oneStep, OPEN_LEAVES, planLure, planRatBeat, planWalk, ratHeld, ratStep, ratTick, RAT_SPAWN, SHOT_STAND, steelChance, steelWorth, tileOf, type Gate, type Guess, type RatBeat, type RatInput, type Tile } from '../src/gather/rat-oaks';
+import { FARM_TREES, bowPlanFor, firstGuess, follow, idOf, keepsRat, nearTree, NO_RAT, oneStep, OPEN_LEAVES, ownRat, planLure, planRatBeat, planWalk, ratHeld, ratStep, ratTick, RAT_SPAWN, SHOT_STAND, steelChance, steelWorth, tileOf, type Gate, type Guess, type RatBeat, type RatInput, type Tile } from '../src/gather/rat-oaks';
 
 beforeAll(() => { initPathfinding(); });
 const steps = (path: readonly Tile[]) => path.slice(1).map((p, i) => Math.max(Math.abs(p[0] - path[i]![0]), Math.abs(p[1] - path[i]![1])));
@@ -28,6 +28,24 @@ describe('the lure of the rat', () => {
         expect(tileOf(ratStep(rat, me, 'open', new Set([idOf(3032, 3313)])))).toEqual([3031, 3314]);
         expect(ratStep(rat, me, 'open', new Set([idOf(3032, 3313), idOf(3031, 3314)]))).toBe(rat);
         expect(planLure([3033, 3314], [3031, 3313], 'open', false, new Set([idOf(3032, 3313)]))).toBeDefined();
+    });
+    test('a rat in the west field has a way with the gate shut only', () => {
+        const me: Tile = [3013, 3283], rat: Tile = [3013, 3289], path = planLure(me, rat, 'shut')!;
+        const end = follow(path, rat, 'shut');
+        expect(Math.max(Math.abs(end[0] - 3003), Math.abs(end[1] - 3312))).toBeLessThanOrEqual(2);
+        expect(path.length).toBeLessThan(45);
+    });
+    test('a player who is too far ahead of a held rat goes back to it', () => {
+        const path = planLure([3033, 3314], [3022, 3303], 'open')!;
+        expect(path).toBeDefined();
+        expect(path.at(-1)).toEqual(OPEN_LEAVES[0]!);
+    });
+    test('without a taken rat, the rat that faces the player counts', () => {
+        const rat = (index: number, targetIndex: number) => ({ npc: { index, targetIndex } }), mine = 32768 + 169;
+        expect(ownRat([rat(472, -1), rat(480, mine)], -1, mine)?.npc.index).toBe(480);
+        expect(ownRat([rat(472, mine), rat(480, -1)], 480, mine)?.npc.index).toBe(480);
+        expect(ownRat([rat(480, 32768 + 433)], -1, mine)).toBeUndefined();
+        expect(ownRat([rat(480, mine)], -1, undefined)).toBeUndefined();
     });
     test('the open leaf stops a step to the west', () => {
         expect(tileOf(ratStep(idOf(3031, 3314), idOf(3026, 3314), 'open'))).toEqual([3031, 3314]);
