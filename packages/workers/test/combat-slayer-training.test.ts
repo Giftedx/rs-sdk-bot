@@ -9,7 +9,7 @@ import { clearWaits, nextWait, shouldWaitOffline } from '../../core/src/wait-off
 import { isInputDelayed, observeSpecialAttackInputDelay, PUNCTURE_ANIM_ID } from '../../core/src/sustain';
 import { onMorytaniaSurface } from '../src/quest/sweep-travel';
 import { nearestBanks } from '../src/quest/sweep-plan';
-import { slayerBank, slayerFoodTripDue, slayerHpCareful, slayerPulseView, slayerVictimGuard, slayerProtectNeed, slayerTopUpDue } from '../src/combat/slayer-training';
+import { slayerBank, slayerFoodTripDue, slayerHpCareful, slayerPulseView, slayerVictimGuard, slayerProtectNeed, slayerMandatoryAltarTrips, slayerSuperhumanTaskPays, slayerBoostPlan, slayerTopUpDue } from '../src/combat/slayer-training';
 
 test('Slayer banks from the monkey camp only through open gates', () => {
     const here = { worldX: 2920, worldZ: 3027, level: 0 };
@@ -2153,6 +2153,40 @@ test('the Strength boost gets only the points that the protection of the task le
     // Hosted lesser demons: 917 ticks of prayer for 60 kills are 3.1 points a kill.
     expect(slayerProtectNeed(35, 20, true, { onTicks: 917, kills: 60 })).toBe(86);
     expect(slayerProtectNeed(35, 20, true, { onTicks: 40, kills: 2 })).toBe(96);
+});
+
+test('slayerBoostPlan spends free mandatory-trip slack without adding losing altar trips or cutting safety reserves', () => {
+    // Conservative lower bound on unavoidable protection trips at Prayer 81 (73 usable pts/trip):
+    // 70 fire giants (47t/kill, attackRate=5) => 1 mandatory trip; 70 lesser demons (35t/kill, attackRate=4) => 1; 30 kills => 0.
+    expect(slayerMandatoryAltarTrips(47, 70, true, 81, 5)).toBe(1);
+    expect(slayerMandatoryAltarTrips(35, 70, true, 81, 4)).toBe(1);
+    expect(slayerMandatoryAltarTrips(47, 30, true, 81, 5)).toBe(0);
+
+    // Prayer potions unlock both Ultimate Strength and Incredible Reflexes down to 7 points.
+    const base = { points: 81, basePrayer: 81, left: 70, killTicks: 47, weaponSpeed: 4, pulsed: true, npcAttackRate: 5, potionDoses: 0 };
+    expect(slayerBoostPlan({ ...base, points: 7, potionDoses: 4 })).toEqual({ ultimate: true, reflexes: true, superhuman: false });
+    expect(slayerBoostPlan({ ...base, points: 6, potionDoses: 4 })).toEqual({ ultimate: false, reflexes: false, superhuman: false });
+
+    // Without potions, never spends below the 12-point protection reserve or the foot-exit reserve.
+    expect(slayerBoostPlan({ ...base, left: 1, points: 12 })).toEqual({ ultimate: false, reflexes: false, superhuman: false });
+    expect(slayerBoostPlan({ ...base, left: 1, points: 24, footReserve: 12 })).toEqual({ ultimate: false, reflexes: false, superhuman: false });
+    expect(slayerBoostPlan({ ...base, left: 1, points: 40, footReserve: 12 })).toEqual({ ultimate: true, reflexes: true, superhuman: false });
+
+    // Multi-trip task with mandatory trip slack uses Ultimate Strength without adding an extra 200t altar trip.
+    expect(slayerBoostPlan({ ...base, left: 55, mandatoryTripsLeft: 1 })).toEqual({ ultimate: true, reflexes: false, superhuman: false });
+    // Multi-trip task tight against its protection budget stays off on Beads so it does not trigger a losing 200t trip.
+    expect(slayerBoostPlan({ ...base, left: 75, mandatoryTripsLeft: 1 })).toEqual({ ultimate: false, reflexes: false, superhuman: false });
+
+    // Low-drain task with abundant free slack enables both Ultimate Strength and Incredible Reflexes.
+    expect(slayerBoostPlan({ ...base, left: 10, killTicks: 20, mandatoryTripsLeft: 0 })).toEqual({ ultimate: true, reflexes: true, superhuman: false });
+
+    // With Amulet of strength, slayerSuperhumanTaskPays commits Superhuman Strength only when full-task Superhuman drain
+    // covers >= 57 pts per extra 200t altar trip (57 * 3.53 > 200t).
+    expect(slayerSuperhumanTaskPays(47, 70, 4, true, 81, 5)).toBe(true);
+    expect(slayerSuperhumanTaskPays(47, 30, 4, true, 81, 5)).toBe(false);
+    expect(slayerSuperhumanTaskPays(47, 70, 4, true, 70, 5)).toBe(false);
+    expect(slayerBoostPlan({ ...base, left: 75, mandatoryTripsLeft: 1, superhumanCommitted: true })).toEqual({ ultimate: false, reflexes: false, superhuman: true });
+    expect(slayerBoostPlan({ ...base, left: 75, mandatoryTripsLeft: 1, superhumanCommitted: false })).toEqual({ ultimate: false, reflexes: false, superhuman: false });
 });
 
 test('the way to Chaeldar takes the altar when 20 points or more are missing', () => {

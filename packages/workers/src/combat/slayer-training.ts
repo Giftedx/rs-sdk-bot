@@ -83,7 +83,8 @@ const MASTERS: Record<MasterKey, { id: number; name: string; pos: Point }> = {
     vannaka: { id: 1597, name: 'Vannaka', pos: VANNAKA },
     chaeldar: { id: 1598, name: 'Chaeldar', pos: CHAELDAR_TILE },
 };
-const ULTIMATE_STRENGTH = 10, INCREDIBLE_REFLEXES = 11;
+const SUPERHUMAN_STRENGTH = 4, ULTIMATE_STRENGTH = 10, INCREDIBLE_REFLEXES = 11;
+const AMULET_OF_STRENGTH = 1725;
 const GEM = 4155, EARMUFFS = 4166, NOSE_PEG = 4168, MIRROR_SHIELD = 4156, LEAF_BLADED_SPEAR = 4158, ROPE = 954, PASS = 1854, ANTIDOTE = 175;
 const LEAF_BLADED_SPEAR_MIN_COINS = 31_100;
 const MIRROR_SHIELD_MIN_COINS = 5_100;
@@ -2931,6 +2932,110 @@ export const slayerFoodTripDue = (name: string, left: number, p: { hp: number; m
 export const slayerProtectNeed = (killTicks: number, left: number, pulsed: boolean, seen?: { onTicks: number; kills: number }): number =>
     12 + Math.ceil(1.2 * Math.max(0, left) * (seen && seen.kills >= 3 ? 0.2 * seen.onTicks / seen.kills : 2 * killTicks * (pulsed ? 0.05 : 0.2)));
 
+/** Prayer reserve kept above slayerAltarDue (<8 idle, <4 fighting) so boost never compromises protection or exit safety. */
+const SLAYER_BOOST_RESERVE = 12, SLAYER_ALTAR_IDLE = 8;
+/** Superhuman Strength (+10%, drain 6) with Amulet of strength at 99 Strength gives +2 max hits (24->26, 3.53 t/pt);
+ *  an extra 200-tick Lumbridge altar trip pays only when at least 57 points of it go to swings (57 * 3.53 > 200). */
+const SUPERHUMAN_TRIP_MIN_PTS = 57;
+
+export interface SlayerBoostBudget {
+    points: number;
+    basePrayer: number;
+    left: number;
+    killTicks: number;
+    weaponSpeed: number;
+    pulsed: boolean;
+    potionDoses: number;
+    /** Target NPC attack interval in ticks (npcThreat attackRate; e.g. 5 for fire giants, 4 for demons). */
+    npcAttackRate?: number;
+    seen?: { onTicks: number; kills: number };
+    /** Conservative lower bound on mid-task altar trips already unavoidable for protection alone, minus trips taken. */
+    mandatoryTripsLeft?: number;
+    /** Extra points kept for leaving a camp on foot when no teleport runes are carried. */
+    footReserve?: number;
+    /** Prayer bonus from worn items (equip.rs2:193 resistance = 60 + 2 * bonus). */
+    prayerBonus?: number;
+    /** Committed once per task via slayerSuperhumanTaskPays when wearing Amulet of strength at 99 Strength. */
+    superhumanCommitted?: boolean;
+}
+
+/**
+ * Conservative lower bound on mid-task altar trips that protection alone must take for a task of `kills`.
+ * Scales protection by 0.95 so boost never assumes an extra altar trip that protection would not take.
+ */
+export function slayerMandatoryAltarTrips(killTicks: number, kills: number, pulsed: boolean, basePrayer: number, npcAttackRate = 4, prayerBonus = 0): number {
+    const usable = Math.max(1, basePrayer - SLAYER_ALTAR_IDLE);
+    const res = 60 + 2 * Math.max(0, prayerBonus);
+    const duty = pulsed ? 1 / Math.max(1, npcAttackRate) : 1;
+    const protPerKill = Math.max(0, killTicks) * duty * (12 / res);
+    return Math.floor(Math.max(0, 0.95 * Math.max(0, kills) * protPerKill) / usable);
+}
+
+/**
+ * True when committing 1-tick swing-pulsed Superhuman Strength (+10%, drain 6) for the whole task beats any extra
+ * 200-tick Lumbridge altar trips it causes. Only applies at 99 Strength with Amulet of strength (+2 max hits 24->26,
+ * 3.53 ticks saved per prayer point => requires >= 57 Superhuman points per extra altar trip).
+ */
+export function slayerSuperhumanTaskPays(
+    killTicks: number,
+    kills: number,
+    weaponSpeed: number,
+    pulsed: boolean,
+    basePrayer: number,
+    npcAttackRate = 4,
+    prayerBonus = 0,
+): boolean {
+    if (basePrayer < 80 || kills <= 0) return false;
+    const usable = Math.max(1, basePrayer - SLAYER_ALTAR_IDLE);
+    const res = 60 + 2 * Math.max(0, prayerBonus);
+    const duty = pulsed ? 1 / Math.max(1, npcAttackRate) : 1;
+    const protPts = kills * Math.max(0, killTicks) * duty * (12 / res);
+    const superPts = kills * (Math.max(1, killTicks) / Math.max(1, weaponSpeed)) * (6 / res);
+    const tripsProt = Math.ceil(Math.max(0, protPts - usable) / usable);
+    const tripsSuper = Math.ceil(Math.max(0, protPts + superPts - usable) / usable);
+    const extraTrips = Math.max(0, tripsSuper - tripsProt);
+    return extraTrips === 0 || superPts >= extraTrips * SUPERHUMAN_TRIP_MIN_PTS;
+}
+
+/**
+ * Chooses 1-tick swing-pulsed boost prayers for one tick of a Slayer task without adding losing 200-tick altar trips.
+ * - With Prayer potions: Ultimate Strength + Incredible Reflexes down to 7 points.
+ * - Without potions: keeps at least SLAYER_BOOST_RESERVE + footReserve points untouched for protection and exit.
+ *   Spends free points inside the task's unavoidable altar-trip budget on Ultimate Strength, adding Incredible
+ *   Reflexes when free points also cover Ultimate Strength for the entire remainder of the task.
+ *   When `superhumanCommitted` holds (decided once per task by slayerSuperhumanTaskPays), falls back to
+ *   Superhuman Strength (+10%, drain 6) on swings where Ultimate Strength has no free slack.
+ */
+export function slayerBoostPlan(b: SlayerBoostBudget): { ultimate: boolean; reflexes: boolean; superhuman: boolean } {
+    if (b.potionDoses > 0) {
+        const ok = b.points > 6;
+        return { ultimate: ok, reflexes: ok, superhuman: false };
+    }
+    const reserve = SLAYER_BOOST_RESERVE + Math.max(0, b.footReserve ?? 0);
+    if (b.points <= reserve) {
+        return { ultimate: false, reflexes: false, superhuman: false };
+    }
+    const res = 60 + 2 * Math.max(0, b.prayerBonus ?? 0);
+    const drainPerTick = 12 / res;
+    const duty = b.pulsed ? 1 / Math.max(1, b.npcAttackRate ?? 4) : 1;
+    const protPerKill = b.seen && b.seen.kills >= 3
+        ? (b.seen.onTicks / b.seen.kills) * drainPerTick
+        : Math.max(0, b.killTicks) * duty * drainPerTick;
+    const remProtNeed = Math.ceil(1.1 * Math.max(0, b.left) * protPerKill);
+    const usableTrip = Math.max(1, b.basePrayer - SLAYER_ALTAR_IDLE);
+    const totalBudget = (b.points - reserve) + Math.max(0, b.mandatoryTripsLeft ?? 0) * usableTrip;
+    const freeSpare = totalBudget - remProtNeed;
+    const ultPtsPerKill = (Math.max(1, b.killTicks) / Math.max(1, b.weaponSpeed)) * drainPerTick;
+    if (freeSpare > 0) {
+        const remUltNeed = Math.ceil(Math.max(0, b.left) * ultPtsPerKill);
+        return { ultimate: true, reflexes: freeSpare > remUltNeed, superhuman: false };
+    }
+    if (b.superhumanCommitted) {
+        return { ultimate: false, reflexes: false, superhuman: true };
+    }
+    return { ultimate: false, reflexes: false, superhuman: false };
+}
+
 /** What the pulse reads from the state of one tick, or null for an account that cannot use the prayer. */
 export function slayerPulseView(state: ReturnType<Session['sdk']['getState']>, client: unknown, prayer: number, poisonOnly: boolean, victim?: number) {
     const prayers = state?.prayers;
@@ -3081,7 +3186,38 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
             away: () => !near(s, site, 45) });
         prayer ??= forceProtect();
         const splats = splatReader();
-        let swingSeen = s.tick(), credited = 0;
+        let swingSeen = s.tick(), credited = 0, altarTrips = 0;
+        const npcRate = Math.max(1, ...site.ids.map(id => npcThreat(id)?.attackRate ?? 4));
+        const startBasePrayer = s.sdk.getSkill('Prayer')?.baseLevel ?? 43;
+        const startWeapon = weaponNow();
+        const mandatoryTrips = slayerMandatoryAltarTrips(slayerKillTicks(site, 0), task.left, pulsed, startBasePrayer, npcRate);
+        const superhumanCommitted = (s.sdk.getSkill('Strength')?.baseLevel ?? 0) >= 99
+            && s.sdk.getEquipment().some(i => i.id === AMULET_OF_STRENGTH)
+            && (startWeapon?.id === DRAGON_SCIMITAR || startWeapon?.id === WHIP)
+            && slayerSuperhumanTaskPays(slayerKillTicks(site, 0), task.left, inferWeaponSpeedTicks(startWeapon?.id, startWeapon?.name), pulsed, startBasePrayer, npcRate);
+        const boostDecision = (points: number) => {
+            const st = s.sdk.getState(), inv = s.sdk.getInventory();
+            const basePrayer = s.sdk.getSkill('Prayer')?.baseLevel ?? 0;
+            const magic = s.sdk.getSkill('Magic')?.level ?? 1;
+            const footOf = canTeleportOutOfMorytania(inv, magic) ? 0 : basePrayer;
+            const exitCap = inHellhoundChambers(st?.player) ? HOUND_PRAYER.exit : FOOT_RESERVE;
+            const footReserve = footOf > 0 ? Math.min(exitCap, Math.floor(footOf / 4)) : 0;
+            const w = weaponNow();
+            return slayerBoostPlan({
+                points,
+                basePrayer,
+                left: task.left - credited,
+                killTicks: slayerKillTicks(site, 0),
+                weaponSpeed: inferWeaponSpeedTicks(w?.id, w?.name),
+                pulsed,
+                npcAttackRate: npcRate,
+                potionDoses: prayerDoses(inv),
+                seen: { onTicks: pulse?.stats().onTicks ?? 0, kills: credited },
+                mandatoryTripsLeft: Math.max(0, mandatoryTrips - altarTrips),
+                footReserve,
+                superhumanCommitted: superhumanCommitted && footReserve === 0,
+            });
+        };
         pulse = createProtectPulse({
             tick: () => s.tick(),
             view: () => slayerPulseView(s.sdk.getState(), s.client, protection, splats.fresh(s.client)?.poisonOnly ?? false,
@@ -3094,15 +3230,18 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
             careful: () => slayerHpCareful(s.sdk.getState()?.player, s.sdk.getInventory()),
             boost: {
                 prayer: ULTIMATE_STRENGTH,
+                firstSwing: true,
                 speed: () => inferWeaponSpeedTicks(weaponNow()?.id, weaponNow()?.name),
-                spare: points => (s.sdk.getSkill('Prayer')?.baseLevel ?? 0) >= prayerLevelOf(ULTIMATE_STRENGTH)
-                    && (points > 6 && prayerDoses(s.sdk.getInventory()) > 0 || points > slayerProtectNeed(slayerKillTicks(site, 0), task.left - credited, pulsed, { onTicks: pulse?.stats().onTicks ?? 0, kills: credited })),
-                // Only with potions: the points of an altar trip pay for one of the two.
+                spare: points => (s.sdk.getSkill('Prayer')?.baseLevel ?? 0) >= prayerLevelOf(ULTIMATE_STRENGTH) && boostDecision(points).ultimate,
+                fallback: {
+                    prayer: SUPERHUMAN_STRENGTH,
+                    on: () => !!s.sdk.getState()?.prayers?.activePrayers?.[SUPERHUMAN_STRENGTH],
+                    spare: points => (s.sdk.getSkill('Prayer')?.baseLevel ?? 0) >= prayerLevelOf(SUPERHUMAN_STRENGTH) && boostDecision(points).superhuman,
+                },
                 second: {
                     prayer: INCREDIBLE_REFLEXES,
                     on: () => !!s.sdk.getState()?.prayers?.activePrayers?.[INCREDIBLE_REFLEXES],
-                    spare: points => points > 6 && prayerDoses(s.sdk.getInventory()) > 0
-                        && (s.sdk.getSkill('Prayer')?.baseLevel ?? 0) >= prayerLevelOf(INCREDIBLE_REFLEXES),
+                    spare: points => (s.sdk.getSkill('Prayer')?.baseLevel ?? 0) >= prayerLevelOf(INCREDIBLE_REFLEXES) && boostDecision(points).reflexes,
                 },
                 view: () => {
                     const st = s.sdk.getState(), fight = st?.player?.combat;
@@ -3245,6 +3384,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                 if (!stop() && slayerAltarDue(s.sdk.getState()?.prayers?.prayerPoints ?? 0, false)) await rechargeSlayerPrayer(s, walk, stop, 'Slayer again');
                 if (stop()) break;
                 if (slayerAltarDue(s.sdk.getState()?.prayers?.prayerPoints ?? 0, false)) throw Error('Slayer altar trip gave no Prayer points');
+                altarTrips++;
                 if (credited < task.left && foodTrip(true)) return credited;
                 // Each way into the hellhound chambers needs a dose of its own. When the purse cannot pay the rest, the knights do (case extra:slayer-hellhounds-purse), or
                 // Turael replaces the task.

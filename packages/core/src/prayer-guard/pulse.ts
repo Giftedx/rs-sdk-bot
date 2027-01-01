@@ -73,17 +73,34 @@ export interface PulseBoost {
     spare(points: number): boolean;
     /** A second prayer for the same swings, as Incredible Reflexes beside Ultimate Strength, with its own rule for the points. */
     second?: { prayer: number; on(): boolean; spare(points: number): boolean };
+    /** Boost the first swing against a newly engaged target once the weapon cooldown has elapsed. Opt-in. */
+    firstSwing?: boolean;
+    /** Lower-drain prayer (e.g. Superhuman Strength) used on the same swings when `spare` is false. Opt-in. */
+    fallback?: { prayer: number; on(): boolean; spare(points: number): boolean };
 }
 
 /** Decides for each tick whether the boost has to be on in the next tick. */
-export function swingPulse() {
+export function swingPulse(opts?: { firstSwing?: boolean }) {
     let last: number | undefined;
+    let wasEngaged = false, firstDue: number | undefined;
     return {
         want(now: number, v: { engaged: boolean; swung: boolean; speed: number }): boolean {
             // A splat sooner than the weapon allows is the poison of the weapon.
-            if (v.swung && (last === undefined || now - last >= v.speed)) last = now;
-            if (!v.engaged || last === undefined) return false;
-            const due = last + v.speed - 1;
+            if (v.swung && (last === undefined || now - last >= v.speed)) {
+                last = now;
+                firstDue = undefined;
+            }
+            if (!v.engaged) {
+                wasEngaged = false;
+                firstDue = undefined;
+                return false;
+            }
+            if (opts?.firstSwing && !wasEngaged && (last === undefined || now > last + v.speed - 1)) {
+                firstDue = now + 1;
+            }
+            wasEngaged = true;
+            const due = firstDue ?? (last === undefined ? undefined : last + v.speed - 1);
+            if (due === undefined) return false;
             // The splat of a swing on the due tick is in the view of the tick after it. Without it the swing is still to come.
             return now + 1 === due || now > due && now + 1 - due <= BOOST_OVERDUE_TICKS;
         },
@@ -184,7 +201,7 @@ export interface ProtectPulseIO extends PulseOptions {
  * attack again. `release` turns the prayer off and gives the prayers back to the guard, before a walk or a trip.
  */
 export function createProtectPulse(io: ProtectPulseIO) {
-    const prayer = io.prayer ?? PROTECT.melee, pulse = protectPulse(io), swings = swingPulse(), boost = io.boost;
+    const prayer = io.prayer ?? PROTECT.melee, pulse = protectPulse(io), swings = swingPulse({ firstSwing: io.boost?.firstSwing }), boost = io.boost;
     let hold: { release(): void } | undefined, boostTicks = 0;
     const sent = new Map<number, { on: boolean; at: number }>();
     const send = (index: number, on: boolean) => { sent.set(index, { on, at: io.tick() }); pulse.toggled(); void io.toggle(index); };
@@ -209,10 +226,17 @@ export function createProtectPulse(io: ProtectPulseIO) {
             }
             if (boost) {
                 const b = boost.view(), boosted = isOn(boost.prayer, b.on);
-                if (b.on) boostTicks++;
-                const due = swings.want(io.tick(), { ...b, speed: Math.max(1, boost.speed()) }) && boost.spare(v.points);
+                const fb = boost.fallback, fbOn = fb ? isOn(fb.prayer, fb.on()) : false;
+                if (b.on || fb?.on()) boostTicks++;
+                const swingDue = swings.want(io.tick(), { ...b, speed: Math.max(1, boost.speed()) }) && v.points > 0;
+                const due = swingDue && boost.spare(v.points);
+                const fbDue = !due && swingDue && !!fb?.spare(v.points);
                 if (boosted !== due && !v.dialogOpen) {
                     send(boost.prayer, due);
+                    toggled = true;
+                }
+                if (fb && fbOn !== fbDue && !v.dialogOpen) {
+                    send(fb.prayer, fbDue);
                     toggled = true;
                 }
                 const second = boost.second, also = due && !!second?.spare(v.points);
@@ -230,11 +254,13 @@ export function createProtectPulse(io: ProtectPulseIO) {
             if (off) send(prayer, false);
             const boosted = !!v && !!boost && isOn(boost.prayer, boost.view().on);
             if (boosted) send(boost.prayer, false);
+            const fb = v && boost?.fallback && isOn(boost.fallback.prayer, boost.fallback.on()) ? boost.fallback : undefined;
+            if (fb) send(fb.prayer, false);
             const second = v && boost?.second && isOn(boost.second.prayer, boost.second.on()) ? boost.second : undefined;
             if (second) send(second.prayer, false);
             hold.release();
             hold = undefined;
-            return off || boosted || !!second;
+            return off || boosted || !!fb || !!second;
         },
     };
 }
