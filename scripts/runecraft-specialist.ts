@@ -62,6 +62,7 @@ import {
  type SupplyEntry,
 } from './fast-skills-lib';
 import { skipTutorialFast as skipTutorialGatheringFast } from './gathering-specialist-lib';
+import { AIR_RUINS_TILE, AIR_RUN, gloryToKaramja, kitAtRuins, NATURE_RUN, runPoints } from '../packages/workers/src/runecraft/nature-start';
 import { relogWait } from '../packages/workers/src/quest/prep-utils';
 
 // Walkable exit_coord tiles adjacent to Air (2452), Body (2457), and Nature (2460) Mysterious Ruins.
@@ -1205,7 +1206,6 @@ export async function runRunecraftNature(
  if (spot && insideNatureAltar(spot)) return runFromNatureAltar(spec, helpers, start, deadline, target);
  let done = false;
  let airDone = false;
- let readyForTeleother = false;
  let passedGate = false;
  const ac = new AbortController();
 
@@ -1228,7 +1228,7 @@ export async function runRunecraftNature(
   while (!done && !ac.signal.aborted && s.tick() < deadline) await waitTicks(s, 1);
  };
  const starterWaiter = keepIdle(starterHelper!);
- const casterTask = runFaladorCaster(casterHelper!, spec.name, () => readyForTeleother, () => done, deadline, ac.signal).then(() => keepIdle(casterHelper!));
+ const casterTask = runFaladorCaster(casterHelper!, spec.name, () => true, () => done, deadline, ac.signal).then(() => keepIdle(casterHelper!));
  const gateTask = runKaramjaGateHolder(gateHelper!, () => done || passedGate, deadline, ac.signal).then(() => keepIdle(gateHelper!));
  const airTasks = airRunners.map(r => runAirEssenceHelper(r, () => done || airDone, deadline, ac.signal).then(() => keepIdle(r.session)));
  const standingTasks = standingRunners.map(r => runNatureStandingHelper(r, () => done, deadline, ac.signal));
@@ -1240,53 +1240,19 @@ export async function runRunecraftNature(
   await skipTutorialGatheringFast(spec, () => spec.tick() >= deadline);
   logPhase(spec, start, 'tutorial_skip');
 
-  const aid = [componentId('options:accept_aid_on'), componentId('options_ld:com_33')];
-  await dropItemsFast(spec, new Set(), deadline);
-  const setupActs: Promise<unknown>[] = aid.map(c => spec.direct({ type: 'clickComponent', componentId: c, reason: 'SDK' }));
   if (((spec.client as { var?: number[] } | undefined)?.var?.[173] ?? 0) !== 1) {
-   setupActs.push(spec.direct({ type: 'clickComponent', componentId: 153, reason: 'SDK' }));
+   void spec.direct({ type: 'clickComponent', componentId: 153, reason: 'SDK' });
   }
-  await Promise.all(setupActs);
-
-  await burstTradeHost(spec, starterHelper!, {
-   giveIds: [ITEM_IDS.amulet_of_glory_4, ITEM_IDS.air_talisman, NATURE_TALISMAN_ID, ITEM_IDS.blankrune],
-   deadlineTick: deadline,
-  });
-  logPhase(spec, start, 'lumbridge_trade');
-
-  readyForTeleother = true;
   await acceptTeleotherFalador(spec, Math.min(deadline, spec.tick() + 60));
   logPhase(spec, start, 'teleother_falador');
 
-  const faladorWalker = await sessionWalker(spec);
-  const airWalk = await walkPath(
-   faladorWalker,
-   [{ x: AIR_RUINS_NORTH.x, z: AIR_RUINS_NORTH.z, tol: 1 }],
-   { maxTicks: Math.max(10, Math.min(80, deadline - spec.tick())) },
-  );
-  if (!airWalk.ok) console.log(`AIR_WALK ${airWalk.detail}`);
-  if (!airWalk.ok && !nearTile(spec, AIR_RUINS_NORTH.x, AIR_RUINS_NORTH.z, 2)) {
-   await navigateWorld(spec, AIR_RUINS_NORTH.x, AIR_RUINS_NORTH.z, 0, Math.max(10, deadline - spec.tick()));
-  }
+  await runPoints(spec, AIR_RUN, deadline, ([x, z]) => Math.max(Math.abs(x - AIR_RUINS_TILE[0]), Math.abs(z - AIR_RUINS_TILE[1])) <= 2, () => true);
   logPhase(spec, start, 'air_ruins');
-  await enterAltarWithTalisman(
-   spec,
-   ITEM_IDS.air_talisman,
-   2452,
-   () => {
-    const p = playerPos(spec);
-    return !!p && p.worldZ > 4500 && p.worldX > 2700;
-   },
-   deadline,
-  );
-  const airTalismanSlot = spec.sdk.getInventory().find(i => i.id === ITEM_IDS.air_talisman)?.slot;
-  await Promise.all([
-   spec.direct({ type: 'walkTo', x: AIR_ALTAR_CRAFTER.x, z: AIR_ALTAR_CRAFTER.z, running: true, reason: 'SDK' }),
-   ...(airTalismanSlot !== undefined ? [spec.direct({ type: 'dropItem', slot: airTalismanSlot, reason: 'SDK' })] : []),
-  ]);
-  if (!nearTile(spec, AIR_ALTAR_CRAFTER.x, AIR_ALTAR_CRAFTER.z, 0)) {
-   await runTo(spec, AIR_ALTAR_CRAFTER.x, AIR_ALTAR_CRAFTER.z, 0, 20);
-  }
+  await kitAtRuins(spec, starterHelper!, [ITEM_IDS.air_talisman, NATURE_TALISMAN_ID, ITEM_IDS.amulet_of_glory_4, ITEM_IDS.blankrune], 2452, () => {
+   const p = playerPos(spec);
+   return !!p && p.worldZ > 4500 && p.worldX > 2700;
+  }, deadline);
+  await runPoints(spec, [[AIR_ALTAR_CRAFTER.x, AIR_ALTAR_CRAFTER.z]], deadline, ([x, z]) => x === AIR_ALTAR_CRAFTER.x && z === AIR_ALTAR_CRAFTER.z, id => id === ITEM_IDS.air_talisman);
   logPhase(spec, start, 'air_altar_arrive');
 
   const airAltar = findLocBy(spec, l => l.id === 2478) ?? { x: 2843, z: 4833, id: 2478 };
@@ -1305,51 +1271,18 @@ export async function runRunecraftNature(
   logPhase(spec, start, `air_altar_done lvl=${skillLevel(spec, 'Runecraft')} xp=${skillXp(spec, 'Runecraft')}`);
 
   if (skillLevel(spec, 'Runecraft') < target) {
-   await rubJewelryTeleport(
-    spec,
-    GLORY_IDS,
-    /karamja/i,
-    () => {
-     const p = playerPos(spec);
-     return !!p && p.level === 0 && p.worldX >= 2905 && p.worldX <= 2930 && p.worldZ >= 3165 && p.worldZ <= 3185;
-    },
-    deadline,
-   );
+   await gloryToKaramja(spec, GLORY_IDS, () => {
+    const p = playerPos(spec);
+    return !!p && p.level === 0 && p.worldX >= 2905 && p.worldX <= 2930 && p.worldZ >= 3165 && p.worldZ <= 3185;
+   }, deadline);
    logPhase(spec, start, 'glory_karamja');
 
-   const karamjaWalker = await sessionWalker(spec);
-   const gateWalk = await walkPath(
-    karamjaWalker,
-    [
-     { x: 2896, z: 3176, tol: 3 },
-     { x: 2862, z: 3183, tol: 3 },
-     { x: 2832, z: 3182, tol: 3 },
-     { x: 2817, z: 3182, tol: 1 },
-     { x: 2814, z: 3182, tol: 1 },
-    ],
-    { maxTicks: Math.max(10, Math.min(90, deadline - spec.tick())), immediateHunterDetours: true },
-   );
-   if (!gateWalk.ok && (playerPos(spec)?.worldX ?? 3000) >= KARAMJA_MEMBERS_GATE.x) {
-    await navigateWorld(spec, 2814, 3182, 0, Math.max(10, deadline - spec.tick()));
-   }
-   passedGate = true;
-   logPhase(spec, start, 'karamja_gate');
-
-   const natureWalk = await walkPath(
-    karamjaWalker,
-    [
-     { x: 2806, z: 3150, tol: 4 },
-     { x: 2804, z: 3110, tol: 4 },
-     { x: 2808, z: 3065, tol: 4 },
-     { x: 2822, z: 3034, tol: 4 },
-     { x: 2855, z: 3025, tol: 3 },
-     { x: NATURE_RUINS.x, z: NATURE_RUINS.z, tol: 2 },
-    ],
-    { maxTicks: Math.max(10, Math.min(140, deadline - spec.tick())), immediateHunterDetours: true },
-   );
-   if (!natureWalk.ok && !nearTile(spec, NATURE_RUINS.x, NATURE_RUINS.z, 2)) {
-    await navigateWorld(spec, NATURE_RUINS.x, NATURE_RUINS.z, 0, Math.max(10, deadline - spec.tick()));
-   }
+   const ruinsTile = NATURE_RUN.at(-1)!;
+   await runPoints(spec, NATURE_RUN, deadline, ([x, z]) => {
+    if (!passedGate && x < KARAMJA_MEMBERS_GATE.x) { passedGate = true; logPhase(spec, start, 'karamja_gate'); }
+    return Math.max(Math.abs(x - ruinsTile[0]), Math.abs(z - ruinsTile[1])) <= 4;
+   });
+   logPhase(spec, start, 'nature_ruins');
 
    const natureRow = MEMBERS_RC_ALTARS.nature;
    await enterAltarWithTalisman(
@@ -1362,15 +1295,7 @@ export async function runRunecraftNature(
     },
     deadline,
    );
-   const preJunk = spec.sdk.getInventory().slice(0, 4);
-   await Promise.all([
-    spec.direct({ type: 'walkTo', x: natureRow.crafter.x, z: natureRow.crafter.z, running: true, reason: 'SDK' }),
-    ...preJunk.map(i => spec.direct({ type: 'dropItem', slot: i.slot, reason: 'SDK' })),
-   ]);
-   if (!nearTile(spec, natureRow.crafter.x, natureRow.crafter.z, 0)) {
-    await runTo(spec, natureRow.crafter.x, natureRow.crafter.z, 0, 20);
-   }
-   await dropItemsFast(spec, new Set(), deadline);
+   await runPoints(spec, [[natureRow.crafter.x, natureRow.crafter.z]], deadline, ([x, z]) => x === natureRow.crafter.x && z === natureRow.crafter.z, () => true);
    logPhase(spec, start, 'nature_altar_arrive');
 
    const natureAltar = findLocBy(spec, l => l.id === natureRow.altarId) ?? { x: 2399, z: 4840, id: natureRow.altarId };

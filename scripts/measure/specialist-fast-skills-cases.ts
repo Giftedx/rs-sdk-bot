@@ -26,6 +26,7 @@ import {
  SOUL_RUNE_ID,
 } from '../runecraft-specialist';
 import { CASTER_INDEX, CASTER_RUNES, deliveryOf, helperTotals, parseSmithStock, relayTotals, SEERS_BANK_SPOT, SMITH_GIVERS, smithLoads } from '../../packages/workers/src/logistics/smithing-relay';
+import { AIR_KIT_STAND } from '../../packages/workers/src/runecraft/nature-start';
 import type { BenchCase } from './bench-case-types';
 
 const SUFFIXES = 'bcdefghijklmnopqrstuvwxyz0123456789';
@@ -172,7 +173,7 @@ export const SPECIALIST_FAST_SKILLS_CASES: readonly BenchCase[] = [
   output: /ticks=(\d+)/,
   timeoutMs: 600_000,
   companions: [
-   staticCompanion(0, { x: 3222, z: 3223, level: 0 }, [
+   staticCompanion(0, { x: AIR_KIT_STAND[0], z: AIR_KIT_STAND[1], level: 0 }, [
     { id: ITEM_IDS.amulet_of_glory_4, count: 1 },
     { id: ITEM_IDS.air_talisman, count: 1 },
     { id: NATURE_TALISMAN_ID, count: 1 },
@@ -246,7 +247,7 @@ export const SPECIALIST_FAST_SKILLS_CASES: readonly BenchCase[] = [
   output: /ticks=(\d+)/,
   timeoutMs: 600_000,
   companions: [
-   staticCompanion(0, { x: 3222, z: 3223, level: 0 }, [
+   staticCompanion(0, { x: AIR_KIT_STAND[0], z: AIR_KIT_STAND[1], level: 0 }, [
     { id: ITEM_IDS.amulet_of_glory_4, count: 1 },
     { id: ITEM_IDS.air_talisman, count: 1 },
     { id: NATURE_TALISMAN_ID, count: 1 },
