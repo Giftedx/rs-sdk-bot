@@ -104,9 +104,10 @@ export function assertCompatibleWorkers(
     standing: (row: any) => boolean = () => false,
     current: (row: any) => string = () => pin,
     skewMs = 0,
+    solo: (row: any) => boolean = () => false,
 ): void {
     const unfinished = openPeerRows(server, statuses, now, closed);
-    if (unfinished.some(s => unknownPeerRow(s, now, skewMs)))
+    if (unfinished.some(s => unknownPeerRow(s, now, skewMs) && !quietSoloRow(s, now, solo)))
         throw Error('no worker progress: release peer state unknown; verify offline before rollout');
     if (unfinished.some(s => !standing(s) && s.workRevision !== current(s)))
         throw Error('no worker progress: active legacy/different release; wait offline for coordinated rollout');
@@ -126,6 +127,10 @@ export const SILENT_SESSION_DROP_MS = 900_000;
 export const silentSessionRow = (row: any, now = Date.now()): boolean =>
     Number.isFinite(row?.at) && row.at > 0 && row.at <= now && now - row.at >= SILENT_SESSION_DROP_MS;
 const unknownPeerRow = (s: any, now: number, skewMs = 0) => !Number.isFinite(s.at) || s.at <= 0 || s.at > now + skewMs || now - s.at >= PEER_STALE_MS;
+// A silent Ironman run holds no login. Its release is no matter to the others while it beats (ironmanRunPeer), so its
+// silence hides nothing that the gate compares. A lost line of this PC silences all runs at once, and each of them stands
+// in the game until it logs in again. A row with no beat, or with one from the future, still refuses.
+const quietSoloRow = (s: any, now: number, solo: (row: any) => boolean) => Number.isFinite(s.at) && s.at > 0 && s.at <= now && solo(s);
 const openPeerRows = (server: string, statuses: readonly any[], now: number, closed: (row: any) => boolean) =>
     statuses.filter(s => s?.server === server && !s.result && !silentSessionRow(s, now) && !closed(s));
 // The live runner of an Ironman run (planner ironman-hiscores.ts RUNNER_SCRIPT). A regular expression, not a path
@@ -164,6 +169,7 @@ function peerOwners(base = root): PeerOwners {
 export function standingAccounts(base = root): Set<string> {
     return peerOwners(base).standing;
 }
+const soloPeer = (owners: PeerOwners) => (row: any) => ironmanRunPeer(row, owners.ironman);
 const exemptPeer = (owners: PeerOwners) => (row: any) => standingPeer(row, owners.standing) || ironmanRunPeer(row, owners.ironman);
 
 export function isWorkerReleaseHold(result: string): boolean {
@@ -185,14 +191,14 @@ export function assertLiveWorkerRelease(server: string, env: Record<string, stri
     if (env.STANDING === '1') return;
     if (existsSync(join(liveRoot(base), 'build-lock.json'))) throw Error('no worker progress: release build in progress; live starts paused');
     const memo: ReleaseMemo = new Map(), pin = assertWorkerRelease(env, base, memo), statuses = readPeerStatuses(base).map(s => s.row);
-    const exempt = exemptPeer(peerOwners(base));
+    const owners = peerOwners(base), exempt = exemptPeer(owners);
     // A peer whose entries are gone or do not resolve has no current release, so it counts as stale.
     const releases = new Map<string, string>(), current = (row: any) => {
         const key = typeof row?.workEntry === 'string' ? row.workEntry : '';
         if (!releases.has(key)) { let value = ''; try { value = cachedReleaseFor(releaseEntries(key), base); } catch { /* stale */ } releases.set(key, value); }
         return releases.get(key)!;
     };
-    assertCompatibleWorkers(pin, server, statuses, Date.now(), peerClosed(server, base), exempt, current);
+    assertCompatibleWorkers(pin, server, statuses, Date.now(), peerClosed(server, base), exempt, current, 0, soloPeer(owners));
 }
 
 async function peerOwnersAsync(base = root): Promise<PeerOwners> {
@@ -411,7 +417,7 @@ export async function assertLiveWorkerReleaseAsync(
         const key = typeof row?.workEntry === 'string' ? row.workEntry : '';
         return releases.get(key) ?? '';
     };
-    assertCompatibleWorkers(pin, server, statuses, finalNow, closed, exempt, current, skewMs);
+    assertCompatibleWorkers(pin, server, statuses, finalNow, closed, exempt, current, skewMs, soloPeer(owners));
 }
 // The status rows the release gate reads: the live directory first, then the legacy one; one row per account file.
 export function readPeerStatuses(base = root, opts: { ttlMs?: number; now?: number } = {}): { dir: string; row: any }[] {
@@ -445,8 +451,8 @@ export type LoginBlocker = { name: string; dir: string; ageMs: number | null; at
 // Read only: the rows that make assertLiveWorkerRelease refuse "peer state unknown" on `server` now, with the owner of
 // each row's own lifecycle attempt. tools/now.ts prints them.
 export function loginBlockers(server: string, base = root, now = Date.now(), alive: (pid: number) => boolean = pidAlive): LoginBlocker[] {
-    const rows = readPeerStatuses(base), closed = peerClosed(server, base);
-    const open = new Set(openPeerRows(server, rows.map(r => r.row), now, closed).filter(s => unknownPeerRow(s, now)));
+    const rows = readPeerStatuses(base), closed = peerClosed(server, base), solo = soloPeer(peerOwners(base));
+    const open = new Set(openPeerRows(server, rows.map(r => r.row), now, closed).filter(s => unknownPeerRow(s, now) && !quietSoloRow(s, now, solo)));
     return rows.filter(r => open.has(r.row)).map(({ dir, row }) => {
         const attemptId = typeof row.sessionAttemptId === 'string' && row.sessionAttemptId ? row.sessionAttemptId : null;
         let ownerPid: number | null = null;

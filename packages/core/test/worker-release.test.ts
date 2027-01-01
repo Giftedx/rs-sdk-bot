@@ -2,7 +2,7 @@ import {test,expect} from 'bun:test';
 import {mkdtempSync,mkdirSync,writeFileSync,rmSync,readFileSync,statSync,utimesSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
-import {linkParses,sourceScans,forgetSourceScans,workerSourceRoots,workerSourceRevision,runtimeTrees,releaseFiles,releaseEntries,workerEntries,capabilityRevision,launchRevision,cachedLaunchRevision,cachedReleaseFor,assertWorkerRelease,assertCompatibleWorkers,assertLiveWorkerRelease,assertLiveWorkerReleaseAsync,isWorkerReleaseHold,standingPeer,crashResidue,LOST_SESSION_DROP_MS,PEER_STALE_MS,forgetReleaseMemory} from '../src/worker-release';
+import {linkParses,sourceScans,forgetSourceScans,workerSourceRoots,workerSourceRevision,runtimeTrees,releaseFiles,releaseEntries,workerEntries,capabilityRevision,launchRevision,cachedLaunchRevision,cachedReleaseFor,assertWorkerRelease,assertCompatibleWorkers,assertLiveWorkerRelease,assertLiveWorkerReleaseAsync,loginBlockers,isWorkerReleaseHold,standingPeer,crashResidue,LOST_SESSION_DROP_MS,PEER_STALE_MS,forgetReleaseMemory} from '../src/worker-release';
 test('the actual runtime source tree keeps controller tooling outside its import boundary',()=>{
  expect(()=>workerSourceRevision(resolve(import.meta.dir,'../../..'))).not.toThrow();
 });
@@ -299,6 +299,33 @@ test('an Ironman run session on another release holds no live start; its partner
   // The partner account, a run with a run id, a peer with no revision and a non-Ironman job still hold.
   for(const [name,extra] of [['Mightyrod',{}],['IronKilt',{coordinatorRunId:'task-1'}],['IronKilt',{workRevision:undefined}],['Fisher',{}]] as const){
    peer(name,extra);expect(await holds()).toBe(true);
+  }
+ }finally{rmSync(root,{recursive:true,force:true});forgetReleaseMemory();}
+});
+
+test('a silent Ironman run holds no login of another run; each other silent or undated peer still does',async()=>{
+ const root=fixture(),server='rs-sdk-demo.fly.dev',runner='scripts/ironman-live-run/live-runner.ts',silent=()=>Date.now()-60_000;
+ try{
+  const env={WORKER_RELEASE:capabilityRevision(['scripts/worker.ts'],root),WORKER_ENTRY:'scripts/worker.ts'};
+  writeFileSync(join(root,'swarm.json'),JSON.stringify({jobs:[
+   {account:'HaggisLuck',script:runner,enabled:true,args:['--account','HaggisLuck','--alt','Mightyrod']},
+   {account:'Fish',script:'scripts/x.ts',standing:true},
+  ]}));forgetReleaseMemory();
+  const peer=(name:string,extra:object={})=>writeFileSync(join(root,'.practice/live/status/peer.json'),
+   JSON.stringify({name,server,at:silent(),result:'',workRevision:'b'.repeat(64),workEntry:null,coordinatorRunId:null,...extra}));
+  const held=async()=>{
+   let sync='',async_='';
+   try{assertLiveWorkerRelease(server,env,root);}catch(e){sync=String(e);}
+   try{await assertLiveWorkerReleaseAsync(server,env,root);}catch(e){async_=String(e);}
+   const unknown=/peer state unknown/.test(sync);
+   expect(/peer state unknown/.test(async_)).toBe(unknown);expect(loginBlockers(server,root).length>0).toBe(unknown);
+   return unknown;
+  };
+  // A lost line of this PC makes each run silent at once; they must not hold each other out of their fights.
+  peer('HaggisLuck');expect(await held()).toBe(false);
+  for(const [name,extra] of [['Mightyrod',{}],['Fish',{}],['HaggisLuck',{coordinatorRunId:'task-1'}],['HaggisLuck',{workRevision:undefined}],
+   ['HaggisLuck',{at:0}],['HaggisLuck',{at:undefined}],['HaggisLuck',{at:Date.now()+600_000}]] as const){
+   peer(name,extra);expect(await held()).toBe(true);
   }
  }finally{rmSync(root,{recursive:true,force:true});forgetReleaseMemory();}
 });
