@@ -6,7 +6,7 @@ import { COOKING_SPECIALIST_SUPPLIES } from '../cooking-specialist';
 import { buildFiremakingSupplierConfigs } from '../firemaking-specialist';
 import { buildJogreHelperSaves } from '../firemaking-jogre';
 import { FLETCHING_SPECIALIST_SUPPLIES } from '../fletching-specialist';
-import { tightSupplies } from './fletching-ticks';
+import { tightSupplies, TIGHT_KINDS } from './fletching-ticks';
 import { FISHING_SPECIALIST_SUPPLIES } from '../fishing-specialist';
 import { MINING_BEAT_SUPPLIES, MINING_SPECIALIST_SUPPLIES, MINING_SPECIALIST_LIVE_SUPPLIES } from '../mining-specialist';
 import { THIEVING_SPECIALIST_SUPPLIES, THIEVING_SPECIALIST_LIVE_SUPPLIES } from '../thieving-specialist';
@@ -150,14 +150,14 @@ export const IRON_FIRE_CASES: BenchCase[] = [
 ];
 
 export const SPECIALIST_GATHERING_CASES: BenchCase[] = [
-    ...([7, 4] as const).map((kind): BenchCase => ({
+    ...TIGHT_KINDS.map((kind): BenchCase => ({
         key: `extra:fletching-tight-${kind}`,
         script: 'scripts/measure/fletching-ticks.ts',
         preset: 'fresh_lumbridge',
         presetConfig: FRESH_TUTORIAL_START,
         scriptArgs: ['{bot:b}', String(kind)],
         companions: [{ suffix: 'b', preset: 'fresh_lumbridge', presetConfig: helperBesideLumbridge(tightSupplies(kind)) }],
-        pass: specialistPass,
+        pass: out => (String(kind) === 'probe' ? /^RESULT ok/m.test(out) : specialistPass(out)),
         timeoutMs: 600_000,
         output: /\bticks=(\d+)/,
     })),
