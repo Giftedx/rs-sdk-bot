@@ -10,7 +10,7 @@ import { finish, openBot, relogSession } from '../packages/core/src/bot';
 import type { Session } from '../packages/core/src/inprocess';
 import { attachOwnKillLootGuard } from '../packages/core/src/loot';
 import { offlineClock } from '../packages/core/src/wait-offline';
-import { accountServer, fetchIronmanStatus, ironmanStatusUrl } from '../packages/core/src/ironman-status';
+import { accountServer, fetchIronmanStatus, ironmanStatusUrl, ironmanVerdict } from '../packages/core/src/ironman-status';
 import { LIVE_TICK_MS } from '../packages/core/src/websocket-proxy';
 import { RETALIATE_OFF } from '../packages/core/src/retaliate';
 import { xpForLevel } from '../packages/core/src/xp-curve';
@@ -24,7 +24,7 @@ import {
     BRONZE_SWORD,
     buyShearsAndChisel,
     CHISEL,
-    climbLumbridgeSouthStairs,
+    climbSouthStairs,
     COINS,
     completeSheepShearer,
     crossAlKharidTollGate,
@@ -163,11 +163,11 @@ try {
         // 3. Spin all 20 wool on Lumbridge Castle L1 wheel (optimal hybrid oploc2/oplocu = 79 ticks).
         if (held(s, WOOL) > 0 && !isSheepComplete(s, 0)) {
             await walkWaypointsSafe(s, [[SOUTH_STAIRS_GROUND.x, SOUTH_STAIRS_GROUND.z, 2]], stop);
-            await climbLumbridgeSouthStairs(s, 1, stop);
+            await climbSouthStairs(s, 1, stop);
             mark('wheel-arrive');
             await spinWoolFast(s, stop, trace);
             mark('spin');
-            await climbLumbridgeSouthStairs(s, 0, stop);
+            await climbSouthStairs(s, 0, stop);
         }
 
         // 4. Return to Fred via the north pen stile, burst start + hand-in + completion.
@@ -215,8 +215,8 @@ try {
         reading = true;
         lastRead = s.tick();
         void fetchIronmanStatus(ironmanStatusUrl(server, account)).then(now => {
-            if (now && (!now.ironman || (now.shopAdvantageGp ?? 0) > SAVING_STOP_GP)) fault = `Iron Man status at risk: ${JSON.stringify(now)}`;
-            else console.log(`STATUS t=${loggedIn()} ${now ? `ironman=${now.ironman} shopSaving=${now.shopAdvantageGp ?? 0}` : 'unread'}`);
+            if (now && (ironmanVerdict(undefined, now) === 'lost' || now.shopAdvantageGp > SAVING_STOP_GP)) fault = `Iron Man status at risk: ${JSON.stringify(now)}`;
+            else console.log(`STATUS t=${loggedIn()} ${now ? `ironman=${now.ironman} shopSaving=${now.shopAdvantageGp}` : 'unread'}`);
         }).catch(() => undefined).finally(() => { reading = false; });
     });
     const res = await runGemBuyer(s, account, { stop: () => !!fault || stop(), trace }).finally(() => offStatus());

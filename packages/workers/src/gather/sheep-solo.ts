@@ -11,6 +11,7 @@
 // - fred_the_farmer.rs2 + quest_sheep.rs2: @fred_start = 9 packets (2t) + opnpc1 pack, @fred_progressed = 3 packets (1t),
 //   19x p_delay(1) = 38t, @fred_end_giving_wool = 2 packets (1t) -> queue(sheep_complete, 0, 0) (+1 QP, 60 gp, 3,750 XP).
 // - border_gate.rs2:26-80: oploc1 on gate (2882/2883) from (3267,3227) + 4-packet dialogue burst (1t) + p_delay(1) + p_delay(0) = 5t.
+import { climbLumbridgeSouthStairs } from '../bank-artisan/amulet-trip';
 import { sendTalkPlan } from '../../../core/src/boat';
 import { SHORN_SHEEP, WOOLLY_SHEEP } from '../../../core/src/gather';
 import type { Session } from '../../../core/src/inprocess';
@@ -413,29 +414,14 @@ export async function shearSheepSolo(
     return { session: s, wool: woolHeld(), relogs, shearedCount };
 }
 
-/** Climb Lumbridge Castle South staircase between level 0 and level 1 (stairs.rs2:267, instant p_telejump). */
-export async function climbLumbridgeSouthStairs(s: Session, targetLevel: 0 | 1, stop: Stop): Promise<void> {
-    const fromLevel = targetLevel === 1 ? 0 : 1;
-    if (s.sdk.getState()?.player?.level === targetLevel) return;
-    const optionRe = targetLevel === 1 ? /^climb-up$/i : /^climb-down$/i;
-    const findStairs = (maxDist: number, requireReachable: boolean) => (s.sdk.getState()?.nearbyLocs ?? [])
-        .filter(l => /staircase/i.test(l.name) && l.distance <= maxDist && (!requireReachable || l.reachable === true))
-        .sort((a, b) => a.distance - b.distance)[0];
-    const climb = async (stairs: NonNullable<ReturnType<typeof findStairs>>) => {
-        const op = stairs.optionsWithIndex?.find(o => optionRe.test(o.text))?.opIndex;
-        if (op === undefined) return false;
-        const sent = await s.sdk.sendInteractLoc(stairs.x, stairs.z, stairs.id, op);
-        return sent.success && await waitUntil(s, () => stop() || s.sdk.getState()?.player?.level === targetLevel, { timeoutTicks: Math.max(10, stairs.distance + 4) });
-    };
-
-    const direct = findStairs(8, true);
-    if (direct && await climb(direct)) return;
-    const goal = targetLevel === 1 ? SOUTH_STAIRS_GROUND : SOUTH_STAIRS_L1;
-    await walkPath(await sessionWalker(s), [{ x: goal.x, z: goal.z, tol: 1 }], { stop });
-    const stairs = findStairs(6, false);
-    if (!stairs || !(await climb(stairs))) {
-        throw Error(`failed climbing Lumbridge South stairs from level ${fromLevel} to ${targetLevel}`);
-    }
+/** The south staircase of Lumbridge Castle between level 0 and level 1, or an error when the climb fails. */
+export async function climbSouthStairs(s: Session, targetLevel: 0 | 1, stop: Stop): Promise<void> {
+    const level = () => s.sdk.getState()?.player?.level;
+    if (level() === targetLevel) return;
+    await climbLumbridgeSouthStairs(s, async goal => {
+        if (level() !== targetLevel) await walkPath(await sessionWalker(s), [{ x: goal.x, z: goal.z, tol: 1 }], { stop });
+    }, targetLevel);
+    if (level() !== targetLevel) throw Error(`failed to climb the Lumbridge south stairs to level ${targetLevel}`);
 }
 
 /**
@@ -448,7 +434,7 @@ export async function spinWoolFast(s: Session, stop: Stop, trace?: TraceFn): Pro
     const startBalls = held(s, BALL_OF_WOOL);
     if (held(s, WOOL) === 0) return 0;
 
-    if (s.sdk.getState()?.player?.level === 0) await climbLumbridgeSouthStairs(s, 1, stop);
+    if (s.sdk.getState()?.player?.level === 0) await climbSouthStairs(s, 1, stop);
     await openDoorAt(s, SPIN_DOOR.x, SPIN_DOOR.z, stop, 10);
 
     const findWheel = () => s.sdk.findNearbyLoc(/^spinning wheel$/i);
@@ -559,7 +545,7 @@ export async function spinWoolFast(s: Session, stop: Stop, trace?: TraceFn): Pro
 
 /** Walk from Lumbridge Castle L0 to Fred's farmhouse via the SE pen gate and north pen stile (saves 16 run tiles vs road). */
 export async function walkToFredViaStile(s: Session, stop: Stop): Promise<void> {
-    if (s.sdk.getState()?.player?.level === 1) await climbLumbridgeSouthStairs(s, 0, stop);
+    if (s.sdk.getState()?.player?.level === 1) await climbSouthStairs(s, 0, stop);
     await walkPath(await sessionWalker(s), [
         { x: SHEEP_PEN_GATE_ENTRY.x, z: SHEEP_PEN_GATE_ENTRY.z, tol: 1 },
         { x: PEN_STILE_SOUTH.x, z: PEN_STILE_SOUTH.z, tol: 1 },
