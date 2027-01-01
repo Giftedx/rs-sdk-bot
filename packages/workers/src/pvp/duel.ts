@@ -16,6 +16,7 @@ import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { transportParts, type Session } from '../../../core/src/inprocess';
 import { depositAllFast, withdrawManyFast, type BankFastSession } from '../../../core/src/bank-fast';
+import { PRAYER_ALTARS, rechargePrayerNearest } from '../../../core/src/altar';
 import { leaveBank, openBankOrChest, type ChestBankSession } from '../../../core/src/bank-trip';
 import { isGameText } from '../../../core/src/game-messages';
 import { hpFloorOf } from '../../../core/src/hp-floor';
@@ -375,6 +376,19 @@ async function fightDuel(s: Session, cfg: DuelConfig, build: DuelBuild, profile:
     return { at: new Date().toISOString(), account: s.name, rival: cfg.rival, build: build.name, kit: build.kit, rivalArmour: armourOf(theirs), rivalWorn: theirs.map(id => objPack().get(id) ?? String(id)), profile: profile.label, verdict, score: duelScore(verdict, sum.dealt, taken), ticks: to - from, taken, rolls, foodLeft, ...sum, from, to };
 }
 
+/**
+ * Fills Prayer at the altar beside the arena, so that each dose is left for the fight. The server fills every skill after a
+ * duel (duel_arena_finish.rs2 duel_reset_all), so only a start with points missing makes the walk. A failed walk does not end the duels.
+ */
+export async function fullPrayer(s: Session, log: (line: string) => void, recharge: typeof rechargePrayerNearest = rechargePrayerNearest): Promise<void> {
+    const st = s.sdk.getState(), base = st?.skills.find(k => k.name === 'Prayer')?.baseLevel ?? 1, points = st?.prayers.prayerPoints ?? base;
+    if (points >= base) return;
+    const { getWorld } = await import('../../../core/src/bot');
+    const altars = PRAYER_ALTARS.filter(a => a.name === 'Duel Arena Altar');
+    const r = await recharge(s, await getWorld(), { altars });
+    log(`DUEL prayer ${r.before} to ${r.after} of ${r.base} in ${r.ticks} ticks${r.ok ? '' : ` (${r.detail ?? 'not full'})`}`);
+}
+
 /** Fights up to `cfg.duels` duels. The reason for an early end is in `stop`. */
 export async function runDuels(s: Session, cfg: DuelConfig): Promise<DuelRun> {
     const records: DuelRecord[] = [], file = join(cfg.dir, `${s.name.toLowerCase()}.json`);
@@ -396,6 +410,7 @@ export async function runDuels(s: Session, cfg: DuelConfig): Promise<DuelRun> {
         if (read.error) cfg.log(`DUEL profile ${file} not used (${read.error}): the last good one stays`);
         profile = read.profile;
         const st = s.sdk.getState()!, had = new Set([...st.inventory, ...st.equipment].map(i => i.id));
+        await fullPrayer(s, cfg.log);
         const refused = await agree(s, cfg);
         if (refused) return done(refused);
         const fought = await fightDuel(s, cfg, build, profile, records.length + 1);
