@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { clickTile, followStep, leadStep, stepMap, stepsFrom, type CanStep } from './npc-lead';
-import { deputy, BANDIT_DEN, inDen, innerWant, MENAPHITE_DEN, openWhenFree, SLEEP_TICKS, planPocket, PlayerOrder, shutOut, Sleepers, southBandit, southEnd, southStep, townBase } from './thieving-knockout-lib';
+import { curtainWant, deputy, BANDIT_DEN, inDen, innerWant, MENAPHITE_DEN, openWhenFree, SLEEP_TICKS, planPocket, PlayerOrder, shutOut, Sleepers, southBandit, southEnd, southStep, townBase } from './thieving-knockout-lib';
 import { knockoutHelperSaves } from './measure/specialist-gathering-cases';
 import { KNOCKOUT_THIEF_KIT, parseKnockoutArgs } from './thieving-knockout-specialist';
 import { nextStop, stepsTo, type Stop } from './thieving-market-lib';
@@ -108,6 +108,16 @@ test('The inner curtain opens for the thug of the house who is caught in it, and
     expect(innerWant(false, false, true)).toBeUndefined();
     expect(innerWant(false, false, false)).toBe('shut');
     expect(innerWant(true, false, false)).toBeUndefined();
+});
+
+test('The curtain shuts behind a thug who came in by himself while the leader was on his way out', () => {
+    const calm = { guest: false, evict: false, evicting: false, inside: false, fetching: false };
+    expect(curtainWant(calm)).toBe('shut');
+    expect(curtainWant({ ...calm, fetching: true })).toBe('open');
+    expect(curtainWant({ ...calm, fetching: true, inside: true })).toBe('shut');
+    expect(curtainWant({ ...calm, inside: true, guest: true })).toBe('open');
+    expect(curtainWant({ ...calm, inside: true, evict: true })).toBe('shut');
+    expect(curtainWant({ ...calm, inside: true, evict: true, evicting: true })).toBe('open');
 });
 
 test('The curtain waits for a thief in the street, and not for one in the back room', () => {

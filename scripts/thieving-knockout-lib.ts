@@ -374,6 +374,13 @@ export function deputy(i: number, count: number, absent: ReadonlySet<number>): n
 }
 
 /**
+ * What to do with the curtain. With the thug of the house `inside` it stays shut, also when the leader was on his way out for another one: an open curtain shows
+ * each blow to the thugs of the street.
+ */
+export const curtainWant = (o: { guest: boolean; evict: boolean; evicting: boolean; inside: boolean; fetching: boolean }): 'open' | 'shut' =>
+    o.guest || (o.evict ? o.evicting : !o.inside && o.fetching) ? 'open' : 'shut';
+
+/**
  * What to do with the inner curtain. It hangs shut, and nobody moves it while a thug stands in it. But it can go shut in the tick in which the thug
  * of the house steps into it. Then no helper reaches him before the curtain opens by itself, up to 200 ticks later, so it has to open again at once.
  */
@@ -633,7 +640,7 @@ export class KnockoutCrew {
             if (i === porter) this.direct(t, a, b, seen, inside, tileOf);
             if (i === porter) {
                 if (!isShut()) this.shutAt = undefined; else this.shutAt ??= t;
-                const want = this.wanted(a, b, inside);
+                const want = this.wanted(a, inside);
                 if (inDen(den, me()) && pull(den.curtain, want)) return;
                 // It would open by itself in the tick of a blow. So he opens and shuts it before that, in two ticks without a blow.
                 if (den.reopens && want === 'shut' && this.shutAt !== undefined && t - this.shutAt >= CURTAIN_TICKS - 40) {
@@ -687,8 +694,9 @@ export class KnockoutCrew {
                 if (this.evicting) walk(npcTile(n).x === den.curtain.x || !inDen(den, npcTile(n)) ? den.away : den.approach[1]!);
                 return;
             }
-            if (this.evict === undefined) {
-                if (i === this.worker(0) && !inside(a)) { fetch(); return; }
+            if (this.evict === undefined && i === this.worker(0)) {
+                if (!inside(a)) { fetch(); return; }
+                this.leaving = false;
             }
             // He has to lie where nobody in the street sees him: his leader takes him back there.
             if (i === this.worker(0) && inside(a) && !inside(b) && inDen(den, me())) {
@@ -780,11 +788,8 @@ export class KnockoutCrew {
         }
     }
 
-    private wanted(a: number | undefined, b: number | undefined, inside: (x: number | undefined) => boolean): 'open' | 'shut' {
-        if (this.guest || this.outsiders.size) return 'open';
-        if (this.evict !== undefined) return this.evicting ? 'open' : 'shut';
-        if (!inside(a)) return this.leading || this.leaving ? 'open' : 'shut';
-        return !inside(b) && this.leaving ? 'open' : 'shut';
+    private wanted(a: number | undefined, inside: (x: number | undefined) => boolean): 'open' | 'shut' {
+        return curtainWant({ guest: this.guest || this.outsiders.size > 0, evict: this.evict !== undefined, evicting: this.evicting, inside: inside(a), fetching: this.leading || this.leaving });
     }
 }
 
