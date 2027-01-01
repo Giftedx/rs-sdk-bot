@@ -12,13 +12,13 @@ export const AIR_RUN: readonly Tile[] = [[2983, 3377], [2998, 3362], [3006, 3348
 export const AIR_KIT_STAND: Tile = [2986, 3294];
 export const AIR_RUINS_TILE: Tile = [2985, 3294];
 /**
- * The path from the glory landing on Karamja to the Nature ruins: 321 tiles, through the members gate. The shortest path
+ * The path from the glory landing on Karamja to the Nature ruins: 325 tiles, through the members gate. The shortest path
  * has 311 tiles, but it crosses the tiles of four level 44 jungle spiders, and a fresh account has 10 Hitpoints.
  * The points lie close together beside the spiders, because the client picks its own path between two points.
  */
 export const NATURE_RUN: readonly Tile[] = [
     [2902, 3172], [2886, 3168], [2870, 3174], [2855, 3183], [2839, 3194], [2823, 3186], [2807, 3183], [2791, 3179], [2776, 3174], [2765, 3166],
-    [2765, 3150], [2779, 3134], [2779, 3130], [2779, 3126], [2782, 3122], [2783, 3118], [2784, 3114], [2788, 3110], [2789, 3106], [2789, 3102],
+    [2765, 3150], [2779, 3134], [2782, 3130], [2784, 3126], [2785, 3122], [2786, 3118], [2786, 3114], [2787, 3110], [2787, 3106], [2788, 3102],
     [2790, 3098], [2793, 3097], [2797, 3095], [2799, 3091], [2800, 3087], [2803, 3083], [2811, 3077], [2825, 3064], [2838, 3051], [2852, 3035],
     [2866, 3021], [2867, 3020],
 ];
