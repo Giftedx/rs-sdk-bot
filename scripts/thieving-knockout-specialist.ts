@@ -12,7 +12,7 @@ import {
     closeWithin, dropTutorialJunk, finish, logoutSession, OBJ_COINS, OBJ_DUELING_8, OBJ_SHARK, openBot, receiveTradeFast, RING_OF_DUELING_IDS,
     rubTeleport, settle, skipTutorialFast, startHelperTradeArm, waitTicks,
 } from './gathering-specialist-lib';
-import { BANDIT_DEN, KnockoutCrew, leadBanditSouth, MENAPHITE_DEN, passCurtain, pickSleepers } from './thieving-knockout-lib';
+import { BANDIT_DEN, KnockoutCrew, leadBanditSouth, MENAPHITE_DEN, openWhenFree, passCurtain, pickSleepers } from './thieving-knockout-lib';
 import { completeTotem } from './generated/quest-totem';
 import { openQuest } from './generated/quest-lib';
 import { warmQuestWalks } from './quest-warm';
@@ -54,10 +54,11 @@ if (import.meta.main) {
     const { account, supplier: supplierName, guards, crew: crewNames, cap, fromQuest, until } = parseKnockoutArgs(process.argv.slice(2), process.env);
     // A helper who waits or keeps a door gets no experience and no items. The cap of this script ends the run instead.
     process.env.STALL_TICKS ??= String(cap);
-    let stopFlag = false, over = false, relogging = false, token = 0, relogs = 0, past = 0, sessStart = 0;
+    let opened = false, stopFlag = false, over = false, relogging = false, token = 0, relogs = 0, past = 0, sessStart = 0;
+    /** Without a value until the thief is logged in. The login of a helper or of the thief itself can fail before that. */
     let main!: Session;
     const helpers: Session[] = [];
-    const elapsed = () => past + Math.max(0, main.tick() - sessStart);
+    const elapsed = () => past + (opened ? Math.max(0, main.tick() - sessStart) : 0);
     const stopped = () => stopFlag || existsSync(`.practice/stop-${account}`) || existsSync('.practice/stop-all') || elapsed() >= cap;
     const check = () => { if (stopped()) throw Error('stopped'); };
     const level = () => main.sdk.getSkill('Thieving')?.baseLevel ?? 1;
@@ -94,7 +95,8 @@ if (import.meta.main) {
     };
     /** `inStep`: the session waits for ticks from its first one until this is true. */
     const openHelper = async (name: string, inStep: () => boolean = () => false): Promise<Session> => {
-        const s = await openBot(name, { onSessionEnd: async (ended, detail) => { left(ended); if (!over) console.log(`HELPER_END ${detail}`); } });
+        const s = await openWhenFree(() => openBot(name, { onSessionEnd: async (ended, detail) => { left(ended); if (!over) console.log(`HELPER_END ${detail}`); } }),
+            { stopped: () => over || stopped(), log: line => console.log(line) });
         peak = Math.max(peak, ++online);
         void keepInStep(s, inStep);
         return s;
@@ -112,6 +114,7 @@ if (import.meta.main) {
             banditsIn = (async () => {
                 const sessions: Session[] = [];
                 for (const name of crewNames) {
+                    if (over) throw Error('the run is over');
                     const h = await openHelper(name);
                     sessions.push(h); helpers.push(h);
                 }
@@ -169,11 +172,12 @@ if (import.meta.main) {
     };
 
     await warmQuestWalks({ x: 2918, z: 3176 }, { x: 2791, z: 3182 });
-    let ok = false, opened = false, detail = '', marketDone = () => {}, stopRunning = () => {}, closeThugs = async () => {};
-    const inProcess = fromQuest ? undefined : await openHelper(supplierName, () => opened);
+    let ok = false, detail = '', marketDone = () => {}, stopRunning = () => {}, closeThugs = async () => {};
+    let inProcess: Session | undefined;
     let supplierDone: Promise<void> | undefined;
     const settleSupplier = () => supplierDone ??= inProcess ? sendHome(inProcess) : Promise.resolve();
     try {
+        if (!fromQuest) inProcess = await openHelper(supplierName, () => opened);
         const fighters: Session[] = [];
         if (!fromQuest) for (const name of guards) fighters.push(await openHelper(name));
         helpers.push(...fighters);
@@ -184,8 +188,8 @@ if (import.meta.main) {
             void Promise.all([settleSupplier(), ...fighters.map(sendHome)]).then(() => { if (until !== 'totem') void openBandits(); });
         };
         main = await openMain();
-        opened = true;
         sessStart = main.tick();
+        opened = true;
         if (fromQuest) stopRunning = keepRunning(main);
         else {
             let ready = false;
@@ -262,6 +266,13 @@ if (import.meta.main) {
         detail = `${String((error as Error)?.stack ?? error).slice(0, 600)} `;
     }
     over = true;
+    if (!opened) {
+        // The clock of the thief did not start here, so the error is all that this run has to tell.
+        console.log(`WARN the thief did not log in: ${detail}`);
+        if (inProcess) await settleSupplier();
+        await Promise.all(helpers.map(sendHome));
+        await finish([], false, detail);
+    }
     const totalTicks = elapsed();
     detail += `level=${level()} xp=${main.sdk.getSkillXp('Thieving') ?? 0} totalTicks=${totalTicks} relogs=${relogs} scored=${totalTicks + RELOG_TICKS * relogs} food=${main.sdk.getInventory().filter(i => i.id === OBJ_SHARK).length}`;
     const out = await logoutSession(main).catch(String);
@@ -269,6 +280,8 @@ if (import.meta.main) {
     if (!fromQuest) await settleSupplier();
     await closeThugs().catch(err => { console.log(`WARN thug crew: ${String(err)}`); });
     console.log(`HELPERS_ONLINE peak=${peak}`);
+    // A login of the crew that still goes on ends first, so that no helper stays online.
+    await banditsIn?.catch(() => {});
     await Promise.all(helpers.map(sendHome));
     await finish([main], ok, detail);
 }

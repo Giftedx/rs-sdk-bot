@@ -22,6 +22,25 @@ const CURTAIN_SHUT = 1528, CURTAIN_OPEN = 1529;
 export const SHARK = 385, EAT_UNDER = 60;
 export const BLACKJACK_OAK = 4599, BLACKJACK_WILLOW = 4600;
 
+/** So long a helper login waits for an account that another fleet process still claims. */
+export const CLAIM_WAIT_MS = 90_000;
+/**
+ * Opens a helper, and tries again while the fleet claim of the account is held. A claim refusal comes before the login, so a new try
+ * sends nothing to the server. Each other error, the end of the wait and `stopped` give the error of the last try.
+ */
+export async function openWhenFree<T>(open: () => Promise<T>, o: {
+    stopped: () => boolean; log?: (line: string) => void; waitMs?: number; now?: () => number; sleep?: (ms: number) => Promise<unknown>;
+}): Promise<T> {
+    const now = o.now ?? Date.now, sleep = o.sleep ?? Bun.sleep, end = now() + (o.waitMs ?? CLAIM_WAIT_MS);
+    for (let tries = 1; ; tries++) {
+        try { return await open(); } catch (error) {
+            if (!/fleet account claim held by swarm/i.test(String(error)) || o.stopped() || now() >= end) throw error;
+            if (tries === 1) o.log?.(`WARN helper login waits for a claim: ${String(error).slice(0, 200)}`);
+            await sleep(1000);
+        }
+    }
+}
+
 export type Tile = { x: number; z: number };
 export interface Den {
     npc: RegExp;
