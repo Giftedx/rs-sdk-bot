@@ -84,6 +84,32 @@ export function kiteShotSafe(o: { me: KiteTile; foe: KiteTile; size: number; can
     return !kiteTouches(o.me, kiteFoeStep(o.me, o.foe, o.size, o.canStep), o.size);
 }
 
+/**
+ * Where to stand after this tick, `ready` ticks before the next swing, for a monster that must not stand beside the player between
+ * two swings. The swing tick moves up to two tiles and strikes in the same tick (Player.ts processInteraction). Undefined: strike now.
+ */
+export function kiteStrike(o: { me: KiteTile; foe: KiteTile; size: number; ready: number; canStep: CanStep }): KiteTile | undefined {
+    if (o.ready <= 1) return undefined;
+    type Way = { first: KiteTile; me: KiteTile; foe: KiteTile; cost: number };
+    let ways: Way[] = [{ first: o.me, me: o.me, foe: o.foe, cost: 0 }];
+    for (let t = 1; t <= o.ready; t++) {
+        const next = new Map<string, Way>();
+        for (const w of ways) {
+            const foe = kiteFoeStep(w.me, w.foe, o.size, o.canStep), cost = w.cost + (kiteTouches(w.me, foe, o.size) ? 10 : 0), reach = kiteReach(w.me, o.canStep);
+            if (t === o.ready) {
+                next.set(`${next.size}`, { ...w, foe, cost: cost + (reach.some(me => kiteGap(me, foe, o.size) === 1 && kiteTouches(me, foe, o.size)) ? 0 : 25) });
+                continue;
+            }
+            for (const me of reach) {
+                const far = cost + (me.x === w.me.x && me.z === w.me.z ? 0 : 0.1), key = `${me.x},${me.z},${foe.x},${foe.z}`, old = next.get(key);
+                if (!old || far < old.cost) next.set(key, { first: t === 1 ? me : w.first, me, foe, cost: far });
+            }
+        }
+        ways = [...next.values()].sort((a, b) => a.cost - b.cost).slice(0, KITE_WIDTH * 8);
+    }
+    return ways[0]!.first;
+}
+
 /** Ticks with no shot after which the other of two attackers is the target. */
 const STALL_TICKS = 6;
 

@@ -54,7 +54,7 @@ import { slayerBones } from './slayer-bones';
 import { crowdLeaves, isCrowdStall, meanOthers, pickSlayerSite, slayerKillTicks, waitCrowdGone, type CrowdWait } from './slayer-crowd';
 import { watchFightTicks } from './swing-gaps';
 import { killWalk, watchNpcRespawns } from './npc-spot';
-import { ATOLL_GUARD_CAMP, ATOLL_STATUE_POINTS, atollGuardsPay, GREEGREE, inAtollVillage, leaveAtoll, MSPEAK_AMULET, prayAtAtollStatue, type AtollTrip } from './atoll-guards';
+import { ATOLL_GUARD_CAMP, ATOLL_STATUE_POINTS, atollGuardsPay, GREEGREE, GUARD_HEAL_HP, guardDodge, inAtollVillage, leaveAtoll, MSPEAK_AMULET, prayAtAtollStatue, type AtollTrip } from './atoll-guards';
 import { attackNpcNonBlocking, equipBatchFastOrBot, findAttackOp, isNpcTargetingMe, isNpcTargetingOtherPlayer, noTargetReason, rechargeCombatAltarIfLow, resolveSelfSlot, withdrawFastOrBot, type NoTargetReason } from './tick-combat';
 
 type Point = { x: number; z: number; level: number };
@@ -3096,6 +3096,8 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
     // The pulse holds the guard: each trip and walk releases it first.
     let pulse: ReturnType<typeof createProtectPulse> | undefined, maxHit = 0, potionDoses = 0;
     const endPulse = () => pulse?.release(prayer !== null);
+    const dodge = guards ? guardDodge(s) : undefined;
+    let dodging = false;
     const noTarget: Partial<Record<NoTargetReason, number>> = {};
     let others: number | undefined;
     const exit = task.name === 'dagannoth' ? dagannothExitWatch() : undefined;
@@ -3138,7 +3140,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                     maxHit = Math.max(maxHit, ...own.map(e => e.damage));
                     swingSeen = Math.max(swingSeen, ...(st?.combatEvents ?? []).map(e => e.tick));
                     return { on: !!st?.prayers?.activePrayers?.[ULTIMATE_STRENGTH], swung,
-                        engaged: fight?.targetType === 'npc' && !!st?.nearbyNpcs.some(n => n.index === fight.targetIndex && n.hp !== 0 && n.distance <= 2) };
+                        engaged: dodging || fight?.targetType === 'npc' && !!st?.nearbyNpcs.some(n => n.index === fight.targetIndex && n.hp !== 0 && n.distance <= 2) };
                 },
             },
         });
@@ -3404,7 +3406,15 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                     active = undefined;
                 }
             }
+            dodging = !!dodge && !!active && victimHit && (active.hp ?? 99) <= GUARD_HEAL_HP && !state.dialog?.isOpen;
             const toggled = pulse.tick();
+            if (dodging) {
+                victimLastProgress = now;
+                dodge!.tick(active!, findAttackOp(active!) ?? 2, inferWeaponSpeedTicks(weaponNow()?.id, weaponNow()?.name),
+                    Math.max(-1, ...(state.combatEvents ?? []).filter(e => e.type === 'damage_dealt' && e.sourceType === 'player' && e.targetIndex === victim).map(e => e.tick)));
+                await waitTicks(s, 1);
+                continue;
+            }
             const noFight = victim === undefined && !state.nearbyNpcs.some(n => site.ids.includes(n.id) && n.hp !== 0);
             if (await bones.take(noFight)) continue;
             if (bones.bury(noFight)) {
@@ -3528,6 +3538,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
         endPulse();
         prayer?.release();
         if (pulse) console.log('SLAYER_PROTECT ' + JSON.stringify({ task: task.name, pulsed, ...pulse.stats(), maxHit, potionDoses }));
+        if (dodge) console.log('ATOLL_DODGE ' + JSON.stringify(dodge.stats()));
         if (bones.buried()) console.log('SLAYER_BONES ' + JSON.stringify({ buried: bones.buried(), prayer: s.sdk.getSkill('Prayer')?.experience }));
         respawns?.dispose();
         if (fightTicks) {

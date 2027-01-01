@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { kiteFoeStep, kiteGap, kiteMove, kiteShotSafe, kiteTouches, type CanStep, kiteTarget } from '../src/quest/kite';
+import { kiteFoeStep, kiteGap, kiteMove, kiteReach, kiteShotSafe, kiteStrike, kiteTouches, type CanStep, kiteTarget } from '../src/quest/kite';
 
 const open: CanStep = () => true;
 
@@ -31,6 +31,19 @@ test('in the open the player shoots every three or five ticks, and the monster n
         expect(touched).toBe(0);
         expect(shots).toBeGreaterThanOrEqual(Math.floor(120 / speed) - 4);
     }
+});
+
+test('between two swings the monster stands beside the player for one tick of four', () => {
+    let me = { x: 10, z: 10 }, foe = { x: 11, z: 10 }, touched = 0;
+    for (let swing = 0; swing < 10; swing++) for (let ready = 4; ready >= 1; ready--) {
+        const to = kiteStrike({ me, foe, size: 2, ready, canStep: open });
+        foe = kiteFoeStep(me, foe, 2, open);
+        if (kiteTouches(me, foe, 2)) touched++;
+        const strike = kiteReach(me, open).find(t => kiteGap(t, foe, 2) === 1 && kiteTouches(t, foe, 2));
+        if (ready === 1) { expect(to).toBeUndefined(); expect(strike).toBeDefined(); }
+        me = to ?? strike!;
+    }
+    expect(touched).toBe(10);
 });
 
 test('beside the monster with a shot ready the player steps away first', () => {

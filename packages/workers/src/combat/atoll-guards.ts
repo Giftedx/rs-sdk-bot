@@ -6,7 +6,10 @@
 import { componentId } from '../../../core/src/logout';
 import { countById } from '../../../core/src/inventory-count';
 import type { Session } from '../../../core/src/inprocess';
+import { canStepLocal } from '../../../core/src/reach';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
+import type { NearbyNpc } from '../../../../vendor/rs-sdk/sdk/types';
+import { kiteStrike, kiteTouches, type CanStep } from '../quest/kite';
 
 export const GREEGREE = 4031, MSPEAK_AMULET = 4021;
 /** Nine guards that walk about (m43_43.jm2), and three at the trapdoor that come back after 25 ticks. */
@@ -58,4 +61,39 @@ export async function leaveAtoll(s: Session, stop: () => boolean): Promise<void>
     }
     if (!stop() && inside()) throw Error('no teleport off Ape Atoll: ' + countById(s.sdk.getInventory(), 563) + ' laws');
     await waitTicks(s, 1);
+}
+
+/** quest_mm aa_monkey_guard.rs2: at 30 Hitpoints or less a guard heals 24 with a chance of 1 in 12 on each tick beside its target. */
+export const GUARD_HEAL_HP = 30;
+const SCENE = 104;
+
+/** The last Hitpoints of a guard: a step away between two swings leaves it one tick of four to heal. `swing` names the last own splat. */
+export function guardDodge(s: Session) {
+    const canStep: CanStep = (x, z, dx, dz) => {
+        const c = s.client as any, map = c?.collision?.[c.minusedlevel ?? 0];
+        const flags = (lx: number, lz: number): number | null => lx >= 0 && lz >= 0 && lx < SCENE && lz < SCENE ? map?.flags?.[lx * SCENE + lz] ?? null : null;
+        return canStepLocal(flags, x - c.mapBuildBaseX, z - c.mapBuildBaseZ, dx, dz);
+    };
+    let swungAt = -Infinity, asked = -1, guessed = -1;
+    const stats = { ticks: 0, beside: 0, strikes: 0 };
+    return {
+        stats: () => stats,
+        tick(foe: NearbyNpc, op: number, speed: number, splatAt: number): void {
+            const now = s.tick(), p = s.sdk.getState()?.player;
+            if (!p) return;
+            const me = { x: p.worldX, z: p.worldZ }, size = foe.size ?? 2, at = { x: foe.tileX ?? foe.x, z: foe.tileZ ?? foe.z };
+            const beside = kiteTouches(me, at, size);
+            stats.ticks++;
+            if (beside) stats.beside++;
+            // The splat comes one tick after its swing. The swing that was asked for counts at once, until its splat fails to come.
+            if (splatAt - 1 > swungAt) swungAt = splatAt - 1;
+            if (asked === now - 1 && beside) { swungAt = guessed = now; stats.strikes++; }
+            else if (guessed === now - 1 && splatAt < now) swungAt = -Infinity;
+            const to = kiteStrike({ me, foe: at, size, ready: Math.max(1, swungAt + speed - now), canStep });
+            if (!to) {
+                asked = now;
+                void s.direct?.({ type: 'interactNpc', npcIndex: foe.index, optionIndex: op, reason: 'SDK' });
+            } else if (to.x !== me.x || to.z !== me.z) void s.direct?.({ type: 'walkTo', x: to.x, z: to.z, running: true, reason: 'SDK' });
+        },
+    };
 }
