@@ -108,7 +108,7 @@ try {
         void s.direct({ type: 'clickComponent', componentId: RETALIATE_OFF, reason: 'SDK' }).catch(() => undefined);
 
         // 1. Run to Lumbridge General Store while dropping heavy starter junk (weight < 1 kg, 25 free slots).
-        if (!isSheepComplete(s, 0) && (!held(s, SHEARS) || !held(s, CHISEL))) {
+        if (!isSheepComplete(s, 0) && (!held(s, CHISEL) || (!held(s, SHEARS) && held(s, WOOL) + held(s, BALL_OF_WOOL) < QUEST_WOOL))) {
             const stopDrop = startStarterDropper(s);
             try {
                 await walkWaypointsSafe(s, [[LUMBRIDGE_STORE.x, LUMBRIDGE_STORE.z, 2]], stop);

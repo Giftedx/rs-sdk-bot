@@ -266,6 +266,14 @@ export async function openDoorAt(s: Session, x: number, z: number, stop: Stop, t
     return await waitUntil(s, () => stop() || !findClosed(), { timeoutTicks });
 }
 
+/** The shut door next to `at`, for a target that no route reaches: Fred walks into the side room of his house, and its door (3188,3272) can be
+ *  shut. Undefined when no shut door stands within 3 tiles. */
+export function shutDoorBy<L extends { x: number; z: number; name?: string; optionsWithIndex?: readonly { text: string }[] }>(locs: readonly L[], at: { x: number; z: number }): L | undefined {
+    const far = (l: L) => cheb(l.x, l.z, at.x, at.z);
+    return locs.filter(l => /door/i.test(l.name ?? '') && far(l) <= 3 && l.optionsWithIndex?.some(o => /^open$/i.test(o.text)))
+        .sort((a, b) => far(a) - far(b))[0];
+}
+
 export interface ShearResult {
     session: Session;
     wool: number;
@@ -604,6 +612,8 @@ export async function completeSheepShearer(s: Session, stop: Stop, trace?: Trace
     const talkFred = async (): Promise<boolean> => {
         const fred = findFred();
         if (!fred) return false;
+        const shut = fred.reachable === false ? shutDoorBy(s.sdk.getState()?.nearbyLocs ?? [], fred) : undefined;
+        if (shut) { trace?.(`FRED door ${shut.x},${shut.z} t=${s.tick()}`); if (!(await openDoorAt(s, shut.x, shut.z, stop, 8))) return false; }
         const op = fred.optionsWithIndex?.find(o => /^talk-to$/i.test(o.text))?.opIndex ?? 1;
         await send(s, { type: 'interactNpc', npcIndex: fred.index, optionIndex: op });
         return true;
