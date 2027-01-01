@@ -724,16 +724,19 @@ async function runCoordinatorMain(args: string[]): Promise<void> {
         return readyPromise;
     };
 
-    // The courier of the Slayer run waits beside the chest from the start.
+    // Before the specialist logs in, lockstep can spend the courier's entire wait during route warmup.
     const courier = option('courier');
-    if (courier) {
+    let courierStarted = false;
+    const startCourier = (line: string) => {
+        if (!courier || courierStarted || !/^START |MILESTONE start |^SLAYER_LEG melee RESULT ok/.test(line)) return;
+        courierStarted = true;
         const proc = Bun.spawn(['bun', resolve(ROOT, 'scripts/aio-logistics.ts'), 'specialist-supplier', courier, bot, '--kit=slayer', '12000'], {
             cwd: ROOT, env: companionEnv, stdout: 'pipe', stderr: 'pipe', windowsHide: true,
         });
         procs.push(proc);
         pumps.push(pumpPrefixed(proc.stdout as ReadableStream<Uint8Array>, 'COURIER ', process.stdout),
             pumpPrefixed(proc.stderr as ReadableStream<Uint8Array>, 'COURIER_ERR ', process.stderr));
-    }
+    };
 
     let specProc: ReturnType<typeof Bun.spawn> | undefined;
     let readyTimer: ReturnType<typeof setTimeout> | undefined;
@@ -768,6 +771,7 @@ async function runCoordinatorMain(args: string[]): Promise<void> {
         const seed = Number(process.env.SIM_SEED ?? process.env.BENCH_SEED ?? 7), pending = option('cuts') ? [...SLAYER_CUTS[(seed + 2) % SLAYER_CUTS.length]!] : [];
         let cuts = 0;
         const outDone = pumpPrefixed(specProc.stdout as ReadableStream<Uint8Array>, '', process.stdout, line => {
+            startCourier(line);
             const next = pending[0];
             if (!next || !next.line.test(line)) return;
             pending.shift();
