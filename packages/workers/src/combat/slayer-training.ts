@@ -4455,6 +4455,9 @@ export async function fareHeld(lacks: () => boolean, fill: () => Promise<unknown
     return !lacks();
 }
 
+export const slayerBankTeleport = (p: Pos, pack: Stock, magic: number): boolean =>
+    (inLighthouseCavern(p) || inTaverleyDungeon(p)) && canCastCamelot(pack, magic);
+
 async function provision(s: Session, walk: Walk, stop: () => boolean, forceBank = false, maxCasts = 15, poison?: PoisonState) {
     const inv = () => s.sdk.getInventory();
     const ownedIds = (bank: Stock = s.bankView?.() ?? []) =>
@@ -4468,7 +4471,7 @@ async function provision(s: Session, walk: Walk, stop: () => boolean, forceBank 
     const lowFoodOrPoisoned = !!poison?.poisoned || foodCount === 0 || (foodCount < 2 && hp < 60);
     const packLimit = prayerDoses(inv()) > 0 ? vialsFirst() ? VIALS_FIRST_PACK : SLAYER_POTION_PACK : slayerPackLimit(holdsGamesNecklace(inv()));
     if (!forceBank && !lowFoodOrPoisoned && !packOutOfTele && armed(s) && inv().length <= packLimit && countById(inv(), 995) >= slayerMinCoinReserve(ownedIds())) return;
-    const cavernTeleport = inLighthouseCavern(s.sdk.getState()?.player) && canCastCamelot(inv(), magic);
+    const cavernTeleport = slayerBankTeleport(s.sdk.getState()?.player, inv(), magic);
     if (!cavernTeleport) await leaveCamp(s, walk, stop);
     const p = s.sdk.getState()?.player;
     if (!p) throw Error('Slayer bank start unknown');
