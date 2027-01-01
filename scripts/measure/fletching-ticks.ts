@@ -15,8 +15,9 @@ const FLETCHING = 9, INVENTORY = 3214, OPHELDU = 200;
 const tiers = (...names: string[]) => FLETCHING_TIERS.filter(t => names.includes(t.name));
 // trade: the stacks of the trade (headless arrows first). The others lie on the floor of the tile where the tutorial skip lands.
 // before: stacks that the account picks up before the trade. gap: it picks up the rest after the trade and before the first action.
+// late: an item that no action needs. The account asks for it in each tick, to find the first tick with no level box.
 // overlap: it starts with the picked-up stacks and asks for the trade while it fletches.
-interface Kind { tiers: readonly FletchArrowTier[]; trade: number; before?: number; gap?: boolean; overlap?: boolean }
+interface Kind { tiers: readonly FletchArrowTier[]; trade: number; before?: number; gap?: boolean; overlap?: boolean; late?: number }
 const KINDS: Record<string, Kind> = {
     7: { tiers: FLETCHING_TIERS, trade: 7 },
     4: { tiers: tiers('bronze', 'mithril', 'rune'), trade: 4 },
@@ -30,6 +31,7 @@ const KINDS: Record<string, Kind> = {
     allfloor: { tiers: FLETCHING_TIERS, trade: 0, before: 7 },
     gap3: { tiers: FLETCHING_TIERS, trade: 4, gap: true },
     gap1: { tiers: tiers('bronze', 'steel', 'mithril', 'rune'), trade: 4, gap: true },
+    late: { tiers: FLETCHING_TIERS, trade: 7, late: 526 },
     overlap: { tiers: FLETCHING_TIERS, trade: 5, before: 2, overlap: true },
 };
 export type TightKind = string;
@@ -52,6 +54,7 @@ export function arrowOrder(kind: TightKind): FletchArrowTier[] {
 export function tightSupplies(kind: TightKind): Record<number, number> {
     const order = arrowOrder(kind), counts: Record<number, number> = { [OBJ_HEADLESS_ARROW]: order.length * 15 };
     for (const t of order) counts[t.tipId] = (counts[t.tipId] ?? 0) + 15;
+    if (KINDS[kind]!.late) counts[KINDS[kind]!.late!] = 1;
     return counts;
 }
 
@@ -59,8 +62,9 @@ async function play(account: string, helperName: string, kind: TightKind): Promi
     let halted = false;
     const onStop = { onStop: async () => { halted = true; } }, stopped = () => halted;
     const helper = await openBot(helperName, onStop);
-    const { trade, before = 0, gap = false, overlap = false } = KINDS[kind]!, all = stacks(kind);
+    const { trade, before = 0, gap = false, overlap = false, late } = KINDS[kind]!, all = stacks(kind);
     const order = arrowOrder(kind), ids = before ? all.slice(before) : all.slice(0, trade), floor: number[] = before ? all.slice(0, before) : all.slice(trade);
+    if (late) floor.push(late);
     if (floor.length) {
         // A dropped item shows to other players after 100 ticks (Obj.REVEAL), so the account logs in after that.
         const go = (x: number, z: number) => helper.direct({ type: 'walkTo', x, z, running: false, reason: 'SDK' });
@@ -169,7 +173,7 @@ async function play(account: string, helperName: string, kind: TightKind): Promi
             if (helperFirst && !gap) {
                 for (const t of order.slice(0, floor.length ? 4 : 5)) use(t.tipId);
                 client.flush();
-                if (floor.length) take(floor.shift()!);
+                if (floor.length) take(late ? floor[0]! : floor.shift()!);
                 await waitTicks(main, 1);
             }
         }
@@ -179,7 +183,7 @@ async function play(account: string, helperName: string, kind: TightKind): Promi
             if (held(floor[0]!)) floor.shift();
         }
         const goal = xpForLevel(99);
-        let asks = 0;
+        let asks = 0, traded = false;
         let base = 0, stalls = 0;
         while (!stop()) {
             const xp = main.sdk.getSkillXp('Fletching') ?? 0;
@@ -188,7 +192,9 @@ async function play(account: string, helperName: string, kind: TightKind): Promi
             for (let sum = 0; at < order.length && sum + order[at]!.xpPerAction <= xp + 1; at++) sum += order[at]!.xpPerAction;
             if (at === base && ++stalls > (overlap ? 30 : 3)) throw Error(`no progress at action ${at} xp=${xp}`);
             base = at;
-            if (overlap && !ids.every(held)) {
+            traded ||= ids.every(held);
+            if (late && floor.length && held(late)) { floor.length = 0; console.log(`PROBE late pickup worked in tick ${main.tick() - t0}`); }
+            if (overlap && !traded) {
                 const open = main.sdk.getTradeState(), other = playerOf(main, helper.name);
                 if (open.isOpen) {
                     if (!open.screen || open.screen !== 'confirm') click(main, TRADE_MAIN_ACCEPT_ID);
@@ -208,7 +214,7 @@ async function play(account: string, helperName: string, kind: TightKind): Promi
                 const from = slotOf(t.tipId), to = slotOf(OBJ_HEADLESS_ARROW);
                 if (from !== undefined && to !== undefined) void main.direct({ type: 'useItemOnItem', sourceSlot: from, targetSlot: to, reason: 'SDK' });
             }
-            if (floor.length) take(floor.shift()!); // last in the tick: a use of an item clears a pickup that waits
+            if (floor.length) take(late ? floor[0]! : floor.shift()!); // last in the tick: a use of an item clears a pickup that waits
             await waitTicks(main, 1);
         }
         detail = `level=${main.sdk.getSkill('Fletching')?.baseLevel} xp=${main.sdk.getSkillXp('Fletching')} ticks=${main.tick() - t0} planned=${order.length} helperFirst=${helperFirst}`;
