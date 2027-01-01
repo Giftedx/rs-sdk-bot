@@ -95,7 +95,13 @@ if (import.meta.main) {
     };
     /** `inStep`: the session waits for ticks from its first one until this is true. */
     const openHelper = async (name: string, inStep: () => boolean = () => false): Promise<Session> => {
-        const s = await openWhenFree(() => openBot(name, { onSessionEnd: async (ended, detail) => { left(ended); if (!over) console.log(`HELPER_END ${detail}`); } }),
+        // Without an onStop the stop of one helper ends the program, and all the others lose their connection with him.
+        const onStop = async (ended: Session, detail: string) => {
+            console.log(`WARN helper ${ended.name} stops: ${detail}`);
+            if (ended === inProcess && !supplierDone) stopFlag = true;
+            await sendHome(ended);
+        };
+        const s = await openWhenFree(() => openBot(name, { onStop, onSessionEnd: async (ended, detail) => { left(ended); if (!over) console.log(`HELPER_END ${detail}`); } }),
             { stopped: () => over || stopped(), log: line => console.log(line) });
         peak = Math.max(peak, ++online);
         void keepInStep(s, inStep);
