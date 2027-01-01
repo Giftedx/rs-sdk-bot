@@ -3868,9 +3868,10 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                 },
                 view: () => {
                     const st = s.sdk.getState(), fight = st?.player?.combat;
-                    const own = (st?.combatEvents ?? []).filter(e => e.tick > swingSeen && e.type === 'damage_dealt' && e.targetType === 'npc'
+                    const own = (st?.combatEvents ?? []).filter(e => e.tick > swingSeen && e.targetType === 'npc'
                         // StateCollector names the player as the source only while it faces the target, and a step away from a guard ends that.
-                        && (e.sourceType === 'player' || guards && e.targetIndex === victim));
+                        && (e.type === 'damage_dealt' && e.sourceType === 'player'
+                            || guards && e.targetIndex === victim && e.type === 'damage_taken' && !st?.nearbyPlayers?.length));
                     const swung = own.length > 0;
                     maxHit = Math.max(maxHit, ...own.map(e => e.damage));
                     swingSeen = Math.max(swingSeen, ...(st?.combatEvents ?? []).map(e => e.tick));
@@ -4150,7 +4151,8 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
             const toggled = pulse.tick();
             if (dodging) {
                 const way = dodge!.tick(active!, findAttackOp(active!) ?? 2, inferWeaponSpeedTicks(weaponNow()?.id, weaponNow()?.name),
-                    Math.max(-1, ...(state.combatEvents ?? []).filter(e => e.type === 'damage_dealt' && e.targetIndex === victim).map(e => e.tick)));
+                    Math.max(-1, ...(state.combatEvents ?? []).filter(e => e.targetType === 'npc' && e.targetIndex === victim
+                        && (e.type === 'damage_dealt' || e.type === 'damage_taken' && !state.nearbyPlayers?.length)).map(e => e.tick)));
                 if (!way) {
                     skipNpcUntil.set(victim!, now + 10);
                     victim = lostAt = undefined;

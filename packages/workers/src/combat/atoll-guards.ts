@@ -15,9 +15,9 @@ import { inTempleTrapdoorRoom, TEMPLE_TRAPDOOR_GUARD } from '../quest/mm-helpers
 export const GREEGREE = 4031, MSPEAK_AMULET = 4021;
 /** Hunt the roaming guards. Entering the trapdoor room can cut off the return to the statue. */
 export const ATOLL_GUARD_CAMP = { x: 2798, z: 2791, level: 0, ids: [1459] as readonly number[] };
-/** A roaming guard can lead an attack click into the trapdoor room. Keep its footprint and the striking tiles outside. */
+/** Avoid guards inside the trapdoor room. An attack from the open floor can still hit a guard beside the doorway. */
 export function guardNearTrapdoor(x: number, z: number): boolean {
-    for (let i = -1; i <= 2; i++) for (let j = -1; j <= 2; j++) if (inTempleTrapdoorRoom(x + i, z + j)) return true;
+    for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) if (inTempleTrapdoorRoom(x + i, z + j)) return true;
     return false;
 }
 /** mm_gorillastatue1, category prayer_altar. */

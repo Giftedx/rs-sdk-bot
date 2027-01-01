@@ -3,7 +3,8 @@ import { guardDodge, guardNearTrapdoor, ATOLL_GUARD_CAMP } from './atoll-guards'
 
 test('even a roaming guard can draw a melee attack into the trapdoor room', () => {
     expect(guardNearTrapdoor(2802, 2787)).toBe(true);
-    expect(guardNearTrapdoor(2799, 2787)).toBe(true);
+    expect(guardNearTrapdoor(2800, 2787)).toBe(true);
+    expect(guardNearTrapdoor(2799, 2787)).toBe(false);
     expect(guardNearTrapdoor(2798, 2787)).toBe(false);
     expect(guardNearTrapdoor(2802, 2790)).toBe(false);
 });
