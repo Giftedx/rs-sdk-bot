@@ -634,9 +634,8 @@ export const NATURE_PACK_SIZE = 28;
 export const NATURE_FEEDER_PACK_SIZE = 25;
 const AIR_XP_PER_ESSENCE = 125;
 const NATURE_XP_PER_ESSENCE = 225;
-const NATURE_STANDING_REFILL_TICKS = 28;
-const NATURE_STANDING_WALK_MARGIN_TICKS = 4;
-const NATURE_FEEDER_TRIP_TICKS = 125;
+// Estimated trade-to-trade interval for a carrier, including the shop and both walks.
+const NATURE_FEEDER_TRIP_TICKS = 150;
 const CRAFT_TRADE_TICKS = 3;
 const CRAFT_CYCLE_GOOD_TICKS = 7;
 const CRAFT_CYCLE_OTHER_TICKS = 8;
@@ -869,7 +868,6 @@ export interface NaturePlan {
     airHelpers: number;
     airHelpersZeroWait: number;
     natureStandingHelpers: number;
-    natureStandingZeroWait: number;
     natureFeeders: number;
     natureFeedersZeroWait: number;
     airStarterEssence: number;
@@ -881,9 +879,12 @@ export interface NaturePlan {
     naturePacks: number;
     totalPacks: number;
     totalEssence: number;
-    refillMethod: 'ground';
+    openingPacks: number;
+    feederPacks: number;
+    feederPackSize: number;
+    fullPackFloorTicks: number;
+    refillMethod: 'trade';
     refillSummary: string;
-    standingRefillTicks: number;
     feederRefillTicks: number;
     cycleTicksGood: number;
     cycleTicksOther: number;
@@ -917,35 +918,21 @@ export function planNatureRunecraft(opts: { helperCount?: number; target?: numbe
     const airCrafts = target >= 44 ? 7 : Math.max(1, 1 + Math.ceil(Math.max(0, targetXp - AIR_STARTER_ESSENCE * AIR_XP_PER_ESSENCE) / (AIR_PACK_SIZE * AIR_XP_PER_ESSENCE)));
     const airPacks = Math.max(0, airCrafts - 1);
     const airTotalXp = (AIR_STARTER_ESSENCE + airPacks * AIR_PACK_SIZE) * AIR_XP_PER_ESSENCE;
-    const naturePacks = target >= 44 ? Math.ceil(Math.max(0, targetXp - airTotalXp) / (NATURE_PACK_SIZE * NATURE_XP_PER_ESSENCE)) : 0;
-    const airTargetXp = target >= 44 ? Math.max(l44Xp, targetXp - naturePacks * NATURE_PACK_SIZE * NATURE_XP_PER_ESSENCE) : targetXp;
-    const totalEssence = AIR_STARTER_ESSENCE + airPacks * AIR_PACK_SIZE + naturePacks * NATURE_PACK_SIZE;
-
-    const standingZeroWait = Math.ceil((NATURE_STANDING_REFILL_TICKS + CRAFT_TRADE_TICKS) / CRAFT_CYCLE_GOOD_TICKS);
-    const feedersZeroWait = Math.ceil(((NATURE_PACK_SIZE / CRAFT_CYCLE_GOOD_TICKS) * NATURE_FEEDER_TRIP_TICKS) / NATURE_FEEDER_PACK_SIZE);
+    const airTargetXp = target >= 44 ? l44Xp : targetXp;
+    const needed = Math.ceil(Math.max(0, targetXp - airTotalXp) / NATURE_XP_PER_ESSENCE);
+    const fullPacks = Math.ceil(needed / NATURE_PACK_SIZE);
     const airZeroWait = airPacks;
-    const minTotalHelpersZeroWait = NATURE_FIXED_HELPERS + airZeroWait + standingZeroWait + feedersZeroWait;
-
     const rem = Math.max(0, helperCount - NATURE_FIXED_HELPERS);
-    let airHelpers: number;
-    let natureStandingHelpers: number;
-    let natureFeeders: number;
-    if (helperCount >= NATURE_DEFAULT_HELPERS) {
-        airHelpers = airZeroWait;
-        natureStandingHelpers = NATURE_STANDING_HELPER_COUNT;
-        natureFeeders = Math.max(0, rem - airHelpers - natureStandingHelpers);
-    } else if (helperCount >= minTotalHelpersZeroWait) {
-        airHelpers = airZeroWait;
-        natureStandingHelpers = standingZeroWait;
-        natureFeeders = rem - airHelpers - natureStandingHelpers;
-    } else {
-        airHelpers = rem <= 0 ? 0 : Math.min(airZeroWait, Math.max(1, Math.floor(rem / 4)));
-        const nat = Math.max(0, rem - airHelpers);
-        natureStandingHelpers = nat <= 0 ? 0 : Math.min(NATURE_STANDING_HELPER_COUNT, Math.max(1, Math.ceil(nat / 4)));
-        natureFeeders = Math.max(0, nat - natureStandingHelpers);
-    }
-
-    const zeroWait = airHelpers >= airZeroWait && natureStandingHelpers >= standingZeroWait && natureFeeders >= feedersZeroWait;
+    const airHelpers = Math.min(airPacks, rem);
+    const natureStandingHelpers = Math.min(fullPacks, NATURE_STANDING_HELPER_COUNT, Math.max(0, rem - airHelpers - 1));
+    const natureFeeders = rem - airHelpers - natureStandingHelpers;
+    const openingPacks = natureStandingHelpers;
+    const feederPacks = Math.ceil(Math.max(0, needed - openingPacks * NATURE_PACK_SIZE) / NATURE_FEEDER_PACK_SIZE);
+    const naturePacks = openingPacks + feederPacks;
+    const totalEssence = AIR_STARTER_ESSENCE + airPacks * AIR_PACK_SIZE + openingPacks * NATURE_PACK_SIZE + feederPacks * NATURE_FEEDER_PACK_SIZE;
+    const feedersZeroWait = Math.min(feederPacks, Math.ceil(NATURE_FEEDER_TRIP_TICKS / CRAFT_CYCLE_GOOD_TICKS));
+    const minTotalHelpersZeroWait = NATURE_FIXED_HELPERS + airZeroWait + openingPacks + feedersZeroWait;
+    const zeroWait = airHelpers >= airZeroWait && natureFeeders >= feedersZeroWait;
 
     const tutorialSkip = 3;
     const lumbridgeTrade = 7;
@@ -974,7 +961,6 @@ export function planNatureRunecraft(opts: { helperCount?: number; target?: numbe
         airHelpers,
         airHelpersZeroWait: airZeroWait,
         natureStandingHelpers,
-        natureStandingZeroWait: standingZeroWait,
         natureFeeders,
         natureFeedersZeroWait: feedersZeroWait,
         airStarterEssence: AIR_STARTER_ESSENCE,
@@ -986,10 +972,13 @@ export function planNatureRunecraft(opts: { helperCount?: number; target?: numbe
         naturePacks,
         totalPacks: airPacks + naturePacks,
         totalEssence,
-        refillMethod: 'ground',
-        refillSummary:
-            `ground essence inside Nature altar: ${standingZeroWait} standing helpers (6 recommended with ${NATURE_STANDING_WALK_MARGIN_TICKS}t zone-walk slack) hold 28 essence with no talisman and refill in ${NATURE_STANDING_REFILL_TICKS}t (1 pickup/tick); ${feedersZeroWait} feeders unnote 25 essence/trip at Jiminua (${NATURE_FEEDER_TRIP_TICKS}t round trip) and drop across 4 altar zones (<=100/129 objs/zone, 100t reveal, 300t despawn).`,
-        standingRefillTicks: NATURE_STANDING_REFILL_TICKS,
+        openingPacks,
+        feederPacks,
+        feederPackSize: NATURE_FEEDER_PACK_SIZE,
+        // Optimistic comparison only. A full pack leaves no slot for a talisman, notes or coins.
+        fullPackFloorTicks: totalGood - (naturePacks - fullPacks) * CRAFT_CYCLE_GOOD_TICKS,
+        refillMethod: 'trade',
+        refillSummary: `${openingPacks} full packs at the altar, then ${feederPacks} direct trades of ${NATURE_FEEDER_PACK_SIZE} essence from carriers who unnote at Jiminua. Tick estimates exclude supply waits.`,
         feederRefillTicks: NATURE_FEEDER_TRIP_TICKS,
         cycleTicksGood: CRAFT_CYCLE_GOOD_TICKS,
         cycleTicksOther: CRAFT_CYCLE_OTHER_TICKS,

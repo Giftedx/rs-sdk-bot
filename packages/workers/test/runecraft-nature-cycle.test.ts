@@ -358,20 +358,28 @@ test('stepCraftCycle recovers cleanly if player processing order flips on confir
     expect(res.craftTicks[1]!).toBeGreaterThan(7);
 });
 
-test('planNatureRunecraft and flag parsing size helpers, packs, and refill ticks without waiting', () => {
+test('planNatureRunecraft and flag parsing distinguish full starter packs from returning carriers', () => {
     const full = planNatureRunecraft({ helperCount: NATURE_DEFAULT_HELPERS });
     expect(full.airCrafts).toBe(7);
     expect(full.airPacks).toBe(6);
-    expect(full.naturePacks).toBe(155);
-    expect(full.totalPacks).toBe(161);
-    expect(full.totalEssence).toBe(4521);
-    expect((full.airStarterEssence + full.airPacks * full.airPackSize) * 125).toBeGreaterThanOrEqual(xpForLevel(44));
-    expect((full.airStarterEssence + full.airPacks * full.airPackSize) * 125 + full.naturePacks * 28 * 225).toBeGreaterThanOrEqual(xpForLevel(99));
-    expect(full.natureStandingZeroWait).toBe(5);
-    expect(full.natureFeedersZeroWait).toBe(20);
-    expect(full.minTotalHelpersZeroWait).toBe(34);
-    expect(full.zeroWait).toBe(true);
-    expect(full.phaseTicks.totalGood).toBeLessThan(1357);
+    expect(full.refillMethod).toBe('trade');
+    expect(full.openingPacks).toBe(6);
+    expect(full.feederPacks).toBe(167);
+    expect(full.naturePacks).toBe(173);
+    expect(full.totalPacks).toBe(179);
+    expect(full.totalEssence).toBe(4524);
+    const air = full.airStarterEssence + full.airPacks * full.airPackSize;
+    const xp = air * 125 + (full.openingPacks * 28 + full.feederPacks * 25) * 225;
+    expect(air * 125).toBeGreaterThanOrEqual(xpForLevel(44));
+    expect(xp).toBe(999800);
+    expect(xp - 25 * 225).toBeLessThan(xpForLevel(99));
+    expect(full.natureFeedersZeroWait).toBe(22);
+    expect(full.minTotalHelpersZeroWait).toBe(37);
+    expect(full.zeroWait).toBe(false);
+    expect(planNatureRunecraft({ helperCount: 37 }).zeroWait).toBe(true);
+    expect(full.fullPackFloorTicks).toBeLessThan(1357);
+    expect(full.phaseTicks.totalGood).toBe(1471);
+    expect(planNatureRunecraft({ target: 44 }).naturePacks).toBe(0);
 
     const small = planNatureRunecraft({ helperCount: 12 });
     expect(small.zeroWait).toBe(false);

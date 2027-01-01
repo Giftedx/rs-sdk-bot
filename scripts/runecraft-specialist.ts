@@ -84,7 +84,6 @@ export const BODY_ALTAR_STAND = { x: 2523, z: 4833, level: 0 } as const;
 // Nature altar (loc 2486, 3x3 at 2399..2401, 4840..4842): crafter touches south face; helpers stand 1 tile south.
 export const NATURE_ALTAR_CRAFTER = { x: 2400, z: 4839, level: 0 } as const;
 export const NATURE_ALTAR_STAND = { x: 2400, z: 4838, level: 0 } as const;
-// Four walkable tiles in distinct 8x8 zones around Nature altar so unrevealed drops stay below Zone.OBJS (129).
 export const LAW_ALTAR_CRAFTER = { x: 2464, z: 4830, level: 0 } as const;
 export const LAW_ALTAR_STAND = { x: 2464, z: 4831, level: 0 } as const;
 export const MEMBERS_RC_ALTARS = {
@@ -130,7 +129,7 @@ export const NATURE_RUNECRAFT_SUPPLY_BILL: readonly SupplyEntry[] = [
  { itemId: ITEM_IDS.amulet_of_glory_4, item: 'Amulet of glory(4)', count: 1 },
  { itemId: ITEM_IDS.air_talisman, item: 'Air talisman', count: 1 },
  { itemId: NATURE_TALISMAN_ID, item: 'Nature talisman', count: 1 },
- { itemId: ITEM_IDS.blankrune, item: 'Rune essence', count: AIR_STARTER_ESSENCE + 6 * AIR_PACK_SIZE + 155 * NATURE_PACK_SIZE },
+ { itemId: ITEM_IDS.blankrune, item: 'Rune essence', count: planNatureRunecraft().totalEssence },
 ];
 
 export interface RunecraftCliArgs {
@@ -1123,10 +1122,10 @@ export async function runRunecraftNature(
  console.log(
   `NATURE_PLAN helpers=${plan.helperCount} (need>=${plan.minTotalHelpersZeroWait} zeroWait=${plan.zeroWait}: `
   + `fixed=${plan.fixedSupportHelpers} air=${plan.airHelpers}/${plan.airHelpersZeroWait} `
-  + `standing=${plan.natureStandingHelpers}/${plan.natureStandingZeroWait} feeders=${plan.natureFeeders}/${plan.natureFeedersZeroWait}) `
+  + `standing=${plan.natureStandingHelpers} feeders=${plan.natureFeeders}/${plan.natureFeedersZeroWait}) `
   + `packs=${plan.totalPacks} (air=${plan.airPacks}x${plan.airPackSize}+${plan.airStarterEssence} `
-  + `nature=${plan.naturePacks}x${plan.naturePackSize} ess=${plan.totalEssence}) `
-  + `refill=${plan.refillMethod} standingRefill=${plan.standingRefillTicks}t feederTrip=${plan.feederRefillTicks}t `
+  + `nature=${plan.openingPacks}x${plan.naturePackSize}+${plan.feederPacks}x${plan.feederPackSize} ess=${plan.totalEssence}) `
+  + `refill=${plan.refillMethod} feederTrip=${plan.feederRefillTicks}t `
   + `planTicks=${plan.phaseTicks.totalGood}..${plan.phaseTicks.totalOther} (exp=${plan.phaseTicks.totalExpected})`,
  );
  console.log(`NATURE_REFILL ${plan.refillSummary}`);
@@ -1172,8 +1171,9 @@ export async function runRunecraftNature(
   runner.ready = true;
   await keepIdle(runner.session);
  });
+ let carrierFailure: Error | undefined;
  const feederTasks = carriers.map(r => runNatureCarrier(r, () => done, deadline, ac.signal).catch(error => {
-  if (!done && !ac.signal.aborted) console.log('NATURE_CARRIER_STOP ' + String(error).slice(0, 160));
+  if (!done && !ac.signal.aborted) carrierFailure ??= new Error('Nature carrier stopped', { cause: error });
  }));
 
  try {
@@ -1243,9 +1243,10 @@ export async function runRunecraftNature(
     { id: natureAltar.id, x: natureAltar.x, z: natureAltar.z },
     NATURE_RUNE_ID,
     NATURE_FEEDER_PACK_SIZE,
-    () => skillLevel(spec, 'Runecraft') >= target && (target < 99 || skillXp(spec, 'Runecraft') >= goalXp()),
+    () => !!carrierFailure || (skillLevel(spec, 'Runecraft') >= target && (target < 99 || skillXp(spec, 'Runecraft') >= goalXp())),
     deadline,
    );
+   if (carrierFailure) throw carrierFailure;
    logPhase(spec, start, `nature_altar_done lvl=${skillLevel(spec, 'Runecraft')} xp=${skillXp(spec, 'Runecraft')}`);
   }
 
