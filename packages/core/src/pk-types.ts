@@ -3,7 +3,7 @@ export const SPELLS = {
     saradominStrike: 1190, clawsOfGuthix: 1191, flamesOfZamorak: 1192, charge: 1193, ibanBlast: 1539,
     bind: 1572, snare: 1582, entangle: 1592, teleBlock: 12445,
     // Ancient Magicks: the server takes them only with the ancient book open (magic_zaros:com_15 and com_35).
-    iceBlitz: 12871, iceBarrage: 12891,
+    iceBlitz: 12871, iceBarrage: 12891, bloodBarrage: 12929,
     // Teleports work up to Wilderness level 20 (skill_magic/scripts/spells/teleport.rs2:17); Varrock costs 1 law, 3 air, 1 fire.
     varrockTeleport: 1164, lumbridgeTeleport: 1167, faladorTeleport: 1170, camelotTeleport: 1174,
 } as const;
@@ -19,6 +19,9 @@ export type FightOptions = {
     // The folder of the kill receipts when it is not the default one (packages/core/src/kill-receipt.ts). A session
     // with no lifecycle identity (a test double) writes a receipt only with this folder set.
     killReceiptRoot?: string;
+    // true: a duel of the Duel Arena. The fight runs outside the Wilderness, ends on the arena's own messages, writes no
+    // kill receipt and never tries to leave (packages/workers/src/pvp/duel-rules.ts arenaOptions).
+    arena?: boolean;
     // Style turns in order; a style with no kit is skipped. Melee walks to the target.
     rotation?: Style[];
     eatAt?: number;
@@ -71,6 +74,16 @@ export type FightOptions = {
     // counterRead: with predictPrayer, against an opponent that has shown two styles, predict the style our overhead
     // does not show now (see the loop). Off by default.
     counterRead?: boolean;
+    // mainStyle: pray against the style of the weapon that the opponent held in at least mainShare (0.7) of the last n
+    // ticks. It answers the fake switch: a bow shown for the one tick before each melee hit pulls an overhead that follows
+    // the weapon, or predicts from it, to the wrong prayer at every hit. An opponent with no main weapon leaves the
+    // predictions in charge. The attack animation is no guide here: a hit taken in the same tick covers it.
+    mainStyle?: number;
+    mainShare?: number;
+    // maulFollow: a granite maul in the pack gives its special in the tick after our own melee hit, and once more in the next
+    // tick when the energy is there. The maul's special does not wait for the attack timer (pvp_special_attack.rs2), so two or
+    // three hits land before the target can eat; the timer then starts at 7. It goes out at or below this share of the target's health.
+    maulFollow?: number;
     // adaptStyles: learn from the overhead each attack met whether to attack with a style the opponent's overhead does
     // not show or with the one it shows (see the loop). Off by default.
     adaptStyles?: boolean;

@@ -5,6 +5,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import type { Session } from '../packages/core/src/inprocess';
 import { finish, openBot, relogSession } from '../packages/core/src/bot';
+import { gateSoloWorker } from '../packages/core/src/ironman-ground';
 import { attachOwnKillLootGuard } from '../packages/core/src/loot';
 import { offlineClock } from '../packages/core/src/wait-offline';
 import { waitUntil } from '../packages/core/src/ticks';
@@ -23,7 +24,7 @@ const EMPTY_LIMIT = 40;
 
 const account = process.argv[2];
 if (!account) throw Error('usage: bun scripts/iron-firemaking-solo.ts <account>');
-process.env.IRONMAN_ELIGIBLE ??= '1';
+gateSoloWorker();
 const args = Object.fromEntries(process.argv.slice(3).filter(a => a.includes('=')).map(a => a.split('=') as [string, string]));
 /** The scored ticks of all logins of the account together, at which the run stops. Rank 1 of the board is 6,205.
  * The script's count lacks the logout tick of each login, so the board of a run is about 250 higher than its count. */
@@ -132,4 +133,5 @@ try {
 }
 const total = s ? elapsed() : 0;
 detail += `level=${s ? level() : 0} xp=${s ? xp() : 0} totalTicks=${total} relogs=${relogs} scored=${total + RELOG_TICKS * relogs} rounds=${rounds} fires=${fires} ticksPerFire=${((total + RELOG_TICKS * relogs) / Math.max(1, fires)).toFixed(2)} lowestHp=${lowest} skips=${JSON.stringify(skips)}`;
-await finish([s], ok, detail);
+// No session exists after a refused login: the end must still print why.
+await finish(s ? [s] : [], ok, detail);
