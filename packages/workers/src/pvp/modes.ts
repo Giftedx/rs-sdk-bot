@@ -270,6 +270,7 @@ async function runEscortOreCli(
 
 export const CLI_ONLY_PVP_MODES: ReadonlySet<PvpMode> = new Set<PvpMode>([
     'spar',
+    'duel',
     'gang',
     'army',
     'squad',
@@ -323,6 +324,8 @@ export async function dispatchPvpCli(
                 return await (pvpRuntime.runPkFightCli ?? (async (args) => (await import('./fight')).runPkFightCli(args, existingSession)))([account, ...positional], mergedEnv);
             case 'spar':
                 return await (await import('./pk-spar')).runPkSparCli([account, ...positional], mergedEnv);
+            case 'duel':
+                return await (await import('./duel')).runDuelCli([account, ...positional], mergedEnv);
             case 'gang':
                 return await (await import('./pk-gang')).runPkGangCli([account, ...positional], mergedEnv);
             case 'team':

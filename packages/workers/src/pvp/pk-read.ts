@@ -64,6 +64,13 @@ export class StylePredictor {
     seen(): Set<Style> { return new Set([...(this.last ? [this.last] : []), ...this.counts.keys()]); }
 }
 
+/** The style that fills at least `share` of the last `n` shown weapons, or null: too few ticks seen, or no main weapon. */
+export function mainStyleOf(shown: readonly Style[], n: number, share = 0.7): Style | null {
+    if (shown.length < n) return null;
+    for (const style of new Set(shown)) if (shown.filter(st => st === style).length >= share * shown.length) return style;
+    return null;
+}
+
 export type StyleArm = 'avoid' | 'into';
 
 /** Tracks decayed guarded rates across `avoid` vs `into` attack selection policies. */

@@ -64,7 +64,14 @@ export const READY_SPECIALIST_ACCOUNTS = [
     'HaggisGems',
     'HaggisSlays',
     'HaggisSwipe',
+    'HaggisPinch',
+    'HaggisFilch',
+    'HaggisNick',
+    'HaggisHeist',
     'HaggisMaxxed',
+    'HaggisPrayer',
+    'HaggisBones',
+    'HaggisBury',
 ] as const;
 
 export type ReadySpecialistAccount = (typeof READY_SPECIALIST_ACCOUNTS)[number];
@@ -140,7 +147,7 @@ export function aggregateKitBank(items: readonly { id: number; count: number }[]
 }
 
 interface SpecialistSupplierDef {
-    readonly script: 'scripts/agility-camp-route.ts' | 'scripts/aio-logistics.ts' | 'scripts/companion-caster.ts' | 'scripts/companion-thrower.ts' | 'scripts/firemaking-jogre.ts' | 'scripts/measure/specialist-combat-quests-cases.ts' | 'scripts/thieving-knockout-specialist.ts';
+    readonly script: 'scripts/agility-camp-route.ts' | 'scripts/aio-logistics.ts' | 'scripts/companion-caster.ts' | 'scripts/companion-thrower.ts' | 'scripts/firemaking-jogre.ts' | 'scripts/measure/specialist-combat-quests-cases.ts' | 'scripts/prayer-specialist.ts' | 'scripts/thieving-knockout-specialist.ts';
     readonly args: readonly string[];
     readonly env?: Readonly<Record<string, string>>;
     readonly save: () => SaveConfig;
@@ -540,21 +547,15 @@ const SPECIALIST_DEFINITIONS: readonly SpecialistSpecDefinition[] = withSecondNa
         script: 'scripts/prayer-specialist.ts',
         env: { CAP: '1500' },
         suppliers: () => {
-            const ITEM_IDS = getItemIds();
-            const { PRAYER_RUNNER_COUNT } = loadMod<typeof import('../prayer-specialist')>('../prayer-specialist');
-            return Array.from({ length: PRAYER_RUNNER_COUNT }, (): SpecialistSupplierDef => ({
-                script: 'scripts/aio-logistics.ts',
-                args: ['specialist-supplier', '{ACTOR}', '--kit=prayer', '2000'],
-                save: () => ({
-                    position: { x: 3223, z: 3222, level: 0 },
-                    inventory: expandKitToSave([{ id: ITEM_IDS.dragon_bones, count: 28 }]),
-                    bank: [{ id: ITEM_IDS.dragon_bones, count: 250 }],
-                }),
-            }));
+            const { PRAYER_EDGEVILLE_KIT, LUMBRIDGE_HELPER_STAND } = loadMod<typeof import('../prayer-edgeville-plan')>('../prayer-edgeville-plan');
+            return [{
+                script: 'scripts/prayer-specialist.ts', args: [], openedBy: 'worker',
+                save: () => ({ position: { ...LUMBRIDGE_HELPER_STAND }, inventory: PRAYER_EDGEVILLE_KIT.give.map(row => ({ ...row })) }),
+            }];
         },
-        planTicks: 1213,
-        planSource: 'hosted-bench skiller:prayer:specialist 1212-1214t (above targetCap 1143t vs #1 1167t; offline)',
-        targetCap: 1143,
+        planTicks: 1144,
+        planSource: 'hosted-bench skiller:prayer:specialist run 53025228996, seeds 7 to 12: 1143-1144t (vs #1 1149t)',
+        targetCap: 1148,
     },
     {
         account: 'SteelRod',

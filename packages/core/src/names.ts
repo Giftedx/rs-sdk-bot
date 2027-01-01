@@ -9,7 +9,7 @@
 import { SPECIALIST_BOARDS } from './specialist-boards';
 
 export const NAMES = {
-    thieving: ['Pocketrocket', 'Pocketpython', 'Quickhandjob', 'TrouserSnake', 'TheFullMonty', 'UnderMyKilt', 'Fingerblastr', 'Kiltlifter', 'Knightstick', 'PocketPool', 'SporranDip', 'FullSporran', 'Fingersmith', 'Dipstick', 'KnightRider', 'DipYourWick', 'HalfInch', 'StickyFinger', 'HaggisThief', 'HaggisSwipe'],
+    thieving: ['Pocketrocket', 'Pocketpython', 'Quickhandjob', 'TrouserSnake', 'TheFullMonty', 'UnderMyKilt', 'Fingerblastr', 'Kiltlifter', 'Knightstick', 'PocketPool', 'SporranDip', 'FullSporran', 'Fingersmith', 'Dipstick', 'KnightRider', 'DipYourWick', 'HalfInch', 'StickyFinger', 'HaggisThief', 'HaggisSwipe', 'HaggisPinch', 'HaggisFilch', 'HaggisNick', 'HaggisHeist'],
     runecraft: ['Wandwaver', 'Woodenstaff', 'Magicwanda', 'Rubmyrunes', 'ChaosInPants', 'Staffstiffy', 'PouchStuffed'],
     mining: ['Shaftsinker', 'HardRockCafe', 'Stonedboner', 'Mineshafted', 'HaggisMining', 'HaggisMiner', 'HaggisPick'],
     woodcutting: ['Woodpecker', 'Bigchopper', 'Morningwood', 'YewGotWood', 'WoodInMyKilt', 'HaggisWood', 'HaggisTimber'],
@@ -19,7 +19,7 @@ export const NAMES = {
     combat: ['Swordinhand', 'BraveHardon', 'TossTheCaber', 'Swordswallow', 'Unsheathed', 'Hiltsdeep', 'BigSwinger', 'RockSolid', 'FullBlooded', 'HaggisMelee', 'HaggisStr', 'HaggisAttack', 'HaggisSlayer', 'HaggisMaxed', 'HaggisMaxxed', 'HaggisSlays', 'HaggisDef', 'HaggisRange'],
     ranged: ['Shaftshooter', 'Earlyshooter', 'Pullmybow', 'Quiverfull'],
     magic: ['Abracadickra', 'Hocuspokeus', 'Wandwanker', 'CastMyLoad', 'HaggisMagic', 'HaggisMage'],
-    prayer: ['Bigboner', 'BoneToPick', 'Bonezone'],
+    prayer: ['Bigboner', 'HaggisPrayer', 'HaggisBones', 'HaggisBury', 'BoneToPick', 'Bonezone'],
     agility: ['Polevaulter', 'PoleDancer', 'Tightsqueeze', 'HaggisAgile', 'HaggisRunner'],
     firemaking: ['Firecrotch', 'Lightmylog', 'Tinderballs', 'HaggisFire', 'HaggisFlame'],
     fletching: ['Shaftmaker', 'Nockitoff', 'JustTheTip', 'NockAndLoad', 'TipMyShaft'],
