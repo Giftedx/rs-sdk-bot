@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { clickTile, followStep, leadStep, stepMap, stepsFrom, type CanStep } from './npc-lead';
-import { deputy, BANDIT_DEN, inDen, innerWant, MENAPHITE_DEN, openWhenFree, SLEEP_TICKS, planPocket, PlayerOrder, Sleepers, southBandit, southEnd, southStep, townBase } from './thieving-knockout-lib';
+import { deputy, BANDIT_DEN, inDen, innerWant, MENAPHITE_DEN, openWhenFree, SLEEP_TICKS, planPocket, PlayerOrder, shutOut, Sleepers, southBandit, southEnd, southStep, townBase } from './thieving-knockout-lib';
 import { knockoutHelperSaves } from './measure/specialist-gathering-cases';
 import { KNOCKOUT_THIEF_KIT, parseKnockoutArgs } from './thieving-knockout-specialist';
 import { nextStop, stepsTo, type Stop } from './thieving-market-lib';
@@ -108,6 +108,13 @@ test('The inner curtain opens for the thug of the house who is caught in it, and
     expect(innerWant(false, false, true)).toBeUndefined();
     expect(innerWant(false, false, false)).toBe('shut');
     expect(innerWant(true, false, false)).toBeUndefined();
+});
+
+test('The curtain waits for a thief in the street, and not for one in the back room', () => {
+    expect(shutOut(BANDIT_DEN, BANDIT_DEN.within)).toBe(false);
+    expect(shutOut(BANDIT_DEN, BANDIT_DEN.curtain)).toBe(true);
+    expect(shutOut(MENAPHITE_DEN, MENAPHITE_DEN.curtain)).toBe(true);
+    expect(shutOut(MENAPHITE_DEN, MENAPHITE_DEN.inner!)).toBe(false);
 });
 
 test('The thief plans his pockets and needs about two ticks for each, wherever the two sleep', () => {

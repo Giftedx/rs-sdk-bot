@@ -104,8 +104,11 @@ test('the urchin for the job sees a villager, has a way to him and did not refus
     const urchin = (index: number, x: number, distance: number, reachable = true) => ({ index, x, z: 2960, name: 'Street urchin', distance, reachable });
     const villagers = [{ index: 50, x: 3360, z: 2965, name: 'Villager' }];
     const far = urchin(1, 3340, 2), shut = urchin(2, 3358, 4, false), near = urchin(3, 3352, 6), next = urchin(4, 3365, 9);
-    expect(urchinToHire([far, shut, near, next], villagers, new Set())).toBe(near);
-    expect(urchinToHire([far, shut, near, next], villagers, new Set([3]))).toBe(next);
+    // `near` is 8 tiles from the villager, who can be out of his sight at the end of the talk. `next` is 5 tiles from him.
+    expect(urchinToHire([far, shut, near, next], villagers, new Set())).toBe(next);
+    expect(urchinToHire([far, shut, near, next], villagers, new Set([4]))).toBe(near);
+    const close = urchin(5, 3356, 6);
+    expect(urchinToHire([near, next, close], villagers, new Set())).toBe(close);
     expect(urchinToHire([far, shut], villagers, new Set())).toBeUndefined();
 });
 

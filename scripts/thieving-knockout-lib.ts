@@ -838,6 +838,9 @@ export function planPocket(me: Tile, tick: number, sleepers: readonly Sleeper[],
     return best(me, tick).move;
 }
 
+/** True when the thief stands in the street and the curtain can shut him out. A click on a thug in his own tile makes him step aside, also out of the door. */
+export const shutOut = (den: Den, me: Tile): boolean => !inDen(den, me) && !(den.back && inBox(me, den.back.min, den.back.max));
+
 /** The thief: one pocket each two ticks, always from a thug that still sleeps when the server runs the click. */
 export function pickSleepers(s: Session, crew: KnockoutCrew, onPick: (tick: number) => void = () => {}): { stop: () => void } {
     let lastMessage = -1, last = -99, sent = -99, ate = -99, raced = -99, asked = -99, target: number | undefined;
@@ -867,10 +870,17 @@ export function pickSleepers(s: Session, crew: KnockoutCrew, onPick: (tick: numb
         if (TRACE && asked === t) crew.note(`t=${t} asked: ${(state.gameMessages ?? []).slice(-3).map((m: any) => m.text).join(' / ')} dialog=${s.sdk.getDialog()?.isOpen}`);
         const me = { x: state.player.worldX, z: state.player.worldZ };
         if (near.some(n => inDen(crew.den, npcTile(n)))) crew.note(`t=${t} thief ${me.x},${me.z} last=${last} sent=${sent}:${target} ${near.map(n => `${n.index}@${npcTile(n).x},${npcTile(n).z}/${n.animId}/${crew.sleep.until(n.index) ?? '-'}`).join(' ')}`);
+        const out = shutOut(crew.den, me);
+        if (out !== crew.guest) { crew.guest = out; if (out) crew.note(`t=${t} thief is out at ${me.x},${me.z}`); }
         // A pocket from a thug who is awake can cost 5 hitpoints.
         if (state.player.hp <= Math.max(6, state.player.maxHp * 0.6) && t - ate >= 3) {
             const meal = (state.inventory ?? []).find((x: any) => x?.id === SHARK);
             if (meal) { ate = t; void s.direct({ type: 'useInventoryItem', slot: meal.slot, optionIndex: 1, reason: 'SDK' }); }
+        }
+        if (out) {
+            const { curtain, within } = crew.den, isOpen = state.nearbyLocs?.some((l: any) => l.x === curtain.x && l.z === curtain.z && l.id === CURTAIN_OPEN), goal = isOpen ? within : curtain;
+            if (!again && far(me, goal) > 0) void s.direct({ type: 'walkTo', x: goal.x, z: goal.z, running: true, reason: 'SDK' });
+            return;
         }
         if (t < last + 1 || (sent > last && t < sent + 2)) return;
         const level = s.sdk.getSkill('Thieving')?.level ?? 1;
@@ -902,7 +912,7 @@ export function pickSleepers(s: Session, crew: KnockoutCrew, onPick: (tick: numb
     };
     const off = s.onTick(() => plan(false));
     crew.onBlow = () => { if (idleAt === crew.now(s)) { idleAt = -99; plan(true); } };
-    return { stop: () => { crew.onBlow = () => {}; off(); } };
+    return { stop: () => { crew.onBlow = () => {}; crew.guest = false; off(); } };
 }
 
 /** Brings the thief through the curtain, in or out. Helper 2 opens it as soon as the thief stands near, and shuts it behind him. */
