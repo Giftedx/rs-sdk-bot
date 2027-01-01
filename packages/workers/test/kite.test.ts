@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { kiteFoeStep, kiteGap, kiteMove, kiteShotSafe, kiteStrike, kiteTouches, type CanStep, kiteTarget } from '../src/quest/kite';
+import { kiteFoeStep, kiteGap, kiteMove, kiteShotSafe, kiteBeside, kiteStrike, kiteWay, kiteTouches, type CanStep, kiteTarget } from '../src/quest/kite';
 
 const open: CanStep = () => true;
 
@@ -61,4 +61,14 @@ test('the monster that hunts the account is the target, and two of them take tur
     expect(pick(1, [1], 50)).toBe(1);
     expect(pick(1, [1, 3], 2)).toBe(1);
     expect(pick(1, [1, 3], 6)).toBe(3);
+});
+
+test('a wall between the player and the monster is no side to strike from, and the way goes round it', () => {
+    const foe = { x: 10, z: 10 }, me = { x: 10, z: 12 };
+    const wall = (x: number, z: number, _dx: number, dz: number) => !(x === 10 && z === 12 && dz === -1);
+    const body = (x: number, z: number, dx: number, dz: number) => wall(x, z, dx, dz) && !(x + dx >= 10 && x + dx <= 11 && z + dz >= 10 && z + dz <= 11);
+    expect(kiteBeside(me, foe, 2, () => true)).toBe(true);
+    expect(kiteBeside(me, foe, 2, wall)).toBe(false);
+    expect(kiteWay({ me, foe, size: 2, canStep: body, foeStep: wall })).toEqual({ x: 11, z: 12 });
+    expect(kiteWay({ me, foe, size: 2, canStep: () => false, foeStep: wall })).toBeUndefined();
 });

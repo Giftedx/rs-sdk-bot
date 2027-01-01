@@ -17,6 +17,12 @@ export function kiteTouches(me: KiteTile, foe: KiteTile, size: number): boolean 
     return dx + dz <= 1;
 }
 
+/** Whether the player can strike the monster from `me`: on a tile at its side with no wall between. `canStep` ignores the monster's own tiles. */
+export function kiteBeside(me: KiteTile, foe: KiteTile, size: number, canStep: CanStep): boolean {
+    if (kiteGap(me, foe, size) !== 1 || !kiteTouches(me, foe, size)) return false;
+    return canStep(me.x, me.z, me.x < foe.x ? 1 : me.x >= foe.x + size ? -1 : 0, me.z < foe.z ? 1 : me.z >= foe.z + size ? -1 : 0);
+}
+
 /** The next south-west tile of the monster: diagonal, then along x, then along z, and no way round an obstacle. */
 export function kiteFoeStep(me: KiteTile, foe: KiteTile, size: number, canStep: CanStep): KiteTile {
     if (kiteTouches(me, foe, size)) return foe;
@@ -98,7 +104,7 @@ export function kiteStrike(o: { me: KiteTile; foe: KiteTile; size: number; ready
         for (const w of ways) {
             const foe = kiteFoeStep(w.me, w.foe, o.size, o.foeStep ?? o.canStep), beside = kiteTouches(w.me, foe, o.size);
             if (t === o.ready) {
-                next.set(`${next.size}`, { ...w, foe, cost: w.cost + (beside && kiteGap(w.me, foe, o.size) === 1 ? 0 : 25) });
+                next.set(`${next.size}`, { ...w, foe, cost: w.cost + (kiteBeside(w.me, foe, o.size, o.foeStep ?? o.canStep) ? 0 : 25) });
                 continue;
             }
             const cost = w.cost + (beside ? 10 : 0);
@@ -113,11 +119,11 @@ export function kiteStrike(o: { me: KiteTile; foe: KiteTile; size: number; ready
 }
 
 /** The first two steps of the shortest way to a tile beside the monster, or undefined when there is none within `steps`. */
-export function kiteWay(o: { me: KiteTile; foe: KiteTile; size: number; canStep: CanStep; steps?: number }): KiteTile | undefined {
+export function kiteWay(o: { me: KiteTile; foe: KiteTile; size: number; canStep: CanStep; foeStep?: CanStep; steps?: number }): KiteTile | undefined {
     const seen = new Set([`${o.me.x},${o.me.z}`]);
     let edge: { at: KiteTile; way: KiteTile[] }[] = [{ at: o.me, way: [] }];
     for (let n = 0; n <= (o.steps ?? 12) && edge.length; n++) {
-        const end = edge.find(e => kiteGap(e.at, o.foe, o.size) === 1 && kiteTouches(e.at, o.foe, o.size));
+        const end = edge.find(e => kiteBeside(e.at, o.foe, o.size, o.foeStep ?? o.canStep));
         if (end) return end.way[1] ?? end.way[0] ?? o.me;
         edge = edge.flatMap(e => STEPS.flatMap(([dx, dz]) => {
             const at = { x: e.at.x + dx, z: e.at.z + dz }, key = `${at.x},${at.z}`;

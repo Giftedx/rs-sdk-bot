@@ -9,7 +9,7 @@ import type { Session } from '../../../core/src/inprocess';
 import { canStepLocal } from '../../../core/src/reach';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import type { NearbyNpc } from '../../../../vendor/rs-sdk/sdk/types';
-import { kiteGap, kiteStrike, kiteTouches, kiteWay, type CanStep } from '../quest/kite';
+import { kiteBeside, kiteStrike, kiteWay, type CanStep } from '../quest/kite';
 
 export const GREEGREE = 4031, MSPEAK_AMULET = 4021;
 /** Nine guards that walk about (m43_43.jm2), and three at the trapdoor that come back after 25 ticks. */
@@ -66,7 +66,6 @@ export async function leaveAtoll(s: Session, stop: () => boolean): Promise<void>
 /** quest_mm aa_monkey_guard.rs2: at 30 Hitpoints or less a guard heals 24 with a chance of 1 in 12 on each tick beside its target. */
 export const GUARD_HEAL_HP = 30;
 const SCENE = 104;
-export const TRACE = true;
 /** human_sword_stab and human_sword_slash. Human_sword_defend (388) is a guard's blow. */
 const SWING_ANIMS: ReadonlySet<number> = new Set([386, 390]);
 
@@ -93,8 +92,8 @@ export function guardDodge(s: Session) {
         stats: () => stats,
         /** The guards of the list with no way to them between the other monsters. */
         shut(guards: readonly NearbyNpc[]): NearbyNpc[] {
-            const p = s.sdk.getState()?.player, canStep = steps()();
-            return p ? guards.filter(n => !kiteWay({ me: { x: p.worldX, z: p.worldZ }, foe: tile(n), size: n.size ?? 2, canStep })) : [];
+            const p = s.sdk.getState()?.player, free = steps(), canStep = free();
+            return p ? guards.filter(n => !kiteWay({ me: { x: p.worldX, z: p.worldZ }, foe: tile(n), size: n.size ?? 2, canStep, foeStep: free(n.index) })) : [];
         },
         /** One tick of the fight. `splatAt` is the tick of the last own splat on the guard. False: no way to the guard, so take another. */
         tick(foe: NearbyNpc, op: number, speed: number, splatAt: number): boolean {
@@ -102,7 +101,7 @@ export function guardDodge(s: Session) {
             if (!p) return true;
             const free = steps();
             const me = { x: p.worldX, z: p.worldZ }, size = foe.size ?? 2, at = tile(foe), canStep = free();
-            const beside = kiteGap(me, at, size) === 1 && kiteTouches(me, at, size);
+            const foeStep = free(foe.index), beside = kiteBeside(me, at, size, foeStep);
             stats.ticks++;
             if (beside) stats.beside++;
             // The splat comes one tick after its swing, and the client shows it only to a player that faces the guard (StateCollector).
@@ -110,13 +109,12 @@ export function guardDodge(s: Session) {
             if (splatAt - 1 > swungAt) swungAt = splatAt - 1;
             if (asked === now - 1 && SWING_ANIMS.has(p.animId ?? -1)) { swungAt = now; stats.strikes++; }
             const ready = Math.max(1, swungAt + speed - now);
-            let to = kiteStrike({ me, foe: at, size, ready, canStep, foeStep: free(foe.index) });
+            let to = kiteStrike({ me, foe: at, size, ready, canStep, foeStep });
             if (!to && !beside) {
-                const way = kiteWay({ me, foe: at, size, canStep });
+                const way = kiteWay({ me, foe: at, size, canStep, foeStep });
                 if (!way) { stats.shut++; return false; }
-                if (!(kiteGap(way, at, size) === 1 && kiteTouches(way, at, size))) { stats.around++; to = way; }
+                if (!kiteBeside(way, at, size, foeStep)) { stats.around++; to = way; }
             }
-            if (TRACE) console.log(`DODGE_T ${now} me=${me.x},${me.z} foe=${foe.index}@${at.x},${at.z} hp=${foe.hp} ready=${ready} splat=${splatAt} anim=${p.animId} to=${to ? to.x + ',' + to.z : 'hit'}`);
             if (!to) {
                 asked = now;
                 void s.direct?.({ type: 'interactNpc', npcIndex: foe.index, optionIndex: op, reason: 'SDK' });
