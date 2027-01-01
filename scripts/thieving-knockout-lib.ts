@@ -298,65 +298,34 @@ class Lure {
     }
 }
 
-/** Where a leader looks for a bandit: in the street, in sight of the two who can come the whole way south. */
-const BANDIT_LOOKOUT = at(3356, 2988);
-/** The bandits who can come far south: the place in the npc list and the z of the spawn. A bandit goes no more than 10 tiles from there (pollnivneach.npc maxrange). */
+/** The street of the bandits from north to south. */
+const BANDIT_WAY: readonly Tile[] = [at(3356, 2995), at(3356, 2991), at(3356, 2988), at(3354, 2985), at(3354, 2982), at(3354, 2979), at(3355, 2978)];
+/** The bandits who can come far along it: the place in the npc list and the z of the spawn. A bandit goes no more than 10 tiles from there (pollnivneach.npc maxrange). */
 const SOUTH_BANDITS: readonly (readonly [number, number])[] = [[32, 2987], [47, 2988], [33, 2994], [34, 3001], [28, 3000]];
-/** So many of them, the first ones, come to the end of the way. */
-const WHOLE_WAY = 2;
 const BANDIT_RANGE = 9;
-/** The bandits walk into this house in the south of their street, and its curtain can hang shut behind them. */
-const SOUTH_HOUSE = { min: at(3355, 2980), max: at(3362, 2985), curtain: at(3359, 2981) };
-/**
- * The bandit to lead. `tileOf` gives the tile of one in sight by his place in the npc list. One of the first two comes before all others. The street is
- * one tile wide in the middle, so of the rest the one who stands furthest south comes first: nobody can stand in his way.
- */
-export function southBandit(tileOf: (place: number) => Tile | undefined, late?: number): readonly [number, number] | undefined {
-    const there = SOUTH_BANDITS.filter(([place]) => place !== late && tileOf(place));
-    return there.find(b => SOUTH_BANDITS.indexOf(b) < WHOLE_WAY) ?? there.sort((a, b) => tileOf(a[0])!.z - tileOf(b[0])!.z)[0];
-}
-/** The end of the way south of a bandit with this spawn. */
-export const southEnd = (spawnZ: number): Tile => { const z = Math.max(2979, spawnZ - BANDIT_RANGE); return at(z <= 2979 ? 3355 : z <= 2985 ? 3354 : 3356, z); };
-/** The next tile of the leader who brings a bandit to `end`, round the others in the street. `left` counts the steps from there. */
-export function southStep(npc: Tile, me: Tile, left: (t: Tile) => number, others: readonly Tile[]): Tile {
-    const steps = left(npc);
-    return leadStep(npc, me, n => left(n) <= Math.max(1, steps - 2), stepMap(others), stepMap(), 5)?.to ?? npc;
-}
 /** Leads a bandit south, so that the thief has a shorter way to his two talks with one. `at` gives the tile of that bandit. */
 export function leadBanditSouth(s: Session): { at: () => Tile | undefined; stop: () => void } {
-    let base: number | undefined, mine: readonly [number, number] | undefined, tile: Tile | undefined, moved = -99, pulled = -99, since = 0;
-    let left: (t: Tile) => number = () => Infinity, best = Infinity;
+    let base: number | undefined, mine: readonly [number, number] | undefined, tile: Tile | undefined, moved = -99, since = 0;
     const lure = new Lure(s, () => s.tick(), text => { if (TRACE) console.log(`GUIDE t=${s.tick()} ${text}`); });
     const off = s.onTick(() => {
         const state = s.sdk.getState() as any;
         if (!state?.player) return;
         const me = at(state.player.worldX, state.player.worldZ), seen = (state.nearbyNpcs as Npc[]).filter(n => BANDIT_DEN.npc.test(n.name));
-        const walk = (t: Tile, every = 2) => { if (far(me, t) > 0 && s.tick() - moved >= every) { moved = s.tick(); void s.direct({ type: 'walkTo', x: t.x, z: t.z, running: true, reason: 'SDK' }); } };
-        const shutIn = (n: Npc) => n.reachable === false && inBox(npcTile(n), SOUTH_HOUSE.min, SOUTH_HOUSE.max);
+        const walk = (t: Tile) => { if (far(me, t) > 0 && s.tick() - moved >= 2) { moved = s.tick(); void s.direct({ type: 'walkTo', x: t.x, z: t.z, running: true, reason: 'SDK' }); } };
         base ??= townBase(state.nearbyNpcs);
-        const tileOf = (place: number) => { const x = seen.find(x => x.index === base! + place && (x.reachable !== false || shutIn(x))); return x && npcTile(x); };
-        // One who comes no nearer for 40 ticks stands behind a door, in a fight or behind another one.
-        if (!mine || (best > 1 && s.tick() - since > 40)) {
-            const next = base === undefined ? undefined : southBandit(tileOf, mine?.[0]);
-            // From the house he does not see the first two, so he goes to the lookout before he takes another one.
-            mine = next && (me.z <= BANDIT_LOOKOUT.z + 1 || SOUTH_BANDITS.indexOf(next) < WHOLE_WAY) ? next : undefined;
-            since = s.tick(); best = Infinity;
-            if (mine) left = stepsFrom(southEnd(mine[1]), stepMap(), 30);
-            if (TRACE && mine) console.log(`GUIDE t=${s.tick()} takes ${base! + mine[0]}`);
+        const found = (b: readonly [number, number]) => seen.find(x => x.index === base! + b[0] && x.reachable !== false);
+        // One who does not follow for 40 ticks stands behind a door or in a fight.
+        if (!mine || (lure.following !== base! + mine[0] && s.tick() - since > 40)) {
+            const late = mine;
+            mine = base === undefined ? undefined : SOUTH_BANDITS.find(b => b !== late && found(b));
+            since = s.tick();
         }
         const n = mine && seen.find(x => x.index === base! + mine![0]);
         tile = n && lure.following === n.index ? npcTile(n) : undefined;
-        if (!n) { walk(BANDIT_LOOKOUT); return; }
-        if (shutIn(n)) {
-            const c = state.nearbyLocs?.find((l: any) => l.x === SOUTH_HOUSE.curtain.x && l.z === SOUTH_HOUSE.curtain.z && l.id === CURTAIN_SHUT);
-            const op = c?.optionsWithIndex.find((o: any) => /^open$/i.test(o.text));
-            if (op && s.tick() - pulled >= 6) { pulled = s.tick(); void s.direct({ type: 'interactLoc', x: c.x, z: c.z, locId: c.id, optionIndex: op.opIndex, reason: 'SDK' }); }
-            return;
-        }
-        if (!lure.lead(n)) return;
-        const at1 = npcTile(n);
-        if (left(at1) < best) { best = left(at1); since = s.tick(); }
-        if (best > 1 || left(at1) > 1) walk(southStep(at1, me, left, seen.filter(x => x.index !== n.index).map(npcTile)), 1);
+        if (!n) { walk(BANDIT_WAY[2]!); return; }
+        if (!lure.lead(n) || far(npcTile(n), me) > 2) return;
+        const next = BANDIT_WAY.find(w => w.z < npcTile(n).z - 1 && w.z >= mine![1] - BANDIT_RANGE);
+        if (next) walk(next);
     });
     return { at: () => tile, stop: off };
 }
