@@ -16,8 +16,10 @@ import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { transportParts, type Session } from '../../../core/src/inprocess';
 import { depositAllFast, withdrawManyFast, type BankFastSession } from '../../../core/src/bank-fast';
+import { PRAYER_ALTARS, rechargePrayerNearest } from '../../../core/src/altar';
 import { leaveBank, openBankOrChest, type ChestBankSession } from '../../../core/src/bank-trip';
 import { isGameText } from '../../../core/src/game-messages';
+import { hpFloorOf } from '../../../core/src/hp-floor';
 import { kitItems, kitOf, kitOptions, kitSwitches } from '../../../core/src/pk-kits/kits';
 import { itemId } from '../../../core/src/pk-kits/model';
 import { objPack, wearForms } from '../../../core/src/obj-pack';
@@ -304,6 +306,20 @@ async function agree(s: Session, cfg: DuelConfig): Promise<string | null> {
 /** The options of one fight: the champion, then the build, then the profile file. */
 const duelOptions = (build: DuelBuild, json: string) => sparOptions('champion', JSON.stringify({ ...build.options, ...JSON.parse(json) as object }), kitSwitches(build.kit), FIGHT_CAP, kitOptions(build.kit));
 
+/**
+ * The HP floor of the session gives way to the fight while the account stands in a pit and the duel goes on: it eats at two
+ * max hits (66 of 99 in the first live duel) and runs from the rival when the food is gone. A lost duel costs no items.
+ * Returns the function that gives the session back to the floor.
+ */
+export function ownEating(s: Pick<Session, 'sdk'>, over: () => boolean): () => void {
+    const floor = hpFloorOf(s);
+    floor?.configure({ plannedLowHp: () => {
+        const p = s.sdk.getState()?.player;
+        return !over() && !!p && !!pitMiddle({ x: p.worldX, z: p.worldZ });
+    } });
+    return () => floor?.configure({ plannedLowHp: undefined });
+}
+
 /** Waits for "FIGHT!", fights to the end of the duel and returns to the challenge area. */
 async function fightDuel(s: Session, cfg: DuelConfig, build: DuelBuild, profile: DuelProfile, duel: number): Promise<(Omit<DuelRecord, 'gap' | 'refit'> & { from: number; to: number }) | string> {
     const agreed = s.tick();
@@ -337,6 +353,7 @@ async function fightDuel(s: Session, cfg: DuelConfig, build: DuelBuild, profile:
         // A rival that left the game gives no text, only the winner's window.
         if (modalOf(s) === DUEL_UI.win) verdict = 'win';
     });
+    const floorBack = ownEating(s, () => verdict !== undefined);
     const sum = { dealt: 0, eaten: 0, specs: 0, freezes: 0, attacks: { magic: 0, ranged: 0, melee: 0 } };
     let foodLeft = 0;
     try {
@@ -352,11 +369,24 @@ async function fightDuel(s: Session, cfg: DuelConfig, build: DuelBuild, profile:
         }
         const foods = new Set(FOODS.map(itemId));
         foodLeft = (s.sdk.getState()?.inventory ?? []).filter(i => foods.has(i.id)).length;
-    } finally { off(); }
+    } finally { off(); floorBack(); }
     const to = s.tick();
     if (!verdict) return 'the duel did not end';
     if (!await waitUntil(s, st => inReturnArea({ x: st.player.worldX, z: st.player.worldZ }) && st.player.hp > 0, { timeoutTicks: 20 })) return `not back in the challenge area after a ${verdict}`;
     return { at: new Date().toISOString(), account: s.name, rival: cfg.rival, build: build.name, kit: build.kit, rivalArmour: armourOf(theirs), rivalWorn: theirs.map(id => objPack().get(id) ?? String(id)), profile: profile.label, verdict, score: duelScore(verdict, sum.dealt, taken), ticks: to - from, taken, rolls, foodLeft, ...sum, from, to };
+}
+
+/**
+ * Fills Prayer at the altar beside the arena, so that each dose is left for the fight. The server fills every skill after a
+ * duel (duel_arena_finish.rs2 duel_reset_all), so only a start with points missing makes the walk. A failed walk does not end the duels.
+ */
+export async function fullPrayer(s: Session, log: (line: string) => void, recharge: typeof rechargePrayerNearest = rechargePrayerNearest): Promise<void> {
+    const st = s.sdk.getState(), base = st?.skills.find(k => k.name === 'Prayer')?.baseLevel ?? 1, points = st?.prayers.prayerPoints ?? base;
+    if (points >= base) return;
+    const { getWorld } = await import('../../../core/src/bot');
+    const altars = PRAYER_ALTARS.filter(a => a.name === 'Duel Arena Altar');
+    const r = await recharge(s, await getWorld(), { altars });
+    log(`DUEL prayer ${r.before} to ${r.after} of ${r.base} in ${r.ticks} ticks${r.ok ? '' : ` (${r.detail ?? 'not full'})`}`);
 }
 
 /** Fights up to `cfg.duels` duels. The reason for an early end is in `stop`. */
@@ -380,6 +410,7 @@ export async function runDuels(s: Session, cfg: DuelConfig): Promise<DuelRun> {
         if (read.error) cfg.log(`DUEL profile ${file} not used (${read.error}): the last good one stays`);
         profile = read.profile;
         const st = s.sdk.getState()!, had = new Set([...st.inventory, ...st.equipment].map(i => i.id));
+        await fullPrayer(s, cfg.log);
         const refused = await agree(s, cfg);
         if (refused) return done(refused);
         const fought = await fightDuel(s, cfg, build, profile, records.length + 1);
