@@ -1685,6 +1685,9 @@ describe('Track 2B: canShareLiveSession & ensureLiveRouteServiceAndPrewarm', () 
         gateSoloWorker(workerEnv); gateSoloWorker(alone);
         expect(alone.IRONMAN_ELIGIBLE).toBe('1');
         expect(() => assertStageProfile(stageProfile(thief, liveEnv), workerEnv, 'iron-thief')).not.toThrow();
+        // A script that sets the value by itself fails that check before its login.
+        const own = [...new Bun.Glob('iron*.ts').scanSync('scripts')].filter(f => /process\.env\.IRONMAN_ELIGIBLE\s*(\?\?)?=[^=]/.test(readFileSync(`scripts/${f}`, 'utf8')));
+        expect(own).toEqual([]);
         const overrideFleeOff = liveStageEnv({ needsAlt: false }, { FLEE_GUARD: '0', STALL_TICKS: '1800' }, 'rel-1', 'disc.jsonl');
         expect(overrideFleeOff.FLEE_GUARD).toBe('0');
         expect(() => assertStageGuards(overrideFleeOff)).toThrow('FLEE_GUARD');
