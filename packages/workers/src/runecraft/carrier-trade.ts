@@ -624,9 +624,9 @@ export async function ownedSwap(a: Session, b: Session, giveA: Items, giveB: Ite
 }
 
 export const NATURE_FIXED_HELPERS = 3; // Lumbridge starter, Tele-other Falador caster, Karamja members gate holder.
-export const NATURE_AIR_HELPER_COUNT = 6;
-export const NATURE_STANDING_HELPER_COUNT = 6;
-export const NATURE_FEEDER_COUNT = 20;
+export const NATURE_AIR_HELPER_COUNT = 7; // Six packs and one spare when a trade does not open.
+export const NATURE_STANDING_HELPER_COUNT = 2;
+export const NATURE_FEEDER_COUNT = 23;
 export const NATURE_DEFAULT_HELPERS = NATURE_FIXED_HELPERS + NATURE_AIR_HELPER_COUNT + NATURE_STANDING_HELPER_COUNT + NATURE_FEEDER_COUNT;
 export const AIR_STARTER_ESSENCE = 25;
 export const AIR_PACK_SIZE = 26;
@@ -923,7 +923,7 @@ export function planNatureRunecraft(opts: { helperCount?: number; target?: numbe
     const fullPacks = Math.ceil(needed / NATURE_PACK_SIZE);
     const airZeroWait = airPacks;
     const rem = Math.max(0, helperCount - NATURE_FIXED_HELPERS);
-    const airHelpers = Math.min(airPacks, rem);
+    const airHelpers = Math.min(rem >= NATURE_AIR_HELPER_COUNT + 1 ? NATURE_AIR_HELPER_COUNT : airPacks, Math.max(0, rem - 1));
     const natureStandingHelpers = Math.min(fullPacks, NATURE_STANDING_HELPER_COUNT, Math.max(0, rem - airHelpers - 1));
     const natureFeeders = rem - airHelpers - natureStandingHelpers;
     const openingPacks = natureStandingHelpers;
@@ -931,7 +931,7 @@ export function planNatureRunecraft(opts: { helperCount?: number; target?: numbe
     const naturePacks = openingPacks + feederPacks;
     const totalEssence = AIR_STARTER_ESSENCE + airPacks * AIR_PACK_SIZE + openingPacks * NATURE_PACK_SIZE + feederPacks * NATURE_FEEDER_PACK_SIZE;
     const feedersZeroWait = Math.min(feederPacks, Math.ceil(NATURE_FEEDER_TRIP_TICKS / CRAFT_CYCLE_GOOD_TICKS));
-    const minTotalHelpersZeroWait = NATURE_FIXED_HELPERS + airZeroWait + openingPacks + feedersZeroWait;
+    const minTotalHelpersZeroWait = NATURE_FIXED_HELPERS + Math.max(airZeroWait, airHelpers) + openingPacks + feedersZeroWait;
     const zeroWait = airHelpers >= airZeroWait && natureFeeders >= feedersZeroWait;
 
     const tutorialSkip = 3;

@@ -836,7 +836,11 @@ async function driveCraftAltar(
    };
   });
 
-  const { packets, next } = stepCraftCycle(spec.tick(), accountState, helperStates, memory, { minEssence });
+  const { packets, next } = stepCraftCycle(spec.tick(), accountState, helperStates, memory, {
+   minEssence,
+   // A silent helper would otherwise head the queue at almost every craft. Give the rest one round.
+   skipCooldownTicks: Math.max(6, (runners.length - 1) * 7),
+  });
   const prevActive = memory.activeHelper;
   memory = next;
 
@@ -1172,9 +1176,14 @@ export async function runRunecraftNature(
   await keepIdle(runner.session);
  });
  let carrierFailure: Error | undefined;
- const feederTasks = carriers.map(r => runNatureCarrier(r, () => done, deadline, ac.signal).catch(error => {
-  if (!done && !ac.signal.aborted) carrierFailure ??= new Error('Nature carrier stopped', { cause: error });
- }));
+ const feederTasks = carriers.map(r => {
+  const carrierDeadline = r.session.tick() + opts.cap;
+  return runNatureCarrier(r, () => done, carrierDeadline, ac.signal).catch(error => {
+   if (!done && !ac.signal.aborted && r.session.tick() < carrierDeadline) {
+    carrierFailure ??= new Error('Nature carrier stopped: ' + String(error).slice(0, 140), { cause: error });
+   }
+  });
+ });
 
  try {
   await skipTutorialGatheringFast(spec, () => spec.tick() >= deadline);
