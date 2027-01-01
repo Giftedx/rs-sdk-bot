@@ -45,7 +45,8 @@ export const atollGuardsPay = (o: AtollGuardsInput): boolean => o.trip && o.ques
 
 /** The statue occupies two by two tiles. A guard can block the path that the client sees. */
 export function statueStep(me: { x: number; z: number }, canStep: CanStep) {
-    return kiteWay({ me, foe: ATOLL_STATUE, size: ATOLL_STATUE.size, canStep, foeStep: () => true, steps: 22 });
+    // The client can choose a different intermediate tile on a run and hit a guard there.
+    return kiteWay({ me, foe: ATOLL_STATUE, size: ATOLL_STATUE.size, canStep, foeStep: () => true, steps: 22, singleStep: true });
 }
 
 /** Fills the prayer points at the statue. The protection stays on. */
@@ -61,7 +62,8 @@ export async function prayAtAtollStatue(s: Session, stop: () => boolean, nextSte
         await s.sdk.sendInteractLoc(ATOLL_STATUE.x, ATOLL_STATUE.z, ATOLL_STATUE.id, 1);
         await waitUntil(s, () => stop() || points() > before || points() <= 5, { timeoutTicks: 3 });
     }
-    console.log('ATOLL_STATUE ' + JSON.stringify({ before, after: points(), ticks: s.tick() - from }));
+    const p = s.sdk.getState()?.player;
+    console.log('ATOLL_STATUE ' + JSON.stringify({ before, after: points(), ticks: s.tick() - from, at: [p?.worldX, p?.worldZ] }));
     if (!stop() && points() <= before) throw Error('the Gorilla Statue gave no Prayer points');
 }
 
@@ -128,7 +130,7 @@ export function guardDodge(s: Session) {
             const ready = Math.max(1, swungAt + speed - now);
             let to = kiteStrike({ me, foe: at, size, ready, canStep, foeStep });
             if (!to && !beside) {
-                const way = kiteWay({ me, foe: at, size, canStep, foeStep });
+                const way = kiteWay({ me, foe: at, size, canStep, foeStep, singleStep: true });
                 if (!way) { stats.shut++; return false; }
                 if (!kiteBeside(way, at, size, foeStep)) { stats.around++; to = way; }
             }

@@ -118,13 +118,13 @@ export function kiteStrike(o: { me: KiteTile; foe: KiteTile; size: number; ready
     return ways[0]!.first;
 }
 
-/** The first two steps of the shortest way to a tile beside the monster, or undefined when there is none within `steps`. */
-export function kiteWay(o: { me: KiteTile; foe: KiteTile; size: number; canStep: CanStep; foeStep?: CanStep; steps?: number }): KiteTile | undefined {
+/** The first one or two steps towards a tile beside the monster, or undefined when there is none within `steps`. */
+export function kiteWay(o: { me: KiteTile; foe: KiteTile; size: number; canStep: CanStep; foeStep?: CanStep; steps?: number; singleStep?: boolean }): KiteTile | undefined {
     const seen = new Set([`${o.me.x},${o.me.z}`]);
     let edge: { at: KiteTile; way: KiteTile[] }[] = [{ at: o.me, way: [] }];
     for (let n = 0; n <= (o.steps ?? 12) && edge.length; n++) {
         const end = edge.find(e => kiteBeside(e.at, o.foe, o.size, o.foeStep ?? o.canStep));
-        if (end) return end.way[1] ?? end.way[0] ?? o.me;
+        if (end) return end.way[o.singleStep ? 0 : 1] ?? end.way[0] ?? o.me;
         edge = edge.flatMap(e => STEPS.flatMap(([dx, dz]) => {
             const at = { x: e.at.x + dx, z: e.at.z + dz }, key = `${at.x},${at.z}`;
             if (seen.has(key) || !o.canStep(e.at.x, e.at.z, dx, dz)) return [];

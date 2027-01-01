@@ -41,8 +41,9 @@ test('two guards across the south side leave a path to the east side of the stat
     const free = (x: number, z: number, dx: number, dz: number) =>
         !(x + dx >= 2795 && x + dx <= 2798 && z + dz >= 2792 && z + dz <= 2795);
     let me = { x: 2800, z: 2783 };
-    for (let i = 0; i < 8; i++) {
+    for (let i = 0; i < 12; i++) {
         const step = statueStep(me, free)!;
+        expect(Math.max(Math.abs(step.x - me.x), Math.abs(step.z - me.z))).toBeLessThanOrEqual(1);
         expect(free(step.x, step.z, 0, 0)).toBe(true);
         me = step;
     }
