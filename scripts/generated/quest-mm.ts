@@ -117,6 +117,7 @@ import {
     SCIMITAR_RESTOCK_WAITS,
     scimitarWaitTicks,
     waitsForScimitar,
+    coinsBeforeDaga,
     tutabTravelBudget,
     tutabLawPlan,
     tutabResumePlan,
@@ -2891,7 +2892,7 @@ try {
         gardenReserve = 81;
         if (place() !== 'village') await throughGate('shop gate');
         const lines = leg.shop?.lines ?? opts.shop, before = leg.shop?.coins ?? q.cnt(995), bought = [...leg.shop?.bought ?? []];
-        const buyFrom = async (seller: string, at: { x: number; z: number; tol: number }, lines: readonly { id: number; count: number }[]) => {
+        const buyFrom = async (seller: string, at: { x: number; z: number; tol: number }, lines: readonly { id: number; count: number }[], purse = () => q.cnt(995)) => {
             if (!lines.length) return;
             await walk(`to ${seller}`, [at]);
             gardenReserve = 0;
@@ -2900,7 +2901,7 @@ try {
             try {
                 for (const { id, count } of lines) {
                     const shelf = q.st()?.shop?.shopItems?.find((item: { id: number }) => item.id === id);
-                    const had = q.cnt(id), amount = shelf ? tutabAffordable(id, count, shelf.count, shelf.buyPrice, q.cnt(995)) : 0;
+                    const had = q.cnt(id), amount = shelf ? tutabAffordable(id, count, shelf.count, shelf.buyPrice, purse()) : 0;
                     console.log(`TUTAB_SHELF ${JSON.stringify({ id, shelf: shelf?.count ?? 0, price: shelf?.buyPrice ?? 0, want: count, buy: amount, coins: q.cnt(995) })}`);
                     for (let i = 0; amount > 0 && i < 2 && q.cnt(id) < had + amount; i++) {
                         await q.s.bot.buyFromShop(shelf!, had + amount - q.cnt(id));
@@ -2910,12 +2911,12 @@ try {
                 }
             } finally { await q.s.bot.closeShop(); }
         };
-        await buyFrom('Tutab', { x: 2757, z: 2770, tol: 3 }, lines.filter(l => l.id !== DRAGON_SCIMITAR));
+        await buyFrom('Tutab', { x: 2757, z: 2770, tol: 3 }, lines.filter(l => l.id !== DRAGON_SCIMITAR), () => coinsBeforeDaga(q.cnt(995), lines));
         const blade = lines.filter(l => l.id === DRAGON_SCIMITAR), waits = leg.shop?.waits ?? 0;
         const most = Number(process.env.SCIMITAR_WAITS ?? SCIMITAR_RESTOCK_WAITS);
         await buyFrom('Daga', { x: 2759, z: 2774, tol: 2 }, blade);
         // The monkey guards leave a worn greegree alone, and a login keeps the form (equip.rs2 update_all): the wait is safe here.
-        for (let look = 0; blade[0] && waitsForScimitar(blade[0], bought.at(-1)!.got, waits, most) && greegree(); look++) {
+        for (let look = 0; blade[0] && waitsForScimitar(blade[0], bought.at(-1)!.got, waits, most, q.cnt(995)) && greegree(); look++) {
             const open = await relogAllowed(q.s), clock = open ? newClock() : null;
             if (clock) await relogTo('scimitar restock', clock, () => scimitarWaitTicks(waits),
                 { from: 170, shop: { lines: blade, bought: bought.slice(0, -1), coins: before, waits: waits + 1 } });
