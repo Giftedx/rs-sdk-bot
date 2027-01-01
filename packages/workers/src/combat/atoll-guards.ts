@@ -9,7 +9,7 @@ import type { Session } from '../../../core/src/inprocess';
 import { canStepLocal } from '../../../core/src/reach';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import type { NearbyNpc } from '../../../../vendor/rs-sdk/sdk/types';
-import { kiteStrike, kiteTouches, type CanStep } from '../quest/kite';
+import { kiteGap, kiteStrike, kiteTouches, kiteWay, type CanStep } from '../quest/kite';
 
 export const GREEGREE = 4031, MSPEAK_AMULET = 4021;
 /** Nine guards that walk about (m43_43.jm2), and three at the trapdoor that come back after 25 ticks. */
@@ -66,34 +66,61 @@ export async function leaveAtoll(s: Session, stop: () => boolean): Promise<void>
 /** quest_mm aa_monkey_guard.rs2: at 30 Hitpoints or less a guard heals 24 with a chance of 1 in 12 on each tick beside its target. */
 export const GUARD_HEAL_HP = 30;
 const SCENE = 104;
+/** human_sword_stab and human_sword_slash. Human_sword_defend (388) is a guard's blow. */
+const SWING_ANIMS: ReadonlySet<number> = new Set([386, 390]);
 
-/** The last Hitpoints of a guard: a step away between two swings leaves it one tick of four to heal. `swing` names the last own splat. */
+/** The last Hitpoints of a guard: a step away between two swings leaves it two ticks of four to heal. */
 export function guardDodge(s: Session) {
-    const canStep: CanStep = (x, z, dx, dz) => {
+    const flagsAt = (x: number, z: number, dx: number, dz: number): boolean => {
         const c = s.client as any, map = c?.collision?.[c.minusedlevel ?? 0];
         const flags = (lx: number, lz: number): number | null => lx >= 0 && lz >= 0 && lx < SCENE && lz < SCENE ? map?.flags?.[lx * SCENE + lz] ?? null : null;
         return canStepLocal(flags, x - c.mapBuildBaseX, z - c.mapBuildBaseZ, dx, dz);
     };
-    let swungAt = -Infinity, asked = -1, guessed = -1;
-    const stats = { ticks: 0, beside: 0, strikes: 0 };
+    let swungAt = -Infinity, asked = -1;
+    const stats = { ticks: 0, beside: 0, strikes: 0, around: 0, shut: 0 };
+    const tile = (n: NearbyNpc) => ({ x: n.tileX ?? n.x, z: n.tileZ ?? n.z });
+    // A monster blocks the steps of the player and of the other monsters (PathingEntity.ts canTravel), and the client does not know it.
+    const steps = () => {
+        const taken = new Map<string, number>();
+        for (const n of s.sdk.getState()?.nearbyNpcs ?? []) for (let i = 0; i < (n.size ?? 1); i++) for (let j = 0; j < (n.size ?? 1); j++) taken.set(`${tile(n).x + i},${tile(n).z + j}`, n.index);
+        return (self?: number): CanStep => (x, z, dx, dz) => {
+            const shut = (sx: number, sz: number) => { const by = taken.get(`${x + sx},${z + sz}`); return by !== undefined && by !== self; };
+            return flagsAt(x, z, dx, dz) && !shut(dx, dz) && !(dx && dz && (shut(dx, 0) || shut(0, dz)));
+        };
+    };
     return {
         stats: () => stats,
-        tick(foe: NearbyNpc, op: number, speed: number, splatAt: number): void {
+        /** The guards of the list with no way to them between the other monsters. */
+        shut(guards: readonly NearbyNpc[]): NearbyNpc[] {
+            const p = s.sdk.getState()?.player, canStep = steps()();
+            return p ? guards.filter(n => !kiteWay({ me: { x: p.worldX, z: p.worldZ }, foe: tile(n), size: n.size ?? 2, canStep })) : [];
+        },
+        /** One tick of the fight. `splatAt` is the tick of the last own splat on the guard. False: no way to the guard, so take another. */
+        tick(foe: NearbyNpc, op: number, speed: number, splatAt: number): boolean {
             const now = s.tick(), p = s.sdk.getState()?.player;
-            if (!p) return;
-            const me = { x: p.worldX, z: p.worldZ }, size = foe.size ?? 2, at = { x: foe.tileX ?? foe.x, z: foe.tileZ ?? foe.z };
-            const beside = kiteTouches(me, at, size);
+            if (!p) return true;
+            const free = steps();
+            const me = { x: p.worldX, z: p.worldZ }, size = foe.size ?? 2, at = tile(foe), canStep = free();
+            const beside = kiteGap(me, at, size) === 1 && kiteTouches(me, at, size);
             stats.ticks++;
             if (beside) stats.beside++;
-            // The splat comes one tick after its swing. The swing that was asked for counts at once, until its splat fails to come.
+            // The splat comes one tick after its swing, and the client shows it only to a player that faces the guard (StateCollector).
+            // So a swing that was asked for counts by its animation.
             if (splatAt - 1 > swungAt) swungAt = splatAt - 1;
-            if (asked === now - 1 && beside) { swungAt = guessed = now; stats.strikes++; }
-            else if (guessed === now - 1 && splatAt < now) swungAt = -Infinity;
-            const to = kiteStrike({ me, foe: at, size, ready: Math.max(1, swungAt + speed - now), canStep });
+            if (asked === now - 1 && SWING_ANIMS.has(p.animId ?? -1)) { swungAt = now; stats.strikes++; }
+            const ready = Math.max(1, swungAt + speed - now);
+            let to = kiteStrike({ me, foe: at, size, ready, canStep, foeStep: free(foe.index) });
+            if (!to && !beside) {
+                const way = kiteWay({ me, foe: at, size, canStep });
+                if (!way) { stats.shut++; return false; }
+                if (!(kiteGap(way, at, size) === 1 && kiteTouches(way, at, size))) { stats.around++; to = way; }
+            }
+            if (process.env.DODGE_TRACE) console.log(`DODGE_T ${now} me=${me.x},${me.z} foe=${foe.index}@${at.x},${at.z} hp=${foe.hp} ready=${ready} splat=${splatAt} anim=${p.animId} to=${to ? to.x + ',' + to.z : 'hit'}`);
             if (!to) {
                 asked = now;
                 void s.direct?.({ type: 'interactNpc', npcIndex: foe.index, optionIndex: op, reason: 'SDK' });
             } else if (to.x !== me.x || to.z !== me.z) void s.direct?.({ type: 'walkTo', x: to.x, z: to.z, running: true, reason: 'SDK' });
+            return true;
         },
     };
 }

@@ -700,6 +700,17 @@ export function wantsAmuletParts(o: Parameters<typeof chooseSlayerAmulet>[0]): b
     return plan !== null && plan.saved >= 2 * (plan.cost + AMULET_PARTS_TICKS);
 }
 
+/** The ruby of the merchant: cost 1,000 (ruby.obj) at his 1.5 (param shop_sell_multiplier). */
+const RUBY_COINS = 1_500;
+/** The knights beside the merchant pay for it when the purse is short (fillPurse). */
+const RUBY_PURSE_TICKS = 150;
+/** True when the account holds no gem for a better amulet, and the ruby of the gem merchant pays twice for its trip. */
+export function wantsRuby(o: Parameters<typeof chooseSlayerAmulet>[0]): boolean {
+    if (chooseSlayerAmulet({ ...o, stock: { ...o.stock, ballsOfWool: 1 } })) return false;
+    const plan = chooseSlayerAmulet({ ...o, count: id => id === RUBY ? 1 : o.count(id), stock: { ...o.stock, ballsOfWool: 1 } });
+    return plan !== null && plan.saved >= 2 * (plan.cost + AMULET_PARTS_TICKS + RUBY_PURSE_TICKS);
+}
+
 export function slayerSpecBar(weaponId: number | undefined): string | undefined {
     if (weaponId === 1215 || weaponId === 1231 || weaponId === 5698) return 'combat_stabsword:specbar';
     if (weaponId === 1305) return 'combat_hacksword:specbar';
@@ -2674,10 +2685,11 @@ async function maybeMakeAmulet(s: Session, remainingXp: number, walk: Walk, stop
         hasPickaxe: pickaxe !== undefined && level('Smithing') >= 40,
         legendsDone: done('Legends Quest'), watchtowerDone: done('Watch Tower'), familyCrestDone: done('Family Crest'),
     });
-    if (!stop() && pack().length <= 26 && wantsAmuletParts({ remainingXp, count, stock: stock() })) {
-        const account = s.name;
-        await buyAmuletParts(s, walk, stop, count(RUBY) + count(amuletSpec('amulet_of_strength').uncut) === 0
-            && !ardougneRubyGone(account ? lastArdougneRubyOpen(account) : undefined, shelfClock()));
+    const onShelf = !ardougneRubyGone(s.name ? lastArdougneRubyOpen(s.name) : undefined, shelfClock());
+    const ruby = onShelf && wantsRuby({ remainingXp, count, stock: stock() });
+    if (!stop() && pack().length <= 26 && (ruby || wantsAmuletParts({ remainingXp, count, stock: stock() }))) {
+        if (ruby && countById(pack(), 995) < RUBY_COINS + RUBY_COINS_LEFT) await fillPurse(s, walk, stop, true);
+        await buyAmuletParts(s, walk, stop, onShelf && count(RUBY) + count(amuletSpec('amulet_of_strength').uncut) === 0);
     }
     const plan = chooseSlayerAmulet({ remainingXp, count, stock: stock() });
     if (!plan || stop()) return false;
@@ -3135,7 +3147,9 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                 },
                 view: () => {
                     const st = s.sdk.getState(), fight = st?.player?.combat;
-                    const own = (st?.combatEvents ?? []).filter(e => e.tick > swingSeen && e.type === 'damage_dealt' && e.sourceType === 'player' && e.targetType === 'npc');
+                    const own = (st?.combatEvents ?? []).filter(e => e.tick > swingSeen && e.type === 'damage_dealt' && e.targetType === 'npc'
+                        // StateCollector names the player as the source only while it faces the target, and a step away from a guard ends that.
+                        && (e.sourceType === 'player' || guards && e.targetIndex === victim));
                     const swung = own.length > 0;
                     maxHit = Math.max(maxHit, ...own.map(e => e.damage));
                     swingSeen = Math.max(swingSeen, ...(st?.combatEvents ?? []).map(e => e.tick));
@@ -3221,7 +3235,6 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                     if (coins && (invNow.length < 28 || countById(invNow, 995) > 0)) await s.bot.pickupItem(coins);
                 }
                 if (credited === task.left || done()) {
-                    if (guards) { endPulse(); await leaveAtoll(s, stop); }
                     await bones.last();
                     return credited;
                 }
@@ -3410,8 +3423,12 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
             const toggled = pulse.tick();
             if (dodging) {
                 victimLastProgress = now;
-                dodge!.tick(active!, findAttackOp(active!) ?? 2, inferWeaponSpeedTicks(weaponNow()?.id, weaponNow()?.name),
-                    Math.max(-1, ...(state.combatEvents ?? []).filter(e => e.type === 'damage_dealt' && e.sourceType === 'player' && e.targetIndex === victim).map(e => e.tick)));
+                const way = dodge!.tick(active!, findAttackOp(active!) ?? 2, inferWeaponSpeedTicks(weaponNow()?.id, weaponNow()?.name),
+                    Math.max(-1, ...(state.combatEvents ?? []).filter(e => e.type === 'damage_dealt' && e.targetIndex === victim).map(e => e.tick)));
+                if (!way) {
+                    skipNpcUntil.set(victim!, now + 10);
+                    victim = lostAt = undefined;
+                }
                 await waitTicks(s, 1);
                 continue;
             }
@@ -3421,6 +3438,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                 await waitTicks(s, 1);
                 continue;
             }
+            if (process.env.DODGE_TRACE && guards) console.log(`HUNT_T ${now} me=${player.worldX},${player.worldZ} victim=${victim} hp=${active?.hp} tgt=${player.combat?.targetType}:${player.combat?.targetIndex} lost=${lostAt} hit=${victimHit} anim=${player.animId} xp=${xp()} dlg=${state.dialog?.isOpen} near=${state.nearbyNpcs.filter(n => site.ids.includes(n.id)).map(n => n.index + '@' + n.distance + (skipNpcUntil.get(n.index)! > now ? '!' : '') + (n.hp === 0 ? 'x' : '')).join(' ')}`);
             const levelUp = isLevelUpDialog(state);
             if (levelUp && active) {
                 const sentAt = s.tick();
@@ -3437,6 +3455,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                 // extra:slayer-site-hellhounds 3.7 and 1.8, extra:slayer-site-monkeys 7.1 and 4.9.
                 const hunted = task.name === 'dagannoth' && dagannothFoodShort(player.hp ?? 99, s.sdk.getInventory(), task.left - credited)
                     ? { ...activeSite, spare: activeSite.first } : activeSite;
+                if (dodge && canPull) for (const n of dodge.shut(state.nearbyNpcs.filter(n => site.ids.includes(n.id) && n.hp !== 0))) skipNpcUntil.set(n.index, now + 1);
                 const target = canPull ? slayerTarget(s, hunted, victim, plan, { maxSteps, excluded: skipNpcUntil, now }) : undefined;
                 // The way round a ridge took the dwarf at 3029,3447 out of view, and back at the camp the bot chased it again
                 // past a dwarf one tile away, until the stall guard ended the stage (extra:slayer-cockatrice-bank-coins with a basilisk task, seed 12).
@@ -3535,6 +3554,8 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
         throw Error('Slayer hunt stopped');
     } finally {
         eater.eatAtHp = undefined;
+        // The protection stays on until the teleport has left the temple.
+        if (guards && inAtollVillage(s.sdk.getState()?.player)) await leaveAtoll(s, () => !!s.sdk.getState()?.player?.isDead);
         endPulse();
         prayer?.release();
         if (pulse) console.log('SLAYER_PROTECT ' + JSON.stringify({ task: task.name, pulsed, ...pulse.stats(), maxHit, potionDoses }));

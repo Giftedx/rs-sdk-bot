@@ -86,21 +86,23 @@ export function kiteShotSafe(o: { me: KiteTile; foe: KiteTile; size: number; can
 
 /**
  * Where to stand after this tick, `ready` ticks before the next swing, for a monster that must not stand beside the player between
- * two swings. The swing tick moves up to two tiles and strikes in the same tick (Player.ts processInteraction). Undefined: strike now.
+ * two swings. The monster comes back to the player in the swing tick: a player that runs to it meets it on the way, stands inside it
+ * and strikes nothing, because the client takes the way to its old tile. Undefined: strike now.
  */
-export function kiteStrike(o: { me: KiteTile; foe: KiteTile; size: number; ready: number; canStep: CanStep }): KiteTile | undefined {
+export function kiteStrike(o: { me: KiteTile; foe: KiteTile; size: number; ready: number; canStep: CanStep; foeStep?: CanStep }): KiteTile | undefined {
     if (o.ready <= 1) return undefined;
     type Way = { first: KiteTile; me: KiteTile; foe: KiteTile; cost: number };
     let ways: Way[] = [{ first: o.me, me: o.me, foe: o.foe, cost: 0 }];
     for (let t = 1; t <= o.ready; t++) {
         const next = new Map<string, Way>();
         for (const w of ways) {
-            const foe = kiteFoeStep(w.me, w.foe, o.size, o.canStep), cost = w.cost + (kiteTouches(w.me, foe, o.size) ? 10 : 0), reach = kiteReach(w.me, o.canStep);
+            const foe = kiteFoeStep(w.me, w.foe, o.size, o.foeStep ?? o.canStep), beside = kiteTouches(w.me, foe, o.size);
             if (t === o.ready) {
-                next.set(`${next.size}`, { ...w, foe, cost: cost + (reach.some(me => kiteGap(me, foe, o.size) === 1 && kiteTouches(me, foe, o.size)) ? 0 : 25) });
+                next.set(`${next.size}`, { ...w, foe, cost: w.cost + (beside && kiteGap(w.me, foe, o.size) === 1 ? 0 : 25) });
                 continue;
             }
-            for (const me of reach) {
+            const cost = w.cost + (beside ? 10 : 0);
+            for (const me of kiteReach(w.me, o.canStep)) {
                 const far = cost + (me.x === w.me.x && me.z === w.me.z ? 0 : 0.1), key = `${me.x},${me.z},${foe.x},${foe.z}`, old = next.get(key);
                 if (!old || far < old.cost) next.set(key, { first: t === 1 ? me : w.first, me, foe, cost: far });
             }
@@ -108,6 +110,23 @@ export function kiteStrike(o: { me: KiteTile; foe: KiteTile; size: number; ready
         ways = [...next.values()].sort((a, b) => a.cost - b.cost).slice(0, KITE_WIDTH * 8);
     }
     return ways[0]!.first;
+}
+
+/** The first two steps of the shortest way to a tile beside the monster, or undefined when there is none within `steps`. */
+export function kiteWay(o: { me: KiteTile; foe: KiteTile; size: number; canStep: CanStep; steps?: number }): KiteTile | undefined {
+    const seen = new Set([`${o.me.x},${o.me.z}`]);
+    let edge: { at: KiteTile; way: KiteTile[] }[] = [{ at: o.me, way: [] }];
+    for (let n = 0; n <= (o.steps ?? 12) && edge.length; n++) {
+        const end = edge.find(e => kiteGap(e.at, o.foe, o.size) === 1 && kiteTouches(e.at, o.foe, o.size));
+        if (end) return end.way[1] ?? end.way[0] ?? o.me;
+        edge = edge.flatMap(e => STEPS.flatMap(([dx, dz]) => {
+            const at = { x: e.at.x + dx, z: e.at.z + dz }, key = `${at.x},${at.z}`;
+            if (seen.has(key) || !o.canStep(e.at.x, e.at.z, dx, dz)) return [];
+            seen.add(key);
+            return [{ at, way: [...e.way, at] }];
+        }));
+    }
+    return undefined;
 }
 
 /** Ticks with no shot after which the other of two attackers is the target. */
