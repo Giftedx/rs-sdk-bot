@@ -725,6 +725,9 @@ async function dispatchCraftPackets(byActor: ReadonlyMap<string, Session>, packe
  );
 }
 
+/** Crafts of each altar that print one CYCLE line a tick. */
+const CYCLE_TRACE_CRAFTS = 8;
+
 async function driveCraftAltar(
  spec: Session,
  runners: readonly RcRunnerState[],
@@ -836,6 +839,13 @@ async function driveCraftAltar(
    activeRunner.claimed = true;
   }
 
+  if (crafts < CYCLE_TRACE_CRAFTS) {
+   const h = helperStates.find(x => x.name === next.activeHelper);
+   const sent = packets.map(p => `${p.actor === spec.name ? 'C' : 'H'}:${p.type}${'componentId' in p ? p.componentId : ''}`).join(' ');
+   console.log(`CYCLE at=${spec.tick() - startTick} ht=${activeRunner?.session.tick() ?? '-'} delayed=${delayed} dialog=${accountState.dialogOpen} ess=${accountState.essenceCount} `
+    + `c=${tr.isOpen ? `${accountState.trade.screen}/${accountState.trade.myAccepted}/${accountState.trade.partnerAccepted}/${accountState.trade.theirOfferEssence}` : '-'} `
+    + `h=${h?.trade.isOpen ? `${h.trade.screen}/${h.trade.myAccepted}/${h.trade.myOfferEssence}` : '-'} ready=${helperStates.filter(x => x.ready).length} ms=${Math.round(performance.now()) % 100000} send=${sent}`);
+  }
   if (packets.length > 0) await dispatchCraftPackets(byActor, packets);
 
   const waits: Promise<void>[] = [waitTicks(spec, 1)];

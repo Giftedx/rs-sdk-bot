@@ -238,7 +238,7 @@ export const SPECIALIST_FAST_SKILLS_CASES: readonly BenchCase[] = [
   script: 'scripts/runecraft-specialist.ts',
   preset: 'fresh_lumbridge',
   presetConfig: freshTutorialStart(),
-  scriptArgs: ['--nature', 'CAP=420', helperArg(NATURE_DEFAULT_HELPERS)],
+  scriptArgs: ['--nature', 'CAP=560', helperArg(NATURE_DEFAULT_HELPERS)],
   pass: okSpecialist,
   output: /ticks=(\d+)/,
   timeoutMs: 600_000,
