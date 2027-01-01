@@ -7,8 +7,8 @@ import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { xpForLevel } from '../../../core/src/xp-curve';
 import { KNIFE, NORMAL_LOGS, OAK_LOGS } from './knife-reset';
 import {
-    bowPlanFor, FARM_TREES, FIELD_DOOR, FIELD_GATE, firstGuess, follow, idOf, inMap, LURE_GOAL, nearTree, NO_RAT, oneStep, OPEN_LEAVES, PEN_DOORS, planLure, planRatBeat, planWalk, RAT_DOOR, ratHeld, RAT_SPAWN, RAT_SWING,
-    SHOT_STAND, steelChance, steelWorth, tileOf, type Guess, type RatBeat, type RatInput, type Seen, type Tile,
+    bowPlanFor, FARM_TREES, FIELD_DOOR, FIELD_GATE, firstGuess, follow, idOf, inMap, LURE_GOAL, nearTree, NO_RAT, oneStep, OPEN_LEAVES, PEN_DOORS, planLure, planRatBeat, planWalk, RAT_DOOR, ownRat, ratHeld, RAT_SPAWN, RAT_SWING,
+    SHOT_STAND, steelChance, steelWorth, tileOf, type Gate, type Guess, type RatBeat, type RatInput, type Seen, type Tile,
 } from './rat-oaks';
 
 const SHORTBOW = 841, ARROWS = 882;
@@ -78,6 +78,10 @@ export async function readyBow(s: Session): Promise<void> {
 
 const rats = (s: Session) => (s.sdk.getState()?.nearbyNpcs ?? []).filter(n => /^rat$/i.test(n.name) && n.hp !== 0)
     .map(n => ({ npc: n, at: [n.tileX ?? n.x, n.tileZ ?? n.z] as Tile })).filter(r => inMap(...r.at));
+const selfFace = (s: Session): number | undefined => {
+    const slot = (s.client as { selfSlot?: unknown } | undefined)?.selfSlot;
+    return typeof slot === 'number' && slot >= 0 ? 32768 + slot : undefined;
+};
 
 /** From the road at 3030,3288 to the pen. Opens each door that the way out needs, too. */
 async function enterFarm(s: Session, stop: Stop): Promise<void> {
@@ -88,7 +92,7 @@ async function enterFarm(s: Session, stop: Stop): Promise<void> {
     await goTo(s, SHOT_STAND, stop);
 }
 
-/** One shot at the rat of RAT_SPAWN. The two rats of the pen have the server's spawn order, so the higher index is the right one. */
+/** One shot at the rat of RAT_SPAWN, or one blow without arrows. The two rats of the pen have the server's spawn order, so the higher index is the right one. */
 async function wakeRat(s: Session, stop: Stop, log: (l: string) => void): Promise<number> {
     for (let i = 0; i < 6 && !stop(); i++) {
         const pen = rats(s).filter(r => far(r.at, RAT_SPAWN) <= 16).sort((a, b) => b.npc.index - a.npc.index);
@@ -97,14 +101,19 @@ async function wakeRat(s: Session, stop: Stop, log: (l: string) => void): Promis
         // A rat that another player killed is back after 4 ticks.
         if (!rat) { await waitTicks(s, 2); continue; }
         if (!wornArrows(s)) await wield(s, ARROWS);
-        const slot = (s.client as { selfSlot?: unknown } | undefined)?.selfSlot, mine = (face: number) => (typeof slot === 'number' && slot >= 0 ? face === 32768 + slot : face >= 32768);
+        const bow = s.sdk.getState()?.equipment.find(q => q?.id === SHORTBOW);
+        // A second start can have no arrows. A bow without them cannot attack, so the player strikes by hand.
+        const byHand = !wornArrows(s);
+        if (byHand && bow) { await send(s, { type: 'useEquipmentItem', slot: bow.slot, optionIndex: 1 }); await waitTicks(s, 1); }
+        const me = selfFace(s), mine = (face: number) => (me !== undefined ? face === me : face >= 32768);
         const before = wornArrows(s)?.count ?? 0, index = rat.npc.index;
         const op = rat.npc.optionsWithIndex.find(o => /^attack$/i.test(o.text))?.opIndex ?? 2;
         await send(s, { type: 'interactNpc', npcIndex: index, optionIndex: op });
-        const shot = await waitUntil(s, () => stop() || (wornArrows(s)?.count ?? 0) < before, { timeoutTicks: 12 });
+        const shot = await waitUntil(s, () => stop() || (byHand ? rats(s).some(r => r.npc.index === index && mine(r.npc.targetIndex)) : (wornArrows(s)?.count ?? 0) < before), { timeoutTicks: byHand ? 24 : 12 });
         // More shots kill the rat, so the player steps at once and puts the arrows away.
         const at = here(s);
         if (at) void walk(s, at);
+        if (byHand) await wield(s, SHORTBOW);
         const worn = wornArrows(s);
         if (worn) void send(s, { type: 'useEquipmentItem', slot: worn.slot, optionIndex: 1 });
         if (shot && await waitUntil(s, () => stop() || rats(s).some(r => r.npc.index === index && mine(r.npc.targetIndex)), { timeoutTicks: 4 })) return index;
@@ -116,7 +125,7 @@ async function wakeRat(s: Session, stop: Stop, log: (l: string) => void): Promis
 async function lure(s: Session, index: number, stop: Stop, trace: (l: string) => void, limit: number): Promise<number> {
     const begin = s.tick(), leaf = OPEN_LEAVES[0]!;
     // The way to the oaks goes south of the leaf again, so the pass through the gate is kept.
-    let past = false;
+    let past = false, west = false;
     for (let blind = 0; !stop();) {
         const at = here(s), rat = rats(s).find(r => r.npc.index === index), t = s.tick() - begin;
         if (!at || !rat || t > limit) {
@@ -127,8 +136,13 @@ async function lure(s: Session, index: number, stop: Stop, trace: (l: string) =>
         blind = 0;
         const shut = FIELD_GATE.map(g => closedDoor(s, g)).find(Boolean);
         past ||= !!shut && at[1] >= leaf[1] && rat.at[1] >= leaf[1];
-        const gate = past ? 'shut' : 'open', busy = busyTiles(s, index);
-        const path = planLure(at, rat.at, gate, false, busy) ?? planLure(at, rat.at, gate);
+        const busy = busyTiles(s, index), plan = (g: Gate) => planLure(at, rat.at, g, false, busy) ?? planLure(at, rat.at, g);
+        let gate: Gate = past || west ? 'shut' : 'open', path = plan(gate);
+        // A rat that walked to the west field by itself needs no gate: only the way with the gate shut starts there.
+        if (!path && !past) {
+            west = !west;
+            path = plan(gate = west ? 'shut' : 'open');
+        }
         trace(`LURE t=${t} me=${at.join(',')} rat=${rat.at.join(',')} gate=${shut ? 'shut' : 'open'} left=${path?.length ?? '-'} busy=${[...busy].map(i => tileOf(i)).filter(q => far(q, rat.at) <= 2).join(';')} to=${path?.[1]?.join(',') ?? '-'}`);
         if (!path) throw Error(`no way for the rat from ${rat.at.join(',')} with the player at ${at.join(',')}`);
         if (path.length <= 1) {
@@ -199,7 +213,7 @@ export async function runRatOaks(s: Session, ratIndex: number, o: { readonly sto
             if (e.tick === now) hit = true;
         }
         if (hit) retal = true;
-        const rat = rats(s).find(r => r.npc.index === ratIndex);
+        const rat = ownRat(rats(s), ratIndex, selfFace(s));
         if (rat) ratSeen = now;
         const lvl = s.sdk.getSkill('Woodcutting')?.baseLevel ?? 1;
         if (lvl !== level) { level = lvl; levelAt = now; }

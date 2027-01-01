@@ -111,15 +111,18 @@ export const IRON_WOOD_CASES: BenchCase[] = [
         timeoutMs: 600_000,
         output: /\bticks=(\d+)/,
     })),
-    ...(['', '-late'] as const).map((kind): BenchCase => ({
+    ...(['', '-late', '-resume'] as const).map((kind): BenchCase => ({
         // The same account for Fletching 99: the oak logs become longbows at the trees. scripts/measure/oak-bow-model.ts plays the
-        // plan with no engine, in seconds.
+        // plan with no engine, in seconds. "-resume" is a second start at the oaks with no arrows left.
         key: `extra:iron-fletching-solo${kind}`,
         script: 'scripts/iron-woodcutting-solo.ts',
         preset: 'fresh_lumbridge',
-        presetConfig: FRESH_TUTORIAL_START,
-        scriptArgs: ['BOARD=fletching', 'CAP=12000'],
-        engineEnv: { SIM_LIVE_CROWD: '1', ...(kind === '-late' ? { SIM_LATE_CLICKS: '1' } : {}) },
+        presetConfig: kind === '-resume' ? {
+            position: { x: 3003, z: 3312, level: 0 }, skills: { Woodcutting: 82, Fletching: 75 },
+            inventory: [{ id: 1353, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }, { id: 841, count: 1 }],
+        } : FRESH_TUTORIAL_START,
+        scriptArgs: ['BOARD=fletching', 'CAP=12000', ...(kind === '-resume' ? ['TRACE=400'] : [])],
+        engineEnv: { SIM_LIVE_CROWD: '1', ...(kind !== '' ? { SIM_LATE_CLICKS: '1' } : {}) },
         solo: true,
         pass: stdout => /^RESULT ok .* fletching=99 /m.test(stdout),
         timeoutMs: 900_000,
