@@ -373,6 +373,15 @@ export function deputy(i: number, count: number, absent: ReadonlySet<number>): n
     return i;
 }
 
+/**
+ * What to do with the inner curtain. It hangs shut, and nobody moves it while a thug stands in it. But it can go shut in the tick in which the thug
+ * of the house steps into it. Then no helper reaches him before the curtain opens by itself, up to 200 ticks later, so it has to open again at once.
+ */
+export function innerWant(shut: boolean, mineInIt: boolean, anyInIt: boolean): 'open' | 'shut' | undefined {
+    if (mineInIt) return shut ? 'open' : undefined;
+    return shut || anyInIt ? undefined : 'shut';
+}
+
 /** The helpers: 0 lures a thug, 2 moves the curtain, 3 the inner one, the last one leads a thug too many out, and all of them strike. */
 export class KnockoutCrew {
     readonly stats: KnockoutStats = { blows: 0, glances: 0, seen: 0, lures: 0, evicted: 0, picks: 0, stuns: 0, meals: 0 };
@@ -402,6 +411,8 @@ export class KnockoutCrew {
     private shutAt: number | undefined;
     /** The same for the inner curtain. */
     private innerShutAt: number | undefined;
+    /** The last tick in which helper 3 opened it for a thug who was caught in it. */
+    private innerFreed = -99;
     private closed = false;
     /** Helpers who are not in the crew yet or left it, because their food ran low. */
     private readonly absent = new Set<number>();
@@ -631,9 +642,15 @@ export class KnockoutCrew {
                     return;
                 }
             }
+            const inInner = (n: Npc) => far(npcTile(n), den.inner!) === 0;
+            const want = den.inner && innerWant(curtain(den.inner)?.id === CURTAIN_SHUT, seen.some(n => n.index === a && inInner(n)), seen.some(inInner));
+            if (i === this.worker(3) && den.inner && inDen(den, me()) && want === 'open') {
+                if (t - this.innerFreed >= 3 && pull(den.inner, 'open')) { this.innerFreed = t; this.innerShutAt = undefined; say(`frees ${a}`); }
+                return;
+            }
             // A curtain goes back to its first state after 200 ticks (misc_locs.rs2), and the inner one starts open.
-            if (i === this.worker(3) && den.inner && inDen(den, me()) && !seen.some(n => far(npcTile(n), den.inner!) === 0)) {
-                if (pull(den.inner, 'shut')) { this.innerShutAt = undefined; return; }
+            if (i === this.worker(3) && den.inner && inDen(den, me()) && !seen.some(inInner)) {
+                if (want && pull(den.inner, want)) { this.innerShutAt = undefined; return; }
                 this.innerShutAt ??= t;
                 // A thug who gets up while it hangs open can step into the back room. So helper 3 opens and shuts it before that, while the thug sleeps.
                 if (t - this.innerShutAt >= CURTAIN_TICKS - 40 && inside(a)) {
