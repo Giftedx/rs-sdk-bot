@@ -56,6 +56,7 @@ async function play(account: string, helperName: string, kind: TightKind): Promi
         }
         let left = 5;
         for (; sent < offers.length && left; sent++, left--) void helper.direct({ type: 'clickComponentWithOption', componentId: TRADE_SIDE_INV_ID, optionIndex: 4, slot: offers[sent]!.slot, reason: 'SDK' });
+        if (sent === offers.length && accepted) click(helper, TRADE_CONFIRM_ACCEPT_ID); // the main account goes first: its accept opens the next screen in this tick
         if (sent === offers.length && left && !accepted) { accepted = true; click(helper, TRADE_MAIN_ACCEPT_ID); }
     });
 
@@ -74,15 +75,20 @@ async function play(account: string, helperName: string, kind: TightKind): Promi
         click(main, TRADE_MAIN_ACCEPT_ID);
         click(main, TRADE_CONFIRM_ACCEPT_ID);
         await waitTicks(main, 1);
+        // The server handles the players in a random order. When the main account goes first, its accept came before the last offer.
+        const helperFirst = main.sdk.getTradeState().screen === 'confirm';
+        if (!helperFirst) { click(main, TRADE_MAIN_ACCEPT_ID); click(main, TRADE_CONFIRM_ACCEPT_ID); await waitTicks(main, 1); }
         // The helper's confirm closes the trade earlier in this tick, so the first five actions go out before the client shows the items.
         const client = main.client as { writeOpcode(op: number): void; out: { p2(v: number): void }; flush(): void };
         const use = (tip: number) => {
             client.writeOpcode(OPHELDU);
             for (const v of [OBJ_HEADLESS_ARROW, slot.get(OBJ_HEADLESS_ARROW)!, INVENTORY, tip, slot.get(tip)!, INVENTORY]) client.out.p2(v);
         };
-        for (const t of order.slice(0, 5)) use(t.tipId);
-        client.flush();
-        await waitTicks(main, 1);
+        if (helperFirst) {
+            for (const t of order.slice(0, 5)) use(t.tipId);
+            client.flush();
+            await waitTicks(main, 1);
+        }
         const goal = xpForLevel(99);
         let base = 0, stalls = 0;
         while (!stop()) {
@@ -99,7 +105,7 @@ async function play(account: string, helperName: string, kind: TightKind): Promi
             }
             await waitTicks(main, 1);
         }
-        detail = `level=${main.sdk.getSkill('Fletching')?.baseLevel} xp=${main.sdk.getSkillXp('Fletching')} ticks=${main.tick() - t0} planned=${order.length}`;
+        detail = `level=${main.sdk.getSkill('Fletching')?.baseLevel} xp=${main.sdk.getSkillXp('Fletching')} ticks=${main.tick() - t0} planned=${order.length} helperFirst=${helperFirst}`;
     } catch (error) {
         detail = String(error);
     } finally {
@@ -127,18 +133,20 @@ async function measure(): Promise<void> {
     for (const seed of seeds) {
         const dir = join(root, `seed-${seed}`);
         mkdirSync(dir, { recursive: true });
-        const began = Date.now() - 1000;
-        const run = Bun.spawnSync(['bun', 'scripts/measure/aio-practice-bench.ts', '^(skiller:fletching:specialist|extra:fletching-tight-[47])$', '--seed', seed, '--parallel', '3', '--no-keep'],
-            { env: { ...process.env, BENCH_TRACE: dir, BENCH_OUT: join(dir, 'rows.json'), BENCH_OUTPUT_DIR: join(dir, 'output') }, stdout: 'pipe', stderr: 'pipe', windowsHide: true });
-        const out = run.stdout.toString();
-        for (const line of out.split('\n')) if (/^(RESULT|AIO_BENCH_RESULT|AIO_BENCH_FAIL)/.test(line)) console.log(`seed=${seed} ${line.slice(0, 400)}`);
-        if (run.exitCode) { bad++; console.log(`seed=${seed} bench exit=${run.exitCode}\n${out.slice(-1500)}\n${run.stderr.toString().slice(-1500)}`); }
-        const saves = [...new Bun.Glob('{vendor/rs-sdk/server/engine,.practice/sim}/**/players/**/*.sav').scanSync({ cwd: '.', dot: true })];
+        const stamps = new Map<string, number>();
+        await Promise.all(['skiller:fletching:specialist', 'extra:fletching-tight-7', 'extra:fletching-tight-4'].map(async (key, slot) => {
+            const save = join(dir, `${slot}.sav`);
+            const run = Bun.spawn(['bun', 'scripts/measure/aio-practice-bench.ts', `^${key}$`, '--seed', seed, '--parallel', '1', '--no-keep', '--force'],
+                { env: { ...process.env, BENCH_TRACE: dir, BENCH_OUT: join(dir, `${slot}.json`), BENCH_OUTPUT_DIR: join(dir, 'output'), BENCH_SLOT_BASE: String(slot * 8), BENCH_END_SAVE: save }, stdout: 'pipe', stderr: 'pipe', windowsHide: true });
+            const [out, err, code] = await Promise.all([new Response(run.stdout).text(), new Response(run.stderr).text(), run.exited]);
+            for (const line of out.split('\n')) if (/^(AIO_BENCH_RESULT|AIO_BENCH_FAIL)/.test(line)) console.log(`seed=${seed} ${line.slice(0, 400)}`);
+            if (code) { bad++; console.log(`seed=${seed} ${key} exit=${code}\n${out.slice(-1200)}\n${err.slice(-1200)}`); }
+            // A practice preset save starts at playtime 1000 (bench-exec.ts PRESET_PLAYTIME).
+            if (existsSync(save)) stamps.set(key.replaceAll(':', '_'), (saveMetaOf(parsePracticeSave(readFileSync(save)))?.levelPlaytime?.[FLETCHING] ?? 1000) - 1000);
+        }));
         for (const file of readdirSync(dir).filter(f => f.endsWith('.actions'))) {
             const table = tickTable(readFileSync(join(dir, file), 'utf8'));
-            const sav = saves.filter(p => p.toLowerCase().endsWith(`/${table.account.toLowerCase()}.sav`) && existsSync(p) && Bun.file(p).lastModified >= began).at(-1);
-            // A practice preset save starts at playtime 1000 (bench-exec.ts PRESET_PLAYTIME).
-            const stamp = sav ? (saveMetaOf(parsePracticeSave(readFileSync(sav)))?.levelPlaytime?.[FLETCHING] ?? 1000) - 1000 : undefined;
+            const stamp = stamps.get(file.replace(/\.actions$/, ''));
             console.log(`TICKS seed=${seed} case=${file} first=${table.first} last=${table.last} accepted=${table.accepted} board=${stamp ?? 'no save'}`);
             for (const row of table.rows.slice(0, 9)) console.log(`  ${row}`);
             console.log(`  ... ${table.rows.slice(-3).join(' | ')}`);
