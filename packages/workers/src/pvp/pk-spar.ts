@@ -15,7 +15,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Session } from '../../../core/src/inprocess';
 import { waitUntil } from '../../../core/src/ticks';
-import { defaultSpec, fightPlayer, nextTick, observePlayer, PRAYER, weaponStyle, type FightOptions, type FightResult, type Kit } from './fight';
+import { defaultSpec, fightPlayer, nextTick, observePlayer, PRAYER, weaponStyle, type FightOptions, type FightResult, type Kit, startsAttack } from './fight';
 import { TRIBRID_KIT } from './hunt-kits';
 import { isCombatAttackAnim } from './never-skull';
 import { cloneProfileByName } from './pk-gang-clone';
@@ -155,8 +155,7 @@ export const sparValid = (r: SparResult) => [r.a, r.b].every(f => f.attacks.magi
 export type Rolls = { n: number; met: number };
 const GUARD_SLOT = { melee: PRAYER.melee, ranged: PRAYER.missiles, magic: PRAYER.magic } as const;
 export function countRoll(rolls: Rolls, client: unknown, attacker: number, prayers: readonly boolean[], isAttack: (anim: number) => boolean = isCombatAttackAnim): void {
-    const seen = (client as { players?: ({ primaryAnim?: number; primaryAnimCycle?: number; primaryAnimFrame?: number } | null)[] } | undefined)?.players?.[attacker];
-    if (!seen || (seen.primaryAnim ?? -1) < 0 || (seen.primaryAnimCycle ?? 0) !== 0 || (seen.primaryAnimFrame ?? 0) !== 0 || !isAttack(seen.primaryAnim!)) return;
+    if (!startsAttack(client, attacker, isAttack)) return;
     rolls.n++;
     if (prayers[GUARD_SLOT[weaponStyle(observePlayer(client, attacker)?.worn[3])]]) rolls.met++;
 }

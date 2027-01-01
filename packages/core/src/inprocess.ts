@@ -17,6 +17,7 @@ export {
     loginJitterFor,
     observeClientTransport,
     observeFetch,
+    transportParts,
 } from './inprocess/transport';
 
 export { ROUTE_HOLD_MS, routeHold } from './inprocess/lockstep';
