@@ -12,7 +12,7 @@ import { nearestBanks } from '../src/quest/sweep-plan';
 import { lawPurseGoal, slayerBank, slayerFoodTripDue, slayerHpCareful, slayerPulseView, slayerVictimGuard, slayerProtectNeed, slayerMandatoryAltarTrips, slayerSuperhumanTaskPays, slayerBoostPlan, slayerTopUpDue, SLAYER_HIGH_STAGE_TARGET, SLAYER_PURSE_GOAL, SLAYER_STAGE_PURSE_CAP, SLAYER_TURAEL_FINISH_XP, MIRROR_EARLY_MIN_XP, canReachChaeldar, slayerStagePurseGoal, slayerPurseGoal, shouldBuyMirrorShieldEarly, SLAYER_LOW_LAWS, chooseSlayerAltarPlan, slayerCampReturnEntry, slayerChaeldarTopUpDue, deferPreMasterAltar, MONK_ROBE_TOP, MONK_ROBE_BOTTOM, MONK_ROBES_MIN_XP, wornPrayerBonus, shouldFetchMonkRobes, fetchMonkRobes, planAheadEnabled, GAMES_NECKLACE_CRAFT_LEVEL, GAMES_NECKLACE_MAGIC_LEVEL, SLAYER_NO_PROTECT_MAX_DAMAGE, slayerTaskExpectedDamage, slayerWeakNoProtect, slayerWeakProtectActive } from '../src/combat/slayer-training';
 
 test('Slayer banks from the monkey camp only through open gates', () => {
-    const here = { worldX: 2920, worldZ: 3027, level: 0 };
+    const here = { worldX: SLAYER_CAMPS.monkeys.x, worldZ: SLAYER_CAMPS.monkeys.z, level: 0 };
     const actor = { skills: {}, varps: {}, items: [] };
     expect(slayerBank(here, () => actor)).toMatchObject({ x: 3092, z: 3243 });
     expect(slayerBank(here, () => ({ ...actor, unlocks: ['complete:zombiequeen'] }))).toMatchObject({ x: 2852, z: 2955 });

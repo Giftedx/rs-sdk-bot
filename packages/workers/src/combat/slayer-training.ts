@@ -123,7 +123,8 @@ const STRONG_MELEE_WEAPONS: ReadonlySet<number> = new Set([
     ...RUNE_OR_BETTER_WEAPONS,
 ]);
 export const SLAYER_CAMPS = {
-    monkeys: camp(2920, 3027, [132]),
+    // A central spawn in m45_47 keeps the southern monkeys in view when they wander.
+    monkeys: camp(2921, 3024, [132]),
     spiders: camp(3167, 3247, [59, 61]),
     dwarves: camp(3016, 3448, [118, 206]),
     // small_bat has a dedicated ai_spawn that skips the generic combat XP multiplier.

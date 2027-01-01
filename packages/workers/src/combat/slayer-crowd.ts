@@ -10,7 +10,7 @@ import { cheapestSite } from '../../../core/src/site-census';
  * by the spawns within 15 tiles; hellhounds: 12 spawns in both chambers). The test reads both from the server data.
  */
 export const SLAYER_SITE_STOCK: Readonly<Record<string, readonly [hp: number, interval: number]>> = {
-    '2920,3027': [6, 7.4], // monkeys
+    '2921,3024': [6, 7.4], // monkeys
     '2798,2791': [130, 20], // five roaming Monkey Guards on the ground floor, 100 ticks each
     '3167,3247': [4, 7.1], // spiders
     '3016,3448': [16, 5.0], // dwarves
