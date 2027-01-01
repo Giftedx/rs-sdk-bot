@@ -1376,7 +1376,13 @@ async function travel(s: Session, dest: Point, radius: number, stop: () => boole
         }
         // The 8 charges are for the way to Turael. The planner also rubbed on the way to the crawlers, 24 ticks slower than on foot.
         const noJewelry = holdsGamesNecklace([...s.sdk.getInventory(), ...(s.bankView?.() ?? [])]) && dest.x !== MASTERS.turael.pos.x;
-        const step = await goTo(s, world, dest, accountOf(s), { legTimeoutTicks: 160, signal: ac.signal, ...(noJewelry ? { noJewelry } : {}), ...(opts?.noSpells ? { noSpells: true } : {}) });
+        const go = (plain: boolean) => goTo(s, world, dest, accountOf(s), { legTimeoutTicks: 160, signal: ac.signal, ...(plain ? { noJewelry: true } : {}), ...(opts?.noSpells ? { noSpells: true } : {}) });
+        let step = await go(noJewelry);
+        // The hits of a monster can close the menu of the necklace at each rub. Practice seed 11 ended so with 1,071 XP left.
+        if (!step.ok && !noJewelry && !stop() && !near(s, dest, radius) && /necklace/i.test(step.detail ?? '')) {
+            console.log('SLAYER_NECKLACE_FAILED ' + JSON.stringify({ why: step.reason, detail: step.detail }));
+            step = await go(true);
+        }
         if (stop()) throw Error('Slayer travel stopped');
         if (!step.ok && !near(s, dest, radius) && !pastWest()) throw Error('Slayer travel failed at ' + dest.x + ',' + dest.z + ': ' + step.reason + ' ' + (step.detail ?? ''));
     } finally { off(); guard?.release(); }
