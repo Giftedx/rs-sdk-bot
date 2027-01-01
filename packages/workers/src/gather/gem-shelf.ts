@@ -22,11 +22,6 @@ export const EMERALD_LEVEL = 27, SAPPHIRE_LEVEL = 20, EMERALD_XP = 1687.5, SAPPH
 export const SHELF_MAX = 3;
 /** The server ends Iron Man status over 1,000 gp of shop savings. Any saving here means that other players fill the shelf. */
 export const SAVING_STOP_GP = 200;
-/**
- * Below this XP almost each beat of 3 emeralds brings a level, and its message keeps the shop shut for a tick. The buyer then fills the pack
- * first and cuts it in one go, because a cut closes the message itself.
- */
-export const HOARD_XP = 72_000;
 const COINS = 995, PACKETS = 5, UNCUT_PRICE = 51, IN_VIEW = 12;
 
 export type GemAction =
@@ -67,8 +62,6 @@ export function buyerPlan(v: BuyerView, goal = xpForLevel(99)): GemAction[] {
     const gem = gemFor(v.level), uncut = n(v.held, gem.id), want = gemsLeft(v, goal), last = uncut >= want;
     const cuts = (count: number): GemAction[] => Array.from({ length: Math.max(0, Math.min(count, uncut, want)) }, (_, nth) => ({ do: 'cut', id: gem.id, nth }));
     // One gem stays back: only a cut after the click on the trader keeps the shop shut, and without one the next tick is lost.
-    const hoard = gem.id === UNCUT_EMERALD && v.xp < HOARD_XP;
-    if (!v.open && hoard && !last) return uncut ? cuts(PACKETS) : [{ do: 'trader' }];
     if (!v.open) return last ? cuts(PACKETS) : [...cuts(Math.min(PACKETS - 1, uncut - 1)), { do: 'trader' }];
     if (last) return [{ do: 'trader' }, ...cuts(PACKETS - 1)];
     const ready = n(v.held, EMERALD) + n(v.held, SAPPHIRE);
@@ -82,7 +75,6 @@ export function buyerPlan(v: BuyerView, goal = xpForLevel(99)): GemAction[] {
     const buys = shown > SHELF_MAX ? 0 : Math.max(0, Math.min(shown, v.free, Math.floor(v.coins / (gem.id === UNCUT_SAPPHIRE ? UNCUT_PRICE / 2 : UNCUT_PRICE)), want - uncut));
     const buy = Array.from({ length: buys }, (): GemAction => ({ do: 'buy', id: gem.id, amount: 1 }));
     // The gems of this tick's buys are in the pack at the next tick, so with a buy the last gem may go. With nothing to cut the shop stays open.
-    if (hoard) return buy.length || v.coming || (v.free >= SHELF_MAX && v.coins >= SHELF_MAX * UNCUT_PRICE) || !uncut ? buy : [{ do: 'trader' }, ...cuts(PACKETS - 1)];
     const count = Math.min(PACKETS - 1 - buys, buys ? uncut : uncut - 1);
     return count > 0 ? [...buy, { do: 'trader' }, ...cuts(count)] : buy;
 }
@@ -118,8 +110,8 @@ const send = (s: Session, a: Record<string, unknown>) => void s.direct({ ...a, r
 const shelfOf = (s: Session): Record<number, number> => Object.fromEntries((s.sdk.getState()?.shop?.shopItems ?? []).map(i => [i.id, i.count]));
 const held = (s: Session, id: number): number => countById(s.sdk.getInventory(), id);
 
-/** Send the actions of one tick, in order. `noteOf` gives the item in the pack that a sale takes. */
-function play(s: Session, actions: readonly GemAction[], noteOf: (id: number) => number = id => id): void {
+/** Send the actions of one tick, in order. `noteOf` gives the note that a sale of the helper takes. */
+function play(s: Session, actions: readonly GemAction[], noteOf: (id: number) => number | undefined = () => undefined): void {
     const st = s.sdk.getState(), pack = s.sdk.getInventory();
     for (const a of actions) {
         if (a.do === 'trader') {
@@ -192,7 +184,7 @@ export async function runGemHelper(s: Session, buyer: string, o: { stop: Stop; t
         const plan = helperPlan({ open: !!st?.shop?.isOpen, shelf: shelfOf(s), stock, pending, buyer: near });
         for (const a of plan) if (a.do === 'sell') open[a.id]!.push(now);
         o.trace?.(`SHELF t=${now} near=${near} stock=${stock[UNCUT_EMERALD]} pending=${pending[UNCUT_EMERALD]} shelf=${shelfOf(s)[UNCUT_EMERALD] ?? '-'} plan=${plan.map(a => a.do === 'trader' ? 'T' : a.do === 'cut' ? 'c' : `${a.do}${a.amount}`).join(',')}`);
-        play(s, plan, id => notes[id] ?? id);
+        play(s, plan, id => notes[id]);
         await waitTicks(s, 1);
     }
     return { sold };

@@ -40,13 +40,6 @@ describe('the gem shelf', () => {
         expect(buyerPlan(view(full)).map(a => a.do === 'sell' && [a.amount, a.nth])).toEqual([[10, 0], [10, 10], [5, 20]]);
         expect(buyerPlan(view({ ...full, coming: 1 })).some(a => a.do === 'sell')).toBe(false);
     });
-    test('at a low level the pack is filled first and cut in one go', () => {
-        const low = { xp: 10_000, shelf: { [UNCUT_EMERALD]: 3 }, held: { [UNCUT_EMERALD]: 6 } };
-        expect(buyerPlan(view(low)).map(a => a.do)).toEqual(['buy', 'buy', 'buy']);
-        expect(buyerPlan(view({ ...low, shelf: {} }))).toEqual([]);
-        expect(buyerPlan(view({ ...low, coins: 20 })).map(a => a.do)).toEqual(['trader', 'cut', 'cut', 'cut', 'cut']);
-        expect(buyerPlan(view({ ...low, open: false })).map(a => a.do)).toEqual(['cut', 'cut', 'cut', 'cut', 'cut']);
-    });
     test('the last emerald ends the run, and a low level starts with sapphires', () => {
         const goal = xpForLevel(99);
         expect(gemsLeft({ level: 98, xp: goal - 1700 })).toBe(2);
