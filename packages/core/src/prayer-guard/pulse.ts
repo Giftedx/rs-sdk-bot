@@ -56,6 +56,8 @@ export interface PulseOptions {
     steady?: boolean;
     /** The prayer stays on for as long as this holds: the account has no Hitpoints left for a hit between two pulses. */
     careful?(): boolean;
+    /** Keeps the protection prayer off while true unless `careful` holds. Boost prayers and hit tracking continue. */
+    skipProtect?(): boolean;
 }
 
 export interface PulseStats { attacks: number; missed: number; damage: number; toggles: number; onTicks: number; ticks: number; lead: number }
@@ -158,7 +160,7 @@ export function protectPulse(o: PulseOptions) {
             if (single && gap >= 2 && gap < rate) { rates.set(by.id, gap); slower = 0; }
             else if (single && gap > rate && gap <= o.rate(by.id)) { if (++slower >= PULSE_SLOWER_ATTACKS) { rates.set(by.id, gap); slower = 0; } }
             else if (gap === rate) slower = 0;
-            if (h.tick === now && !v.protectOn && next.has(by.index)) {
+            if (h.tick === now && !v.protectOn && next.has(by.index) && !o.skipProtect?.()) {
                 stats.missed++;
                 // Late only when the last tick asked for the prayer. An attack at another tick than expected has a new
                 // phase, and an earlier button does not help it.
@@ -169,7 +171,9 @@ export function protectPulse(o: PulseOptions) {
         }
         seen = Math.max(seen, ...v.hits.map(h => h.tick));
         if (v.points <= 0) return false;
-        return o.steady || !!o.careful?.() || attackers.some(a => needs(now, a));
+        if (o.careful?.()) return true;
+        if (o.skipProtect?.()) return false;
+        return o.steady || attackers.some(a => needs(now, a));
     };
     return {
         stats: (): PulseStats => ({ ...stats }),

@@ -9,7 +9,7 @@ import { clearWaits, nextWait, shouldWaitOffline } from '../../core/src/wait-off
 import { isInputDelayed, observeSpecialAttackInputDelay, PUNCTURE_ANIM_ID } from '../../core/src/sustain';
 import { onMorytaniaSurface } from '../src/quest/sweep-travel';
 import { nearestBanks } from '../src/quest/sweep-plan';
-import { slayerBank, slayerFoodTripDue, slayerHpCareful, slayerPulseView, slayerVictimGuard, slayerProtectNeed, slayerMandatoryAltarTrips, slayerSuperhumanTaskPays, slayerBoostPlan, slayerTopUpDue } from '../src/combat/slayer-training';
+import { slayerBank, slayerFoodTripDue, slayerHpCareful, slayerPulseView, slayerVictimGuard, slayerProtectNeed, slayerMandatoryAltarTrips, slayerSuperhumanTaskPays, slayerBoostPlan, slayerTopUpDue, SLAYER_HIGH_STAGE_TARGET, SLAYER_PURSE_GOAL, SLAYER_STAGE_PURSE_CAP, SLAYER_TURAEL_FINISH_XP, MIRROR_EARLY_MIN_XP, canReachChaeldar, slayerStagePurseGoal, slayerPurseGoal, shouldBuyMirrorShieldEarly, inWaterfallRockZone, SLAYER_LOW_LAWS, chooseSlayerAltarPlan, slayerCampReturnEntry, slayerChaeldarTopUpDue, deferPreMasterAltar, MONK_ROBE_TOP, MONK_ROBE_BOTTOM, MONK_ROBES_MIN_XP, wornPrayerBonus, shouldFetchMonkRobes, fetchMonkRobes, planAheadEnabled, GAMES_NECKLACE_CRAFT_LEVEL, GAMES_NECKLACE_MAGIC_LEVEL, SLAYER_NO_PROTECT_MAX_DAMAGE, slayerTaskExpectedDamage, slayerWeakNoProtect, slayerWeakProtectActive } from '../src/combat/slayer-training';
 
 test('Slayer banks from the monkey camp only through open gates', () => {
     const here = { worldX: 2920, worldZ: 3027, level: 0 };
@@ -2410,4 +2410,246 @@ test('a stop for antipoison keeps the Prayer and boost vials when the other spar
         expect(slayerPotionStopDue([], rows([2434, 2434]), 10_000)).toBe(false);
     } finally { delete process.env.SLAYER_VIALS_FIRST; }
     expect(slayerPotionStopDue([], rows([2434, 2434]), 20_000)).toBe(false);
+});
+
+test('canReachChaeldar allows Dramen staff when Lost City is complete or not started, and blocks started or staffless', () => {
+    expect(canReachChaeldar(true, [{ name: 'Lost City', state: 'complete' }])).toBe(true);
+    expect(canReachChaeldar(true, [{ name: 'Lost City', state: 'not started' }])).toBe(true);
+    expect(canReachChaeldar(true, [])).toBe(true);
+    expect(canReachChaeldar(true, [{ name: 'Lost City', state: 'started' }])).toBe(false);
+    expect(canReachChaeldar(false, [{ name: 'Lost City', state: 'complete' }])).toBe(false);
+});
+
+test('slayerStagePurseGoal and slayerPurseGoal fund Chaeldar, mirror shield, runes, and food without a 700..1,739 Vannaka gap', () => {
+    expect(SLAYER_PURSE_GOAL).toBe(5_000);
+    // Purse goal covers slayerLawOrder minimum (3,300 keep + 1,500 spend = 4,800).
+    expect(slayerLawOrder(400_000, 76, 2, SLAYER_PURSE_GOAL)).not.toBeNull();
+    // Thieving 99 stage fill: mirror (5,000) + Chaeldar/runes (5,000) + food (1,500) = 11,500 gp.
+    expect(slayerStagePurseGoal({ remainingXp: 499_421, thieving: 99, ownsMirror: false, foodHeal: 12, laws: 63, magic: 76 })).toBe(11_500);
+    expect(slayerStagePurseGoal({ remainingXp: 499_421, thieving: 99, ownsMirror: true, foodHeal: 72, laws: 63, magic: 76 })).toBe(5_000);
+    expect(slayerStagePurseGoal({ remainingXp: 499_421, thieving: 99, ownsMirror: false, foodHeal: 0, laws: 0, magic: 76 })).toBe(SLAYER_STAGE_PURSE_CAP);
+    expect(slayerStagePurseGoal({ remainingXp: 499_421, thieving: 98, ownsMirror: false, foodHeal: 0, laws: 63, magic: 76 })).toBe(0);
+    expect(slayerStagePurseGoal({ remainingXp: 149_999, thieving: 99, ownsMirror: false, foodHeal: 0, laws: 63, magic: 76 })).toBe(0);
+
+    // Stage start triggers once at Thieving 99 when HP >= 60.
+    const start = { coins: 1_852, thieving: 99, reachesChaeldar: true, owned: [], remainingXp: 499_421, ownsMirror: false, foodHeal: 12, laws: 63, magic: 76, hp: 99, stageDone: false, highStage: true };
+    expect(slayerPurseGoal(start)).toEqual({ goal: 11_500, reason: 'stage' });
+    // After stage fill was tried, 700..1,739 coins still tops up for Chaeldar instead of falling back to Vannaka.
+    expect(slayerPurseGoal({ ...start, coins: 1_200, stageDone: true })).toEqual({ goal: 5_000, reason: 'chaeldar' });
+    expect(slayerPurseGoal({ ...start, coins: 1_739, stageDone: true })).toEqual({ goal: 5_000, reason: 'chaeldar' });
+    expect(slayerPurseGoal({ ...start, coins: 1_740, stageDone: true })).toBeNull();
+    // Low Thieving never loops into knight trips.
+    expect(slayerPurseGoal({ ...start, coins: 500, thieving: 85 })).toBeNull();
+});
+
+test('Chaeldar altar on the way recharges any missing point and defers pre-master local altar detours', () => {
+    expect([slayerChaeldarTopUpDue(80, 81), slayerChaeldarTopUpDue(81, 81), slayerChaeldarTopUpDue(1, 1)]).toEqual([true, false, false]);
+    expect(deferPreMasterAltar({ highStage: true, preferred: 'chaeldar', canLumbridge: true, willAskMaster: true, inSafeExit: true })).toBe(true);
+    expect(deferPreMasterAltar({ highStage: false, preferred: 'chaeldar', canLumbridge: true, willAskMaster: true, inSafeExit: true })).toBe(false);
+    expect(deferPreMasterAltar({ highStage: true, preferred: 'vannaka', canLumbridge: true, willAskMaster: true, inSafeExit: true })).toBe(false);
+    expect(deferPreMasterAltar({ highStage: true, preferred: 'chaeldar', canLumbridge: false, willAskMaster: true, inSafeExit: true })).toBe(false);
+    expect(deferPreMasterAltar({ highStage: true, preferred: 'chaeldar', canLumbridge: true, willAskMaster: false, inSafeExit: true })).toBe(false);
+    expect(deferPreMasterAltar({ highStage: true, preferred: 'chaeldar', canLumbridge: true, willAskMaster: true, inSafeExit: false })).toBe(false);
+});
+
+test('chooseSlayerAltarPlan picks the shortest legal round-trip and enforces 0/1-law plans below 15 laws', () => {
+    // Ice giants: Port Sarim on foot (271) beats Lumbridge two-law (384).
+    const iceOptions = [
+        { altar: 'Port Sarim Church Altar', mode: 'foot' as const, cost: 271, laws: 0 },
+        { altar: 'Lumbridge Church Altar', mode: 'two-law' as const, cost: 384, laws: 2 },
+    ];
+    expect(chooseSlayerAltarPlan(iceOptions, 40)?.altar).toBe('Port Sarim Church Altar');
+    // Lesser demons without Ardougne Teleport: Lumbridge two-law (394) beats foot East Ardougne (544) when laws >= 15.
+    const lesserOptions = [
+        { altar: 'East Ardougne Church Altar', mode: 'foot' as const, cost: 544, laws: 0 },
+        { altar: 'Port Sarim Church Altar', mode: 'foot' as const, cost: 475, laws: 0 },
+        { altar: 'Lumbridge Church Altar', mode: 'one-law' as const, cost: 472, laws: 1 },
+        { altar: 'Lumbridge Church Altar', mode: 'two-law' as const, cost: 394, laws: 2 },
+    ];
+    expect(chooseSlayerAltarPlan(lesserOptions, SLAYER_LOW_LAWS)).toMatchObject({ altar: 'Lumbridge Church Altar', mode: 'two-law' });
+    // Below 15 laws: two-law is barred, and Port Sarim foot (475, 0 laws) beats Lumbridge one-law (472 + 15 = 487).
+    expect(chooseSlayerAltarPlan(lesserOptions, SLAYER_LOW_LAWS - 1)).toMatchObject({ altar: 'Port Sarim Church Altar', mode: 'foot' });
+    // Fire giants below 15 laws: Seers one-law (383) beats Lumbridge one-law (913) and bars Lumbridge two-law (325).
+    const fgOptions = [
+        { altar: 'Lumbridge Church Altar', mode: 'two-law' as const, cost: 325, laws: 2 },
+        { altar: "Seers' Village Church Altar", mode: 'one-law' as const, cost: 383, laws: 1 },
+        { altar: 'Lumbridge Church Altar', mode: 'one-law' as const, cost: 913, laws: 1 },
+    ];
+    expect(chooseSlayerAltarPlan(fgOptions, 20)).toMatchObject({ altar: 'Lumbridge Church Altar', mode: 'two-law' });
+    expect(chooseSlayerAltarPlan(fgOptions, 14)).toMatchObject({ altar: "Seers' Village Church Altar", mode: 'one-law' });
+    // Hellhounds forbid foot exit regardless of cost.
+    expect(chooseSlayerAltarPlan([
+        { altar: "Taverley Druids' Circle Altar of Guthix", mode: 'foot', cost: 100, laws: 0 },
+        { altar: "Taverley Druids' Circle Altar of Guthix", mode: 'one-law', cost: 283, laws: 1 },
+    ], 10, { allowFoot: false })).toMatchObject({ mode: 'one-law' });
+    expect(slayerCampReturnEntry('ice giants', ALL_SLAYER_CAMPS['ice giants'])).toEqual({ entry: { x: 3008, z: 3150, level: 0 }, dungeonCost: 102 });
+    expect(slayerCampReturnEntry('wolves', ALL_SLAYER_CAMPS.wolves)).toEqual({ entry: { x: 2470, z: 3274, level: 0 }, dungeonCost: 0 });
+});
+
+test('Monk robes: wornPrayerBonus, shouldFetchMonkRobes, and safe one-shot fetchMonkRobes with Abbot Langley join', async () => {
+    expect(wornPrayerBonus([{ id: MONK_ROBE_TOP }, { id: MONK_ROBE_BOTTOM }])).toBe(11);
+    expect(wornPrayerBonus([])).toBe(0);
+    const base = { highStage: true, remainingXp: 499_421, prayerLevel: 81, ownedIds: new Set<number>(), currentPrayerBonus: 0, freeSlots: 10 };
+    expect(shouldFetchMonkRobes(base)).toBe(true);
+    expect(shouldFetchMonkRobes({ ...base, highStage: false })).toBe(false);
+    expect(shouldFetchMonkRobes({ ...base, remainingXp: MONK_ROBES_MIN_XP - 1 })).toBe(false);
+    expect(shouldFetchMonkRobes({ ...base, prayerLevel: 30 })).toBe(false);
+    expect(shouldFetchMonkRobes({ ...base, ownedIds: new Set([MONK_ROBE_TOP, MONK_ROBE_BOTTOM]) })).toBe(false);
+    expect(shouldFetchMonkRobes({ ...base, currentPrayerBonus: 11 })).toBe(false);
+    expect(shouldFetchMonkRobes({ ...base, freeSlots: 1 })).toBe(false);
+    expect(shouldFetchMonkRobes({ ...base, tried: true })).toBe(false);
+
+    // Full Monastery flow: ladder interrupted by Abbot Langley -> join order -> climb -> table pickup -> equip -> climb down.
+    let tick = 0, joined = false, level = 0, dialogPage = 0;
+    const listeners = new Set<() => void>();
+    const pump = () => queueMicrotask(() => { if (!listeners.size) return; tick++; for (const cb of [...listeners]) cb(); if (listeners.size) pump(); });
+    const inv: { id: number; count: number; slot: number }[] = [];
+    const eq: { id: number; count: number; slot: number }[] = [];
+    const ground = [{ id: MONK_ROBE_TOP, x: 3059, z: 3487 }, { id: MONK_ROBE_BOTTOM, x: 3059, z: 3488 }];
+    const s = {
+        tick: () => tick,
+        onTick(cb: () => void) { const wasEmpty = listeners.size === 0; listeners.add(cb); if (wasEmpty) pump(); return () => { listeners.delete(cb); }; },
+        sdk: {
+            getState: () => ({
+                player: { worldX: 3058, worldZ: 3487, level },
+                nearbyNpcs: [{ index: 5, id: 801, name: 'Abbot Langley' }],
+                groundItems: ground,
+            }),
+            getInventory: () => inv,
+            getEquipment: () => eq,
+            getDialog: () => dialogPage === 1
+                ? { isOpen: true, pageId: 'abbot1', text: 'Only members of our order can go up there.', options: [{ index: 0, text: 'Well can I join your order?' }, { index: 1, text: 'Oh, sorry.' }] }
+                : null,
+            clickDialogByText: async (text: string) => { if (/join your order/i.test(text)) { joined = true; dialogPage = 0; } return { success: true }; },
+            sendClickDialog: async () => { dialogPage = 0; return { success: true }; },
+            sendInteractLoc: async (_x: number, _z: number, id: number) => {
+                if (id === 2641) { if (!joined) dialogPage = 1; else level = 1; }
+                if (id === 1746) level = 0;
+                return { success: true };
+            },
+            sendInteractNpc: async () => ({ success: true }),
+            sendPickup: async (_x: number, _z: number, id: number) => {
+                const idx = ground.findIndex(g => g.id === id);
+                if (idx >= 0) { ground.splice(idx, 1); inv.push({ id, count: 1, slot: inv.length }); }
+                return { success: true };
+            },
+        },
+        bot: {
+            equipItem: async (item: { id: number }) => {
+                const i = inv.findIndex(x => x.id === item.id);
+                if (i >= 0) { inv.splice(i, 1); eq.push({ id: item.id, count: 1, slot: item.id === MONK_ROBE_TOP ? 4 : 7 }); }
+                return { success: true };
+            },
+        },
+    } as unknown as Session;
+    expect(await fetchMonkRobes(s, async () => {}, () => false, { leave: async () => {}, walkTo: async () => {} })).toBe(true);
+    expect(eq.map(i => i.id)).toEqual([MONK_ROBE_TOP, MONK_ROBE_BOTTOM]);
+    expect(level).toBe(0);
+
+    // Failure path returns false without throwing and still climbs back down to floor 0.
+    level = 1;
+    ground.push({ id: MONK_ROBE_TOP, x: 3059, z: 3487 });
+    const broken = {
+        ...s,
+        sdk: { ...s.sdk, getInventory: () => [], getEquipment: () => [], sendPickup: async () => { throw Error('table unreachable'); } },
+    } as unknown as Session;
+    expect(await fetchMonkRobes(broken, async () => {}, () => false, { leave: async () => {}, walkTo: async () => {} })).toBe(false);
+    expect(level).toBe(0);
+});
+
+test('weak monsters skip protection above 60% HP at Defence 99 and keep protection on heavy or poison tasks', () => {
+    // Expected damage across max tasks at Defence 99.
+    expect(slayerTaskExpectedDamage(SLAYER_CAMPS.goblins.ids, 50, 99, 8.6)).toBeLessThan(SLAYER_NO_PROTECT_MAX_DAMAGE);
+    expect(slayerTaskExpectedDamage(SLAYER_CAMPS.cows.ids, 50, 99, 11.3)).toBeLessThan(SLAYER_NO_PROTECT_MAX_DAMAGE);
+    expect(slayerTaskExpectedDamage(SLAYER_CAMPS.monkeys.ids, 50, 99, 7.4)).toBeLessThan(SLAYER_NO_PROTECT_MAX_DAMAGE);
+    expect(slayerTaskExpectedDamage(SLAYER_CAMPS.dwarves.ids, 50, 99, 10.2)).toBeLessThan(SLAYER_NO_PROTECT_MAX_DAMAGE);
+    expect(slayerTaskExpectedDamage(SLAYER_CAMPS.bears.ids, 50, 99, 14.4)).toBeLessThan(SLAYER_NO_PROTECT_MAX_DAMAGE);
+    expect(slayerTaskExpectedDamage(SLAYER_CAMPS.bats.ids, 50, 99, 16.3)).toBeLessThan(SLAYER_NO_PROTECT_MAX_DAMAGE);
+    expect(slayerTaskExpectedDamage(STRONG_SLAYER_CAMPS.birds!.ids, 22, 99, 17.1)).toBeLessThan(SLAYER_NO_PROTECT_MAX_DAMAGE);
+    expect(slayerTaskExpectedDamage(SLAYER_CAMPS.wolves.ids, 50, 99, 30.5)).toBeGreaterThanOrEqual(SLAYER_NO_PROTECT_MAX_DAMAGE);
+    expect(slayerTaskExpectedDamage(SLAYER_CAMPS.dogs.ids, 50, 99, 22.8)).toBeGreaterThanOrEqual(SLAYER_NO_PROTECT_MAX_DAMAGE);
+    expect(slayerTaskExpectedDamage(SLAYER_CAMPS.kalphite.ids, 85, 99, 19.4)).toBeGreaterThanOrEqual(SLAYER_NO_PROTECT_MAX_DAMAGE);
+
+    expect(slayerWeakNoProtect({ highStage: true, taskName: 'goblins', ids: SLAYER_CAMPS.goblins.ids, left: 50, defenceLevel: 99, killTicks: 8.6, pulsed: true })).toBe(true);
+    expect(slayerWeakNoProtect({ highStage: true, taskName: 'bears', ids: SLAYER_CAMPS.bears.ids, left: 50, defenceLevel: 99, killTicks: 14.4, pulsed: true })).toBe(true);
+    expect(slayerWeakNoProtect({ highStage: true, taskName: 'birds', ids: STRONG_SLAYER_CAMPS.birds!.ids, left: 22, defenceLevel: 99, killTicks: 17.1, pulsed: true })).toBe(true);
+    // Low stage, low Defence, poison tasks, and heavy tasks keep protection on.
+    expect(slayerWeakNoProtect({ highStage: false, taskName: 'goblins', ids: SLAYER_CAMPS.goblins.ids, left: 15, defenceLevel: 99, killTicks: 8.6, pulsed: true })).toBe(false);
+    expect(slayerWeakNoProtect({ highStage: true, taskName: 'goblins', ids: SLAYER_CAMPS.goblins.ids, left: 50, defenceLevel: 70, killTicks: 8.6, pulsed: true })).toBe(false);
+    expect(slayerWeakNoProtect({ highStage: true, taskName: 'cave crawlers', ids: SLAYER_CAMPS['cave crawlers'].ids, left: 50, defenceLevel: 99, killTicks: 12.5, pulsed: true })).toBe(false);
+    expect(slayerWeakNoProtect({ highStage: true, taskName: 'wolves', ids: SLAYER_CAMPS.wolves.ids, left: 50, defenceLevel: 99, killTicks: 30.5, pulsed: true })).toBe(false);
+    expect(slayerWeakNoProtect({ highStage: true, taskName: 'hill giants', ids: VANNAKA_CAMPS['hill giants'].ids, left: 40, defenceLevel: 99, killTicks: 17.5, pulsed: true })).toBe(false);
+
+    // Hitpoint guard re-enables protection below 60% HP regardless of food in pack.
+    expect([slayerWeakProtectActive({ hp: 59, maxHp: 99 }), slayerWeakProtectActive({ hp: 60, maxHp: 99 }), slayerWeakProtectActive(null)]).toEqual([true, false, true]);
+    // With noProtect, slayerBoostPlan counts zero protection drain and spends spare points freely above reserve.
+    expect(slayerBoostPlan({ points: 45, basePrayer: 81, left: 40, killTicks: 14, weaponSpeed: 4, pulsed: true, potionDoses: 0, noProtect: true })).toEqual({ ultimate: true, reflexes: true, superhuman: false });
+    expect(slayerBoostPlan({ points: 45, basePrayer: 81, left: 40, killTicks: 14, weaponSpeed: 4, pulsed: true, potionDoses: 0, noProtect: false })).toEqual({ ultimate: true, reflexes: false, superhuman: false });
+    expect(slayerBoostPlan({ points: 30, basePrayer: 81, left: 40, killTicks: 14, weaponSpeed: 4, pulsed: true, potionDoses: 0, noProtect: true })).toEqual({ ultimate: true, reflexes: false, superhuman: false });
+    expect(slayerBoostPlan({ points: 30, basePrayer: 81, left: 40, killTicks: 14, weaponSpeed: 4, pulsed: true, potionDoses: 0, noProtect: false })).toEqual({ ultimate: false, reflexes: false, superhuman: false });
+});
+
+test('shouldBuyMirrorShieldEarly buys early beside the master once the purse covers shield plus reserve', () => {
+    const base = { highStage: true, remainingXp: 499_421, defenceLevel: 99, slayerLevel: 89, ownsMirror: false, packLen: 15, coins: 11_000, keepCoins: 3_300 };
+    expect(shouldBuyMirrorShieldEarly(base)).toBe(true);
+    expect(shouldBuyMirrorShieldEarly({ ...base, coins: 8_399 })).toBe(false);
+    expect(shouldBuyMirrorShieldEarly({ ...base, coins: 8_400 })).toBe(true);
+    expect(shouldBuyMirrorShieldEarly({ ...base, ownsMirror: true })).toBe(false);
+    expect(shouldBuyMirrorShieldEarly({ ...base, tried: true })).toBe(false);
+    expect(shouldBuyMirrorShieldEarly({ ...base, remainingXp: MIRROR_EARLY_MIN_XP - 1 })).toBe(false);
+    expect(shouldBuyMirrorShieldEarly({ ...base, packLen: 27 })).toBe(false);
+    expect(shouldBuyMirrorShieldEarly({ ...base, highStage: false })).toBe(false);
+});
+
+test('high-stage Games necklace plans 1 or 2 necklaces without wool, enforces Crafting 22 / Magic 7, and buys mould from Dommik', () => {
+    expect(GAMES_NECKLACE_CRAFT_LEVEL).toBe(22);
+    expect(GAMES_NECKLACE_MAGIC_LEVEL).toBe(7);
+    // Starting bank of extra:slayer-89-99-row (no mould 1597, 1 gold bar, 2 sapphires, 4 cosmics, 63 laws, 160 airs, 26 waters).
+    const row89: Record<number, number> = { 563: 63, 556: 160, 555: 26, 564: 4, 1607: 2, 2357: 1, 1595: 1 };
+    const plan2 = planGamesNecklace({ remainingXp: 499_421, crafting: 69, magic: 76, buyMould: true, coins: 10_000, highStage: true, count: id => row89[id] ?? 0 });
+    expect(plan2).toMatchObject({ gem: 'bank', bar: 'bank', mould: 'shop', count: 2, extraVaultBar: true });
+    expect(plan2!.parts).toEqual([{ id: 564, amount: 2 }, { id: 2357, amount: 1 }, { id: 1607, amount: 2 }]);
+    // Never requests ball of wool (1759) or amulet mould (1595).
+    expect(plan2!.parts.some(p => p.id === 1759 || p.id === 1595)).toBe(false);
+    // Enforces Crafting 22 (jewellery.struct:44) and Magic 7 (magic_spells.dbrow:10).
+    expect(planGamesNecklace({ remainingXp: 499_421, crafting: 21, magic: 7, buyMould: true, coins: 100, highStage: true, count: id => row89[id] ?? 0 })).toBeNull();
+    expect(planGamesNecklace({ remainingXp: 499_421, crafting: 22, magic: 6, buyMould: true, coins: 100, highStage: true, count: id => row89[id] ?? 0 })).toBeNull();
+    const lowMagic = planGamesNecklace({ remainingXp: 499_421, crafting: 22, magic: 7, buyMould: true, coins: 100, highStage: true, count: id => row89[id] ?? 0 });
+    expect(lowMagic).toMatchObject({ gem: 'bank', bar: 'bank', mould: 'shop' });
+    expect(lowMagic!.count).toBeUndefined(); // Magic < 33 cannot Telegrab a 2nd bar, so crafts 1 from owned gold bar.
+    // Near the end (9,200 XP or less) go straight to Turael.
+    expect(chooseSlayerMaster(SLAYER_TURAEL_FINISH_XP, true, 15_000, [], SLAYER_TURAEL_FINISH_XP)).toBe('turael');
+    expect(chooseSlayerMaster(SLAYER_TURAEL_FINISH_XP + 1, true, 15_000, [], SLAYER_TURAEL_FINISH_XP)).toBe('chaeldar');
+});
+
+test('dead waits: leaveEarly exits master dialog when task is known, planAhead defaults on for high stage, Waterfall zone covers raft landing, cows are east of Lumbridge', async () => {
+    // 1) leaveEarly exits immediately without clicking trailing Continue / Okay, great! pages.
+    let clicks = 0, tick = 0;
+    const s = {
+        tick: () => tick,
+        onTick(cb: () => void) { queueMicrotask(() => { tick++; cb(); }); return () => {}; },
+        sdk: {
+            getState: () => ({ recentDialogs: [{ observationId: 10, text: ['Your new task is to kill 65 Fire giants.'] }] }),
+            getDialog: () => ({ isOpen: true, pageId: 'p1', text: 'Your new task is to kill 65 Fire giants.', options: [{ index: 0, text: 'Continue' }] }),
+            clickDialogByText: async () => { clicks++; return { success: true }; },
+            sendClickDialog: async () => { clicks++; return { success: true }; },
+        },
+    } as unknown as Session;
+    expect(await readSlayerDialogue(s, false, () => false, 0, { master: 'chaeldar', leaveEarly: true })).toEqual({ name: 'fire giants', left: 65 });
+    expect(clicks).toBe(0);
+
+    // 2) SLAYER_PLAN_AHEAD is on by default for high stages (>= 80), off for low targets unless =1, and respects =0.
+    expect(planAheadEnabled(SLAYER_HIGH_STAGE_TARGET, {})).toBe(true);
+    expect(planAheadEnabled(99, {})).toBe(true);
+    expect(planAheadEnabled(99, { SLAYER_PLAN_AHEAD: '0' })).toBe(false);
+    expect(planAheadEnabled(2, {})).toBe(false);
+    expect(planAheadEnabled(2, { SLAYER_PLAN_AHEAD: '1' })).toBe(true);
+
+    // 3) Raft landing (2512, 3481) is inside inWaterfallRockZone so enterWaterfall skips the redundant walkLocal stop.
+    expect(inWaterfallRockZone({ worldX: 2512, worldZ: 3481, level: 0 })).toBe(true);
+    expect(inWaterfallRockZone({ worldX: 2512, worldZ: 3476, level: 0 })).toBe(true);
+    expect(inWaterfallRockZone({ worldX: 2512, worldZ: 3475, level: 0 })).toBe(false);
+
+    // 4) Cows camp is east of Lumbridge (3255, 3274) with all three cow/calf IDs.
+    expect(SLAYER_CAMPS.cows).toEqual({ x: 3255, z: 3274, ids: [81, 397, 1766], level: 0 });
 });
