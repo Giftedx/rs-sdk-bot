@@ -3579,10 +3579,9 @@ const SLAYER_89_QUESTS = new Set(['cookquest', 'runemysteries', 'doricquest', 'p
 const SLAYER_89_OPEN = (JSON.parse(readFileSync(new URL('../../knowledge/quests.json', import.meta.url), 'utf8')) as { varp: string }[])
   .map(q => q.varp).filter(varp => !SLAYER_89_QUESTS.has(varp));
 FAVOUR_CASES.push({
-  key: 'extra:slayer-89-99-row', script: 'scripts/ironman-live-run/run-module.ts', preset: 'fresh_lumbridge',
-  scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'slayer-99'], timeoutMs: 2_400_000, bankSeen: 'account',
-  pass: (s: string) => /RESULT ok Slayer .*"level":99/.test(s),
-  output: /Slayer .*"ticks":(\d+)/,
+  key: 'extra:slayer-89-99-row', script: 'scripts/chain.ts', preset: 'fresh_lumbridge',
+  scriptArgs: ['scripts/ironman-live-run/run-module.ts --script scripts/ironman-live-run/plan-row-live.ts --row slayer-99 IRONMAN_PLAN_ACCOUNT=SlayOnly IRONMAN_ELIGIBLE=1'], timeoutMs: 2_400_000, bankSeen: 'account',
+  pass: (s: string) => /RESULT ok Slayer .*"level":99/.test(s) && /PLAN_ROW_DONE /.test(s) && /RESULT ok chain /.test(s) && !/RESULT fail /.test(s),
   presetConfig: { position: { x: 2375, z: 3432, level: 0 },
     skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 81, Magic: 76, Crafting: 69, Agility: 76, Thieving: 99, Herblore: 50, Mining: 61, Smithing: 84, Woodcutting: 40, Fishing: 74, Slayer: 89 },
     varps: { ...completeQuestVarps(SLAYER_89_OPEN), 372: PRESETS.quest_mm_s130!.varps![372]!, 373: 2 << 2, 365: 10, 43: 1, 394: 22, 395: 5, 416: 285, 417: 510 | (1 << 25) | (7 << 20) | (2 << 29) },
@@ -3590,12 +3589,29 @@ FAVOUR_CASES.push({
     inventory: [...[954, 772, 177, 295, 4155, 379, 177, 177, 175].map(id => ({ id, count: 1 })), ...[[563, 40], [556, 114], [557, 22], [555, 26], [995, 1852]].map(([id, count]) => ({ id: id!, count: count! }))],
     bank: [{ id: 4031, count: 1 }, { id: 4021, count: 1 }, { id: 563, count: 23 }, { id: 556, count: 46 }, { id: 554, count: 66 }, { id: 564, count: 4 }, { id: 1607, count: 2 }, { id: 1601, count: 3 }, { id: 2357, count: 1 }, { id: 1595, count: 1 }] },
 });
+// A monkey task at the Monkey Guards of Ape Atoll (atoll-guards.ts), from Turael with the goods of a live Iron Man run. Level 53 needs the
+// last of the 32 kills. The -row case plays that run on from Slayer 89 to 99 with its 17 quests.
+const ATOLL_ROW_VARPS = new Set(['cookquest', 'runemysteries', 'doricquest', 'prieststart', 'imp', 'squire', 'waterfall_quest', 'arenaquest', 'treequest', 'grandtree', 'junglepotion', 'arthur', 'seaslugquest',
+  'zombiequeen', 'druidquest', 'grail', 'mm_main']);
+const ATOLL_ROW_OPEN = (JSON.parse(readFileSync(new URL('../../knowledge/quests.json', import.meta.url), 'utf8')) as { varp: string }[])
+  .map(q => q.varp).filter(varp => !ATOLL_ROW_VARPS.has(varp));
+for (const [name, from, target, left] of [['', 1, 53, 32], ['-row', 89, 99, 22]] as const) FAVOUR_CASES.push({
+  key: 'extra:slayer-atoll-guards' + name, solo: true, script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge', scriptArgs: [String(target), 'CAP=45000'], timeoutMs: name === '-row' ? 2_400_000 : 300_000, bankSeen: true,
+  pass: (s: string) => new RegExp('RESULT ok Slayer .*"level":' + target).test(s) && (name === '-row' || /MILESTONE slayer task=monkeys credited=32 xp=41600/.test(s)),
+  output: /Slayer .*"ticks":(\d+)/,
+  presetConfig: { position: name === '-row' ? { x: 2375, z: 3432, level: 0 } : { x: 2931, z: 3536, level: 0 },
+    skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 81, Magic: 76, Crafting: 69, Agility: 76, Thieving: 99, Herblore: 50, Mining: 61, Smithing: 84, Woodcutting: 40, Fishing: 74, Slayer: from },
+    varps: { ...completeQuestVarps(ATOLL_ROW_OPEN), 372: PRESETS.quest_mm_s130!.varps![372]!, 373: 2 << 2, 365: 10, 43: 1, 394: left, 395: name === '-row' ? 5 : 1 },
+    equipment: [{ id: 616, count: 1, slot: 2 }, { id: 4587, count: 1, slot: 3 }],
+    inventory: [...[954, 772, 177, 295, 4155, 379, 177, 177, 175].map(id => ({ id, count: 1 })), ...[[563, 40], [556, 114], [557, 22], [555, 26], [995, 1852]].map(([id, count]) => ({ id: id!, count: count! }))],
+    bank: [{ id: 4031, count: 1 }, { id: 4021, count: 1 }, { id: 563, count: 23 }, { id: 556, count: 46 }, { id: 554, count: 66 }, { id: 564, count: 4 }, { id: 1601, count: 3 }, { id: 2357, count: 1 }, { id: 1595, count: 1 }] },
+});
 // The last tasks of the row with 64 laws, no air rune and a purse that pays none: the knights pay for them.
 FAVOUR_CASES.push({
   key: 'extra:slayer-airs-no-coins', script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge', scriptArgs: ['99'], timeoutMs: 900_000, bankSeen: true,
   pass: (s: string) => /SLAYER_RELOAD \{"why":"airs","act":"purse"/.test(s) && /SLAYER_RUNES .*"bought":true/.test(s) && /RESULT ok Slayer .*"level":99/.test(s),
   output: /Slayer .*"ticks":(\d+)/,
-  presetConfig: { ...FAVOUR_CASES.at(-1)!.presetConfig!, skills: { ...FAVOUR_LIVE.skills, Slayer: 94, Thieving: 99 },
+  presetConfig: { ...FAVOUR_CASES.find(c => c.key === 'extra:slayer-89-99-row')!.presetConfig!, skills: { ...FAVOUR_LIVE.skills, Slayer: 94, Thieving: 99 },
     inventory: [...[4155, 772, 1590, 3857, 175, 177, 177, 177, 177, 329, 329, 329, 329, 329, 329].map(id => ({ id, count: 1 })),
       ...[[563, 6], [554, 35], [995, 3400]].map(([id, count]) => ({ id: id!, count: count! }))],
     bank: [{ id: 294, count: 1 }, { id: 563, count: 58 }, { id: 564, count: 9 }, { id: 329, count: 6 }, { id: 313, count: 24 }, { id: 2327, count: 3 }, { id: 2323, count: 3 }, { id: 1755, count: 1 }] },

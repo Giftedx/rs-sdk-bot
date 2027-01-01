@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { ATOLL_GUARD_CAMP } from '../src/combat/atoll-guards';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Session } from '../../core/src/inprocess';
@@ -26,7 +27,7 @@ test('every camp has its hitpoints and its respawn interval from the server data
             if (n !== undefined) stats.set(n, { hp: Number(/^hitpoints=(\d+)/m.exec(part)?.[1] ?? 1), respawn: Number(/^respawnrate=(\d+)/m.exec(part)?.[1] ?? 50) });
         }
     }
-    const camps = [...Object.values(ALL_SLAYER_CAMPS), ...Object.values(STRONG_SLAYER_CAMPS)];
+    const camps = [...Object.values(ALL_SLAYER_CAMPS), ...Object.values(STRONG_SLAYER_CAMPS), ATOLL_GUARD_CAMP];
     expect(Object.keys(SLAYER_SITE_STOCK).length).toBe(camps.length);
     for (const camp of camps) {
         const ids = camp.ids;
@@ -47,6 +48,14 @@ test('every camp has its hitpoints and its respawn interval from the server data
         const row = SLAYER_SITE_STOCK[`${camp.x},${camp.z}`]!;
         if (Math.abs(row[0] - hp) > 0.51 || Math.abs(row[1] - 1 / rate) > 0.06) throw Error(`${camp.x},${camp.z}: [${hp.toFixed(1)}, ${(1 / rate).toFixed(1)}]`);
     }
+});
+
+test('a crowd at the statue can make the Karamja monkeys the better camp', () => {
+    const camps = [ATOLL_GUARD_CAMP, ALL_SLAYER_CAMPS.monkeys];
+    expect(pickSlayerSite(camps, [0, 0], 32)).toBe(0);
+    expect(pickSlayerSite(camps, [10, 0], 32)).toBe(1);
+    expect(isCrowdStall(ATOLL_GUARD_CAMP, 10, 0)).toBe(true);
+    expect(crowdLeaves(ATOLL_GUARD_CAMP, 32, 10)).toBe(true);
 });
 
 test('the hellhound price follows the live kill rate, and a crowd sells the task only when enough kills are left', () => {

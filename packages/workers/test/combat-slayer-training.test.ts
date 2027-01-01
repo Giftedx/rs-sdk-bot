@@ -18,7 +18,7 @@ test('Slayer banks from the monkey camp only through open gates', () => {
     expect(slayerBank(here, () => ({ ...actor, unlocks: ['complete:zombiequeen'] }))).toMatchObject({ x: 2852, z: 2955 });
     expect(slayerBank({ worldX: 2840, worldZ: 2960, level: 0 }, () => actor)).toMatchObject({ x: 2852, z: 2955 });
 });
-import { keepsVials, antifireDoses, antifireDue, grownDragonsPay, GROWN_DRAGON_CAMP, prayerDoses, slayerPotionStopDue, planAhead, startPlanAhead, slayerPrayerDrinkDue, SHIELD_TRIP_XP, regainDragonShield, shieldTripDue, fareHeld, SHELF_RESTOCK_TICKS, SHELF_WAITS, shelfEnd, SlayerShelfEmpty, chaseEnded, crawlerTripDue, killWalkDue, crawlerFoodNeed, mealCoinsShort, trollGuardDue, purseTripDue, slayerCoinDrop, crawlersOnFood, buySlayerMeals, HOUND_PRAYER, houndTripPrayer, refillForHounds, buySlayerGem, trollheimRunes, FIRE_GIANT_ROOMS, planGamesNecklace, slayerCoinReserve, dagannothEatAt, dagannothExitWatch, dagannothFoodEnough, inBlackDemonRoom, slayerHandOver, slayerHpSpent, slayerSiteBox, slayerAltarDue, lostUnhitVictim, daggerCoins, lighthouseGuardDue, slayerLawOrder, canCastCamelot, affordableBottles, antidoteWithdrawals, spareForTask, taskKitBanked, dagannothSpare, daggerPoisonSlots, wantsDroppedScimitar, aggressiveFallbackStyle, ALL_SLAYER_CAMPS, dagannothFood, dagannothRestockDue, inLighthouseCavern, slayerFoodHeal, slayerCamp, STRONG_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, amuletPackOver, chooseSlayerAmulet, chooseSlayerWeaponUpgrade, crawlerPrayer, HELLHOUND_CHAMBERS, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, nextSlayerPatrolPoint, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, pickSlayerBoostPotion, readSlayerDialogue, readSlayerTask, rechargeSlayerPrayer, runSlayerTraining, runSlayerTrainingCli, sawPoisonMessage, sawTargetRefusalMessage, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldDropStalledSlayerTarget, shouldFireSlayerSpec, shouldLootSlayerLawRunes, shouldSkipSlayerTask, slayerPulses, SLAYER_CAMPS, slayerCreditStalled, slayerHuntEnded, slayerGoal, slayerMinCoinReserve, slayerSpecBar, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, taverleyAntipoisonBudget, VANNAKA_CAMPS, wantsAmuletParts, dagannothFoodShort, maybeCurePoison } from '../src/combat/slayer-training';
+import { keepsVials, antifireDoses, antifireDue, grownDragonsPay, GROWN_DRAGON_CAMP, prayerDoses, slayerPotionStopDue, planAhead, startPlanAhead, slayerPrayerDrinkDue, SHIELD_TRIP_XP, regainDragonShield, shieldTripDue, fareHeld, SHELF_RESTOCK_TICKS, SHELF_WAITS, shelfEnd, SlayerShelfEmpty, chaseEnded, crawlerTripDue, killWalkDue, crawlerFoodNeed, mealCoinsShort, trollGuardDue, purseTripDue, slayerCoinDrop, crawlersOnFood, buySlayerMeals, HOUND_PRAYER, houndTripPrayer, refillForHounds, buySlayerGem, trollheimRunes, FIRE_GIANT_ROOMS, planGamesNecklace, slayerCoinReserve, dagannothEatAt, dagannothExitWatch, dagannothFoodEnough, inBlackDemonRoom, slayerHandOver, slayerHpSpent, slayerSiteBox, slayerAltarDue, lostUnhitVictim, daggerCoins, lighthouseGuardDue, slayerLawOrder, canCastCamelot, affordableBottles, antidoteWithdrawals, spareForTask, taskKitBanked, dagannothSpare, daggerPoisonSlots, wantsDroppedScimitar, aggressiveFallbackStyle, ALL_SLAYER_CAMPS, dagannothFood, dagannothRestockDue, inLighthouseCavern, slayerFoodHeal, slayerCamp, STRONG_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, amuletPackOver, chooseSlayerAmulet, chooseSlayerWeaponUpgrade, crawlerPrayer, HELLHOUND_CHAMBERS, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, nextSlayerPatrolPoint, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, pickSlayerBoostPotion, readSlayerDialogue, readSlayerTask, rechargeSlayerPrayer, runSlayerTraining, runSlayerTrainingCli, sawPoisonMessage, sawTargetRefusalMessage, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldDropStalledSlayerTarget, shouldFireSlayerSpec, shouldLootSlayerLawRunes, shouldSkipSlayerTask, slayerPulses, SLAYER_CAMPS, slayerCreditStalled, slayerHuntEnded, slayerGoal, slayerMinCoinReserve, slayerSpecBar, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, taverleyAntipoisonBudget, VANNAKA_CAMPS, wantsRuby, wantsAmuletParts, dagannothFoodShort, maybeCurePoison } from '../src/combat/slayer-training';
 import { pickBestAltar } from '../../core/src/altar-catalog';
 import { createWorld, type PathLength } from '../../core/src/world';
 import { amuletMenu } from '../src/bank-artisan/amulet-trip';
@@ -77,7 +77,7 @@ test('hosted bench passes its tick cap after the Slayer target', () => {
     expect(parseSlayerTrainingArgs(['test', '2', 'CAP=800'], '5000')).toEqual({ account: 'test', cap: 800, target: 2 });
     expect(parseSlayerTrainingArgs(['test'], '2000')).toEqual({ account: 'test', cap: 2000, target: 99 });
     // Entry shim must pass process.argv.slice(2) so plan-row-live host-rewrite injects step argv instead of outer CLI args.
-    expect(readFileSync(join(import.meta.dir, '../../../scripts/route/slayer-training.ts'), 'utf8')).toContain('runSlayerTrainingCli(process.argv.slice(2))');
+    expect(readFileSync(join(import.meta.dir, '../../../scripts/route/slayer-training.ts'), 'utf8')).toContain('runSlayerTrainingCli(process.argv.slice(2), atollTrip)');
     expect(() => parseSlayerTrainingArgs(['test', '2', 'CAP=0'])).toThrow('Usage');
     expect(() => parseSlayerTrainingArgs(['test', '2', 'CAP=60', 'CAP=90'])).toThrow('Usage');
 });
@@ -1732,7 +1732,7 @@ test('Dragon dagger puncture p_delay(0) defers PRAYER_GUARD OpNpc resend by 1 ti
     }
 
     const slayerSrc = readFileSync(join(import.meta.dir, '../src/combat/slayer-training.ts'), 'utf8');
-    expect(slayerSrc).toContain('const deferProtect = tower || trolls || waterfall;');
+    expect(slayerSrc).toContain('const deferProtect = tower || trolls || waterfall || guards;');
     expect(slayerSrc).toContain('observeSpecialAttackInputDelay(s);');
     expect(slayerSrc).toContain("() => (p()?.worldZ ?? 3477) < 3477");
 });
@@ -2027,6 +2027,17 @@ test('the amulet trip counts the mould that it buys and the ore that it mines', 
     // Hosted run 52659386551, 3 of 3 seeds: 27 slots with the kit passed, and Dommik's mould found no room.
     expect(amuletPackOver(21, 6, { goldBar: false, mould: false })).toBe(1);
     expect([amuletPackOver(21, 6, { goldBar: true, mould: false }), amuletPackOver(21, 6, { goldBar: true, mould: true })]).toEqual([0, -1]);
+});
+
+test('a ruby trip must pay for the merchant and the purse and needs a missing gem', () => {
+    const stock = { craftingLevel: 99, magicLevel: 99, runecraftLevel: 99, cosmics: 14, goldBars: 2, amuletMoulds: 1, ballsOfWool: 0,
+        shears: 0, hasPickaxe: true, legendsDone: true, watchtowerDone: true, familyCrestDone: true };
+    const buy = (remainingXp: number, more: Record<number, number> = {}) =>
+        wantsRuby({ remainingXp, count: id => more[id] ?? (id === 554 ? 21 : 0), stock });
+    expect(buy(800_000)).toBe(true);
+    expect(buy(10_000)).toBe(false);
+    expect(buy(800_000, { 1603: 1 })).toBe(false);
+    expect(buy(800_000, { 1725: 1 })).toBe(false);
 });
 
 test('chooseSlayerAmulet makes the neck item whose trip the rest of the grind pays for', () => {
