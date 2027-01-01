@@ -14,7 +14,10 @@ import { finish, skipTutorialFast, TRADE_CONFIRM_ACCEPT_ID, TRADE_MAIN_ACCEPT_ID
 const FLETCHING = 9, INVENTORY = 3214, OPHELDU = 200;
 const tiers = (...names: string[]) => FLETCHING_TIERS.filter(t => names.includes(t.name));
 // trade: the stacks of the trade (headless arrows first). The others lie on the floor of the tile where the tutorial skip lands.
-const KINDS = {
+// before: stacks that the account picks up before the trade. gap: it picks up the rest after the trade and before the first action.
+// overlap: it starts with the picked-up stacks and asks for the trade while it fletches.
+interface Kind { tiers: readonly FletchArrowTier[]; trade: number; before?: number; gap?: boolean; overlap?: boolean }
+const KINDS: Record<string, Kind> = {
     7: { tiers: FLETCHING_TIERS, trade: 7 },
     4: { tiers: tiers('bronze', 'mithril', 'rune'), trade: 4 },
     mix3: { tiers: FLETCHING_TIERS, trade: 4 },
@@ -22,18 +25,24 @@ const KINDS = {
     mix1: { tiers: tiers('bronze', 'steel', 'adamant', 'rune'), trade: 4 },
     floor: { tiers: FLETCHING_TIERS, trade: 0 },
     probe: { tiers: FLETCHING_TIERS, trade: 4 },
-} as const;
-export type TightKind = keyof typeof KINDS;
-export const TIGHT_KINDS = Object.keys(KINDS) as unknown as TightKind[];
+    before1: { tiers: FLETCHING_TIERS, trade: 6, before: 1 },
+    before2: { tiers: FLETCHING_TIERS, trade: 5, before: 2 },
+    allfloor: { tiers: FLETCHING_TIERS, trade: 0, before: 7 },
+    gap3: { tiers: FLETCHING_TIERS, trade: 4, gap: true },
+    gap1: { tiers: tiers('bronze', 'steel', 'mithril', 'rune'), trade: 4, gap: true },
+    overlap: { tiers: FLETCHING_TIERS, trade: 5, before: 2, overlap: true },
+};
+export type TightKind = string;
+export const TIGHT_KINDS: TightKind[] = Object.keys(KINDS);
 const LANDING = { x: 3222, z: 3222 }, OPOBJ3 = 110;
 /** All stacks in the order in which the account needs them. */
-const stacks = (kind: TightKind) => [OBJ_HEADLESS_ARROW, ...KINDS[kind].tiers.map(t => t.tipId)];
+const stacks = (kind: TightKind) => [OBJ_HEADLESS_ARROW, ...KINDS[kind]!.tiers.map(t => t.tipId)];
 
 /** The tip of each action from XP 0 to level 99. */
 export function arrowOrder(kind: TightKind): FletchArrowTier[] {
     const out: FletchArrowTier[] = [], goal = xpForLevel(99);
     for (let xp = 0; xp < goal;) {
-        const tier = KINDS[kind].tiers.filter(t => levelForXp(xp) >= t.reqLevel).at(-1)!;
+        const tier = KINDS[kind]!.tiers.filter(t => levelForXp(xp) >= t.reqLevel).at(-1)!;
         out.push(tier);
         xp += tier.xpPerAction;
     }
@@ -50,7 +59,8 @@ async function play(account: string, helperName: string, kind: TightKind): Promi
     let halted = false;
     const onStop = { onStop: async () => { halted = true; } }, stopped = () => halted;
     const helper = await openBot(helperName, onStop);
-    const order = arrowOrder(kind), ids = stacks(kind).slice(0, KINDS[kind].trade), floor: number[] = stacks(kind).slice(KINDS[kind].trade);
+    const { trade, before = 0, gap = false, overlap = false } = KINDS[kind]!, all = stacks(kind);
+    const order = arrowOrder(kind), ids = before ? all.slice(before) : all.slice(0, trade), floor: number[] = before ? all.slice(0, before) : all.slice(trade);
     if (floor.length) {
         // A dropped item shows to other players after 100 ticks (Obj.REVEAL), so the account logs in after that.
         const go = (x: number, z: number) => helper.direct({ type: 'walkTo', x, z, running: false, reason: 'SDK' });
@@ -125,12 +135,20 @@ async function play(account: string, helperName: string, kind: TightKind): Promi
             return;
         }
         await skipTutorialFast(main, stop);
-        if (!KINDS[kind].trade) for (let n = 0; n < 2; n++) { take(floor.shift()!); await waitTicks(main, 1); }
+        // All missing stacks are asked for in each tick: the log then shows how many the server gives in one tick.
+        for (let n = 0; before && floor.length && !stop(); n++) {
+            for (const id of floor.slice(0, 5).reverse()) rawTake(id);
+            await waitTicks(main, 1);
+            const got = floor.filter(held);
+            for (const id of got) floor.splice(floor.indexOf(id), 1);
+            console.log(`PROBE pickup tick ${n + 1}: asked=${Math.min(5, floor.length + got.length)} got=${got.length}`);
+        }
+        if (!trade && !before) for (let n = 0; n < 2; n++) { take(floor.shift()!); await waitTicks(main, 1); }
         let helperFirst = false;
-        if (ids.length) {
+        if (ids.length && !overlap) {
             // The items of the trade fill the first free slots in the order of the offers.
             const first = main.sdk.getInventory().reduce((n, i) => Math.max(n, i.slot + 1), 0);
-            const slot = new Map(offers.map((o, i) => [o.id, first + i]));
+            const slot = new Map([...main.sdk.getInventory().map(i => [i.id, i.slot] as const), ...offers.map((o, i) => [o.id, first + i] as const)]);
             const ask = playerOf(main, helper.name);
             if (!ask) throw Error('the helper is not in view after the skip');
             void main.direct({ type: 'interactPlayer', playerIndex: ask.index, optionIndex: 4, reason: 'SDK' });
@@ -148,22 +166,43 @@ async function play(account: string, helperName: string, kind: TightKind): Promi
                 client.writeOpcode(OPHELDU);
                 for (const v of [OBJ_HEADLESS_ARROW, slot.get(OBJ_HEADLESS_ARROW)!, INVENTORY, tip, slot.get(tip)!, INVENTORY]) client.out.p2(v);
             };
-            if (helperFirst) {
+            if (helperFirst && !gap) {
                 for (const t of order.slice(0, floor.length ? 4 : 5)) use(t.tipId);
                 client.flush();
                 if (floor.length) take(floor.shift()!);
                 await waitTicks(main, 1);
             }
         }
+        for (let n = 0; gap && floor.length && !stop(); n++) {
+            take(floor[0]!);
+            await waitTicks(main, 1);
+            if (held(floor[0]!)) floor.shift();
+        }
         const goal = xpForLevel(99);
+        let asks = 0;
         let base = 0, stalls = 0;
         while (!stop()) {
             const xp = main.sdk.getSkillXp('Fletching') ?? 0;
             if (xp >= goal) { ok = true; break; }
             let at = 0;
             for (let sum = 0; at < order.length && sum + order[at]!.xpPerAction <= xp + 1; at++) sum += order[at]!.xpPerAction;
-            if (at === base && ++stalls > 3) throw Error(`no progress at action ${at} xp=${xp}`);
+            if (at === base && ++stalls > (overlap ? 30 : 3)) throw Error(`no progress at action ${at} xp=${xp}`);
             base = at;
+            if (overlap && !ids.every(held)) {
+                const open = main.sdk.getTradeState(), other = playerOf(main, helper.name);
+                if (open.isOpen) {
+                    if (!open.screen || open.screen !== 'confirm') click(main, TRADE_MAIN_ACCEPT_ID);
+                    click(main, TRADE_CONFIRM_ACCEPT_ID);
+                    await waitTicks(main, 1);
+                    continue;
+                }
+                const have = order.slice(at, at + 4).filter(t => held(t.tipId));
+                for (const t of have) void main.direct({ type: 'useItemOnItem', sourceSlot: main.sdk.getInventory().find(i => i.id === t.tipId)!.slot, targetSlot: main.sdk.getInventory().find(i => i.id === OBJ_HEADLESS_ARROW)!.slot, reason: 'SDK' });
+                if (other) void main.direct({ type: 'interactPlayer', playerIndex: other.index, optionIndex: 4, reason: 'SDK' });
+                await waitTicks(main, 1);
+                console.log(`PROBE overlap ask ${++asks} at tick ${main.tick() - t0}: clicks=${have.length} trade=${main.sdk.getTradeState().isOpen}`);
+                continue;
+            }
             const inv = main.sdk.getInventory(), slotOf = (id: number) => inv.find(i => i.id === id)?.slot;
             for (const t of order.slice(at, at + (floor.length ? 4 : 5))) {
                 const from = slotOf(t.tipId), to = slotOf(OBJ_HEADLESS_ARROW);
@@ -195,13 +234,14 @@ export function tickTable(text: string): { account: string; rows: string[]; firs
 
 async function measure(): Promise<void> {
     const at = process.argv.indexOf('--seeds'), seeds = at > 0 ? process.argv[at + 1]!.split(',') : ['7', '8', '9'];
+    const k = process.argv.indexOf('--kinds'), kinds = k > 0 ? process.argv[k + 1]!.split(',') : TIGHT_KINDS;
     const root = '.practice/hosted-rehearse/fletching-ticks';
     let bad = 0;
     for (const seed of seeds) {
         const dir = join(root, `seed-${seed}`);
         mkdirSync(dir, { recursive: true });
         const stamps = new Map<string, number>();
-        await Promise.all(['skiller:fletching:specialist', ...TIGHT_KINDS.map(k => `extra:fletching-tight-${k}`)].map(async (key, slot) => {
+        await Promise.all([...(k > 0 ? [] : ['skiller:fletching:specialist']), ...kinds.map(k => `extra:fletching-tight-${k}`)].map(async (key, slot) => {
             const save = join(dir, `${slot}.sav`);
             const run = Bun.spawn(['bun', 'scripts/measure/aio-practice-bench.ts', `^${key}$`, '--seed', seed, '--parallel', '1', '--no-keep', '--force'],
                 { env: { ...process.env, BENCH_TRACE: dir, BENCH_OUT: join(dir, `${slot}.json`), BENCH_OUTPUT_DIR: join(dir, 'output'), BENCH_SLOT_BASE: String(slot * 8), BENCH_END_SAVE: save }, stdout: 'pipe', stderr: 'pipe', windowsHide: true });
@@ -218,7 +258,7 @@ async function measure(): Promise<void> {
             const table = tickTable(readFileSync(join(dir, file), 'utf8'));
             const stamp = stamps.get(file.replace(/\.actions$/, ''));
             console.log(`TICKS seed=${seed} case=${file} first=${table.first} last=${table.last} accepted=${table.accepted} board=${stamp ?? 'no save'}`);
-            for (const row of table.rows.slice(0, 9)) console.log(`  ${row}`);
+            for (const row of table.rows.slice(0, 16)) console.log(`  ${row}`);
             console.log(`  ... ${table.rows.slice(-3).join(' | ')}`);
         }
     }
