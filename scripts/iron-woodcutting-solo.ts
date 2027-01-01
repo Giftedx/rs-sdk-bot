@@ -1,12 +1,12 @@
 // A new Iron Man account from level 1 to Woodcutting 99, played alone: bows pay for a steel axe, then the oaks south of Falador with one
 // rat that sets the rolls (packages/workers/src/gather/bow-money.ts and rat-oaks.ts). Nothing comes from another player.
 // Usage: bun scripts/iron-woodcutting-solo.ts <account> [CAP=ticks] [TRACE=ticks] [UNTIL=axe] [BOARD=fletching]
-// BOARD=fletching: the oak logs become longbows, a pack at a time, to Fletching 99.
+// BOARD=fletching: oak logs are cut into oak bows between rolls, on walks, and during oak waits to Fletching 99.
 import { existsSync } from 'node:fs';
 import { initPathfinding } from '../vendor/rs-sdk/sdk/pathfinding';
 import { finish, openBot } from '../packages/core/src/bot';
 import { attachOwnKillLootGuard } from '../packages/core/src/loot';
-import { RETALIATE_OFF, RETALIATE_ON } from '../packages/core/src/retaliate';
+import { RETALIATE_OFF } from '../packages/core/src/retaliate';
 import { waitTicks, waitUntil } from '../packages/core/src/ticks';
 import { xpForLevel } from '../packages/core/src/xp-curve';
 import {
@@ -104,22 +104,17 @@ try {
         const goal = xpForLevel(99), taken = await takeRat(s, stop, log);
         mark('oaks');
         if (args.BOARD === BOWS_BOARD) {
-            const bowXp = () => s.sdk.getSkillXp('Fletching') ?? 0, over = () => stop() || bowXp() >= goal;
-            const sum = { packs: 0, oaks: 0, chopTicks: 0, cutTicks: 0, rolls: 0, damage: 0, noTree: 0, lost: 0 };
-            while (!over()) {
-                const res = await runRatOaks(s, taken.index, { stop, done: () => (s.sdk.getInventory().length >= 28 && !s.sdk.getInventory().some(i => rest(i.id))) || bowXp() + held(s, OAK_LOGS) * OAK_LONGBOW_XP >= goal, trace: TRACE, junk: rest });
-                // An answer to the rat would end the queued cut.
-                void s.direct({ type: 'clickComponent', componentId: RETALIATE_OFF, reason: 'SDK' }).catch(() => undefined);
-                sum.oaks += held(s, OAK_LOGS);
-                const cut = await cutBows(s, 0, over, log, OAK_LOGS);
-                void s.direct({ type: 'clickComponent', componentId: RETALIATE_ON, reason: 'SDK' }).catch(() => undefined);
-                if (!res.ticks && !cut) await waitTicks(s, 1);
-                sum.packs++; sum.chopTicks += res.ticks; sum.cutTicks += cut; sum.rolls += res.rolls; sum.damage += res.damage; sum.noTree += res.noTree; sum.lost += res.lost ? 1 : 0;
-                if (sum.packs % 10 === 1) mark(`pack${sum.packs}`);
-            }
+            const bowXp = () => s.sdk.getSkillXp('Fletching') ?? 0;
+            const res = await runRatOaks(s, taken.index, {
+                stop,
+                done: () => bowXp() >= goal,
+                trace: TRACE,
+                junk: rest,
+                fletch: { goalXp: goal, longbowXp: OAK_LONGBOW_XP },
+            });
             mark('done');
             ok = bowXp() >= goal;
-            detail = `fletching=${s.sdk.getSkill('Fletching')?.baseLevel} fletchXp=${bowXp()} ${JSON.stringify(sum)}`;
+            detail = `fletching=${s.sdk.getSkill('Fletching')?.baseLevel} fletchXp=${bowXp()} ${JSON.stringify(res)}`;
         } else {
             const res = await runRatOaks(s, taken.index, { stop, done: (_rolls, xp) => xp >= goal, trace: TRACE });
             mark('done');

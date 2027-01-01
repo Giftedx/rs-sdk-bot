@@ -4,9 +4,10 @@ import type { Session } from '../../../core/src/inprocess';
 import { componentId } from '../../../core/src/logout';
 import { RETALIATE_ON } from '../../../core/src/retaliate';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
+import { xpForLevel } from '../../../core/src/xp-curve';
 import { KNIFE, NORMAL_LOGS, OAK_LOGS } from './knife-reset';
 import {
-    FARM_TREES, FIELD_DOOR, FIELD_GATE, firstGuess, follow, idOf, inMap, LURE_GOAL, nearTree, NO_RAT, oneStep, OPEN_LEAVES, PEN_DOORS, planLure, planRatBeat, planWalk, RAT_DOOR, ratHeld, RAT_SPAWN, RAT_SWING,
+    bowPlanFor, FARM_TREES, FIELD_DOOR, FIELD_GATE, firstGuess, follow, idOf, inMap, LURE_GOAL, nearTree, NO_RAT, oneStep, OPEN_LEAVES, PEN_DOORS, planLure, planRatBeat, planWalk, RAT_DOOR, ratHeld, RAT_SPAWN, RAT_SWING,
     SHOT_STAND, steelChance, steelWorth, tileOf, type Guess, type RatBeat, type RatInput, type Seen, type Tile,
 } from './rat-oaks';
 
@@ -142,7 +143,13 @@ async function lure(s: Session, index: number, stop: Stop, trace: (l: string) =>
 }
 
 export interface RatOaksResult {
-    lure: number; rolls: number; hits: number; damage: number; logs: number; expected: number; oaks: number; moves: number; ticks: number; noTree: number; lost: boolean; gaps: Record<number, number>;
+    lure: number; rolls: number; hits: number; damage: number; logs: number; expected: number; oaks: number; moves: number; ticks: number; noTree: number; lost: boolean; gaps: Record<number, number>; bows?: number;
+}
+
+export interface RatOaksFletch {
+    readonly goalXp: number;
+    readonly longbowXp?: number;
+    readonly shortbowXp?: number;
 }
 
 /**
@@ -166,16 +173,19 @@ export async function takeRat(s: Session, stop: Stop, trace: (l: string) => void
     return { index: -1, lure: s.tick() - begin };
 }
 
-export async function runRatOaks(s: Session, ratIndex: number, o: { readonly stop: Stop; readonly done: (rolls: number, xp: number) => boolean; readonly trace?: number; /** Dropped while he chops. Without it the oak logs. */ readonly junk?: (id: number) => boolean }): Promise<Omit<RatOaksResult, 'lure'>> {
+export async function runRatOaks(s: Session, ratIndex: number, o: { readonly stop: Stop; readonly done: (rolls: number, xp: number) => boolean; readonly trace?: number; /** Dropped while he chops. Without it the oak logs. */ readonly junk?: (id: number) => boolean; /** When set, cuts oak bows between rolls, on walks, and while waiting for oaks. */ readonly fletch?: RatOaksFletch }): Promise<Omit<RatOaksResult, 'lure'>> {
     initPathfinding();
     const begin = s.tick(), makeOne = componentId('skill_multi3:make1_a'), xpNow = () => s.sdk.getSkillXp('Woodcutting') ?? 0;
+    const fletch = o.fletch, makeOakShort = fletch ? componentId('skill_multi2:make10_a') : 0, makeOakLong = fletch ? componentId('skill_multi2:make10_b') : 0;
+    const flXpNow = () => s.sdk.getSkillXp('Fletching') ?? 0, lvl25Xp = xpForLevel(25);
     const res = { rolls: 0, hits: 0, damage: 0, logs: 0, expected: 0, oaks: 0, moves: 0, noTree: 0, lost: false, gaps: {} as Record<number, number> };
+    let bowsCut = 0, flXp = flXpNow(), retal = false;
     // An oak is back a fixed time after it fell, which the server scales by its player count (woodcut.rs2, scale_by_playercount).
     const fell: (number | undefined)[] = [];
     let oakBack = 20, blocked = false, lastBeat: { t: number; beat: RatBeat } | undefined;
     const seen = new Set<number>(), refused: string[] = [];
     for (const e of (s.sdk.getState()?.combatEvents ?? [])) if (e.observationId !== undefined) seen.add(e.observationId);
-    let guesses: readonly (Guess & { roll?: number })[] = firstGuess(), sent: { t: number; from: number; input: RatInput } | undefined, held = -9, swing: number | undefined, ratSeen = begin, lastRoll = begin, xp = xpNow(), level = 0, levelAt = -99, off = 0;
+    let guesses: readonly (Guess & { roll?: number; bow?: boolean })[] = firstGuess(), sent: { t: number; from: number; input: RatInput } | undefined, held = -9, swing: number | undefined, ratSeen = begin, lastRoll = begin, xp = xpNow(), level = 0, levelAt = -99, off = 0;
     while (!o.stop()) {
         const now = s.tick(), st = s.sdk.getState(), at = here(s);
         if (!st || !at || !inMap(...at)) { await waitTicks(s, 1); continue; }
@@ -188,20 +198,25 @@ export async function runRatOaks(s: Session, ratIndex: number, o: { readonly sto
             swing = e.tick;
             if (e.tick === now) hit = true;
         }
+        if (hit) retal = true;
         const rat = rats(s).find(r => r.npc.index === ratIndex);
         if (rat) ratSeen = now;
         const lvl = s.sdk.getSkill('Woodcutting')?.baseLevel ?? 1;
         if (lvl !== level) { level = lvl; levelAt = now; }
         const up = FARM_TREES.map(t => st.nearbyLocs.find(l => l.x === t.x && l.z === t.z && l.optionsWithIndex.some(q => /chop/i.test(q.text))));
-        // Play the last tick again with what the server showed: the tile, the hit, the swing at a tree and the log.
+        // Play the last tick again with what the server showed: the tile, the hit, the swing at a tree, the log and (in fletching mode) the bow cut.
         const said = (st.gameMessages ?? []).filter(m => m.tick === now).map(m => m.text);
+        const flGain = fletch ? flXpNow() - flXp : 0;
+        if (flGain > 0) { flXp += flGain; bowsCut++; }
+        const sawBow = fletch ? (flGain > 0 || said.some(m => /^You carefully cut the wood into/i.test(m))) : undefined;
         if (sent && sent.t === now) {
-            const seen: Seen = { me: idOf(...at), hit, swing: said.some(m => /^You swing your axe/i.test(m)), log: said.some(m => /^You get some/i.test(m)), up: up.map(Boolean) };
-            guesses = follow(guesses, sent.from, sent.input, seen, FARM_TREES.map(t => steelChance(t.oak, level)));
+            const seenTick: Seen = { me: idOf(...at), hit, swing: said.some(m => /^You swing your axe/i.test(m)), log: said.some(m => /^You get some/i.test(m)), up: up.map(Boolean), ...(sawBow !== undefined ? { bow: sawBow } : {}) };
+            guesses = follow(guesses, sent.from, sent.input, seenTick, FARM_TREES.map(t => steelChance(t.oak, level)));
             if (guesses[0]!.held) { off++; held = now; }
             if ((guesses[0]!.roll ?? -1) >= 0) note(now, guesses[0]!.roll!);
-        } else if (sent) guesses = guesses.map(g => ({ ...g, delay: Math.max(-1, g.delay - 1), roll: -1 }));
+        } else if (sent) guesses = guesses.map(g => ({ ...g, delay: Math.max(-1, g.delay - 1), ...(fletch ? { cut: (g.cut ?? -1) >= 0 ? (g.cut ?? -1) - 1 : -1 } : {}), roll: -1 }));
         const { delay } = guesses[0]!, chop = guesses[0]!.chop >= 0 && !up[guesses[0]!.chop] ? -1 : guesses[0]!.chop;
+        const cut = fletch ? (guesses[0]!.cut ?? -1) : -1;
         const gain = xpNow() - xp;
         if (gain > 0) { xp += gain; res.logs++; if (gain > 900) res.oaks++; }
         if (o.done(res.rolls, xp)) break;
@@ -210,7 +225,7 @@ export async function runRatOaks(s: Session, ratIndex: number, o: { readonly sto
         const ratAt = rat ? idOf(...rat.at) : -1;
         if (lastBeat?.t === now - 1) blocked = ratHeld(lastBeat.beat, { me: idOf(...at), rat: ratAt, hit }) || (blocked && !hit && ratAt === lastBeat.beat.rat);
         const due = !rat || (swing !== undefined && now - swing > 25) ? NO_RAT : swing === undefined ? 0 : Math.max(0, swing + RAT_SWING - (now + 1));
-        const seenBeat: RatBeat = { me: idOf(...at), rat: rat ? idOf(...rat.at) : idOf(...at), due, delay, chop }, beat: RatBeat = blocked ? { ...seenBeat, due: NO_RAT } : seenBeat;
+        const seenBeat: RatBeat = { me: idOf(...at), rat: rat ? idOf(...rat.at) : idOf(...at), due, delay, chop, ...(fletch ? { cut } : {}) }, beat: RatBeat = blocked ? { ...seenBeat, due: NO_RAT } : seenBeat;
         lastBeat = { t: now, beat: seenBeat };
         up.forEach((l, i) => {
             if (!l && fell[i] === undefined) fell[i] = now;
@@ -221,32 +236,79 @@ export async function runRatOaks(s: Session, ratIndex: number, o: { readonly sto
             }
         });
         const eta = FARM_TREES.map((t, i) => (up[i] ? 0 : t.oak ? Math.max(1, fell[i]! + oakBack - now) : Infinity));
-        const worth = FARM_TREES.map((t, i) => (eta[i] === Infinity ? 0 : steelWorth(t.oak, lvl))), runs = st.player!.runEnergy >= 4;
-        let input = nearTree(beat.me, worth, runs, eta) ? planRatBeat(beat, worth, runs, 8, eta) : planWalk(beat, worth, runs, eta) ?? {};
-        if (!up.some(Boolean)) res.noTree++;
         const inv = s.sdk.getInventory(), acts: Record<string, unknown>[] = [], slot = (id: number) => inv.find(i => i.id === id)?.slot;
-        const knife = slot(KNIFE), log = slot(NORMAL_LOGS);
-        if (input.knife && (knife === undefined || log === undefined)) input = input.move === undefined ? { click: input.click } : { move: input.move };
-        const junk = inv.filter(i => (o.junk ? o.junk(i.id) : i.id === OAK_LOGS) || (i.id === NORMAL_LOGS && inv.filter(q => q.id === NORMAL_LOGS && q.slot < i.slot).length >= 2)).map(i => i.slot);
-        const drop = (n: number) => { for (const j of junk.splice(0, n)) acts.push({ type: 'dropItem', slot: j }); };
-        if (input.clear || inv.length >= 20) drop(input.knife ? 1 : 2);
-        if (input.clear && !acts.length && knife !== undefined) acts.push({ type: 'useItemOnItem', sourceSlot: knife, targetSlot: inv.find(i => / axe$/i.test(i.name))?.slot ?? knife });
-        if (input.knife) acts.push({ type: 'useItemOnItem', sourceSlot: knife, targetSlot: log }, { type: 'clickComponent', componentId: makeOne });
-        if (input.click !== undefined) {
-            const l = up[input.click]!;
-            acts.push({ type: 'interactLoc', x: l.x, z: l.z, locId: l.id, optionIndex: l.optionsWithIndex.find(q => /chop/i.test(q.text))!.opIndex });
-            // The server refuses the click on a tree that fell in this tick. The close then ends the queued cut, which takes the log.
-            if (input.knife) acts.push({ type: 'closeModal' });
+        const knife = slot(KNIFE), log = slot(NORMAL_LOGS), oakSlot = slot(OAK_LOGS), runs = st.player!.runEnergy >= 4;
+        const keepNorm = fletch ? 1 : 2;
+        const junk = inv.filter(i => (o.junk ? o.junk(i.id) : i.id === OAK_LOGS) || (i.id === NORMAL_LOGS && inv.filter(q => q.id === NORMAL_LOGS && q.slot < i.slot).length >= keepNorm)).map(i => i.slot);
+        let input: RatInput;
+        if (fletch) {
+            const oakCount = inv.filter(i => i.id === OAK_LOGS).length;
+            const lbXp = fletch.longbowXp ?? 625, sbXp = fletch.shortbowXp ?? 412.5;
+            const shortNeed = flXp < lvl25Xp ? Math.ceil((lvl25Xp - flXp) / sbXp) : 0;
+            const afterShort = flXp + shortNeed * sbXp;
+            const longNeed = afterShort < fletch.goalXp ? Math.ceil((fletch.goalXp - afterShort) / lbXp) : 0;
+            const needLogs = Math.max(0, shortNeed + longNeed - oakCount);
+            const canChop = needLogs > 0 && inv.length - junk.length < 27;
+            const oakW = steelWorth(true, lvl);
+            const worth = FARM_TREES.map((t, i) => (canChop && t.oak && eta[i] !== Infinity ? oakW : 0));
+            const bow = bowPlanFor(oakW, knife !== undefined ? oakCount : 0, canChop ? needLogs : 0, steelChance(true, lvl), st.player!.runEnergy);
+            input = (canChop && nearTree(beat.me, worth, runs, eta)) ? planRatBeat(beat, worth, runs, 8, eta, bow) : planWalk(beat, worth, runs, eta, bow) ?? {};
+            if (input.bow && (knife === undefined || oakSlot === undefined)) input = input.move === undefined ? {} : { move: input.move };
+            if (input.knife && (knife === undefined || (log === undefined && oakSlot === undefined))) input = input.move === undefined ? { click: input.click } : { move: input.move };
+            if (retal && delay === 0 && !input.bow && !input.knife && !input.clear && input.click === undefined && input.move === undefined) input = { clear: true };
+            if (!up.some((u, i) => u && FARM_TREES[i]!.oak)) res.noTree++;
+        } else {
+            const worth = FARM_TREES.map((t, i) => (eta[i] === Infinity ? 0 : steelWorth(t.oak, lvl)));
+            input = nearTree(beat.me, worth, runs, eta) ? planRatBeat(beat, worth, runs, 8, eta) : planWalk(beat, worth, runs, eta) ?? {};
+            if (!up.some(Boolean)) res.noTree++;
+            if (input.knife && (knife === undefined || log === undefined)) input = input.move === undefined ? { click: input.click } : { move: input.move };
         }
-        if (input.move !== undefined) { const to = tileOf(input.move); res.moves++; acts.push({ type: 'walkTo', x: to[0], z: to[1], running: runs && !oneStep(idOf(...at), input.move) }); }
-        if (!acts.length && (st.dialog?.isOpen || st.modalOpen || now - levelAt <= 1)) acts.push({ type: 'closeModal' });
-        if (now - begin < (o.trace ?? 0)) console.log(`RAT t=${now - begin} at=${at.join(',')} rat=${rat ? `${rat.at.join(',')}/hp${rat.npc.hp}/${rat.npc.targetIndex}` : '-'} lvl=${lvl} due=${due} delay=${delay} chop=${chop}${hit ? ' HIT' : ''} rolls=${res.rolls} in=${JSON.stringify(input.move === undefined ? input : { ...input, move: tileOf(input.move).join(',') })} up=${up.map(u => (u ? 1 : 0)).join('')} e=${st.player!.runEnergy} inv=${inv.length} off=${off}${held === now ? ' LATE' : ''} p=${guesses[0]!.p.toFixed(2)} ${said.join('|')}`);
+        const drop = (n: number) => { for (const j of junk.splice(0, n)) acts.push({ type: 'dropItem', slot: j }); };
+        if (fletch) {
+            const hasAct = !!(input.clear || input.bow || input.knife || input.click !== undefined || input.move !== undefined);
+            const safeDrop = hasAct || (chop < 0 && cut < 0);
+            const reserved = (input.bow ? 2 : 0) + (input.knife ? 2 : 0) + (input.click !== undefined ? (input.knife ? 2 : 1) : 0) + (input.move !== undefined ? 1 : 0);
+            if (safeDrop && reserved < 5) drop(5 - reserved);
+            if (input.clear && !acts.length && knife !== undefined) acts.push({ type: 'useItemOnItem', sourceSlot: knife, targetSlot: inv.find(i => / axe$/i.test(i.name))?.slot ?? knife });
+            const flLvl = s.sdk.getSkill('Fletching')?.baseLevel ?? 1, oakBtn = flLvl >= 25 ? makeOakLong : makeOakShort;
+            if (input.bow) {
+                // MoveClick before OpHeldU + IfButton keeps waypoints intact while queuing the cut (Player.clearPendingAction).
+                if (input.move !== undefined) { const to = tileOf(input.move); res.moves++; acts.push({ type: 'walkTo', x: to[0], z: to[1], running: runs && !oneStep(idOf(...at), input.move) }); }
+                acts.push({ type: 'useItemOnItem', sourceSlot: knife!, targetSlot: oakSlot! }, { type: 'clickComponent', componentId: oakBtn });
+            } else {
+                if (input.knife) {
+                    if (log !== undefined) acts.push({ type: 'useItemOnItem', sourceSlot: knife!, targetSlot: log }, { type: 'clickComponent', componentId: makeOne });
+                    else acts.push({ type: 'useItemOnItem', sourceSlot: knife!, targetSlot: oakSlot! }, { type: 'clickComponent', componentId: oakBtn });
+                }
+                if (input.click !== undefined) {
+                    const l = up[input.click]!;
+                    acts.push({ type: 'interactLoc', x: l.x, z: l.z, locId: l.id, optionIndex: l.optionsWithIndex.find(q => /chop/i.test(q.text))!.opIndex });
+                    if (input.knife) acts.push({ type: 'closeModal' });
+                }
+                if (input.move !== undefined) { const to = tileOf(input.move); res.moves++; acts.push({ type: 'walkTo', x: to[0], z: to[1], running: runs && !oneStep(idOf(...at), input.move) }); }
+            }
+            if (!acts.length && cut < 0 && (st.dialog?.isOpen || st.modalOpen || now - levelAt <= 1)) acts.push({ type: 'closeModal' });
+            if (acts.some(a => a.type !== 'closeModal')) retal = false;
+        } else {
+            if (input.clear || inv.length >= 20) drop(input.knife ? 1 : 2);
+            if (input.clear && !acts.length && knife !== undefined) acts.push({ type: 'useItemOnItem', sourceSlot: knife, targetSlot: inv.find(i => / axe$/i.test(i.name))?.slot ?? knife });
+            if (input.knife) acts.push({ type: 'useItemOnItem', sourceSlot: knife, targetSlot: log }, { type: 'clickComponent', componentId: makeOne });
+            if (input.click !== undefined) {
+                const l = up[input.click]!;
+                acts.push({ type: 'interactLoc', x: l.x, z: l.z, locId: l.id, optionIndex: l.optionsWithIndex.find(q => /chop/i.test(q.text))!.opIndex });
+                // The server refuses the click on a tree that fell in this tick. The close then ends the queued cut, which takes the log.
+                if (input.knife) acts.push({ type: 'closeModal' });
+            }
+            if (input.move !== undefined) { const to = tileOf(input.move); res.moves++; acts.push({ type: 'walkTo', x: to[0], z: to[1], running: runs && !oneStep(idOf(...at), input.move) }); }
+            if (!acts.length && (st.dialog?.isOpen || st.modalOpen || now - levelAt <= 1)) acts.push({ type: 'closeModal' });
+        }
+        if (now - begin < (o.trace ?? 0)) console.log(`RAT t=${now - begin} at=${at.join(',')} rat=${rat ? `${rat.at.join(',')}/hp${rat.npc.hp}/${rat.npc.targetIndex}` : '-'} lvl=${lvl} due=${due} delay=${delay} chop=${chop}${fletch ? ` cut=${cut} bows=${bowsCut}` : ''}${hit ? ' HIT' : ''} rolls=${res.rolls} in=${JSON.stringify(input.move === undefined ? input : { ...input, move: tileOf(input.move).join(',') })} up=${up.map(u => (u ? 1 : 0)).join('')} e=${st.player!.runEnergy} inv=${inv.length} off=${off}${held === now ? ' LATE' : ''} p=${guesses[0]!.p.toFixed(2)} ${said.join('|')}`);
         sent = { t: now + 1, from: idOf(...at), input };
         for (const a of acts) void send(s, a).then(r => { const q = r as { success?: boolean; message?: string } | undefined; if (q?.success === false) refused.push(`${now - begin} ${String(a.type)}: ${q.message ?? ''}`); }, e => { refused.push(`${now - begin} ${String(a.type)}: ${String(e)}`); });
         await waitTicks(s, 1);
     }
     if (o.trace && refused.length) console.log(`REFUSED ${refused.length} ${refused.slice(0, 20).join(' | ')}`);
-    return { ...res, ticks: s.tick() - begin };
+    return { ...res, ...(fletch ? { bows: bowsCut } : {}), ticks: s.tick() - begin };
 
     function note(tick: number, tree: number): void {
         res.rolls++;
