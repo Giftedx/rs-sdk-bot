@@ -1,6 +1,8 @@
 // Turael and Vannaka task tables, slayer_category and corresponding server map NPC spawns.
 // The master and gem dialogues expose the assignment. The two permanent Slayer varps do not transmit.
 import { shelfClock } from '../../../core/src/shop-memory';
+import { hasIronmanLossGate } from '../../../core/src/ironman-loss-gate';
+import { attachIronmanShopGuard } from '../market/ironman-shop-guard';
 import { accountOf, finish, getWorld, isRelogEnded, openBot, relogAllowed, relogSession, sessionDied } from '../../../core/src/bot';
 import { altarAllowed, PRAYER_ALTARS, type PrayerAltar } from '../../../core/src/altar-catalog';
 import { ensureBankOpen, findNearestBank } from '../../../core/src/bank-trip';
@@ -4949,6 +4951,7 @@ export async function runSlayerTrainingCli(argv: readonly string[] = process.arg
     const holds = stopFilePaths(account);
     if (isStopFilePresent(account, holds)) throw Error('Slayer owner stop before login');
     const s = await openBot(account);
+    const offShop = hasIronmanLossGate(s.client) ? attachIronmanShopGuard(s, { account }) : undefined;
     let stopped = false;
     // The watch follows the new session of a crowd wait.
     const watch = watchWorkerStop(s, () => stopped, holds);
@@ -4966,6 +4969,7 @@ export async function runSlayerTrainingCli(argv: readonly string[] = process.arg
     } catch (e) {
         detail = String(e);
     } finally {
+        offShop?.();
         process.off('SIGINT', interrupt);
         process.off('SIGTERM', interrupt);
     }
