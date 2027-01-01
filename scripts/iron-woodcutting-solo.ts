@@ -105,12 +105,13 @@ try {
             const bowXp = () => s.sdk.getSkillXp('Fletching') ?? 0, over = () => stop() || bowXp() >= goal;
             const sum = { packs: 0, oaks: 0, chopTicks: 0, cutTicks: 0, rolls: 0, damage: 0, noTree: 0, lost: 0 };
             while (!over()) {
-                const res = await runRatOaks(s, taken.index, { stop, done: () => s.sdk.getInventory().length >= 28 || bowXp() + held(s, OAK_LOGS) * OAK_LONGBOW_XP >= goal, trace: TRACE, junk: OAK_LONGBOW_U });
+                const res = await runRatOaks(s, taken.index, { stop, done: () => (s.sdk.getInventory().length >= 28 && !held(s, OAK_LONGBOW_U)) || bowXp() + held(s, OAK_LOGS) * OAK_LONGBOW_XP >= goal, trace: TRACE, junk: OAK_LONGBOW_U });
                 // An answer to the rat would end the queued cut.
                 await s.direct({ type: 'clickComponent', componentId: RETALIATE_OFF, reason: 'SDK' });
                 sum.oaks += held(s, OAK_LOGS);
                 const cut = await cutBows(s, 0, over, log, OAK_LOGS);
                 await s.direct({ type: 'clickComponent', componentId: RETALIATE_ON, reason: 'SDK' });
+                if (!res.ticks && !cut) await waitTicks(s, 1);
                 sum.packs++; sum.chopTicks += res.ticks; sum.cutTicks += cut; sum.rolls += res.rolls; sum.damage += res.damage; sum.noTree += res.noTree; sum.lost += res.lost ? 1 : 0;
                 if (sum.packs % 10 === 1) mark(`pack${sum.packs}`);
             }
