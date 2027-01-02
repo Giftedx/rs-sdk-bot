@@ -460,19 +460,6 @@ describe('the cuts of an account order', () => {
         expect('steps' in spec && stepDecision(spec.steps[0]!, view({ Ranged: xpForLevel(99) })).run).toBe(false);
     });
 
-    test('the default plan gets the three escapes before Monkey Madness when the main rune trip comes later', () => {
-        const order = planOrder();
-        expect(order.indexOf('lundail-runes')).toBeGreaterThan(order.indexOf('monkey-madness'));
-        const spec = planRowInfo(planStageForRow('monkey-madness')!.id)!.spec;
-        const steps = 'steps' in spec ? spec.steps : [];
-        const trips = steps.filter(step => step.text.includes('lundail-laws.ts'));
-        expect(trips).toHaveLength(1);
-        expect(trips[0]).toMatchObject({ skipIfOwnedIds: [563], skipIfOwnedMin: 3, skipIfStarted: 'Monkey Madness' });
-        expect(trips[0]!.text).toContain('LAWS_MIN=3 RUNES_HELD=554:3,556:9');
-        expect(steps[0]!.text).toContain('strict-wool.ts');
-        expect(steps.indexOf(trips[0]!)).toBeLessThan(steps.findIndex(step => step.text.includes('aio-quester.ts mm ')));
-    });
-
     test('tutab-laws buys few laws at Lundail and the rest inside Monkey Madness, with those of the Runecraft row', () => {
         const cuts = ['early-lundail', 'tutab-laws'], law = (row: string, script: string, own: string[]) => texts(row, own).find(t => t.includes(script))!;
         expect(lundailRowBuy(cuts).law).toBe(TUTAB_CUT_LUNDAIL_LAWS);

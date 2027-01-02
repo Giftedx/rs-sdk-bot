@@ -2905,9 +2905,6 @@ export function planStages(): readonly StageDef[] {
     const add = (index: number, row: string, outputs: StageDef['outputs'], train?: PlanRowInfo['train'], coinCost = 0) => {
         let spec = planRowSpec(row, order, cuts);
         if (!spec) throw new Error(`plan row ${row} has no entry in PLAN_ROWS`);
-        // With Lundail later in the order the dungeon has no safe return on foot. Keep wool first for the pack check.
-        if (row === 'monkey-madness' && 'steps' in spec && order.indexOf('lundail-runes') > order.indexOf(row) && !cuts.includes('tutab-laws'))
-            spec = { ...spec, steps: spec.steps.flatMap(s => s.text.startsWith('scripts/aio-quester.ts mm ') ? [MM_LAW_STEP, s] : [s]) };
         if (hasFenk && 'steps' in spec && ((row === 'qp-morytania-chain' && order.indexOf('qp-morytania-chain') < order.indexOf('qp-fenkenstrain')) || (row === 'shilo-village' && batchWire))) {
             spec = { ...spec, steps: spec.steps.map(step => {
                 if (step.text === 'scripts/route/morytania-prep.ts') return { ...step, text: step.text + ' fenk' };
