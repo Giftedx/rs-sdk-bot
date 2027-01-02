@@ -141,6 +141,10 @@ test('a late quest brings its own needs to the row that it ends', () => {
     expect(needs(plain).requires ?? []).not.toContain('regicide');
     expect(needs(cuts).requires).toContain('regicide');
     expect(needs(cuts).minLevel!.agility).toBeGreaterThanOrEqual(56);
+    const bare = cuts.filter(cut => !Object.hasOwn(LATE_QUESTS, cut));
+    const combined = needs([...bare, 'roving-elves', 'the-feud']);
+    expect(combined.minLevel).toMatchObject({ agility: 56, thieving: 30 });
+    expect(combined.requires).toContain('regicide');
 });
 
 test('more random starts never end above one, and the points of the late quests stand apart from the target', () => {
