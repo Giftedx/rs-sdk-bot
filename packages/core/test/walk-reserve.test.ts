@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { bankBeyondHold, envReserveCounts, heldReserve, withoutReserveCounts, walkReserves, withWalkHold } from '../src/walk-leg';
-import { applyWalkStockMask, castAccount, withoutSpells } from '../src/walk';
+import { applyWalkStockMask, castAccount, withoutJewelry, withoutSpells } from '../src/walk';
 import type { Account } from '../src/world-types';
 
 test('Shilo departure holds banked glass runes once and leaves the staged Camelot cast in the pack', () => {
@@ -81,6 +81,18 @@ test('a walk casts with the rune that it took for the cast, also when its reserv
     expect(held).toEqual({ lawrune: 4, airrune: 12 });
     expect(castAccount(after, { reserveCounts: held }).counts).toEqual({ lawrune: 1, airrune: 3, waterrune: 1 });
     expect(heldReserve(reserve, { lawrune: 9 })).toEqual({ lawrune: 4 });
+});
+
+test('noJewelry excludes every charge of the Games necklace in both the pack and the bank', () => {
+    for (let charge = 1; charge <= 8; charge++) {
+        const key = `necklace_of_minigames_${charge}`;
+        const counts = { [key]: 1, lawrune: 1 };
+        const pack = withoutJewelry({ skills: {}, varps: {}, items: Object.keys(counts), counts });
+        expect(pack.items).toEqual(['lawrune']);
+        expect(pack.counts?.[key]).toBe(0);
+        expect(applyWalkStockMask({ coins: 0, items: counts }, { noJewelry: true })?.items).toEqual({ lawrune: 1 });
+        expect(counts[key]).toBe(1);
+    }
 });
 
 test('applyWalkStockMask strips bank lawrune under noSpells and teleport jewelry under noJewelry', () => {
