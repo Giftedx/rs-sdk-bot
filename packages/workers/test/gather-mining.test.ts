@@ -865,7 +865,7 @@ function oreFixture(change: (tick: number, f: { rocks: NearbyLoc[]; ore: number;
     let tick = 0;
     let calls = 0;
     const listeners = new Set<() => void>();
-    const f = { rocks: [rock()], ore: 0, xp: 0 };
+    const f = { rocks: [rock()], ore: 0, xp: 0, messages: [] as { tick: number; text: string }[] };
     const timer = setInterval(() => {
         tick++;
         change(tick, f);
@@ -879,7 +879,7 @@ function oreFixture(change: (tick: number, f: { rocks: NearbyLoc[]; ore: number;
             return () => listeners.delete(cb);
         },
         sdk: {
-            getState: () => ({ nearbyLocs: f.rocks, gameMessages: [] }),
+            getState: () => ({ nearbyLocs: f.rocks, gameMessages: f.messages }),
             getInventory: () => (f.ore ? [{ name: 'Copper ore', count: f.ore }] : []),
             getSkillXp: () => f.xp,
             sendInteractLoc: async () => {
@@ -935,6 +935,17 @@ test('our ore+XP wins over simultaneous depletion; publication can settle one ti
     } finally {
         f.close();
     }
+});
+
+test('a meal cancels a pending swing so mineRock sends one fresh click without renewing the timeout', async () => {
+    const f = oreFixture(t => {
+        if (t === 2 || t === 6) f.f.messages.push({ tick: t, text: 'You eat the bass.' });
+    });
+    f.f.messages.push({ tick: 0, text: 'You eat the bass.' });
+    try {
+        expect(await mineRock(f.s, rock(), () => false, 10)).toMatchObject({ reason: 'timeout', ticks: 10 });
+        expect(f.calls()).toBe(3);
+    } finally { f.close(); }
 });
 
 test('mineItem tries another vein after a whole timeout without ore', async () => {

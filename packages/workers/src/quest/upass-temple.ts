@@ -1,6 +1,13 @@
 // The temple of Iban (scripts/generated/quest-upass.ts): only the two Zamorak robes may be worn at the door, and the
 // doll becomes the staff while the altar adds two rune stacks (upass-bow.ts templeSpace counts the slots).
 import { oneBiteFood } from '../../../core/src/sustain';
+import { passStep } from './upass-resume';
+
+/** Both robes must fall on the temple side of the broken bridge. */
+export function templeDisciple<T extends { name: string; x: number; z: number; distance: number; hp?: number }>(nearby: readonly T[]): T | undefined {
+    return nearby.filter(n => n.hp !== 0 && /^iban disciple$/i.test(n.name) && passStep({ x: n.x, z: n.z, level: 1 }) === 'temple')
+        .sort((a, b) => a.distance - b.distance)[0];
+}
 
 // The drop order of food that a meal cannot free in time: pie dish, half meat pie, 1/2 meat pizza, meat pie, meat pizza.
 // A first bite of a pie or pizza keeps the slot.

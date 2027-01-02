@@ -19,8 +19,25 @@ import {
     pickPreEntranaBank,
     shouldTeleCamelotForIceQueen,
     teleLandingNear,
+    heroStartQueue,
 } from './quest-hero';
 import { isTeleportUnlocked } from '../../packages/workers/src/quest/teleport-runes';
+
+test('the two partners take turns at Achietties even when a talk fails', async () => {
+    const turn = heroStartQueue(), log: string[] = [];
+    let release!: () => void;
+    const wait = new Promise<void>(resolve => { release = resolve; });
+    const a = turn(async () => { log.push('main'); await wait; log.push('done'); });
+    const b = turn(async () => { log.push('helper'); throw Error('dialog closed'); });
+    const failed = b.catch((error: Error) => error.message);
+    const c = turn(async () => { log.push('retry'); });
+    await Promise.resolve();
+    expect(log).toEqual(['main']);
+    release();
+    await Promise.all([a, c]);
+    expect(await failed).toBe('dialog closed');
+    expect(log).toEqual(['main', 'done', 'helper', 'retry']);
+});
 
 // A crash one tick after the cast left the main at 3211,3404. The resumed run cast again, the player moved less than the
 // 21 tiles that tele() waits for, and the retries spent the law runes of the later teleports.

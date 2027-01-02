@@ -262,6 +262,16 @@ export function heroPickaxeDeposit(blackArm: boolean, smithing: number | undefin
 export const teleLandingNear = (land: { x: number; z: number }, at: { x: number; z: number; level: number }): boolean =>
     at.level === 0 && Math.max(Math.abs(at.x - land.x), Math.abs(at.z - land.z)) <= 22;
 
+/** Achietties can talk to one partner at a time. A failed talk must let the other partner proceed. */
+export function heroStartQueue() {
+    let tail = Promise.resolve();
+    return (talk: () => Promise<void>) => {
+        const run = tail.then(talk);
+        tail = run.catch(() => {});
+        return run;
+    };
+}
+
 export async function runQuestHero(): Promise<void> {
 const MAIN = process.argv[2]!;
 // `<helper> --prepare-helper` stages the Phoenix helper alone (phoenixAssist): its kit in the pack, the helper at the
@@ -595,8 +605,9 @@ async function cast(q: Q, label: string, ids: number[], done: () => boolean, o: 
 }
 
 // ---- Phases shared by both accounts ----
+const takeTurn = heroStartQueue();
 async function start(q: Q): Promise<void> {
-    await q.talk('achietties', /^achietties$/i, [/i'm a hero, may i apply/i, /start looking for all those/i], () => q.sawText(/good luck with that/i) && !q.dialogOpen(), AT.achietties, 60);
+    await takeTurn(() => q.talk('achietties', /^achietties$/i, [/i'm a hero, may i apply/i, /start looking for all those/i], () => q.sawText(/good luck with that/i) && !q.dialogOpen(), AT.achietties, 60));
     q.milestone('start');
 }
 

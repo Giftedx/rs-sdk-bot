@@ -25,7 +25,8 @@ import {
     ROPE_MISS_RE,
     shootBridge,
 } from '../../packages/workers/src/quest/upass-bow';
-import { templeFood, templeSpaceStep } from '../../packages/workers/src/quest/upass-temple';
+import { templeDisciple, templeFood, templeSpaceStep } from '../../packages/workers/src/quest/upass-temple';
+import { ownDrop } from '../../packages/workers/src/quest/helpers';
 import { crossSpikeGrid, passGrid, questGridUnderJournal } from '../../packages/workers/src/quest/upass-grid';
 import { crossPassTraps } from '../../packages/workers/src/quest/upass-traps';
 import { againStage, dollParts, inUpassCellRoom, inUpassLower, inUpassRim, inUpassUnicorn, inUpassWitchCell, passIsland, passStep, passTakes, UPASS_AREA2_STEPS, UPASS_DOVE_WAIT_TICKS, UPASS_ENTRIES, UPASS_STAGES as STAGES, upassArea2Step, upassDoveReady, type DollPart, type PassStep, type UpassArea2Step, type UpassStage } from '../../packages/workers/src/quest/upass-resume';
@@ -119,7 +120,7 @@ try {
         if (gx !== undefined && gz !== undefined) await q.walk(`to ${label}`, [{ x: gx, z: gz, tol: 1 }]);
         for (let i = 0; i < 15 && !q.has(id); i++) {
             await q.guard(label);
-            const g = (q.st()?.groundItems ?? []).filter((o: any) => o.id === id).sort((a: any, b: any) => a.distance - b.distance)[0];
+            const g = ownDrop(q.s, id);
             if (g && i % 3 === 0) await q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: id, reason: 'SDK' });
             await q.waitTicks(1);
         }
@@ -161,20 +162,21 @@ try {
         const p0 = points();
         await q.step('prayer potion', () => use(pot, 1), () => points() > p0, 3, 2);
     };
-    const onFloor = (id: number) => (q.st()?.groundItems ?? []).some((o: any) => o.id === id);
-    // Attacks the nearest NPC matching re until it dies; then picks up `drop` (if given) from the floor.
+    const onFloor = (id: number) => ownDrop(q.s, id) !== undefined;
+    // Attack the selected NPC and take its drop only when the loot guard accepts it.
     // `dead` is the proof of a kill that leaves no drop. Without it a target that leaves the list of nearby NPCs counts
     // as dead, and a target shot from range walks out of that list alive (practice: 2 of 3 runs of a build account
     // with a bow ended "no blood on doll" 70 ticks after the ashes, with Kalrag alive).
-    const kill = async (label: string, re: RegExp, drop?: number, home?: { x: number; z: number }, dead?: () => boolean): Promise<void> => {
+    const kill = async (label: string, re: RegExp | (() => ReturnType<typeof q.npc>), drop?: number, home?: { x: number; z: number }, dead?: () => boolean): Promise<void> => {
         // The target of this kill can be dead already: it attacked in the kill before, and its drop lies on the floor.
         if (drop !== undefined && onFloor(drop)) return pickup(label, drop);
+        const find = typeof re === 'function' ? re : () => q.npc(re);
         // A target that is not in view yet does not use up a try: a spider that attacks on the way stops the walk to
         // `home`.
         for (let i = 0, unseen = 0; i < (dead ? 18 : 10) && !dead?.(); i++) {
             await q.guard(label);
-            let n = q.npc(re);
-            if (!n && home) { await q.walk(`${label} approach`, [{ x: home.x, z: home.z, tol: 4 }]); n = q.npc(re); }
+            let n = find();
+            if (!n && home) { await q.walk(`${label} approach`, [{ x: home.x, z: home.z, tol: 4 }]); n = find(); }
             if (!n) { await q.waitTicks(2); if (++unseen <= 40) i--; continue; }
             // Auto retaliate is off (quest-lib) and a meal stops the attack, so the attack is sent again every 6 ticks
             // (trial f4: Holthion took 260 ticks with one click).
@@ -723,7 +725,7 @@ try {
         if (z() > 4662) await bridge('temple 1');
         if (z() > 4653) await bridge('temple 2');
         if (!holds(ITEM.robeTop) || !holds(ITEM.robeBottom)) {
-            await kill('disciple', /^iban disciple$/i, holds(ITEM.robeTop) ? ITEM.robeBottom : ITEM.robeTop, { x: 2155, z: 4648 });
+            await kill('disciple', () => templeDisciple(q.st()?.nearbyNpcs ?? []), holds(ITEM.robeTop) ? ITEM.robeBottom : ITEM.robeTop, { x: 2155, z: 4648 });
             if (!holds(ITEM.robeBottom)) await pickup('robe bottom', ITEM.robeBottom);
         }
         // Wearing each robe frees its slot or swaps the previous item into it even with a full pack.

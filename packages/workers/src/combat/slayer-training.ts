@@ -3646,7 +3646,9 @@ export function slayerPulseView(state: ReturnType<Session['sdk']['getState']>, c
     };
 }
 
-async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, done: () => boolean, stop: () => boolean, walk: Walk, poison: PoisonState, remainingXp = 0, crowd: { site: Camp; leave: boolean; food?: boolean; atoll?: AtollTrip } = { site: slayerCamp(task.name, k => s.sdk.getSkill(k)?.baseLevel ?? 1), leave: false }, highStage = false): Promise<number> {
+type HuntSite = { site: Camp; leave: boolean; food?: boolean; atoll?: AtollTrip; atollStalled?: boolean };
+
+async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, done: () => boolean, stop: () => boolean, walk: Walk, poison: PoisonState, remainingXp = 0, crowd: HuntSite = { site: slayerCamp(task.name, k => s.sdk.getSkill(k)?.baseLevel ?? 1), leave: false }, highStage = false): Promise<number> {
     const bones = slayerBones(s);
     const eater = s as { eatAtHp?: number };
     let site: Camp = task.name === 'blue dragons' && bones.pay() ? GROWN_DRAGON_CAMP : crowd.site;
@@ -4092,6 +4094,11 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                 && !(isCrowdStall(site, others, ownDamage) && s.tick() - since < 2 * maxStall)) {
                 const gap = s.tick() - since, left = task.left - credited;
                 console.log('SLAYER_NO_CREDIT ' + JSON.stringify({ task: task.name, left, ticks: gap, at: [player.worldX, player.worldZ], victim: victim ?? null, npcs: state.nearbyNpcs.filter(n => site.ids.includes(n.id)).length }));
+                // The guards can heal through every hit. Leave by the normal teleport and finish the assignment on Karamja.
+                if (guards) {
+                    crowd.atollStalled = true;
+                    return credited;
+                }
                 // Turael gives another task. His own tasks he gives again, so the camp fills while the account is logged out.
                 if (turaelReplaces(task.name)) {
                     crowd.leave = true;
@@ -4448,6 +4455,9 @@ export async function fareHeld(lacks: () => boolean, fill: () => Promise<unknown
     return !lacks();
 }
 
+export const slayerBankTeleport = (p: Pos, pack: Stock, magic: number): boolean =>
+    (inLighthouseCavern(p) || inTaverleyDungeon(p)) && canCastCamelot(pack, magic);
+
 async function provision(s: Session, walk: Walk, stop: () => boolean, forceBank = false, maxCasts = 15, poison?: PoisonState) {
     const inv = () => s.sdk.getInventory();
     const ownedIds = (bank: Stock = s.bankView?.() ?? []) =>
@@ -4461,7 +4471,7 @@ async function provision(s: Session, walk: Walk, stop: () => boolean, forceBank 
     const lowFoodOrPoisoned = !!poison?.poisoned || foodCount === 0 || (foodCount < 2 && hp < 60);
     const packLimit = prayerDoses(inv()) > 0 ? vialsFirst() ? VIALS_FIRST_PACK : SLAYER_POTION_PACK : slayerPackLimit(holdsGamesNecklace(inv()));
     if (!forceBank && !lowFoodOrPoisoned && !packOutOfTele && armed(s) && inv().length <= packLimit && countById(inv(), 995) >= slayerMinCoinReserve(ownedIds())) return;
-    const cavernTeleport = inLighthouseCavern(s.sdk.getState()?.player) && canCastCamelot(inv(), magic);
+    const cavernTeleport = slayerBankTeleport(s.sdk.getState()?.player, inv(), magic);
     if (!cavernTeleport) await leaveCamp(s, walk, stop);
     const p = s.sdk.getState()?.player;
     if (!p) throw Error('Slayer bank start unknown');
@@ -4599,8 +4609,8 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
     let lawVisits = 0, airPurses = 0;
     let tasks = 0, kills = 0, skips = 0, weaponChecked = false, runesBought = false, kitBanked = false, taskFrom = start, crowded = false, kitTried = false;
     let lawPurseTried = false, stagePurseTried = false, chaeldarPurseFailed = false, monkRobesTried = false, necklaceFailed = false, mirrorTried = false;
-    // A hunt that ended for food goes on with the same task.
-    let resumeTask = false, shelfKey = '';
+    // A hunt that ended for food or a change of camp goes on with the same task.
+    let resumeTask = false, atollStalled = false, shelfKey = '';
     while (!done()) {
         // A relog gives a new floor.
         hpFloorOf(s)?.configure({ resumes: () => !done() });
@@ -4883,7 +4893,7 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
         const siteFor = (name: string, left: number) => {
             if (!Object.hasOwn(ALL_SLAYER_CAMPS, name)) throw Error('unsupported Slayer assignment ' + name);
             const level = (k: string) => s.sdk.getSkill(k)?.baseLevel ?? 1, stock = [...s.sdk.getInventory(), ...s.sdk.getEquipment(), ...(s.bankView?.() ?? [])];
-            const guards = name === 'monkeys' && atollGuardsPay({ trip: !!atoll, questDone: questDone(/^monkey madness/i), owns: id => stock.some(i => i.id === id), level,
+            const guards = name === 'monkeys' && atollGuardsPay({ stalled: atollStalled, trip: !!atoll, questDone: questDone(/^monkey madness/i), owns: id => stock.some(i => i.id === id), level,
                 casts: Math.min(countById(stock, 563), countById(stock, 557), Math.floor(countById(stock, 556) / 3)), left });
             const camps = [...(guards ? [ATOLL_GUARD_CAMP] : []), ...slayerCamps(name as SlayerTaskName, level)], others = camps.map(c => count(name, c));
             const i = pickSlayerSite(camps, others, left);
@@ -4911,7 +4921,7 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
             await rechargeSlayerPrayer(s, walk, stop, 'Slayer ' + activeName);
         }
         const before = skill()!.experience;
-        const crowd: { site: Camp; leave: boolean; food?: boolean; atoll?: AtollTrip } = { site: at.site, leave: false, atoll };
+        const crowd: HuntSite = { site: at.site, leave: false, atoll };
         const escapes = hpFloorOf(s)?.stats().escapes ?? 0;
         let credited = 0;
         try {
@@ -4937,7 +4947,8 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
             console.log('SLAYER_ESCAPED ' + JSON.stringify({ task: activeName, hp: s.sdk.getState()?.player?.hp, error: String(e).slice(0, 120) }));
             crowd.food = true;
         }
-        resumeTask = !!crowd.food;
+        resumeTask = !!(crowd.food || crowd.atollStalled);
+        atollStalled = activeName === 'monkeys' && resumeTask && (atollStalled || !!crowd.atollStalled);
         clearWaits(shelfKey);
         if (crowd.leave) { crowded = true; skips++; }
         if (!stop()) await maybeCurePoison(s, poison);
