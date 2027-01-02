@@ -170,7 +170,7 @@ export function unreadJournalQuests(client: object | undefined, quests: readonly
 
 // The account with no law rune: no teleport spell is castable, so a route planned for it keeps to the ground.
 export const withoutSpells = (a: Account): Account => ({ ...a, items: a.items.filter(i => i !== 'lawrune'), counts: { ...a.counts, lawrune: 0 } });
-export const TELEPORT_JEWELRY_RE = /^(?:amulet_of_glory|ring_of_dueling|games_necklace)_[1-8]$/;
+export const TELEPORT_JEWELRY_RE = /^(?:amulet_of_glory|ring_of_dueling|necklace_of_minigames|games_necklace)_[1-8]$/;
 export const withoutJewelry = (a: Account): Account => {
     const items = a.items.filter(i => !TELEPORT_JEWELRY_RE.test(i));
     const counts: Record<string, number> = { ...a.counts };

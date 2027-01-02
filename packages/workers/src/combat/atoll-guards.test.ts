@@ -38,6 +38,9 @@ const ready: AtollGuardsInput = { trip: true, questDone: true, owns: id => id ==
 
 test('the guards need the trip, the quest, both items, the levels, the runes and a task that pays', () => {
     expect(atollGuardsPay(ready)).toBe(true);
+    // A long assignment still pays on paper after a stall. Finish it on Karamja before considering the guards again.
+    expect(atollGuardsPay({ ...ready, left: 16, stalled: true })).toBe(false);
+    expect(atollGuardsPay({ ...ready, left: 16, stalled: false })).toBe(true);
     const short: Partial<AtollGuardsInput>[] = [{ trip: false }, { questDone: false }, { owns: id => id === MSPEAK_AMULET }, { casts: 3 }, { left: ATOLL_MIN_TASK - 1 },
         { level: skill => skill === 'Prayer' ? 42 : 99 }, { level: skill => skill === 'Hitpoints' ? 89 : 99 }, { level: skill => skill === 'Magic' ? 30 : 99 }];
     for (const change of short) expect(atollGuardsPay({ ...ready, ...change })).toBe(false);

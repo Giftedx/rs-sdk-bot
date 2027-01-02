@@ -37,6 +37,7 @@ export const inAtollVillage = (p: Pos): boolean => !!p && p.worldX >= 2740 && p.
 export type AtollTrip = (s: Session, stop: () => boolean) => Promise<void>;
 
 export interface AtollGuardsInput {
+    stalled?: boolean;
     trip: boolean;
     questDone: boolean;
     owns: (id: number) => boolean;
@@ -45,7 +46,7 @@ export interface AtollGuardsInput {
     casts: number;
     left: number;
 }
-export const atollGuardsPay = (o: AtollGuardsInput): boolean => o.trip && o.questDone && o.owns(GREEGREE) && o.owns(MSPEAK_AMULET)
+export const atollGuardsPay = (o: AtollGuardsInput): boolean => !o.stalled && o.trip && o.questDone && o.owns(GREEGREE) && o.owns(MSPEAK_AMULET)
     && o.level('Prayer') >= 43 && o.level('Magic') >= 31 && o.casts >= 4 && o.left >= ATOLL_MIN_TASK
     && ['Attack', 'Strength', 'Defence', 'Hitpoints'].every(skill => o.level(skill) >= 90);
 

@@ -3,7 +3,15 @@ import {runNpcMagic,nativeNpcSpell} from '../../packages/workers/src/combat';
 import {readFileSync} from 'node:fs';
 import {describe,test,expect} from 'bun:test';
 import { leaveJogreCave } from './jogre-cave';
-import { cairnClimbState, onCairnIsle, tbwtKeepsKnife, tbwtMeleeChoice, tbwtPutBowAway } from './quest-tbwt';
+import { cairnClimbState, onCairnIsle, tbwtBaitRoom, tbwtKeepsKnife, tbwtMeleeChoice, tbwtPutBowAway } from './quest-tbwt';
+
+test('a shrimp in the last fishing slot can be dropped before gathering bait', () => {
+    expect(tbwtBaitRoom(27, 1, 27)).toBe(true);
+    expect(tbwtBaitRoom(27, 0, 27)).toBe(false);
+    expect(tbwtBaitRoom(27, 0, 28)).toBe(true);
+    expect(tbwtBaitRoom(28, 1, 28)).toBe(true);
+    expect(tbwtBaitRoom(28, 0, 28)).toBe(false);
+});
 
 test('the knife that sliced the banana stays in a pack with room', () => {
     // Practice run 51796739570, seed 9: 23 items after the slice, 23 at most later.
