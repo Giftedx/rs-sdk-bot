@@ -167,10 +167,10 @@ try {
     // `dead` is the proof of a kill that leaves no drop. Without it a target that leaves the list of nearby NPCs counts
     // as dead, and a target shot from range walks out of that list alive (practice: 2 of 3 runs of a build account
     // with a bow ended "no blood on doll" 70 ticks after the ashes, with Kalrag alive).
-    const kill = async (label: string, target: RegExp | (() => any), drop?: number, home?: { x: number; z: number }, dead?: () => boolean): Promise<void> => {
-        const find = typeof target === 'function' ? target : () => q.npc(target);
+    const kill = async (label: string, re: RegExp | (() => ReturnType<typeof q.npc>), drop?: number, home?: { x: number; z: number }, dead?: () => boolean): Promise<void> => {
         // The target of this kill can be dead already: it attacked in the kill before, and its drop lies on the floor.
         if (drop !== undefined && onFloor(drop)) return pickup(label, drop);
+        const find = typeof re === 'function' ? re : () => q.npc(re);
         // A target that is not in view yet does not use up a try: a spider that attacks on the way stops the walk to
         // `home`.
         for (let i = 0, unseen = 0; i < (dead ? 18 : 10) && !dead?.(); i++) {
